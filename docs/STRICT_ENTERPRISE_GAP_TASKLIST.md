@@ -6701,6 +6701,23 @@ reads are not available to the verifier.
   Deployed 2026-11-25 in `bce18d1d2` (API `caseops-api-00535-8qh`,
   prod-verify 45513817072 passed); no production completion time has been
   measured yet.
+- **First production failure (2026-11-26):** this happened in prod-verify
+  45856740774 on release e492d6472 (API `caseops-api-00538-7p7`).
+  - Desktop: answer `6878684f` was answered in 44 s.
+  - Phone: answer `bce768a9` started at 17:17:53Z and ended
+    `failed/internal_error` at 17:18:57Z. PostgreSQL killed its connection
+    mid-retrieval at the 60 s idle-in-transaction limit; the error is in
+    `_build_sources`.
+  - Why: the job's instance received only 5 of the 29 polls for that answer,
+    and the rest went to three other instances. Under request-based billing
+    and concurrency 1, the instance therefore had almost no CPU after the 202
+    response.
+  - Fix: PR #675 reads retrieval on an autocommit connection, so a starved
+    job finishes slowly instead of failing. It does not give background work
+    CPU. Until that is decided (instance-based billing, or a worker or durable
+    workflow), a starved run can still reach the 10-minute `timed_out`
+    settle.
+  - Status stays Partially implemented.
 
 ### EH-RA-02 - Model output cannot introduce an authority
 
@@ -6768,8 +6785,9 @@ reads are not available to the verifier.
 
 ## November 26 - Complete CI suite off main pushes (EH-CI-2026-11-26)
 
-- **Status:** Partially implemented. Landed in `.github/workflows/ci.yml`;
-  not yet proven on `main`.
+- **Status:** Implemented. Landed in `.github/workflows/ci.yml` (PR #673,
+  merge commit `daf095f7`) and proven on `main` by a push run and a nightly
+  run.
 - **Measured cost (7 days to 2026-11-26, runner time only):** about 88,000
   billable Actions minutes. CI on pull requests was 72% and CI re-run on the
   25 merges to `main` was 17% (about 15,100 minutes). The release tooling does
@@ -6791,6 +6809,16 @@ reads are not available to the verifier.
   it to the nightly or dispatched run before enabling staging deploys.
 - **Proof:** `apps/api/tests/test_ci_main_push_trim_20261126.py` fails on the
   previous workflow and passes on this one. The three aggregator condition
-  pins were updated. Still required for Implemented: the first push to `main`
-  after merge skips the heavy suites, and the first nightly run executes all of
-  them.
+  pins were updated.
+- **Push proof (CI run 45925688831, push of `daf095f7`, 2026-11-27):**
+  succeeded. Only API ruff and the web job ran. Every API pytest and
+  PostgreSQL shard, both aggregators, Windows web, both Playwright app suite
+  jobs and the staging deploy were skipped.
+- **Nightly proof (CI run 46099154141, schedule on `main` at `3eeaa069`, which
+  contains `daf095f7`, 2026-11-28):** succeeded with 53 jobs passing: all 13
+  API pytest shards, all 32 PostgreSQL shards, both aggregators, Windows web,
+  web, API ruff and both Playwright projects with their aggregate. Only the
+  staging deploy was skipped, since it runs only on a push. The run was
+  created at 02:39 UTC, about 6 hours after its 20:17 UTC cron time, because
+  GitHub delays scheduled runs under load, so treat the nightly time as
+  approximate.
