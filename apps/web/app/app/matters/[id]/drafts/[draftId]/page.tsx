@@ -510,7 +510,9 @@ function DraftBody({
         );
       })()}
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      {/* One bounded column below lg: an implicit grid track grows to its
+          widest item and pushed Save revision off a phone screen. */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle as="h2">Draft body</CardTitle>
