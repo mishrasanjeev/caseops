@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -128,10 +128,12 @@ function client(overrides: Partial<PanelClient> = {}): PanelClient {
   };
 }
 
-function renderPanel(props: { client: PanelClient; canSubmit?: boolean; canReview?: boolean }) {
-  const queryClient = new QueryClient({
+function renderPanel(
+  props: { client: PanelClient; canSubmit?: boolean; canReview?: boolean },
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  }),
+) {
   const wrap = (children: ReactNode) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -312,6 +314,31 @@ describe("ClientKycPanel — reviewer", () => {
         reviewedDocumentIds: ["doc-pan", "doc-aadhaar"],
       }),
     );
+  });
+
+  it("downloads an open document once, however often the client data is refreshed", async () => {
+    // Refreshing the client (submit, contact edits, matter links) invalidates
+    // ["clients"]; that must not download, and audit, the open file again.
+    mocks.list.mockResolvedValue(listing([PAN, AADHAAR], "submitted"));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const user = userEvent.setup();
+    renderPanel(
+      { client: client({ kyc_status: "submitted", kyc_rejection_reason: null }), canSubmit: false, canReview: true },
+      queryClient,
+    );
+    await waitFor(() => expect(screen.getAllByTestId("kyc-document-row")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Open PAN card" }));
+    await screen.findByTestId("kyc-document-preview-pdf");
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["clients"] });
+      await queryClient.invalidateQueries({ queryKey: ["clients", "client-1", "kyc-documents"] });
+    });
+    await waitFor(() => expect(mocks.list.mock.calls.length).toBeGreaterThan(1));
+    const inline = mocks.blob.mock.calls.filter(([args]) => args?.inline === true);
+    expect(inline).toHaveLength(1);
+    expect(screen.getByTestId("kyc-document-preview-pdf")).toBeInTheDocument();
   });
 
   it("keeps Approve disabled when a required document is missing and explains the way forward", async () => {

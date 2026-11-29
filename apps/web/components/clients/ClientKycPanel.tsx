@@ -651,7 +651,9 @@ function DocumentPreview({
   onClose: () => void;
 }) {
   const blobQuery = useQuery({
-    queryKey: ["clients", clientId, "kyc-documents", doc.id, "inline"],
+    // Outside the ["clients"] prefix: a document's bytes never change, and
+    // every client or list invalidation would download (and audit) it again.
+    queryKey: ["kyc-document-inline", clientId, doc.id],
     queryFn: ({ signal }) =>
       fetchClientKycDocumentBlob({ clientId, documentId: doc.id, inline: true, signal }),
     staleTime: Infinity,
