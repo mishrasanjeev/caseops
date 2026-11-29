@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -249,6 +250,44 @@ describe("MattersPage", () => {
         }),
       ),
     );
+  });
+
+  // CI run 46180992090: text typed into the panel Search within 300 ms of
+  // mount was wiped when the table search's first debounce fired with "", so
+  // Apply applied no filter and Reset never appeared.
+  it("keeps panel Search text typed before the first search debounce fires", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    vi.useFakeTimers();
+    try {
+      render(withClient(<MattersPage />));
+      // Let the first list read resolve so the filter panel renders, while
+      // staying well inside the 300 ms search debounce started on mount.
+      let elapsed = 0;
+      while (!document.getElementById("matter-filter-q") && elapsed < 100) {
+        await act(() => vi.advanceTimersByTimeAsync(5));
+        elapsed += 5;
+      }
+      const search = screen.getByLabelText("Search");
+      expect(elapsed).toBeLessThan(300);
+      fireEvent.change(search, { target: { value: "bounds-1280" } });
+
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(search).toHaveValue("bounds-1280");
+
+      fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
+      await act(() => vi.advanceTimersByTimeAsync(400));
+
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "bounds-1280" }),
+      );
+      expect(screen.getByRole("button", { name: /^Reset$/ })).toBeVisible();
+      expect(search).toHaveValue("bounds-1280");
+      expect(
+        screen.getByRole("searchbox", { name: "Search all rows" }),
+      ).toHaveValue("bounds-1280");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the complete filter surface shrinkable and wrapped across breakpoints", async () => {
