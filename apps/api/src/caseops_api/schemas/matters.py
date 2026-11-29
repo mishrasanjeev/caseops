@@ -632,6 +632,13 @@ class MatterListFilters(BaseModel):
         return normalize_matter_status(value)
 
 
+class MatterResponsibleLawyerCandidatesResponse(BaseModel):
+    """Members the Matter save accepts as responsible lawyer right now."""
+
+    matter_id: str
+    membership_ids: list[str]
+
+
 class MatterWorkspaceMembership(BaseModel):
     membership_id: str
     user_id: str

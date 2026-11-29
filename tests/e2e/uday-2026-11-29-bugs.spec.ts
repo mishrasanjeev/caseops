@@ -141,24 +141,36 @@ async function chooseRadixOption(page: Page, trigger: ReturnType<Page["getByRole
 
 test("row 2: a Rejected intake does not offer Promote to matter, other statuses keep it", async ({ page, request, baseURL }) => {
   const rt = await runtime(baseURL, request);
-  const title = `Uday intake ${stamp("U29")}`;
+  // Intake requests cannot be retired, so production reuses one retained QA
+  // request (created through the UI on the first run; residue recorded in the
+  // Nov 29 bug ledger entry). Local runs create a fresh one.
+  const title = rt.local ? `Uday intake ${stamp("U29")}` : "QA Uday intake promote gate (retained)";
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, rt, rt.credentials);
   await page.goto(`${rt.web.origin}/app/intake`);
+  const queue = await json<{ requests: Array<{ id: string; title: string; status: string; promotable: boolean }> }>(
+    await request.get(`${rt.api.origin}/api/intake/requests`, { headers: rt.headers }), "Intake queue oracle");
+  let intake = rt.local ? undefined : queue.requests.find((r) => r.title === title);
+  if (!intake) {
+    // An empty queue shows the trigger in the header and in its empty state.
+    await page.getByTestId("new-intake-trigger").first().click();
+    await page.locator("#intake-title").fill(title);
+    await page.locator("#intake-requester-name").fill("Uday Chauhan");
+    await page.locator("#intake-description").fill("Consumer complaint to triage before it becomes a matter.");
+    const created = page.waitForResponse((r) => r.url().endsWith("/api/intake/requests") && r.request().method() === "POST");
+    await page.getByTestId("new-intake-submit").click();
+    intake = await json<{ id: string; title: string; status: string; promotable: boolean }>(await created, "Intake create");
+    expect(intake.promotable).toBe(true);
+  }
+  const createdBody = intake;
+  // A request left completed or rejected by an earlier run is not promotable.
+  const closed = createdBody.status === "rejected" || createdBody.status === "completed";
+  expect(createdBody.promotable).toBe(!closed);
 
-  // An empty queue shows the trigger in the header and in its empty state.
-  await page.getByTestId("new-intake-trigger").first().click();
-  await page.locator("#intake-title").fill(title);
-  await page.locator("#intake-requester-name").fill("Uday Chauhan");
-  await page.locator("#intake-description").fill("Consumer complaint to triage before it becomes a matter.");
-  const created = page.waitForResponse((r) => r.url().endsWith("/api/intake/requests") && r.request().method() === "POST");
-  await page.getByTestId("new-intake-submit").click();
-  const createdBody = await json<{ id: string; promotable: boolean }>(await created, "Intake create");
-  expect(createdBody.promotable).toBe(true);
-
-  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await page.getByRole("button", { name: new RegExp(title.replace(/[()]/g, "\\$&")) }).click();
   const promote = page.getByRole("button", { name: /^Promote to matter$/ });
-  await expect(promote).toBeVisible();
+  if (closed) await expect(promote).toHaveCount(0);
+  else await expect(promote).toBeVisible();
 
   const statusControl = page.getByRole("combobox", { name: "Update status" });
   async function setStatus(label: string) {
@@ -169,7 +181,7 @@ test("row 2: a Rejected intake does not offer Promote to matter, other statuses 
     await expect(statusControl).toHaveText(label);
   }
 
-  await setStatus("Rejected");
+  if (createdBody.status !== "rejected") await setStatus("Rejected");
   await expect(promote).toHaveCount(0);
   // The server agrees: promoting this request is refused.
   const refused = await request.post(`${rt.api.origin}/api/intake/requests/${createdBody.id}/promote`, {
@@ -179,7 +191,7 @@ test("row 2: a Rejected intake does not offer Promote to matter, other statuses 
 
   // After a reload the Rejected row still offers no Promote action.
   await page.reload();
-  await page.getByRole("button", { name: new RegExp(title) }).click();
+  await page.getByRole("button", { name: new RegExp(title.replace(/[()]/g, "\\$&")) }).click();
   await expect(statusControl).toHaveText("Rejected");
   await expect(promote).toHaveCount(0);
 

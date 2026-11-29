@@ -753,6 +753,15 @@ export async function createMatterTag(input: { name: string }): Promise<MatterTa
   return matterTag.parse(data);
 }
 
+/** Members the Matter save accepts as responsible lawyer (Matter editors). */
+export async function fetchResponsibleLawyerCandidates(
+  matterId: string,
+): Promise<{ matter_id: string; membership_ids: string[] }> {
+  return apiRequest<{ matter_id: string; membership_ids: string[] }>(
+    `/api/matters/${encodeURIComponent(matterId)}/responsible-lawyer-candidates`,
+  );
+}
+
 /** Rename a tenant tag (owners and admins). Its slug follows the name. */
 export async function renameMatterTag(input: { tagId: string; name: string }): Promise<MatterTag> {
   const data = await apiRequest<unknown>(`/api/matter-tags/${encodeURIComponent(input.tagId)}`, {

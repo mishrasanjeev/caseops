@@ -41,7 +41,12 @@ import { PersonPicker, personLabel } from "@/components/ui/PersonPicker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
-import { assignClientToMatter, listCompanyUsers, updateMatter } from "@/lib/api/endpoints";
+import {
+  assignClientToMatter,
+  fetchResponsibleLawyerCandidates,
+  listCompanyUsers,
+  updateMatter,
+} from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
@@ -332,6 +337,12 @@ export default function MatterOverviewPage() {
   const primaryClient =
     matterClients.data?.clients.find((client) => client.is_primary) ?? null;
   const [isEditingMatter, setIsEditingMatter] = useState(false);
+  // Offer only members the save accepts (walls, restriction, team, linked IP).
+  const responsibleCandidates = useQuery({
+    queryKey: ["matters", params.id, "responsible-lawyer-candidates"],
+    queryFn: () => fetchResponsibleLawyerCandidates(params.id),
+    enabled: isEditingMatter && canEditMatter,
+  });
   const [matterDraft, setMatterDraft] = useState<MatterEditDraft | null>(null);
   const [matterEditBase, setMatterEditBase] = useState<Matter | null>(null);
   const [supportSequence, setSupportSequence] = useState({
@@ -850,6 +861,15 @@ export default function MatterOverviewPage() {
                   id="matter-edit-responsible-lawyer"
                   className="mt-1.5"
                   value={matterDraft.responsibleLawyerId}
+                  onlyMembershipIds={responsibleCandidates.data?.membership_ids ?? []}
+                  disabled={!responsibleCandidates.isSuccess}
+                  emptyText={
+                    responsibleCandidates.isError
+                      ? "Could not check who can be responsible for this matter."
+                      : responsibleCandidates.isSuccess
+                        ? "No colleague with access to this matter can be named."
+                        : "Checking who can be responsible for this matter…"
+                  }
                   placeholder="No responsible lawyer"
                   onChange={(membershipId) =>
                     updateMatterDraft({ responsibleLawyerId: membershipId })

@@ -42,6 +42,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   listMatterTags: vi.fn().mockResolvedValue({ tags: [] }),
   // The responsible-lawyer picker and overview read the staff directory.
   listCompanyUsers: vi.fn().mockResolvedValue({ users: [] }),
+  fetchResponsibleLawyerCandidates: vi.fn().mockResolvedValue({ matter_id: "m-1", membership_ids: [] }),
   assignMatterTag: vi.fn(),
   removeMatterTag: vi.fn(),
   createMatterTag: vi.fn(),
@@ -541,8 +542,22 @@ describe("MatterOverviewPage", () => {
           membership_active: true,
           user_active: true,
         },
+        {
+          membership_id: "mem-walled",
+          user_id: "u-3",
+          full_name: "Walled Colleague",
+          email: "walled@firm.in",
+          role: "member",
+          membership_active: true,
+          user_active: true,
+        },
       ],
     } as never);
+    // The server excludes the walled colleague; the picker must not offer them.
+    vi.mocked(endpoints.fetchResponsibleLawyerCandidates).mockResolvedValue({
+      matter_id: "m-1",
+      membership_ids: ["mem-2"],
+    });
     useCapabilityMock.mockImplementation(
       (capability: string) => capability === "matters:edit",
     );
@@ -561,6 +576,10 @@ describe("MatterOverviewPage", () => {
     await user.click(page.getByTestId("matter-edit-open"));
     const picker = page.getByLabelText("Responsible lawyer");
     await waitFor(() => expect(picker).toBeEnabled());
+    await waitFor(() =>
+      expect(within(picker).queryByRole("option", { name: /Asha Rao/ })).not.toBeNull(),
+    );
+    expect(within(picker).queryByRole("option", { name: /Walled Colleague/ })).toBeNull();
     await user.selectOptions(picker, "mem-2");
     await user.click(page.getByTestId("matter-edit-save"));
     await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));

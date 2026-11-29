@@ -33,6 +33,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   listMatterTags: vi.fn().mockResolvedValue({ tags: [] }),
   // The responsible-lawyer picker and overview read the staff directory.
   listCompanyUsers: vi.fn().mockResolvedValue({ users: [] }),
+  fetchResponsibleLawyerCandidates: vi.fn().mockResolvedValue({ matter_id: "m-1", membership_ids: [] }),
   assignMatterTag: vi.fn(),
   removeMatterTag: vi.fn(),
   createMatterTag: vi.fn(),

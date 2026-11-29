@@ -9,11 +9,16 @@
  * - Tenant contract playbooks: the compare dropdown listed playbooks that no
  *   screen could create, so it opened empty without saying why.
  *
- * Each journey signs in through the sign-in page as the owner and creates the
- * item under test through the UI. The API is used only to bootstrap an empty
- * local tenant and, as an oracle, to read back what the server stored.
- * Identifiers carry a clock + serial stamp because production tenants retain
- * every run; the playbook a run creates is archived through the UI at the end.
+ * Each journey signs in through the sign-in page as the owner and works on the
+ * item under test through the UI. The API bootstraps an empty local tenant,
+ * reads back what the server stored, and archives each run's clients.
+ *
+ * Production residue (recorded in docs/STRICT_BUG_TASKLIST_2026-04-22.md,
+ * Nov 29 entry): contracts cannot be retired, so production reuses three
+ * fixed-code QA contracts (UDAY-QA-CONTRACT-VALUE, -PLAYBOOK, -PHONE),
+ * created through the UI only on the first run and edited with run-unique
+ * values afterwards. Clients are created per run and archived at the end; the
+ * playbook a run creates is archived through the UI.
  *
  * Production runs need CASEOPS_EXPECTED_RELEASE_SHA and the test-legal
  * tester's credentials in CASEOPS_RAM_PROD_* (never committed). Missing setup
@@ -90,6 +95,39 @@ function contractCode(): string {
   return stamp("UDAY").replace(/\s+/g, "-").slice(0, 40);
 }
 
+/**
+ * Local: a fresh contract created through the UI. Production: the fixed-code
+ * QA contract, created through the UI only when it does not exist yet.
+ * Returns the id and whether this run created it.
+ */
+async function contractUnderTest(
+  page: Page, rt: Runtime, request: APIRequestContext, fixedCode: string, title: string,
+): Promise<{ id: string; created: boolean }> {
+  if (rt.local) return { id: await createContractInUi(page, rt, stamp(title), contractCode()), created: true };
+  const found = await json<{ contracts: Array<{ id: string; contract_code: string }> }>(
+    await request.get(`${rt.api.origin}/api/contracts/?q=${encodeURIComponent(fixedCode)}&limit=50`,
+      { headers: rt.headers }), "Retained QA contract lookup");
+  const existing = found.contracts.find((c) => c.contract_code === fixedCode);
+  if (!existing) return { id: await createContractInUi(page, rt, title, fixedCode), created: true };
+  await page.goto(`${rt.web.origin}/app/contracts/${existing.id}`);
+  return { id: existing.id, created: false };
+}
+
+/** Archive a run's client so production keeps no active test clients. */
+async function archiveClient(request: APIRequestContext, rt: Runtime, clientId: string) {
+  if (rt.local) return;
+  const archived = await request.delete(`${rt.api.origin}/api/clients/${clientId}`, { headers: rt.headers });
+  expect(archived.status(), "Archive this run's client").toBe(200);
+}
+
+/** A run-unique amount (Rs 2,50,000.01 to 2,50,000.99) so retained rows cannot satisfy it. */
+function runUniqueValue(): { typed: string; minor: number; shown: string } {
+  const paise = 1 + Math.floor(Math.random() * 99);
+  const minor = 25_000_000 + paise;
+  const shown = `₹2,50,000.${String(paise).padStart(2, "0")}`;
+  return { typed: `2,50,000.${String(paise).padStart(2, "0")}`, minor, shown };
+}
+
 async function createClientInUi(page: Page, rt: Runtime, name: string, pan: string) {
   await page.goto(`${rt.web.origin}/app/clients`);
   await page.getByTestId("new-client-open").first().click();
@@ -150,41 +188,46 @@ test("client PAN and GSTIN set at create and edit survive a reload", async ({ pa
   expect([stored.pan, stored.gstin, stored.internal_notes]).toEqual([
     "ABCDE1234F", "27ABCDE1234F1Z5", "Retainer letter on file; GST registered",
   ]);
+  await archiveClient(request, rt, clientId);
 });
 
 test("contract value and status edited on the detail page show in the contracts list", async ({ page, request, baseURL }) => {
   const rt = await runtimeFor(baseURL, request);
   await signIn(page, { web: rt.web }, rt.credentials);
-  const code = contractCode();
-  const contractId = await createContractInUi(page, rt, stamp("Uday supply agreement"), code);
+  const { id: contractId, created } = await contractUnderTest(
+    page, rt, request, "UDAY-QA-CONTRACT-VALUE", "Uday supply agreement");
+  const code = (await json<{ contract_code: string }>(
+    await request.get(`${rt.api.origin}/api/contracts/${contractId}`, { headers: rt.headers }), "Contract code")).contract_code;
   const commercial = page.locator("section", { has: page.getByRole("heading", { name: "Commercial terms" }) });
-  await expect(commercial.getByText("₹1,00,000", { exact: true })).toBeVisible();
+  // The value typed in New contract shows on a contract this run created.
+  if (created) await expect(commercial.getByText("₹1,00,000", { exact: true })).toBeVisible();
+  const value = runUniqueValue();
 
   await commercial.getByRole("button", { name: "Edit commercial terms" }).click();
   await commercial.getByLabel("Status", { exact: true }).selectOption("executed");
   await commercial.getByLabel("Contract value").fill("2,50,00,000");
   await expect(commercial.getByLabel("Contract value")).toHaveAttribute("aria-invalid", "true");
-  await commercial.getByLabel("Contract value").fill("2,50,000.50");
+  await commercial.getByLabel("Contract value").fill(value.typed);
   const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/contracts/${contractId}`));
   await commercial.getByRole("button", { name: "Save commercial terms" }).click();
   await json(await saved, "Save commercial terms");
-  await expect(commercial.getByText("₹2,50,000.50", { exact: true })).toBeVisible();
+  await expect(commercial.getByText(value.shown, { exact: true })).toBeVisible();
 
   await page.goto(`${rt.web.origin}/app/contracts`);
   await page.getByPlaceholder("Search contracts, codes, counterparties…").fill(code);
   const row = page.locator("tbody tr", { hasText: code });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("₹2,50,000.50");
+  await expect(row).toContainText(value.shown);
   await expect(row).toContainText(/executed/i);
   const stored = await json<{ status: string; currency: string; total_value_minor: number }>(
     await request.get(`${rt.api.origin}/api/contracts/${contractId}`, { headers: rt.headers }), "Contract oracle");
-  expect([stored.status, stored.currency, stored.total_value_minor]).toEqual(["executed", "INR", 25_000_050]);
+  expect([stored.status, stored.currency, stored.total_value_minor]).toEqual(["executed", "INR", value.minor]);
 });
 
 test("tenant playbook dropdown explains an empty list, and a playbook created in the UI appears", async ({ page, request, baseURL }) => {
   const rt = await runtimeFor(baseURL, request);
   await signIn(page, { web: rt.web }, rt.credentials);
-  await createContractInUi(page, rt, stamp("Uday playbook agreement"), contractCode());
+  await contractUnderTest(page, rt, request, "UDAY-QA-CONTRACT-PLAYBOOK", "Uday playbook agreement");
   await page.getByRole("tab", { name: /Clauses/ }).click();
   const panel = page.getByTestId("tenant-playbook-compare-panel");
   const select = panel.getByRole("combobox", { name: "Tenant playbook" });
@@ -245,7 +288,7 @@ test("[mobile] identity and commercial editors fit a phone", async ({ page, requ
   const noHorizontalScroll = async () => expect(await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
-  await createClientInUi(page, rt, stamp("Uday phone client"), "PQRST6789Z");
+  const phoneClientId = await createClientInUi(page, rt, stamp("Uday phone client"), "PQRST6789Z");
   await page.getByRole("button", { name: "Edit identity and tax" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit identity and tax" });
   for (const label of ["Legal name", "PAN", "GSTIN", "Internal notes"]) {
@@ -254,8 +297,9 @@ test("[mobile] identity and commercial editors fit a phone", async ({ page, requ
   await withinViewport(dialog.getByRole("button", { name: "Save changes" }));
   await page.keyboard.press("Escape");
   await noHorizontalScroll();
+  await archiveClient(request, rt, phoneClientId);
 
-  await createContractInUi(page, rt, stamp("Uday phone agreement"), contractCode());
+  await contractUnderTest(page, rt, request, "UDAY-QA-CONTRACT-PHONE", "Uday phone agreement");
   const commercial = page.locator("section", { has: page.getByRole("heading", { name: "Commercial terms" }) });
   await commercial.getByRole("button", { name: "Edit commercial terms" }).click();
   for (const label of ["Status", "Currency", "Contract value", "Owner"]) {

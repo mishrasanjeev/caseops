@@ -404,3 +404,53 @@ def test_responsible_lawyer_cannot_be_a_member_walled_off_the_matter(
     )
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["responsible_lawyer_membership_id"] == allowed_id
+
+
+def test_responsible_lawyer_candidates_are_exactly_who_the_save_accepts(
+    client: TestClient,
+) -> None:
+    """Codex review on #686: the picker offered members the save refuses."""
+
+    boot = _bootstrap(client, "uday-resp-cand", "owner")
+    token = str(boot["access_token"])
+    slug = str(boot["company"]["slug"])
+    walled_id, _ = _invite_member(
+        client, owner_token=token, company_slug=slug, email="walled@uday-resp-cand.in"
+    )
+    allowed_id, _ = _invite_member(
+        client, owner_token=token, company_slug=slug, email="allowed@uday-resp-cand.in"
+    )
+    matter = _create_matter(client, token, "UDAY-CAND-1", status="intake")
+    wall = client.post(
+        f"/api/matters/{matter['id']}/access/walls",
+        headers=_auth(token),
+        json={"excluded_membership_id": walled_id, "reason": "Conflict"},
+    )
+    assert wall.status_code == 200, wall.text
+
+    listed = client.get(
+        f"/api/matters/{matter['id']}/responsible-lawyer-candidates", headers=_auth(token)
+    )
+    assert listed.status_code == 200, listed.text
+    candidates = set(listed.json()["membership_ids"])
+    assert allowed_id in candidates
+    assert walled_id not in candidates
+
+    for membership_id, should_accept in ((walled_id, False), *((m, True) for m in candidates)):
+        current = client.get(f"/api/matters/{matter['id']}", headers=_auth(token)).json()
+        saved = client.patch(
+            f"/api/matters/{matter['id']}",
+            headers=_auth(token),
+            json={
+                "responsible_lawyer_membership_id": membership_id,
+                "expected_updated_at": current["updated_at"],
+            },
+        )
+        assert (saved.status_code == 200) is should_accept, (membership_id, saved.text)
+
+    other = _bootstrap(client, "uday-resp-cand-other", "owner")
+    hidden = client.get(
+        f"/api/matters/{matter['id']}/responsible-lawyer-candidates",
+        headers=_auth(str(other["access_token"])),
+    )
+    assert hidden.status_code == 404, hidden.text
