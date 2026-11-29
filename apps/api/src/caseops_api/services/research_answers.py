@@ -97,7 +97,10 @@ from caseops_api.services.statute_resolver import (
     parse_section_references,
     parse_section_strings,
 )
-from caseops_api.services.statute_selection import is_selectable_statute_section
+from caseops_api.services.statute_selection import (
+    is_selectable_statute_section,
+    repealed_edition_caution,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -288,6 +291,9 @@ class _Source:
     retrieval: str | None = None
     source_sha256: str | None = None
     source_version: int | None = None
+    # Repealed provisions only: the caution quoted beside the excerpt.
+    status_note: str | None = None
+    repealed: bool = False
 
 
 @dataclass(frozen=True)
@@ -951,6 +957,8 @@ def _build_sources(
                 retrieval=match.retrieval,
                 source_sha256=section.source_sha256,
                 source_version=section.source_version,
+                status_note=repealed_edition_caution(section.legal_status),
+                repealed=section.legal_status == "repealed",
             )
         )
     treatments = compute_search_result_treatments(
@@ -1071,6 +1079,8 @@ def _build_messages(
                 "decision_date": source.decision_date.isoformat() if source.decision_date else None,
                 "other_provisions": source.other_provisions,
                 "focus_engagement": source.focus_engagement,
+                # Beside the text it qualifies, and only for a repealed provision.
+                **({"status": source.status_note} if source.status_note else {}),
                 "untrusted_excerpt": source.excerpt,
             }
             for source in sources
@@ -1481,6 +1491,7 @@ def _manifest(sources: list[_Source]) -> list[dict[str, Any]]:
             "retrieval": source.retrieval,
             "source_sha256": source.source_sha256,
             "source_version": source.source_version,
+            "repealed": source.repealed,
             "prompt_injection_detected": any(
                 marker in source.excerpt.lower() for marker in _INJECTION_MARKERS
             ),
@@ -1939,6 +1950,26 @@ def serialize_research_answer(session: Session, answer: ResearchAnswer) -> Resea
     shown: set[int] | None = (
         {entry.source for entry in body.authorities} if body is not None else None
     )
+    manifest = [item for item in manifest if shown is None or item["number"] in shown]
+    # Answers saved before the manifest recorded repeal status read it from
+    # the catalogue, so an older CrPC s.482 answer is labelled too.
+    unrecorded = [
+        item["id"]
+        for item in manifest
+        if item["kind"] == "statute_section" and "repealed" not in item
+    ]
+    repealed_ids = (
+        set(
+            session.scalars(
+                select(StatuteSection.id).where(
+                    StatuteSection.id.in_(unrecorded),
+                    StatuteSection.legal_status == "repealed",
+                )
+            )
+        )
+        if unrecorded
+        else set()
+    )
     sources = [
         ResearchSource(
             number=item["number"],
@@ -1959,9 +1990,9 @@ def serialize_research_answer(session: Session, answer: ResearchAnswer) -> Resea
                 else None
             ),
             retrieved_at=item.get("retrieved_at"),
+            repealed=bool(item["repealed"]) if "repealed" in item else item["id"] in repealed_ids,
         )
         for item in manifest
-        if shown is None or item["number"] in shown
     ]
     return ResearchAnswerRecord(
         id=answer.id,

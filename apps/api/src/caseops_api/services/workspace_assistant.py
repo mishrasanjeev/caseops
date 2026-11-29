@@ -1146,11 +1146,14 @@ def _linked_statute_item(
     statute: Statute,
 ) -> str:
     from caseops_api.api.routes.statutes import _is_selectable_statute_section
+    from caseops_api.services.statute_selection import repealed_status_note
 
+    status = repealed_status_note(section.legal_status)
     return (
         f"{statute.long_name or statute.short_name} {section.section_number}"
         + (f" {_quoted(section.section_label, limit=80)}" if section.section_label else "")
         + f" (relevance {_quoted(reference.relevance, limit=32)}; "
+        + (f"{status}; " if status else "")
         + (
             "verified section text available)"
             if _is_selectable_statute_section(section)

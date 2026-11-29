@@ -179,6 +179,58 @@ release and passed 4/4.
   both statutes `page.test.tsx` guards fail on the previous pages, and the row 1
   journeys now also check the tile, the Act page and tile overflow at phone width.
 
+Adjacent defect of PR #672, found on 2026-11-29 (PR #680): two more prompts quoted
+statute text with no repeal status. Research answers sent each statute
+source's verbatim excerpt, and recommendations quoted the matter's linked
+provisions in its context. A question on Section 482 CrPC, or a matter with
+CrPC s.482 linked, reached the model with nothing saying the Code is
+repealed. The parallel research branch did not adopt the caution: PR #674 at
+56b00a47 does not carry it, and its fixtures mark CrPC s.482 and IPC s.420
+as enacted. Fix: both prompts now carry the #672 caution beside each repealed
+provision's text, and only there. Research answers add it as a `status`
+field just before that source's excerpt. Recommendations put it after the
+provision's name and before its note and text, outside the line's
+700-character limit, so a long note cannot cut it off. Four services quote
+`section_text` to a model: drafting, litigation strategy, research answers
+and recommendations. Six read it without one: judgment alerts, legal
+updates, statute enrichment, statute selection, source governance and
+statute vectors. `test_every_service_reading_statute_text_is_accounted_for`
+fails when a new service reads statute text without being listed. Three of
+the four new tests failed on 3eeaa069. The fourth is the current NI Act
+s.138 control, and it passes before and after. Verdict: Inconclusive. The
+fix is not released, and the tests prove only the prompt each model call
+receives, not that the production model then says the law is repealed.
+The caution also covers the Income-tax Act, 1961 edition compiled in #670,
+whose sections are repealed.
+The workspace assistant's linked-section listing had the same gap. It names
+each linked provision with its relevance and whether verified text exists,
+but never its repeal status. That listing is both the model's Matter
+evidence and the no-model answer to a question naming an Act ("Explain the
+relevant sections of the Code of Criminal Procedure, 1973"), so the reader
+also saw CrPC s.482 listed as an ordinary linked section. Fix: a repealed
+provision's entry now reads "repealed law, retained historical edition"
+before its text-availability note; current provisions are unchanged.
+Saved answers are pinned by record version, not rendered text, so the new
+wording does not hide existing answers. Both new tests fail on the code
+before this fix.
+Research source cards told only the model. A lawyer reading an answer
+grounded on CrPC s.482 saw an ordinary "Statute" card. Fix: each research
+source carries `repealed`, recorded in the answer's source manifest. An
+answer saved before this change reads it from the catalogue. A repealed
+card shows a "Repealed law" chip and a Status row, and Copy text and
+Download HTML carry the same Status line. Recommendation citations need no
+label. They can be only retrieved judgment-corpus authorities (judgments,
+orders, practice directions, notices). A model citation of a linked statute
+section matches no source and is dropped as `unknown_source`. The strategy
+payload has no statute field.
+`test_recommendation_citations_never_carry_a_linked_statute` pins this, so a
+change that makes statutes citable must carry the repeal status first. The
+new API tests fail with `KeyError:
+'repealed'` on the code before this fix. The new repealed-card web test
+also fails there, while the current-provision control passes before and
+after.
+Recorded by Sanjeev Kumar.
+
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 
 Triage (all six reproduce against `origin/main` a430c593c):

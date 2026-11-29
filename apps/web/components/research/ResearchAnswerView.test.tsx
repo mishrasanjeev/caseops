@@ -33,7 +33,12 @@ vi.mock("@/components/app/MatterPicker", () => ({
 import ResearchAnswerPage from "@/app/app/research/answers/[id]/page";
 
 import { ResearchAnswerPanel, ResearchAnswerStatus } from "./ResearchAnswerPanel";
-import { ResearchAnswerView, researchAnswerToHtml, researchAnswerToText } from "./ResearchAnswerView";
+import {
+  REPEALED_SOURCE_STATUS,
+  ResearchAnswerView,
+  researchAnswerToHtml,
+  researchAnswerToText,
+} from "./ResearchAnswerView";
 
 const action = {
   state: "available" as const, label: "Open source", open_url: "https://official.example.test/138.pdf",
@@ -82,8 +87,8 @@ function answered(overrides: Partial<ResearchAnswerRecord> = {}): ResearchAnswer
       disclaimer: "Source-bounded research support, not legal advice.",
     },
     sources: [
-      { number: 1, kind: "statute_section", id: "sec-138", title: "Section 138, Negotiable Instruments Act, 1881", citation: "NI Act, Section 138", court: null, bench: null, decision_date: null, weight: "Statutory provision (verified text)", source_action: { ...action, target_type: "statute_section", target_id: "sec-138" }, in_app_href: "/app/statutes/ni-act-1881/sections/Section%20138", focus_engagement: null, treatment_signal: null, retrieved_at: null },
-      { number: 2, kind: "judgment", id: "doc-1", title: "Cheque dishonour <notice> limitation", citation: "2026:DHC:1380", court: "High Court of Delhi", bench: "Justice A. Rao", decision_date: "2026-05-01", weight: "Binding within High Court of Delhi's jurisdiction; persuasive elsewhere", source_action: action, in_app_href: null, focus_engagement: "cites", treatment_signal: { worst_treatment: "distinguished", adverse_count: 2 }, retrieved_at: "2026-11-01T00:00:00Z" },
+      { number: 1, kind: "statute_section", id: "sec-138", title: "Section 138, Negotiable Instruments Act, 1881", citation: "NI Act, Section 138", court: null, bench: null, decision_date: null, weight: "Statutory provision (verified text)", source_action: { ...action, target_type: "statute_section", target_id: "sec-138" }, in_app_href: "/app/statutes/ni-act-1881/sections/Section%20138", focus_engagement: null, treatment_signal: null, retrieved_at: null, repealed: false },
+      { number: 2, kind: "judgment", id: "doc-1", title: "Cheque dishonour <notice> limitation", citation: "2026:DHC:1380", court: "High Court of Delhi", bench: "Justice A. Rao", decision_date: "2026-05-01", weight: "Binding within High Court of Delhi's jurisdiction; persuasive elsewhere", source_action: action, in_app_href: null, focus_engagement: "cites", treatment_signal: { worst_treatment: "distinguished", adverse_count: 2 }, retrieved_at: "2026-11-01T00:00:00Z", repealed: false },
     ],
     suggestions: [],
     ...overrides,
@@ -147,6 +152,34 @@ describe("ResearchAnswerView", () => {
     expect(html).toContain("&lt;notice&gt;");
     expect(html).not.toContain("<notice>");
     expect(html.indexOf("A. SHORT ANSWER")).toBeLessThan(html.indexOf("C. RELEVANT"));
+  });
+
+  it("labels a repealed provision as repealed law on its card and in exports, and only that one", () => {
+    const base = answered();
+    const record = answered({
+      sources: base.sources.map((source) =>
+        source.number === 1
+          ? { ...source, id: "sec-482", title: "Section 482, Code of Criminal Procedure, 1973", citation: "CrPC, Section 482", repealed: true }
+          : source,
+      ),
+    });
+    render(<ResearchAnswerView record={record} />);
+    const [statute, judgment] = screen.getAllByTestId("research-authority-card");
+    expect(within(statute).getByTestId("research-source-repealed")).toHaveTextContent("Repealed law");
+    expect(statute).toHaveTextContent(REPEALED_SOURCE_STATUS);
+    expect(within(judgment).queryByTestId("research-source-repealed")).toBeNull();
+    expect(judgment).not.toHaveTextContent("Repealed law");
+    const text = researchAnswerToText(record);
+    expect(text.split(`Status: ${REPEALED_SOURCE_STATUS}`)).toHaveLength(2);
+    expect(text.indexOf("[1] Section 482")).toBeLessThan(text.indexOf(`Status: ${REPEALED_SOURCE_STATUS}`));
+    expect(text.indexOf(`Status: ${REPEALED_SOURCE_STATUS}`)).toBeLessThan(text.indexOf("[2] "));
+    expect(researchAnswerToHtml(record)).toContain("Status: Repealed law.");
+  });
+
+  it("does not label a current provision", () => {
+    render(<ResearchAnswerView record={answered()} />);
+    expect(screen.queryByTestId("research-source-repealed")).toBeNull();
+    expect(researchAnswerToText(answered())).not.toContain("Repealed law");
   });
 });
 

@@ -15,6 +15,9 @@ import type {
 
 const MARKER = /\[(\d{1,2})\]/g;
 
+export const REPEALED_SOURCE_STATUS =
+  "Repealed law. This is a retained historical edition: rely on it only for matters governed by the earlier law, and check the successor Act, its savings and commencement for the relevant date.";
+
 export function sourceAnchorId(answerId: string, number: number): string {
   return `research-${answerId}-source-${number}`;
 }
@@ -106,6 +109,14 @@ function AuthorityCard({
             {source.kind === "statute_section" ? "Statute" : "Judgment"} ·{" "}
             {entry.disposition === "contrary" ? "Contrary" : entry.disposition === "context" ? "Context" : "Supporting"}
           </span>
+          {source.repealed ? (
+            <span
+              className="rounded-sm bg-[var(--color-warn-50)] px-1.5 py-0.5 text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--color-warn-700)]"
+              data-testid="research-source-repealed"
+            >
+              Repealed law
+            </span>
+          ) : null}
         </div>
         <h4 className="text-sm font-semibold text-[var(--color-ink)]">{source.title}</h4>
         {source.kind === "judgment" && source.focus_engagement ? (
@@ -130,6 +141,12 @@ function AuthorityCard({
       <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr]">
         <dt className="font-medium text-[var(--color-mute-2)]">Weight</dt>
         <dd>{source.weight}</dd>
+        {source.repealed ? (
+          <>
+            <dt className="font-medium text-[var(--color-mute-2)]">Status</dt>
+            <dd className="text-[var(--color-warn-700)]">{REPEALED_SOURCE_STATUS}</dd>
+          </>
+        ) : null}
         {source.kind === "judgment" ? (
           <>
             <dt className="font-medium text-[var(--color-mute-2)]">Paragraph</dt>
@@ -397,6 +414,7 @@ export function researchAnswerToText(record: ResearchAnswerRecord): string {
       [source.citation, source.court, source.decision_date].filter(Boolean).join(" | "),
       `Weight: ${source.weight}`,
     );
+    if (source.repealed) lines.push(`Status: ${REPEALED_SOURCE_STATUS}`);
     if (source.kind === "judgment") lines.push(`Paragraph: ${entry.paragraph ? `para ${entry.paragraph}` : "not verified"}`);
     if (entry.proposition) lines.push(`Proposition: ${entry.proposition}`);
     if (entry.relevance) lines.push(`Relevance: ${entry.relevance}`);

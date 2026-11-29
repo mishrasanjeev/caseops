@@ -139,6 +139,9 @@ class ResearchSource(BaseModel):
     focus_engagement: Literal["cites", "names", "context_only"] | None = None
     treatment_signal: ResearchTreatmentSignal | None = None
     retrieved_at: datetime | None = None
+    # A statute section whose catalogue status is repealed: a retained
+    # historical edition, labelled as such wherever the source is shown.
+    repealed: bool = False
 
 
 class ResearchMatterRef(BaseModel):

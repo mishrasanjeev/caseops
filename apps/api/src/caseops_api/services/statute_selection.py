@@ -48,6 +48,15 @@ def repealed_edition_caution(legal_status: str | None) -> str | None:
     return REPEALED_EDITION_CAUTION if legal_status == "repealed" else None
 
 
+# The short form for a listing that names a provision without quoting it.
+REPEALED_STATUS_NOTE = "repealed law, retained historical edition"
+
+
+def repealed_status_note(legal_status: str | None) -> str | None:
+    """Status a listing of linked provisions shows beside a repealed one."""
+    return REPEALED_STATUS_NOTE if legal_status == "repealed" else None
+
+
 def is_selectable_statute_section(section: StatuteSection) -> bool:
     return bool(
         section.is_active
