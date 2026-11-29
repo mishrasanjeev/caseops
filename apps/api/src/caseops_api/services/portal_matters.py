@@ -38,60 +38,11 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.clients import KycDocumentRecord
 from caseops_api.services.audit import record_audit
+from caseops_api.services.client_access import lock_client_provenance_references
 from caseops_api.services.client_kyc_documents import assert_kyc_pack_complete
-from caseops_api.services.clients import (
-    _ensure_verification_transition,
-    lock_client_provenance_references,
-)
+from caseops_api.services.clients import _ensure_verification_transition
 from caseops_api.services.matter_operational_guard import require_operational_matter
-
-
-def _assert_grant(
-    session: Session,
-    *,
-    portal_user: PortalUser,
-    matter_id: str,
-    role: str | None = None,
-) -> tuple[Matter, MatterPortalGrant]:
-    """Assert the portal_user has a live grant on this matter.
-    Returns ``(matter, grant)``. Raises 404 on miss — never 403,
-    so a probe cannot distinguish 'matter not granted to me' from
-    'matter does not exist'.
-
-    ``role`` constrains the grant role (e.g. 'client'); mismatch
-    raises the same 404.
-    """
-    grant = session.scalars(
-        select(MatterPortalGrant).where(
-            MatterPortalGrant.portal_user_id == portal_user.id,
-            MatterPortalGrant.matter_id == matter_id,
-            MatterPortalGrant.revoked_at.is_(None),
-            or_(
-                MatterPortalGrant.expires_at.is_(None),
-                MatterPortalGrant.expires_at > datetime.now(UTC),
-            ),
-        )
-    ).first()
-    if grant is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    if role is not None and grant.role != role:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    matter = session.get(Matter, matter_id)
-    if matter is None or matter.company_id != portal_user.company_id:
-        # Defense-in-depth: a grant pointing at a matter outside the
-        # portal user's company should not happen, but if it does
-        # (data corruption, cross-tenant misuse) we fail closed.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    return matter, grant
+from caseops_api.services.portal_grants import assert_portal_grant as _assert_grant
 
 
 def list_granted_matters(

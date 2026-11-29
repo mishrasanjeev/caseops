@@ -824,6 +824,7 @@ def _hash_key(*parts: str) -> str:
 
 
 __all__ = [
+    "AFFIDAVIT_DOCUMENT_TYPES",
     "DISCLAIMER",
     "PARSER_VERSION",
     "analyze_affidavit_attachment",
