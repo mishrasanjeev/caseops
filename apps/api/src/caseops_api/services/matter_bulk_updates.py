@@ -38,6 +38,7 @@ from caseops_api.schemas.matter_bulk_updates import (
 )
 from caseops_api.schemas.matters import (
     MatterUpdateRequest,
+    claim_amount_cell_text,
     normalize_matter_code,
     parse_claim_amount_text,
 )
@@ -215,7 +216,12 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
                 status_code=400,
                 detail=f"Row {row_number} contains columns outside the bulk update template.",
             )
-        cells = [_cell(value) for value in raw[: len(layout)]]
+        # Claim Amount keeps its exact cell reading for the shared parser (no
+        # str.strip(), exact numbers, booleans and dates as refused text).
+        cells = [
+            claim_amount_cell_text(value) if header == "Claim Amount" else _cell(value)
+            for header, value in zip(layout, raw[: len(layout)], strict=False)
+        ]
         if any(
             _unsafe_import_cell(header, value)
             for header, value in zip(layout, cells, strict=False)
@@ -339,9 +345,12 @@ def _updates_for_row(
     if row["Claim Amount"]:
         # The Edit Matter form's parser; a blank cell leaves the claim as is.
         try:
-            updates["claim_amount_minor"] = parse_claim_amount_text(row["Claim Amount"])
+            claim_amount_minor = parse_claim_amount_text(row["Claim Amount"])
         except ValueError as exc:
             errors.append(f"Claim Amount: {exc}")
+        else:
+            if claim_amount_minor is not None:
+                updates["claim_amount_minor"] = claim_amount_minor
     if row["Assigned Team"]:
         try:
             updates["team_id"] = _resolve_team(

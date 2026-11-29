@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -115,7 +116,12 @@ def _matter_codes(client: TestClient, token: str) -> set[str]:
     return {str(matter["matter_code"]) for matter in response.json()["matters"]}
 
 
-@pytest.mark.parametrize("case", PARITY_CASES, ids=lambda case: json.dumps(case["input"]))
+def _case_id(case: dict) -> str:
+    label = json.dumps(case["input"])
+    return label if len(label) <= 40 else f"{label[:30]}...({len(case['input'])} chars)"
+
+
+@pytest.mark.parametrize("case", PARITY_CASES, ids=_case_id)
 def test_import_amount_parser_matches_the_shared_form_parity_table(case: dict) -> None:
     if "error" in case:
         with pytest.raises(ValueError) as raised:
@@ -530,3 +536,186 @@ def test_bulk_update_keeps_accepting_the_template_without_claim_columns(
     )
     assert preview.status_code == 400, preview.text
     assert "outside the bulk update template" in preview.text
+
+
+# Cell-level parity: the same cell, read by CSV import, XLSX import and bulk
+# update, must reach the shared parser as the form would see it. A spreadsheet
+# cell has a type the form does not: numbers must be exact, and booleans, dates
+# and error values are not amounts. XML cannot carry \x1c, so that case is CSV
+# only; typed cells are XLSX only. (label, kind, value, minor or error key)
+CELL_CASES = [
+    ("unit-separator", "text", "\x1c9", "text"),
+    ("trailing-nel", "text", "5\x85", "text"),
+    ("leading-nel", "text", "\x859", "text"),
+    ("5000-nines", "text", "9" * 5000, "too_large"),
+    ("5000-zeros-then-one", "text", "0" * 5000 + "1", 100),
+    ("grouped-text", "text", "12,50,000.50", 125000050),
+    ("plain-number", "number", 1250000.5, 125000050),
+    ("e-notation-number", "e-notation", "1.5E+3", 150000),
+    ("boolean-true", "boolean", True, "text"),
+    ("date-styled", "date", datetime(2023, 3, 15), "text"),
+    ("error-value", "error", "#N/A", "text"),
+]
+CSV_CELL_CASES = [case for case in CELL_CASES if case[1] == "text"]
+XLSX_CELL_CASES = [case for case in CELL_CASES if "\x1c" not in str(case[2])]
+E_NOTATION_PLACEHOLDER = 987654.25
+
+
+def _cell_value(kind: str, value: object) -> object:
+    return E_NOTATION_PLACEHOLDER if kind == "e-notation" else value
+
+
+def _with_e_notation(content: bytes) -> bytes:
+    # openpyxl writes floats in plain digits; Excel may write <v>1.5E+3</v>.
+    return _replace_xlsx_xml(
+        content,
+        "xl/worksheets/sheet1.xml",
+        f"<v>{E_NOTATION_PLACEHOLDER}</v>",
+        "<v>1.5E+3</v>",
+    )
+
+
+def _expected_error(key: str, label: str) -> str:
+    return f"{label}: {PARSER_ERRORS[key]}"
+
+
+def _expected_outcomes(
+    cases: list[tuple[str, str, object, object]], error_label: str
+) -> dict[str, tuple[str, object]]:
+    return {
+        label: ("stored", expected)
+        if isinstance(expected, int)
+        else ("refused", _expected_error(str(expected), error_label))
+        for label, _kind, _value, expected in cases
+    }
+
+
+def _assert_import_cell_outcomes(
+    client: TestClient,
+    token: str,
+    cases: list[tuple[str, str, object, object]],
+    final_rows: dict[str, dict[str, object]],
+) -> None:
+    # Compared as one table so a failure lists every cell that disagrees.
+    actual: dict[str, tuple[str, object]] = {}
+    created: set[str] = set()
+    for index, (label, _kind, _value, _expected) in enumerate(cases):
+        row = final_rows[f"CELL-{index}"]
+        if row["status"] == "created":
+            stored = _matter(client, token, str(row["created_matter_id"]))
+            actual[label] = ("stored", stored["claim_amount_minor"])
+            created.add(f"CELL-{index}")
+        else:
+            errors = row["preview_errors"]
+            actual[label] = ("refused", errors[0] if len(errors) == 1 else errors)
+    assert actual == _expected_outcomes(cases, "Claim amount")
+    assert _matter_codes(client, token) == created
+
+
+def test_csv_import_reads_claim_cells_as_the_form_does(client: TestClient) -> None:
+    token = str(bootstrap_company(client)["access_token"])
+    rows = [
+        _import_row(f"CELL-{index}", str(value), "", "")
+        for index, (_label, _kind, value, _expected) in enumerate(CSV_CELL_CASES)
+    ]
+    final_rows, _ = _preview_and_commit(
+        client, token, "cells.csv", _csv(IMPORT_HEADERS, rows), "text/csv"
+    )
+    _assert_import_cell_outcomes(client, token, CSV_CELL_CASES, final_rows)
+
+
+def test_xlsx_import_reads_typed_claim_cells_as_bulk_update_does(client: TestClient) -> None:
+    token = str(bootstrap_company(client)["access_token"])
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(IMPORT_HEADERS)
+    for index, (_label, kind, value, _expected) in enumerate(XLSX_CELL_CASES):
+        sheet.append(
+            [
+                f"Claim import CELL-{index}",
+                f"CELL-{index}",
+                "Commercial",
+                "High Court",
+                _cell_value(kind, value),
+                "",
+                "",
+            ]
+        )
+    output = io.BytesIO()
+    workbook.save(output)
+    final_rows, _ = _preview_and_commit(
+        client, token, "cells.xlsx", _with_e_notation(output.getvalue()), XLSX_TYPE
+    )
+    _assert_import_cell_outcomes(client, token, XLSX_CELL_CASES, final_rows)
+
+
+def _assert_bulk_cell_outcomes(
+    client: TestClient,
+    token: str,
+    cases: list[tuple[str, str, object, object]],
+    filename: str,
+    content: bytes,
+    content_type: str,
+) -> None:
+    preview = client.post(
+        "/api/matters/bulk-update/preview",
+        headers=auth_headers(token),
+        files={"file": (filename, content, content_type)},
+    )
+    assert preview.status_code == 200, preview.text
+    applied = client.post(
+        "/api/matters/bulk-update/apply",
+        headers=auth_headers(token),
+        data={"preview_token": preview.json()["preview_token"]},
+        files={"file": (filename, content, content_type)},
+    )
+    assert applied.status_code == 200, applied.text
+    rows = {row["matter_code"]: row for row in applied.json()["rows"]}
+    actual: dict[str, tuple[str, object]] = {}
+    for index, (label, _kind, _value, _expected) in enumerate(cases):
+        row = rows[f"CELL-{index}"]
+        stored = _matter(client, token, str(row["matter_id"]))["claim_amount_minor"]
+        if row["status"] == "applied":
+            actual[label] = ("stored", stored)
+        elif row["status"] == "invalid":
+            assert stored == 500, label
+            errors = row["errors"]
+            actual[label] = ("refused", errors[0] if len(errors) == 1 else errors)
+        else:
+            actual[label] = (str(row["status"]), stored)
+    assert actual == _expected_outcomes(cases, "Claim Amount")
+
+
+def test_bulk_update_csv_reads_claim_cells_as_the_form_does(client: TestClient) -> None:
+    token = str(bootstrap_company(client)["access_token"])
+    for index in range(len(CSV_CELL_CASES)):
+        _create(client, token, f"CELL-{index}")
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(BULK_HEADERS)
+    for index, (_label, _kind, value, _expected) in enumerate(CSV_CELL_CASES):
+        writer.writerow(_bulk_row(f"CELL-{index}", str(value)))
+    _assert_bulk_cell_outcomes(
+        client,
+        token,
+        CSV_CELL_CASES,
+        "cells.csv",
+        buffer.getvalue().encode("utf-8"),
+        "text/csv",
+    )
+
+
+def test_bulk_update_xlsx_reads_typed_claim_cells_as_import_does(client: TestClient) -> None:
+    token = str(bootstrap_company(client)["access_token"])
+    for index in range(len(XLSX_CELL_CASES)):
+        _create(client, token, f"CELL-{index}")
+    content = _bulk_workbook(
+        BULK_HEADERS,
+        [
+            _bulk_row(f"CELL-{index}", _cell_value(kind, value))
+            for index, (_label, kind, value, _expected) in enumerate(XLSX_CELL_CASES)
+        ],
+    )
+    _assert_bulk_cell_outcomes(
+        client, token, XLSX_CELL_CASES, "cells.xlsx", _with_e_notation(content), XLSX_TYPE
+    )

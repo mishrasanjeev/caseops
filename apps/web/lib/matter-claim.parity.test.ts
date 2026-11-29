@@ -35,7 +35,12 @@ describe("parseClaimAmountInput shared import parity table", () => {
     );
   });
 
-  it.each(fixture.cases.map((item) => [JSON.stringify(item.input), item] as const))(
+  const label = (input: string) => {
+    const text = JSON.stringify(input);
+    return text.length <= 40 ? text : `${text.slice(0, 30)}...(${input.length} chars)`;
+  };
+
+  it.each(fixture.cases.map((item) => [label(item.input), item] as const))(
     "parses %s exactly as the import parser does",
     (_label, item) => {
       const result = parseClaimAmountInput(item.input);
