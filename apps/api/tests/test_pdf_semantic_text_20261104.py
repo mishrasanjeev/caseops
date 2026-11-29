@@ -271,6 +271,59 @@ def test_touching_white_border_does_not_replace_dark_cell_background(white_edge)
         assert run_contrast(image, (10, 10, 40, 30), ink) == 1.0
 
 
+def _shaped_glyph_on_watermarked_paper(glyph_ink):
+    """A 5 px glyph object between two neighbours, over a watermark's tones.
+
+    Mirrors a measured invoice failure: shaped text draws every glyph as its own
+    object, the watermark splits the paper into several light tones, and the
+    left neighbour's antialiased edge then becomes the most common ring colour.
+    """
+    from PIL import Image, ImageDraw
+
+    paper = ((255, 255, 255), (240, 241, 244), (202, 204, 207))
+    edge = (114, 118, 127)
+    image = Image.new("RGB", (40, 40), paper[0])
+    draw = ImageDraw.Draw(image)
+    for y in range(40):
+        for x in range(40):
+            draw.point((x, y), fill=paper[(x + y) % 3])
+    draw.line((9, 8, 9, 33), fill=edge)  # left neighbour's edge column
+    draw.rectangle((11, 10, 12, 31), fill=glyph_ink)  # the narrow glyph's stem
+    box = (10, 10, 15, 32)
+    neighbours = ((2, 8, 10, 34), (17, 8, 25, 34))
+    return image, box, neighbours
+
+
+def test_neighbour_glyph_edge_is_not_read_as_paper_behind_a_narrow_glyph():
+    from tests.pdf_legibility import MIN_CONTRAST, run_contrast
+
+    ink = (17, 24, 39)
+    image, box, neighbours = _shaped_glyph_on_watermarked_paper(ink)
+    with image:
+        # Without the page's other objects the edge column outvotes each tone.
+        assert run_contrast(image, box, ink) < MIN_CONTRAST
+        assert run_contrast(image, box, ink, neighbours) >= MIN_CONTRAST
+
+
+def test_faint_narrow_glyph_still_fails_once_neighbours_are_excluded():
+    from tests.pdf_legibility import MIN_CONTRAST, run_contrast
+
+    faint = (166, 168, 174)
+    image, box, neighbours = _shaped_glyph_on_watermarked_paper(faint)
+    with image:
+        assert run_contrast(image, box, faint, neighbours) < MIN_CONTRAST
+
+
+def test_neighbours_covering_most_of_the_ring_fall_back_to_the_whole_ring():
+    from tests.pdf_legibility import run_contrast
+
+    ink = (17, 24, 39)
+    image, box, _ = _shaped_glyph_on_watermarked_paper(ink)
+    covering = ((0, 0, 40, 12), (0, 30, 40, 40), (0, 0, 10, 40))
+    with image:
+        assert run_contrast(image, box, ink, covering) == run_contrast(image, box, ink)
+
+
 @pytest.mark.parametrize(
     "clusters,complete",
     (

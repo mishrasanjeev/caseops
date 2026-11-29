@@ -388,3 +388,54 @@ def test_cache_cleanup_clears_originals_while_body_replacements_remain_installed
     clear_caches(originals)
     assert all(cached.cache_info().currsize == 0 for cached in originals)
     assert pdf_fonts._font_bytes is replacement
+
+
+def _last_line_font_names(body: bytes) -> set[str]:
+    import ctypes
+
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_raw
+
+    document = pdfium.PdfDocument(body)
+    try:
+        objects = list(document[0].get_objects(filter=[pdfium_raw.FPDF_PAGEOBJ_TEXT]))
+        last_bottom = min(obj.get_bounds()[1] for obj in objects)
+        names = set()
+        for obj in objects:
+            if obj.get_bounds()[1] - last_bottom > 2:  # Only the last line drawn.
+                continue
+            font = pdfium_raw.FPDFTextObj_GetFont(obj.raw)
+            size = pdfium_raw.FPDFFont_GetBaseFontName(font, None, 0)
+            name = ctypes.create_string_buffer(size)
+            pdfium_raw.FPDFFont_GetBaseFontName(font, name, size)
+            names.add(name.value.decode().split("+")[-1])
+        return names
+    finally:
+        document.close()
+
+
+@pytest.mark.parametrize("family", ("Helvetica", "Times", "Courier"))
+@pytest.mark.parametrize("draw", ("cell", "multi_cell"))
+def test_line_after_a_fallback_first_line_is_drawn_in_its_own_font(family, draw):
+    # Nov 29: an invoice signatory designation in Devanagari ("प्रबंध साझेदार |
+    # Authorised signatory") made the next regular line, the verification
+    # link, print in the earlier bold face with the regular face's glyph ids:
+    # unreadable on paper and when copied. fpdf2 selected the regular face
+    # inside the Devanagari line's q ... Q, which Q undid. A text colour other
+    # than the fill colour is what makes fpdf2 wrap each line in q ... Q.
+    pdf = document(family, "B")
+    pdf.set_text_color(17, 24, 39)
+    pdf.cell(0, 6, "For Mehta Legal Chambers", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(family, "", 8)
+    pdf.multi_cell(0, 5, "प्रबंध साझेदार | Authorised signatory", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(family, "", 8)
+    link = "Verification link: https://app.example/v/Tok3n-xyz"
+    if draw == "cell":
+        pdf.cell(0, 5, link, new_x="LMARGIN", new_y="NEXT")
+    else:
+        pdf.multi_cell(0, 5, link, new_x="LMARGIN", new_y="NEXT")
+    body = bytes(pdf.output())
+
+    assert compact(link) in compact(extracted(body))
+    fonts = _last_line_font_names(body)
+    assert fonts and not any("Bold" in name for name in fonts), fonts

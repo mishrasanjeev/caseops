@@ -121,6 +121,31 @@ otherwise. Pre-existing, not fixed here: `DataTable` rows that open on click
 as nested interactive content; clicks do not reach the row (propagation is
 stopped), so it is an accessibility-pattern gap in the shared primitive.
 
+CI round on 04ac7ed05 (2026-11-29), adjacent defect, pre-existing on main and
+made reachable by ENH-001: a verification link printed as gibberish. Any line
+whose first fragment uses a fallback font (here an invoice signatory
+designation in Devanagari) made fpdf2 select the main font inside that line's
+`q ... Q`. `Q` restored the earlier font, and the next line in the main font
+(the verification link) was drawn in the earlier bold face using the regular
+face's glyph ids: wrong characters on paper and when copied. The same path
+serves drafts, matter summaries, cause lists and renditions, and fpdf2 2.9.0
+has the same code. The shared `UnicodePDF` now selects the main font again
+after any line that used a fallback font. `test_pdf_font_integrity_20261104`
+proves this for Helvetica, Times and Courier with `cell` and `multi_cell`
+(6 failed on old code). The Indic ENH-001 journey now checks that the printed
+link matches the QR code and verifies; it failed on old code. The CI symptom was
+an intermittent contrast failure: overlapping wrong-face glyphs around the
+random token measured 1.0 to 3.99, in 2 of 15 local PDFs. After the fix all
+25 local PDFs measured at least 7.28.
+The contrast helper had a second, independent weakness, found in parallel and
+fixed in PR #690: a thin glyph's one-pixel background ring could fall on a
+neighbouring glyph (a Latin invoice token, shard 11 on 897463bbb). #678 carries
+#690's `tests/pdf_legibility.py` and `tests/test_pdf_semantic_text_20261104.py`
+byte-for-byte (e525d745d), so main has one version whichever lands first.
+Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
+collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
+future-date cases. The server's notice day is now pinned to the test's.
+
 Open owner decisions: global alias writes via `court_sync:run` for any
 tenant's staff; portal users not bound to one client (co-client KYC); KYC files
 not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court

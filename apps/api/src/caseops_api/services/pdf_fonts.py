@@ -261,6 +261,23 @@ def unicode_pdf_class() -> type:
                 else:
                     yield fragment
 
+        def _render_styled_text_line(self, text_line: Any, *args: Any, **kwargs: Any) -> Any:
+            # fpdf2 2.8.9 (unchanged in 2.9.0): a line whose first fragment uses
+            # a fallback font selects the main font inside that line's q ... Q
+            # and records it as set on the page. Q restores the earlier font, so
+            # the next line in the main font carried no Tf and was drawn in
+            # whichever font was active before: the main font's glyph ids in
+            # another subset, unreadable on screen and when copied. Select the
+            # main font again after any line that used a fallback font.
+            used_fallback = any(
+                fragment.font.fontkey in self._fallback_font_ids
+                for fragment in text_line.fragments
+            )
+            result = super()._render_styled_text_line(text_line, *args, **kwargs)
+            if used_fallback:
+                self.current_font_is_set_on_page = False
+            return result
+
         def _verified_font(self, family: str, style: str, filename: str) -> str:
             key = family.lower() + style
             if key not in self.fonts:

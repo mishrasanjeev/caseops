@@ -500,10 +500,15 @@ def test_enh001_indic_firm_and_signatory_names_render_shaped(client: TestClient)
     matter = _create_matter(client, token, "ENH001-INDIC")
     invoice = _invoice(client, token, str(matter["id"]), status="issued")
     pdf = _download(client, token, str(matter["id"]), invoice["id"])
-    text = compact(assert_legible(pdf).text)
+    rendered = assert_legible(pdf)
+    text = compact(rendered.text)
     for value in ("मेहता लीगल चैम्बर्स", "अनिल मेहता", "प्रबंध साझेदार"):
         assert compact(value) in text, value
     assert _watermark_present(pdf, "मेहता लीगल चैम्बर्स")
+    # Nov 29: the line after a Devanagari designation (the verification link)
+    # printed in the wrong font, so it read as gibberish and could not be typed
+    # or copied. The printed link must be the QR code's link and must resolve.
+    _assert_qr_resolves(client, pdf, rendered.text)
 
 
 # --- outside counsel ------------------------------------------------------------
