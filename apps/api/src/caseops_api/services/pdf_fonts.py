@@ -302,6 +302,23 @@ def unicode_pdf_class() -> type:
                 else:
                     yield fragment
 
+        def _render_styled_text_line(self, text_line: Any, *args: Any, **kwargs: Any) -> Any:
+            # fpdf2 2.8.9 (unchanged in 2.9.0): a line whose first fragment uses
+            # a fallback font selects the main font inside that line's q ... Q
+            # and records it as set on the page. Q restores the earlier font, so
+            # the next line in the main font carried no Tf and was drawn in
+            # whichever font was active before: the main font's glyph ids in
+            # another subset, unreadable on screen and when copied. Select the
+            # main font again after any line that used a fallback font.
+            used_fallback = any(
+                fragment.font.fontkey in self._fallback_font_ids
+                for fragment in text_line.fragments
+            )
+            result = super()._render_styled_text_line(text_line, *args, **kwargs)
+            if used_fallback:
+                self.current_font_is_set_on_page = False
+            return result
+
         def _verified_font(self, family: str, style: str, filename: str) -> str:
             key = family.lower() + style
             if key not in self.fonts:
@@ -374,6 +391,34 @@ def unicode_pdf_class() -> type:
             return super().normalize_text(text)
 
     return UnicodePDF
+
+
+UNPRINTABLE_TEXT_MESSAGE = (
+    "Some characters cannot be printed on billing PDFs (for example emoji, or a script "
+    "the PDF fonts do not cover). Remove them and save again."
+)
+
+
+def pdf_text_supported(text: str) -> bool:
+    """True when the pinned fonts can print every character of ``text``.
+
+    Settings that are printed on every later PDF (the firm's signatory and
+    watermark, an outside counsel's supplier name) are checked when they are
+    saved, so one unsupported character cannot make every later download fail.
+    Raises the 503 of ``unicode_pdf_class`` when the font stack is unavailable.
+    """
+    from fastapi import HTTPException
+
+    pdf = unicode_pdf_class()(unit="pt", format=(10, 10))
+    try:
+        for style in ("", "B"):
+            pdf.set_font("Helvetica", style, 10)
+            pdf.normalize_text(text)
+    except HTTPException as exc:
+        if exc.status_code == 422:
+            return False
+        raise
+    return True
 
 
 def verify_package() -> dict[str, Any]:

@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "b164b81d73876bc4c17fb38a93d756d2370ea00e2ff5337a086466c902e173dc"
-MAP_SCHEMA_FINGERPRINT = "3ef49b862ed4dc9dae867de35b37da87b0a2aeb3f6efc094edc31080fb5494e5"
+MAP_DOCUMENT_FINGERPRINT = "c167ed1b2227df9977fde0e4e6ac2fdf97b8a1c55650e1785d11e9c5ee85a223"
+MAP_SCHEMA_FINGERPRINT = "a23d76624e0ce3f9025743ae4e889eaece91c238be03630318abed45f341a13b"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "704fdca1786fea969983f290fbf935dca4b202522f3f6ab4888321c1c9e9f447"
+ORM_SCHEMA_FINGERPRINT = "9903c675449a2fae2a2e2407616867ea62e3bbe7eb9f6ea6c7e75e189ccb7a12"
 
-PROJECTION_ID = "07fd7969d8506f0370533e969f482883fe8a75c340cee641a29f9e474909cbd2"
+PROJECTION_ID = "bf80c9ae5f468d2a1a579163b8077f08179f0fc8d653f06fd34db968f9041351"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -83,6 +83,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "billing_coupons",
         "billing_credit_ledger",
         "billing_credit_notes",
+        "billing_document_verifications",
         "billing_enrollments",
         "billing_manual_invoices",
         "billing_margin_simulations",
@@ -110,9 +111,11 @@ INVENTORIED_SQL_TABLES = frozenset(
         "calendar_projection_reconciliation_candidates",
         "case_tracking_support_matrix",
         "cause_list_exports",
+        "client_kyc_documents",
         "clients",
         "communications",
         "companies",
+        "company_document_brandings",
         "company_ip_rule_policies",
         "company_memberships",
         "company_notice_ip_links",

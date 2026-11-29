@@ -3438,6 +3438,42 @@ requirements when using the fallback.
   the run held open (stub the dispatch, set the state), prove the test fails
   with the rule disabled, and let the journey assert only what timing cannot
   break: a repeat that starts anew follows a settled first answer.
+- A rule added by a fix must hold on every writer of that state, through the
+  API, not only on the form the tester used. The Nov 27 batch shipped seven
+  fixes whose new tests all failed on old code, and an independent review still
+  found the same gap six times: "open each KYC file before approving" lived in
+  the panel only; the duplicate-notice rule ran on create but not on either
+  PATCH or across the two notice stores; due-before-issue skipped the
+  outside-counsel invoice; one status transition skipped the KYC pack check; a
+  draft verified as "Genuine" because "issued" was defined twice; a readiness
+  gate offered "run" only when never analysed. List every create, update,
+  bulk/import, portal and service writer, and every reader that decides on the
+  rule, before calling a row fixed; keep status sets in one constant; and run an
+  independent review of the integrated diff before release.
+- Prove rendered content, not element presence. The KYC PDF preview e2e
+  asserted the iframe was visible while the app Content-Security-Policy blocked
+  it, so reviewers saw a blocked icon. Assert canvas, text or pixels.
+- A seed migration must fail on a missing parent row, and its test must assert
+  the exact expected rows. Bench seeding skipped absent courts and the test
+  built its expected set from whatever courts existed, so Allahabad was
+  silently never seeded and no test could fail.
+- A browser date control can complete a half-typed year to an absurd one
+  (0020) or roll an impossible day forward, and how it does so differs between
+  platforms; a typed invalid date reaches the form as empty or as a valid but
+  absurd year, so tests set the absurd value instead of typing digits. Validate a plausible date window on the
+  API and read the control's invalid-input flag on submit.
+- A test double shaped from our own reading of a provider cannot catch a naming
+  bug the provider's real output triggers. Route new inputs through the archive
+  path a real provider run has already proved, and keep the verdict
+  Inconclusive until a signed-in run on the reported file succeeds.
+- A branch is green only when every job of its last CI run is green. The
+  Playwright evidence wrapper redacts error text, so locate each failure from
+  `progress.jsonl` (file and line) and reproduce it locally. When a change
+  narrows what a writer accepts, move every test caller of that writer to the
+  new contract in the same change, including `*-prod.spec.ts` files that never
+  run in PR CI; when a request gains query parameters, update every
+  `page.route` glob that matched the bare path, or the mock silently stops
+  applying. (Nov 28 workbook, #678: 16 app-suite failures went unread.)
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

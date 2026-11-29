@@ -1,3 +1,158 @@
+## November 28 - workbooks "CaseOps_Bugs(ll) (1)" (Ram, test-legal, 4 rows) and "Caseops Bugs (4)" (nova-legal, 10 rows), 27 Nov
+
+Branch `fix/bugs7-20261127` (seven fix lanes, an independent review of the
+integrated diff, five review follow-up lanes). Production specs sign in only as
+the test-legal tester (owner decision 2026-11-27). Every row stays
+Inconclusive until its `nov27-*-prod-*` project passes on the deployed release.
+
+Triage and fixes:
+
+- Ram BUG-001 OCR fails for JPG/JPEG/PNG with page_missing - valid bug. Images
+  were uploaded to Sarvam as `page-1.<ext>`; the archive's primary JSON
+  `page-1.<ext>/page-1.json` matched the per-page regex, was not page-shaped,
+  and was dropped. Images now use the `pages-<first>-<last>` naming that the
+  2026-11-26 live PDF run proved, per-page files are read only from
+  `metadata/`, and a non-page-shaped match falls back to primary parsing.
+  `test_document_renditions_image_ocr_20261127.py` (25 of 27 failed on old
+  code), emulator journey `ram-2026-11-27-ocr-images.spec.ts` (3/3 failed on
+  old code). Production automation can only assert the no-paid block; a
+  signed-in owner OCR of the reported JPG is required before closure.
+- Ram BUG-002 13 OCR source languages - valid; owned by PR #676 (not in this
+  branch). Provider research: Sarvam OCR supports all 13; Google
+  translation-llm lacks Assamese and has Odia only as experimental.
+- Ram BUG-003 KYC accepts only document names - valid bug. New
+  `client_kyc_documents` (20261127_0001): typed files through the Matter upload
+  checks, ClamAV, quota and a never-indexed `client-kyc` namespace. Submit,
+  matter verification PATCH and portal submit require PAN plus an
+  identity/address proof; approval must name every current file, refuses a
+  changed pack, and (review follow-up) refuses files this reviewer has not
+  opened since upload (audit-backed, every path). UNDER_REVIEW also needs the
+  pack. Full Aadhaar refused in KYC text and rejection reasons, masked in
+  PAN/GSTIN, legacy JSON and file names. The PDF preview had never rendered
+  (app CSP blocked the iframe; the e2e only asserted visibility); it now uses
+  the shared pdf.js viewer and the e2e asserts the rendered canvas and text.
+  Siblings: create/PATCH can no longer set workflow statuses; the portal can
+  no longer reset a verified client.
+- Ram ENH-001 professional, verifiable invoices and receipts - valid
+  enhancement. One `render_billing_document` layout for matter invoices,
+  receipts, outside-counsel invoices and the CaseOps invoice/statement:
+  letterhead, status watermark, authorised signatory, QR to `/verify/<token>`
+  (20261127_0002; token SHA-256 and PDF SHA-256 only). Review follow-up: draft
+  and review copies verify as "Not an issued document" (one issued-status
+  set shared with the watermark and signature); counsel GSTIN/PAN validated;
+  unprintable text refused at save; first branding save race-safe. Fixed-fee
+  lines print type and amount; SaaS money prints as currency.
+- nova row 1 bench alias picker empty - valid bug. No bench row existed in any
+  environment. 20261127_0006 seeds every seat of each migrated High Court from
+  the eCourts bench list (single-seat courts as one Principal Seat) and fails
+  on a missing parent court; picker and validator share
+  `curatable_bench_predicate`; a searched court with no catalogued seat is
+  named with the next step. Allahabad, Calcutta, Gauhati court rows: owner
+  decision (no migration creates them).
+- nova row 2 Notice Received accepts incomplete details, row 3 Notice Sent
+  accepts invalid inputs - valid bugs. `services/notice_rules.py` is the one
+  rule set for all four notice writers (matter upload, matter PATCH, register
+  create, register PATCH); typed invalid dates are refused (browsers complete
+  "023020" to year 0020). Duplicates: same bytes 409; same details 409 with an
+  audited override, on create and on both PATCH paths, across both stores,
+  serialized on PostgreSQL. Allow-list and size cap come from one API policy.
+  Siblings: reversed date ranges refused on invoice, contract, billing-rate,
+  outside-counsel invoice and OC spend create.
+- nova row 4 disabled Act gives no reason - valid UX defect (repeat of the
+  Nov 26 data gap): the picker now says why an Act is disabled, and a verified
+  provision still attaches; recommendations use the verified-section rule.
+- nova row 5 court badge not clickable - valid enhancement. 20261127_0007 adds
+  official website URLs (https on .gov.in/.nic.in only) from catalogue
+  identity, never display text; one `CourtName` component everywhere.
+- nova row 6 bookmark search misses unloaded pages - valid bug. Server-side
+  q/limit/cursor search, wall-aware Matter code.
+- nova row 7 Start Session fails on missing affidavit run - valid bug. Read-only
+  `/mock-hearing-readiness` uses the start path's checks; Start is disabled
+  until ready; review follow-up: a run predating readable or changed text is
+  offered as a re-run instead of a dead-end "upload".
+- nova row 8 Microsoft 365 setup lacks Tenant ID and Redirect URI details -
+  valid bug, Partially fixed: server-computed Redirect URI equal to the
+  Outlook flow's, GUID/domain validation, truthful copy. No Microsoft 365
+  OAuth flow consumes this configuration (owner decision).
+- nova row 9 sidebar scrolls with the page - valid bug. Fixed to the viewport
+  with its own scroll; geometry proven at four sizes and three zoom levels.
+- nova row 10 delete bookmark icon has no tooltip - valid bug. Shared
+  `Tooltip`/`IconButton`, 90 icon-only sites swept, and
+  `lib/icon-only-controls.test.ts` fails on any new unlabeled icon control (it
+  caught two KYC buttons during integration).
+
+PR CI app suite (first push, 16 failures, unread until 2026-11-29; fixed in
+421b8b172). Four were product defects found through the same audit:
+
+- KYC preview re-downloaded on every client refresh - adjacent defect, own
+  regression. The inline file query sat under the `["clients"]` key prefix,
+  so submit, contact and matter-link refreshes downloaded (and audited) the
+  open file again, and one fetch cancelled another (`net::ERR_ABORTED`). The
+  preview has its own key; `ClientKycPanel.test.tsx` counts one download (old
+  code: three).
+- Draft Save revision off a phone screen - adjacent defect, pre-existing. The
+  draft page grid had no column template below lg; its implicit track grew to
+  1,900 px at 393 px. `overflow-x-hidden` hid the button from the user while
+  Playwright could still scroll the hidden box; the shell's `overflow-x-clip`
+  (row 9) exposed it. One bounded column below lg.
+- Matter Code printed twice on Matter-linked bookmarks - own regression (row
+  6). Shown once; unit test fails on the old row.
+- Register notice journeys on the old contract - own regression (rows 2/3).
+  Rows 2/3 changed four server writers; the matter-page journeys moved, the
+  register dialog, API helpers and `ram-2026-07-15-prod.spec.ts` did not.
+
+Test integrity: six case-tracking route mocks matched the bare path and
+silently stopped applying once the list request carried query parameters;
+court-link locators matched the new official-website links; the bench row 1
+check assumed no other local journey adds Delhi benches; the notice-date
+checks depended on how a platform's date control completes typed digits; the
+sidebar row 3 count ran before render; two statute-vector PostgreSQL tests
+assumed an empty statute table (Docker seeds 5,578 sections). Workstation
+only: the statute source-data journey fails on an IST host (naive UTC
+timestamps from SQLite read as local time).
+
+Production-only sweep (independent, all `*-prod` specs against these contract
+changes): `ram-2026-08-05-prod` assumed every bookmark renders on one page;
+now that the list pages by 50 it opens the list searched for the release-smoke
+case. Production precondition: `ram-2026-11-27-case-tracking` needs a
+Matter-linked bookmark in test-legal and fails closed with that instruction
+otherwise. Pre-existing, not fixed here: `DataTable` rows that open on click
+(`tr role="button"`) contain links (Next hearing, now Court), which axe reports
+as nested interactive content; clicks do not reach the row (propagation is
+stopped), so it is an accessibility-pattern gap in the shared primitive.
+
+CI round on 04ac7ed05 (2026-11-29), adjacent defect, pre-existing on main and
+made reachable by ENH-001: a verification link printed as gibberish. Any line
+whose first fragment uses a fallback font (here an invoice signatory
+designation in Devanagari) made fpdf2 select the main font inside that line's
+`q ... Q`. `Q` restored the earlier font, and the next line in the main font
+(the verification link) was drawn in the earlier bold face using the regular
+face's glyph ids: wrong characters on paper and when copied. The same path
+serves drafts, matter summaries, cause lists and renditions, and fpdf2 2.9.0
+has the same code. The shared `UnicodePDF` now selects the main font again
+after any line that used a fallback font. `test_pdf_font_integrity_20261104`
+proves this for Helvetica, Times and Courier with `cell` and `multi_cell`
+(6 failed on old code). The Indic ENH-001 journey now checks that the printed
+link matches the QR code and verifies; it failed on old code. The CI symptom was
+an intermittent contrast failure: overlapping wrong-face glyphs around the
+random token measured 1.0 to 3.99, in 2 of 15 local PDFs. After the fix all
+25 local PDFs measured at least 7.28.
+The contrast helper had a second, independent weakness, found in parallel and
+fixed in PR #690: a thin glyph's one-pixel background ring could fall on a
+neighbouring glyph (a Latin invoice token, shard 11 on 897463bbb). #678 carries
+#690's `tests/pdf_legibility.py` and `tests/test_pdf_semantic_text_20261104.py`
+byte-for-byte (e525d745d), so main has one version whichever lands first.
+Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
+collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
+future-date cases. The server's notice day is now pinned to the test's.
+
+Open owner decisions: global alias writes via `court_sync:run` for any
+tenant's staff; portal users not bound to one client (co-client KYC); KYC files
+not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court
+rows; Microsoft 365 OAuth flow; GSTIN checksum; KYC required-document set.
+
+Verdicts (recorded after production verification): pending.
+
 ## November 26 - BUG-001 research answer layout (Ram, Medium)
 
 Report: /app/research/answers/<id> shows the content on the left with

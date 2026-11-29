@@ -99,6 +99,7 @@ for (const width of [1280, 393]) {
       await page.getByRole("button", { name: "New notice" }).first().click();
       const dialog = page.getByTestId("create-notice-dialog");
       await dialog.getByLabel("Subject", { exact: true }).fill(subject);
+      await dialog.getByLabel("Notice type", { exact: true }).fill("Legal notice");
       await dialog.getByLabel("Owner", { exact: true }).selectOption(fixture.owner.membership.id);
       await dialog.getByLabel("Notice document (optional)").setInputFiles({
         name: initialName, mimeType: "text/plain", buffer: Buffer.from(initialBody),

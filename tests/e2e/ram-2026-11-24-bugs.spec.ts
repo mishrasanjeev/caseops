@@ -287,6 +287,8 @@ for (const phone of [false, true]) {
     if (phone) await page.getByTestId("mobile-nav-trigger").click();
     const nav = phone ? page.getByRole("dialog") : page.getByRole("complementary", { name: "Primary navigation" });
     const toggles = nav.locator('[data-testid^="sidebar-group-"]');
+    // count() does not wait: let the groups render after the reload first.
+    await expect(nav.getByTestId("sidebar-group-overview")).toBeVisible();
     const count = await toggles.count();
     expect(count, "Every visible group has a disclosure").toBeGreaterThanOrEqual(4);
     const overview = nav.getByTestId("sidebar-group-overview");

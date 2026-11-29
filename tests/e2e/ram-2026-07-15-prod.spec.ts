@@ -492,6 +492,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     await page.getByRole("button", { name: "New notice" }).first().click();
     let dialog = page.getByTestId("create-notice-dialog");
     await dialog.getByLabel("Subject").fill(receivedSubject);
+    await dialog.getByLabel("Notice type", { exact: true }).fill("Legal notice");
     await dialog.getByLabel("Authority / counterparty").fill("Tax Authority");
     await dialog.getByLabel("Received from").fill("Assessment Division");
     await dialog.getByLabel("Summary").fill("Production regression notice with no matter link.");
@@ -606,6 +607,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     dialog = page.getByTestId("create-notice-dialog");
     await dialog.getByLabel("Direction").selectOption("sent");
     await dialog.getByLabel("Subject").fill(sentSubject);
+    await dialog.getByLabel("Notice type", { exact: true }).fill("Legal notice");
     await dialog.getByLabel("Authority / counterparty").fill("Opposing Counsel");
     await dialog.getByLabel("Summary").fill("One sent notice linked to two matters.");
     await dialog.getByLabel("Owner").selectOption(tester.membership.id);
