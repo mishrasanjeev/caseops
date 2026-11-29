@@ -101,9 +101,9 @@ def test_value_widening_keeps_rows_admits_large_and_old_writes_and_refuses_downg
 
         contracts_old = Table("contracts", MetaData(), autoload_with=engine)
 
-        def insert(code: str, value: int | None) -> None:
+        def insert(code: str, value: int | None, table: Table = contracts_old) -> None:
             with engine.begin() as connection:
-                connection.execute(contracts_old.insert().values(
+                connection.execute(table.insert().values(
                     id=str(uuid4()), company_id=company_id, title=f"Writer {code}",
                     contract_code=code, contract_type="services", status="draft",
                     auto_renewal=False, currency="INR", total_value_minor=value,
@@ -124,10 +124,12 @@ def test_value_widening_keeps_rows_admits_large_and_old_writes_and_refuses_downg
         assert _rows(engine) == before_rows
         assert _shape(engine) == before_shape
 
-        # A rolling old writer and the new range both persist exactly.
+        # A rolling old writer (its 32-bit binding and API cap) and the new range
+        # through the widened column both persist exactly.
+        contracts_new = Table("contracts", MetaData(), autoload_with=engine)
         insert("NEW-OLD-WRITER", 25_000_050)
-        insert("NEW-5000-CRORE", RS_5000_CRORE_MINOR)
-        insert("NEW-MAX", MAX_CONTRACT_VALUE_MINOR)
+        insert("NEW-5000-CRORE", RS_5000_CRORE_MINOR, contracts_new)
+        insert("NEW-MAX", MAX_CONTRACT_VALUE_MINOR, contracts_new)
         with engine.connect() as connection:
             stored = dict(connection.execute(text(
                 "SELECT contract_code, total_value_minor FROM contracts "
