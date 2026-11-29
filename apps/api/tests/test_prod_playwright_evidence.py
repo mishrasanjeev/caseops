@@ -3707,6 +3707,7 @@ APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "public-content.spec.ts", (
         "public-content.spec.ts", "Public landing page and user guide",
         "/resources/legal-software-indian-high-courts has no dead internal links or fragments",
+    )),
     ("app-chromium", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
         "BUG-001 research answer column is centred with shared edges and even spacing at "
