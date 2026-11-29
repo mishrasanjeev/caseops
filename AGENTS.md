@@ -3372,6 +3372,12 @@ requirements when using the fallback.
   crashed on zero-width spaces in BUG-005, the traceback was buried below
   BUG-004, and BUG-005 went untriaged until the summary step. A reader that
   fails mid-file is a stop, never a partial input.
+- An official source too large to commit (the 179 MB Income-tax Act, 1961
+  edition) is still pinned evidence: publish the unmodified bytes as a release
+  asset, record size and SHA-256 in the source manifest, have CI download,
+  verify before any use and cache by digest, and keep the cache outside the
+  checkout and Docker context. The compiler must refuse a missing or unverified
+  file rather than skip the Act; never fall back to a repository copy.
 - A FastAPI BackgroundTask on caseops-api, which runs request-based billing
   (`cpu-throttling=true`) with concurrency 1, gets CPU only while its own
   instance is serving a request. Its speed therefore depends on where the
