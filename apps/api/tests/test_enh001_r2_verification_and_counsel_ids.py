@@ -321,8 +321,9 @@ def test_racing_first_branding_upload_updates_the_winner_row(
         {"watermark_text": "MEHTA \U0001f642"},
         {"watermark_text": "漢字 LEGAL"},
         {"signatory_name": "Anil \U0001f642 Mehta"},
-        # Tamil: the pinned PDF fonts cover Latin and Devanagari only.
-        {"signatory_designation": "பங்காளர்"},
+        # Sinhala: no pinned PDF font covers it (Latin, Noto Sans and the
+        # eight Indic faces, which since #676 include Tamil).
+        {"signatory_designation": "නීතිඥ"},
     ],
 )
 def test_branding_text_the_pdf_cannot_print_is_refused_and_invoices_still_download(
