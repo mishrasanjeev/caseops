@@ -119,18 +119,6 @@ jobs:
           NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
           NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
         run: node ../../scripts/mobile/npm-tooling.mjs --audit-cli > npm-cli-audit.json
-      - name: Verify installed parser and private backport identities and licences
-        env:
-          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
-          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
-          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
-          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
-          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
-          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
-          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
-          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
-          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
-        run: node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs
       - name: Verify bounded matcher controls and the installed mobile graph
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
@@ -167,6 +155,90 @@ jobs:
             apps/mobile/npm-cli-dependencies.json
             apps/mobile/npm-cli-audit.json
           if-no-files-found: error
+
+  installed-regressions:
+    # Runs beside dependency-closure. On windows-latest each verified npm
+    # staging costs about 15 s and each trust-bootstrapped Node child about
+    # 2.4 s, so these regressions took 160-190 s; serial with the audit they
+    # pushed the job to its 8-minute limit. Both jobs keep that limit.
+    name: Installed mobile parser and installer regressions (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      CASEOPS_MOBILE_DEPENDENCY_SCOPE: mobile-only
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: ./.github/actions/node-trust
+        id: node_trust
+      - name: Protect the exact pinned public npm archive on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:GITHUB_WORKSPACE 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz'
+          $item = Get-Item -LiteralPath $archive -Force
+          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -ne 4144718) { throw 'NPM_ARCHIVE_TYPE_OR_EXTENT' }
+          $rights = [Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::ChangePermissions
+          $stream = [IO.FileStream]::new($archive, [IO.FileMode]::Open, $rights, [IO.FileShare]::Read, 4096, [IO.FileOptions]::None)
+          $hash = [Security.Cryptography.SHA256]::Create()
+          try {
+            $expected = '3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc'
+            $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+            if ($actual -ne $expected) { throw 'NPM_ARCHIVE_DIGEST' }
+            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $acl = [Security.AccessControl.FileSecurity]::new()
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($sid in @($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+              $principal = [Security.Principal.SecurityIdentifier]::new($sid)
+              $rule = [Security.AccessControl.FileSystemAccessRule]::new($principal, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.AccessControlType]::Allow)
+              $acl.AddAccessRule($rule)
+            }
+            $stream.SetAccessControl($acl)
+            if (-not $stream.GetAccessControl().AreAccessRulesProtected) { throw 'NPM_ARCHIVE_ACL_NOT_PROTECTED' }
+            $stream.Position = 0
+            $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+            if ($actual -ne $expected -or $stream.Length -ne 4144718) { throw 'NPM_ARCHIVE_CHANGED' }
+            Write-Output 'Protected only the held, digest-pinned public installer archive; installer ACL checks remain mandatory.'
+          } finally { $hash.Dispose(); $stream.Dispose() }
+      - name: Install this platform's exact locked mobile graph
+        env:
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+        run: node ../../scripts/mobile/npm-tooling.mjs ci --no-audit --no-fund
+      - name: Verify installed parser and private backport identities and licences
+        env:
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+        run: node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs
 
   android-setup:
     name: Windows Android setup offline regressions, not device acceptance

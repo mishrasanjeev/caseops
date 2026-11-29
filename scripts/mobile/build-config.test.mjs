@@ -129,7 +129,6 @@ test('mobile dependency closure installs and audits actual Linux and Windows gra
     'node ../../scripts/mobile/npm-tooling.mjs ls --all --json --long > installed-dependencies.json',
     'node ../../scripts/mobile/npm-tooling.mjs --cli-health > npm-cli-dependencies.json',
     'node ../../scripts/mobile/npm-tooling.mjs --audit-cli > npm-cli-audit.json',
-    'node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs',
     'node --test ../../scripts/mobile/picomatch-security.test.mjs ../../scripts/mobile/picomatch-installed.test.mjs',
     'node ../../scripts/mobile/npm-tooling.mjs audit --audit-level=high --json > dependency-audit.json',
   ]);
@@ -141,6 +140,22 @@ test('mobile dependency closure installs and audits actual Linux and Windows gra
     'apps/mobile/installed-dependencies.json', 'apps/mobile/dependency-audit.json',
     'apps/mobile/npm-cli-dependencies.json', 'apps/mobile/npm-cli-audit.json',
   ]);
+  // The parser and installer regressions run in a parallel job on the same
+  // platforms, with the same job settings and the same verified install.
+  const regressions = workflow.jobs['installed-regressions'];
+  assert.equal(regressions.name, 'Installed mobile parser and installer regressions (${{ matrix.os }})');
+  for (const key of ['runs-on', 'timeout-minutes', 'env', 'strategy', 'defaults'])
+    assert.deepEqual(regressions[key], job[key], key);
+  assert.equal(job['timeout-minutes'], 8);
+  assert.deepEqual(regressions.needs, undefined);
+  const install = 'node ../../scripts/mobile/npm-tooling.mjs ci --no-audit --no-fund';
+  const shared = job.steps.slice(0, job.steps.findIndex(step => step.run === install) + 1);
+  assert.equal(shared.length, 5);
+  assert.deepEqual(regressions.steps.slice(0, shared.length), shared);
+  assert.deepEqual(regressions.steps.slice(shared.length).map(step => step.run), [
+    'node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs',
+  ]);
+  for (const step of regressions.steps) assert.notEqual(step['continue-on-error'], true);
 });
 
 test('source exports use existing loopback QA profiles after the audit without weakening production config', () => {
@@ -445,22 +460,24 @@ test('mobile source CI installs the renderer browser and both locked dependency 
     for (const step of steps) assert.notEqual(step['continue-on-error'], true);
     assert.ok(!Object.hasOwn(workflow.jobs[job].env, 'PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS'));
   }
-  const dependencySteps = workflow.jobs['dependency-closure'].steps;
-  const protectedArchive = dependencySteps.findIndex(step => step.name === 'Protect the exact pinned public npm archive on Windows');
-  const dependencyInstall = dependencySteps.findIndex(step => step.run === 'node ../../scripts/mobile/npm-tooling.mjs ci --no-audit --no-fund');
-  assert.ok(protectedArchive >= 0 && protectedArchive < dependencyInstall);
-  const protection = dependencySteps[protectedArchive];
-  assert.equal(protection.if, "runner.os == 'Windows'");
-  assert.equal(protection.shell, 'powershell');
-  assert.ok(protection.run.includes('[IO.FileShare]::Read'));
-  assert.ok(protection.run.includes('$stream.SetAccessControl($acl)'));
-  assert.ok(protection.run.includes('$stream.GetAccessControl().AreAccessRulesProtected'));
-  assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
-  assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
-  assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
-  assert.ok(protection.run.includes("'3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc'"));
-  assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
-  assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
+  for (const jobId of ['dependency-closure', 'installed-regressions']) {
+    const dependencySteps = workflow.jobs[jobId].steps;
+    const protectedArchive = dependencySteps.findIndex(step => step.name === 'Protect the exact pinned public npm archive on Windows');
+    const dependencyInstall = dependencySteps.findIndex(step => step.run === 'node ../../scripts/mobile/npm-tooling.mjs ci --no-audit --no-fund');
+    assert.ok(protectedArchive >= 0 && protectedArchive < dependencyInstall);
+    const protection = dependencySteps[protectedArchive];
+    assert.equal(protection.if, "runner.os == 'Windows'");
+    assert.equal(protection.shell, 'powershell');
+    assert.ok(protection.run.includes('[IO.FileShare]::Read'));
+    assert.ok(protection.run.includes('$stream.SetAccessControl($acl)'));
+    assert.ok(protection.run.includes('$stream.GetAccessControl().AreAccessRulesProtected'));
+    assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
+    assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
+    assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
+    assert.ok(protection.run.includes("'3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc'"));
+    assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
+    assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
+  }
 });
 
 const resourceDump = `Package name=ai.caseops.mobile.dev.localacceptance id=7f
