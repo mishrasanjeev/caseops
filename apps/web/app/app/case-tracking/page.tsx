@@ -801,6 +801,9 @@ function BookmarkRow({
   const refreshDisabled = busy || !tracking.manual_refresh_allowed;
   const formatTimestamp = (value: string | null) =>
     value ? new Date(value).toLocaleString() : "Never";
+  const title = bookmark.name || bookmark.tracked_case.case_title;
+  // A bookmark linked from a Matter is named after its code: show it once.
+  const matterCode = bookmark.matter_code && bookmark.matter_code !== title ? bookmark.matter_code : null;
   return (
     <div
       className="space-y-3 p-3"
@@ -809,16 +812,16 @@ function BookmarkRow({
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <button type="button" className="min-w-0 text-left" onClick={onSelect}>
           <CaseSummary
-            title={bookmark.name || bookmark.tracked_case.case_title}
+            title={title}
             court={bookmark.tracked_case.court_name}
             status={bookmark.tracked_case.current_status}
             stage={bookmark.tracked_case.current_stage}
             nextHearing={bookmark.tracked_case.next_hearing_on}
           />
-          {bookmark.matter_code || tracking.cnr_number || tracking.case_number ? (
+          {matterCode || tracking.cnr_number || tracking.case_number ? (
             <p className="mt-1 flex flex-wrap gap-x-3 font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
-              {bookmark.matter_code ? (
-                <span data-testid="case-tracking-bookmark-matter-code">{bookmark.matter_code}</span>
+              {matterCode ? (
+                <span data-testid="case-tracking-bookmark-matter-code">{matterCode}</span>
               ) : null}
               {tracking.cnr_number ? <span>{tracking.cnr_number}</span> : null}
               {tracking.case_number ? <span>{tracking.case_number}</span> : null}

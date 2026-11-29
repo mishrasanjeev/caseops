@@ -223,7 +223,8 @@ test("row 6 bookmark search finds a Matter Code on an unloaded page", async ({ p
   );
   const row = bookmarks.getByTestId(`case-tracking-bookmark-${target.bookmark.id}`);
   await expect(row).toBeVisible();
-  await expect(row.getByTestId("case-tracking-bookmark-matter-code")).toHaveText(target.needle);
+  // The row shows the Matter Code once: as its title when the bookmark is named after it.
+  await expect(row.getByText(target.needle, { exact: true })).toHaveCount(1);
   const list = bookmarks.getByTestId("case-tracking-bookmark-list");
   await expect(list.getByTestId("case-tracking-bookmark-delete")).toHaveCount(expected.bookmarks.length);
   await expect.poll(() => new URL(page.url()).searchParams.get("bookmarkSearch")).toBe(target.needle);

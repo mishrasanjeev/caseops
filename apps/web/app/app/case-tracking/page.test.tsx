@@ -737,6 +737,20 @@ describe("CaseTrackingPage", () => {
       expect(new URL(window.location.href).searchParams.get("bookmarkSearch")).toBe("MTR-2026-200");
     });
 
+    it("shows the Matter Code once when a Matter-linked bookmark is named after it", async () => {
+      // Creating a Matter names its auto-linked bookmark after the Matter Code.
+      const named = { ...target, name: "MTR-2026-200" };
+      listCaseTrackingBookmarksMock.mockImplementation(async () => ({
+        bookmarks: [named], next_cursor: null, total_count: 1,
+      }));
+      render(withClient(<CaseTrackingPage />));
+
+      const row = await screen.findByTestId("case-tracking-bookmark-bm-target", undefined, { timeout: 5_000 });
+      expect(within(row).getAllByText("MTR-2026-200")).toHaveLength(1);
+      expect(within(row).queryByTestId("case-tracking-bookmark-matter-code")).not.toBeInTheDocument();
+      expect(within(row).getByText("DLHC010012342026")).toBeInTheDocument();
+    });
+
     it("pages to the end with Load more and keeps the server total", async () => {
       const user = userEvent.setup();
       render(withClient(<CaseTrackingPage />));
