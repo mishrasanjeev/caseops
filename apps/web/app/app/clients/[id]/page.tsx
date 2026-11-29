@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { MatterPicker, OPERATIONAL_MATTER_STATUSES } from "@/components/app/MatterPicker";
 import { ClientContactEditor } from "@/components/clients/ClientContactEditor";
+import { ClientIdentityEditor } from "@/components/clients/ClientIdentityEditor";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -171,6 +172,7 @@ export default function ClientProfilePage() {
         actions={
           <>
             <ClientContactEditor key={c.id} client={c} />
+            <ClientIdentityEditor key={`identity-${c.id}`} client={c} />
             {canArchive ? (
               c.is_active ? (
                 <Button

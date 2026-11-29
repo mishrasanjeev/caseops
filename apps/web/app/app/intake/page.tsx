@@ -356,7 +356,7 @@ function IntakeRow({
                   <SelectItem value="urgent">Urgent</SelectItem>
                 </SelectContent>
               </Select>
-              {canPromote && !request.linked_matter_id ? (
+              {canPromote && request.promotable ? (
                 <PromoteButton
                   busy={promoteMutation.isPending}
                   onConfirm={(code) => promoteMutation.mutate(code)}

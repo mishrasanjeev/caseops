@@ -16,6 +16,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/solo-lawyers",
     "/resources/legal-matter-management-india",
     "/resources/source-grounded-legal-recommendations",
+    "/resources/legal-software-indian-high-courts",
   ];
   return paths.map((path) => ({ url: `${base}${path}` }));
 }

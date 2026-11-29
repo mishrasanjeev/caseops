@@ -12,6 +12,8 @@ ${siteConfig.description}
 
 Practical public evaluation checklist: ${siteConfig.url}/resources/legal-matter-management-india
 
+High Court directory and practice guide (all 25 High Courts, seats, benches and listed cities; no local presence is claimed): ${siteConfig.url}/resources/legal-software-indian-high-courts
+
 ## Ownership
 
 - Product owner: ${siteConfig.ownership.legalOwner}

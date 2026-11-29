@@ -75,6 +75,31 @@ def test_gate_rejects_a_command_without_a_real_page(gate: ModuleType) -> None:
     assert any("has no page owner" in error for error in errors)
 
 
+def test_user_guide_command_stays_inside_the_workspace(gate: ModuleType) -> None:
+    # Uday 2026-11-29: the sidebar "User guide" left the workspace for /guide.
+    commands = {command["id"]: command for command in gate._load()["commands"]}
+
+    assert commands["user-guide"]["href"] == "/app/guide"
+    assert gate._load()["canonical_path"] == "/guide"
+
+
+def test_gate_rejects_a_guide_route_that_forks_the_shared_body(
+    gate: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    forked = tmp_path / "page.tsx"
+    forked.write_text(
+        'export default function Page() { return <Section id="getting-started" />; }',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gate, "GUIDE_ROUTE_PATHS", (gate.GUIDE_ROUTE_PATHS[0], forked))
+
+    errors = gate.validate_document(gate._load())
+
+    assert any("must render the shared GuideContent body only" in error for error in errors)
+
+
 def test_gate_rejects_a_hand_edited_runtime_projection(
     gate: ModuleType,
     monkeypatch: pytest.MonkeyPatch,

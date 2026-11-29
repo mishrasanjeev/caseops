@@ -35,6 +35,7 @@ import {
   createContract,
   type ContractTypeKey,
 } from "@/lib/api/endpoints";
+import { CONTRACT_CURRENCIES, parseContractValueInput } from "@/lib/contract-commercial";
 
 const schema = z.object({
   title: z.string().min(3, "At least 3 characters."),
@@ -63,6 +64,11 @@ const schema = z.object({
   expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
   jurisdiction: z.string().max(120).optional().or(z.literal("")),
   summary: z.string().max(2000).optional().or(z.literal("")),
+  currency: z.enum(CONTRACT_CURRENCIES),
+  total_value: z.string().superRefine((value, ctx) => {
+    const parsed = parseContractValueInput(value);
+    if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+  }),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -84,6 +90,8 @@ export function NewContractDialog() {
       expires_on: "",
       jurisdiction: "India",
       summary: "",
+      currency: "INR",
+      total_value: "",
     },
   });
 
@@ -108,6 +116,11 @@ export function NewContractDialog() {
         expiresOn: values.expires_on || null,
         jurisdiction: values.jurisdiction?.trim() || null,
         summary: values.summary?.trim() || null,
+        currency: values.currency,
+        totalValueMinor: (() => {
+          const parsed = parseContractValueInput(values.total_value);
+          return parsed.ok ? parsed.minor : null;
+        })(),
       });
     },
     onSuccess: async (contract) => {
@@ -253,6 +266,43 @@ export function NewContractDialog() {
               </SelectContent>
             </Select>
           </Field>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_8rem]">
+            <Field
+              id="contract-value"
+              label="Contract value (optional)"
+              error={form.formState.errors.total_value?.message}
+            >
+              <Input
+                id="contract-value"
+                className="tabular"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="2,50,000.50"
+                aria-invalid={Boolean(form.formState.errors.total_value)}
+                {...form.register("total_value")}
+              />
+            </Field>
+            <Field id="contract-currency" label="Currency">
+              <Select
+                value={form.watch("currency")}
+                onValueChange={(value) =>
+                  form.setValue("currency", value as FormValues["currency"])
+                }
+              >
+                <SelectTrigger id="contract-currency">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CONTRACT_CURRENCIES.map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {code}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
 
           <Field id="jurisdiction" label="Jurisdiction">
             <Input id="jurisdiction" {...form.register("jurisdiction")} />

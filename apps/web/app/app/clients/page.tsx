@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   type ClientRecord,
@@ -39,13 +40,16 @@ import {
   listClients,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
-
-const CLIENT_TYPES: { value: ClientType; label: string }[] = [
-  { value: "individual", label: "Individual" },
-  { value: "corporate", label: "Corporate" },
-  { value: "government", label: "Government" },
-  { value: "nonprofit", label: "Nonprofit" },
-];
+import {
+  CLIENT_NOTES_MAX_LENGTH,
+  CLIENT_TYPE_OPTIONS,
+  GSTIN_HINT,
+  GSTIN_MAX_LENGTH,
+  PAN_HINT,
+  PAN_MAX_LENGTH,
+  parseGstin,
+  parsePan,
+} from "@/lib/client-identifiers";
 
 type BadgeTone = "neutral" | "brand" | "success" | "warning";
 
@@ -172,6 +176,11 @@ function NewClientDialog(): React.JSX.Element {
   const [stateName, setStateName] = useState("");
   const [postalCode, setPostalCode] = useState("");
   const [country, setCountry] = useState("India");
+  const [pan, setPan] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [internalNotes, setInternalNotes] = useState("");
+  const parsedPan = parsePan(pan);
+  const parsedGstin = parseGstin(gstin);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -187,6 +196,9 @@ function NewClientDialog(): React.JSX.Element {
         state: stateName.trim() || null,
         postal_code: postalCode.trim() || null,
         country: country.trim() || null,
+        pan: parsedPan.ok ? parsedPan.value : null,
+        gstin: parsedGstin.ok ? parsedGstin.value : null,
+        internal_notes: internalNotes.trim() || null,
       }),
     onSuccess: async () => {
       toast.success("Client added.");
@@ -201,6 +213,9 @@ function NewClientDialog(): React.JSX.Element {
       setStateName("");
       setPostalCode("");
       setCountry("India");
+      setPan("");
+      setGstin("");
+      setInternalNotes("");
       setClientType("individual");
       await queryClient.invalidateQueries({ queryKey: ["clients", "list"] });
     },
@@ -209,7 +224,7 @@ function NewClientDialog(): React.JSX.Element {
     },
   });
 
-  const canSubmit = name.trim().length >= 2 && !mutation.isPending;
+  const canSubmit = name.trim().length >= 2 && parsedPan.ok && parsedGstin.ok && !mutation.isPending;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -255,7 +270,7 @@ function NewClientDialog(): React.JSX.Element {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CLIENT_TYPES.map((t) => (
+                {CLIENT_TYPE_OPTIONS.map((t) => (
                   <SelectItem key={t.value} value={t.value}>
                     {t.label}
                   </SelectItem>
@@ -348,6 +363,54 @@ function NewClientDialog(): React.JSX.Element {
               onChange={(e) => setAddressLine2(e.target.value)}
               maxLength={255}
               placeholder="Locality, landmark"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <Label htmlFor="client-pan">PAN (optional)</Label>
+              <Input
+                id="client-pan"
+                className="font-mono uppercase"
+                value={pan}
+                onChange={(e) => setPan(e.target.value)}
+                maxLength={PAN_MAX_LENGTH}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={!parsedPan.ok}
+                aria-describedby="client-pan-hint"
+                data-testid="new-client-pan"
+              />
+              <p id="client-pan-hint" className={`mt-1 text-xs ${parsedPan.ok ? "text-[var(--color-mute)]" : "text-[var(--color-danger-500)]"}`}>
+                {parsedPan.ok ? PAN_HINT : parsedPan.error}
+              </p>
+            </div>
+            <div className="min-w-0">
+              <Label htmlFor="client-gstin">GSTIN (optional)</Label>
+              <Input
+                id="client-gstin"
+                className="font-mono uppercase"
+                value={gstin}
+                onChange={(e) => setGstin(e.target.value)}
+                maxLength={GSTIN_MAX_LENGTH}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={!parsedGstin.ok}
+                aria-describedby="client-gstin-hint"
+                data-testid="new-client-gstin"
+              />
+              <p id="client-gstin-hint" className={`mt-1 text-xs ${parsedGstin.ok ? "text-[var(--color-mute)]" : "text-[var(--color-danger-500)]"}`}>
+                {parsedGstin.ok ? GSTIN_HINT : parsedGstin.error}
+              </p>
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="client-internal-notes">Internal notes (optional)</Label>
+            <Textarea
+              id="client-internal-notes"
+              rows={3}
+              value={internalNotes}
+              onChange={(e) => setInternalNotes(e.target.value)}
+              maxLength={CLIENT_NOTES_MAX_LENGTH}
             />
           </div>
           <DialogFooter>

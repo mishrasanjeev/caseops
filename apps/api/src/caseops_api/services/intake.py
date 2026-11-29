@@ -68,6 +68,17 @@ def _matter_code(session: Session, matter_id: str | None) -> str | None:
     return session.scalar(select(Matter.matter_code).where(Matter.id == matter_id))
 
 
+# Promotion is refused for a linked request and for the two final statuses.
+# The list publishes the same answer as `promotable`, so the queue never offers
+# a Promote action this endpoint would refuse.
+def intake_promotion_refusal(row: MatterIntakeRequest) -> str | None:
+    if row.linked_matter_id:
+        return "Intake request is already linked to a matter."
+    if row.status in (MatterIntakeStatus.COMPLETED, MatterIntakeStatus.REJECTED):
+        return f"Cannot promote a {MatterIntakeStatus(row.status).value} intake request."
+    return None
+
+
 def _record(
     session: Session, row: MatterIntakeRequest
 ) -> IntakeRequestRecord:
@@ -80,6 +91,7 @@ def _record(
         assigned_to_name=_membership_name(session, row.assigned_to_membership_id),
         linked_matter_id=row.linked_matter_id,
         linked_matter_code=_matter_code(session, row.linked_matter_id),
+        promotable=intake_promotion_refusal(row) is None,
         title=row.title,
         category=row.category,
         priority=row.priority,  # type: ignore[arg-type]
@@ -214,17 +226,9 @@ def promote_intake_request(
 ) -> IntakeRequestRecord:
     lock_matter_private_authority(session, company_id=context.company.id)
     row = _load_request(session, context=context, request_id=request_id)
-    if row.linked_matter_id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Intake request is already linked to a matter.",
-        )
-    # Reject promotion from terminal states.
-    if row.status in (MatterIntakeStatus.COMPLETED, MatterIntakeStatus.REJECTED):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot promote a {row.status} intake request.",
-        )
+    refusal = intake_promotion_refusal(row)
+    if refusal is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
 
     # Build the new matter. Keep it lean — the promoter can enrich from
     # the matter detail page afterwards. Matter description borrows

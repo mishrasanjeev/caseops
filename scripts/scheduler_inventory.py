@@ -1309,6 +1309,7 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
         "Prod Playwright (batch3)",
         "Prod Playwright (batch4)",
         "Prod Playwright (batch5)",
+        "Prod Playwright (uday-nov29)",
         "Prod Playwright (test-legal-readonly)",
         "Prod Playwright (legacy)",
         "Prod Playwright (supporting)",
@@ -1330,6 +1331,7 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
         "Prod Playwright (batch3) (batch3)": "Prod Playwright (batch3)",
         "Prod Playwright (batch4) (batch4)": "Prod Playwright (batch4)",
         "Prod Playwright (batch5) (batch5)": "Prod Playwright (batch5)",
+        "Prod Playwright (uday-nov29) (uday-nov29)": "Prod Playwright (uday-nov29)",
     })
     completed: list[datetime] = []
     successful: set[str] = set()

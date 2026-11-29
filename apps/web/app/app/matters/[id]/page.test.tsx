@@ -38,6 +38,13 @@ vi.mock("@/lib/use-matter-workspace", () => ({
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchBenchStrategy: fetchBenchStrategyMock,
+  // The overview's Tags section reads and edits the firm's tags.
+  listMatterTags: vi.fn().mockResolvedValue({ tags: [] }),
+  // The responsible-lawyer picker and overview read the staff directory.
+  listCompanyUsers: vi.fn().mockResolvedValue({ users: [] }),
+  assignMatterTag: vi.fn(),
+  removeMatterTag: vi.fn(),
+  createMatterTag: vi.fn(),
   // ScheduleHearingDialog reads workspace phone-channel enablement.
   fetchNotificationPreferences: vi.fn().mockResolvedValue({ tenant: { channels: {} } }),
   fetchMatterIpLinks: fetchMatterIpLinksMock,
@@ -478,6 +485,135 @@ describe("MatterOverviewPage", () => {
     // The settled mutation closes the editor.
     await waitFor(() => expect(page.queryByTestId("matter-edit-form")).not.toBeInTheDocument());
     expect(page.getByTestId("matter-edit-open")).toBeEnabled();
+  });
+
+  it("Uday 2026-11-29: adds, shows and clears a claim from the overview", async () => {
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    useMatterWorkspaceMock.mockReturnValue({
+      data: { ...BASE_DATA, matter: { ...BASE_DATA.matter, claim_amount_minor: null } },
+    });
+    fetchBenchStrategyMock.mockResolvedValue({
+      matter_id: "m-1",
+      bench_judge_ids: [],
+      total_decisions_indexed: 0,
+      evidence_quality: "insufficient",
+      top_authorities: [],
+      top_statute_sections: [],
+      disclaimer: "Not legal advice.",
+    });
+    const user = userEvent.setup();
+    const page = renderOverviewPage();
+
+    await user.click(page.getByTestId("matter-edit-open"));
+    const amount = page.getByTestId("matter-edit-claim-amount");
+    await replaceText(user, amount, "12.345");
+    expect(page.getByTestId("matter-edit-save")).toBeDisabled();
+    expect(page.getByRole("alert")).toHaveTextContent(/at most two decimals/);
+    await replaceText(user, amount, "2,50,000.50");
+    await user.selectOptions(page.getByTestId("matter-edit-claim-currency"), "USD");
+    await replaceText(user, page.getByTestId("matter-edit-claim-notes"), "Principal and interest");
+    await user.click(page.getByTestId("matter-edit-save"));
+
+    await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
+    expect(updateMatterMock.mock.calls[0]).toEqual([
+      {
+        matterId: "m-1",
+        expected_updated_at: "2026-07-15T08:30:00Z",
+        claim_amount_minor: 25_000_050,
+        claim_currency: "USD",
+        claim_amount_notes: "Principal and interest",
+      },
+    ]);
+  });
+
+  it("Uday sweep 2026-11-29: sets the responsible lawyer the IP portfolio reports", async () => {
+    const endpoints = await import("@/lib/api/endpoints");
+    vi.mocked(endpoints.listCompanyUsers).mockResolvedValue({
+      users: [
+        {
+          membership_id: "mem-2",
+          user_id: "u-2",
+          full_name: "Asha Rao",
+          email: "asha@firm.in",
+          role: "member",
+          membership_active: true,
+          user_active: true,
+        },
+      ],
+    } as never);
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    useMatterWorkspaceMock.mockReturnValue({ data: BASE_DATA });
+    fetchBenchStrategyMock.mockResolvedValue({
+      matter_id: "m-1",
+      bench_judge_ids: [],
+      total_decisions_indexed: 0,
+      evidence_quality: "insufficient",
+      top_authorities: [],
+      top_statute_sections: [],
+      disclaimer: "Not legal advice.",
+    });
+    const user = userEvent.setup();
+    const page = renderOverviewPage();
+    await user.click(page.getByTestId("matter-edit-open"));
+    const picker = page.getByLabelText("Responsible lawyer");
+    await waitFor(() => expect(picker).toBeEnabled());
+    await user.selectOptions(picker, "mem-2");
+    await user.click(page.getByTestId("matter-edit-save"));
+    await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
+    expect(updateMatterMock.mock.calls[0]).toEqual([
+      {
+        matterId: "m-1",
+        expected_updated_at: "2026-07-15T08:30:00Z",
+        responsible_lawyer_membership_id: "mem-2",
+      },
+    ]);
+  });
+
+  it("Uday 2026-11-29: shows the saved claim and clears it with a blank amount", async () => {
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        matter: {
+          ...BASE_DATA.matter,
+          claim_amount_minor: 25_000_000,
+          claim_currency: "INR",
+          claim_amount_notes: "Pleaded amount",
+        },
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue({
+      matter_id: "m-1",
+      bench_judge_ids: [],
+      total_decisions_indexed: 0,
+      evidence_quality: "insufficient",
+      top_authorities: [],
+      top_statute_sections: [],
+      disclaimer: "Not legal advice.",
+    });
+    const user = userEvent.setup();
+    const page = renderOverviewPage();
+    expect(page.getByText("₹2,50,000")).toBeInTheDocument();
+    expect(page.getByText("Pleaded amount")).toBeInTheDocument();
+
+    await user.click(page.getByTestId("matter-edit-open"));
+    expect(page.getByTestId("matter-edit-claim-amount")).toHaveValue("250000");
+    await user.clear(page.getByTestId("matter-edit-claim-amount"));
+    await user.click(page.getByTestId("matter-edit-save"));
+    await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
+    expect(updateMatterMock.mock.calls[0]).toEqual([
+      {
+        matterId: "m-1",
+        expected_updated_at: "2026-07-15T08:30:00Z",
+        claim_amount_minor: null,
+      },
+    ]);
   });
 
   it("activates an Intake matter without requiring a conflict check", async () => {

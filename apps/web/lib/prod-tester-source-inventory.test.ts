@@ -282,6 +282,33 @@ const nov25Files = new Set<string>(nov25Cases.map(([, file]) => file).filter(fil
 const isNov25 = (row: Case) => nov25Files.has(row.file)
   || (row.file === motorStatuteFile && Boolean(row.titles.at(-1)?.startsWith(nov25ConstitutionPrefix)))
   || (row.file === motorStatuteFile && Boolean(row.titles.at(-1)?.startsWith(nov25IncomeTaxPrefix)));
+// Uday workbook 29 Nov 2026 regressions plus the High Court directory public
+// page and its dead-link sweep, matched by exact identity.
+const udayNov29DesktopCases = [
+  ["uday-2026-11-29-api-only-fields.spec.ts", "client PAN and GSTIN set at create and edit survive a reload"],
+  ["uday-2026-11-29-api-only-fields.spec.ts", "contract value and status edited on the detail page show in the contracts list"],
+  ["uday-2026-11-29-api-only-fields.spec.ts", "tenant playbook dropdown explains an empty list, and a playbook created in the UI appears"],
+  ["uday-2026-11-29-bugs.spec.ts", "row 2: a Rejected intake does not offer Promote to matter, other statuses keep it"],
+  ["uday-2026-11-29-bugs.spec.ts", "row 3: tags are created on a matter and filter the Matters list by one or more tags"],
+  ["uday-2026-11-29-bugs.spec.ts", "row 4: a claim is added in Edit Matter and shows in the portfolio, header, overview and claim filters"],
+  ["uday-2026-11-29-guide.spec.ts", "sidebar User guide opens the guide inside the workspace on a desktop"],
+  ["uday-2026-11-29-guide.spec.ts", "signed out, /app/guide asks for sign-in and the public /guide keeps its marketing shell"],
+] as const;
+const udayNov29MobileCases = [
+  ["uday-2026-11-29-api-only-fields.spec.ts", "[mobile] identity and commercial editors fit a phone"],
+  ["uday-2026-11-29-bugs.spec.ts", "[mobile] row 4: the claim and tag controls fit a phone screen"],
+  ["uday-2026-11-29-guide.spec.ts", "[mobile] drawer User guide opens the guide inside the workspace on a phone"],
+] as const;
+const nov29Cases = [
+  ...udayNov29DesktopCases.map(([file, title]) => ["app-chromium", [file, title]] as const),
+  ...udayNov29MobileCases.map(([file, title]) => ["app-mobile", [file, title]] as const),
+  ["app-chromium", ["public-content.spec.ts", "Public landing page and user guide",
+    "High Court directory lists all 25 courts with structured data and no overflow at 1440px and 390px"]],
+  ["app-chromium", ["public-content.spec.ts", "Public landing page and user guide",
+    "/resources/legal-software-indian-high-courts has no dead internal links or fragments"]],
+] as const;
+const nov29Keys = new Set(nov29Cases.map(([project, titles]) => JSON.stringify([project, titles])));
+const isNov29 = (row: Case) => nov29Keys.has(JSON.stringify([row.project, row.titles]));
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -401,6 +428,7 @@ describe("complete independent App CI project inventory", () => {
   let nov22: Case[];
   let nov24: Case[];
   let nov25: Case[];
+  let nov29: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -413,8 +441,10 @@ describe("complete independent App CI project inventory", () => {
     nov22 = all.filter(isNov22);
     nov24 = all.filter(isNov24);
     nov25 = all.filter(isNov25);
+    nov29 = all.filter(isNov29);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
-      && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row));
+      && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
+      && !isNov29(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -449,7 +479,8 @@ describe("complete independent App CI project inventory", () => {
       expectAppSelection(native, canonicalAppProject(all, project));
       const selected = native.filter(
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
-          && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row),
+          && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
+          && !isNov29(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -499,10 +530,10 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(compactMatter.map(row => row.id)).size).toBe(2);
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
-    const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25];
+    const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25, ...nov29];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 793, "app-mobile": 71 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 803, "app-mobile": 74 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -528,6 +559,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(nov25.map(row => row.id)).size).toBe(nov25Cases.length);
     expect(nov25.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(nov25.map(row => row.project))).toEqual({ "app-chromium": 43, "app-mobile": 3 });
+  });
+
+  it("requires every exact Uday Nov29 workbook and High Court directory identity outside the prior cohorts", () => {
+    expect(nov29.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...nov29Keys].sort());
+    expect(new Set(nov29.map(row => row.id)).size).toBe(nov29Cases.length);
+    expect(nov29.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(nov29.map(row => row.project))).toEqual({ "app-chromium": 10, "app-mobile": 3 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
@@ -993,5 +1032,29 @@ describe("separate mandatory Batch4 production source inventory", () => {
     const projectFiles = new Set(cases.filter(row => !row.project.startsWith("batch4-governance-")).map(row => row.file));
     expect(projectFiles.has(batch4Governance)).toBe(false);
     expect(projectFiles.size).toBe(13);
+  });
+});
+
+const udayNov29Projects = { "uday-nov29-prod-chromium": 8, "uday-nov29-prod-mobile": 3 };
+
+describe("separate mandatory Uday November 29 production source inventory", () => {
+  let cases: Case[];
+
+  beforeAll(() => { cases = collectProjects(udayNov29Projects); });
+
+  it("collects every production case per role exactly and splits desktop from mobile", () => {
+    expect(counts(cases.map(row => row.project))).toEqual(udayNov29Projects);
+    expect(cases.every(row => row.results.length === 0 && row.retries === 0 && row.repeat === 0)).toBe(true);
+    expect(new Set(cases.map(row => row.id)).size).toBe(11);
+    for (const [project, titles] of [
+      ["uday-nov29-prod-chromium", udayNov29DesktopCases], ["uday-nov29-prod-mobile", udayNov29MobileCases],
+    ] as const) {
+      expect(cases.filter(row => row.project === project).map(row => JSON.stringify(row.titles)).sort())
+        .toEqual(titles.map(([file, title]) => JSON.stringify([file, title])).sort());
+    }
+    for (const row of cases) {
+      expect(row.titles.at(-1)!.includes("[mobile]"), row.project).toBe(row.project.endsWith("-mobile"));
+    }
+    expect(cases.every(row => !row.titles.some(title => title.includes("[local-only]")))).toBe(true);
   });
 });

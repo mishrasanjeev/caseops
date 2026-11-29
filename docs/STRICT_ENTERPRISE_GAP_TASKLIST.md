@@ -6822,3 +6822,25 @@ reads are not available to the verifier.
   created at 02:39 UTC, about 6 hours after its 20:17 UTC cron time, because
   GitHub delays scheduled runs under load, so treat the nightly time as
   approximate.
+
+## EH-UI-PARITY-01 — mutating API routes with no screen (2026-11-29)
+
+**Partially implemented.** The Uday workbook found Matter tags and claim
+amounts writable only through the API for six months while screens displayed
+and filtered on them. A static sweep of every mutating route found about 70
+user-facing routes without a web or mobile caller.
+
+- **Gate (Implemented in code):** `scripts/api_ui_caller_inventory.py --check`
+  via `apps/api/tests/test_api_ui_caller_inventory.py` fails on a new
+  uncalled route without a reviewed waiver, and on a stale waiver.
+- **Fixed in this change:** tag create/attach/remove/rename/delete, claim
+  edit, responsible lawyer, and the client and contract fields listed in the
+  Nov 29 bug ledger entry.
+- **Open:** every `user-facing-gap` entry in
+  `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json` (contract clause and
+  playbook-rule manual create, judgment alerts, court-order corrections, IP
+  operational deadlines and tasks, firm profile, MFA policy, inbound email
+  actions and others). Each needs a screen or a product decision that it is
+  API-only. Bulk import and bulk update lack claim and tag columns.
+
+Recorded by Sanjeev Kumar.

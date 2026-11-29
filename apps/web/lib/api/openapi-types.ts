@@ -26681,6 +26681,8 @@ export interface components {
              * @enum {string}
              */
             priority: "low" | "medium" | "high" | "urgent";
+            /** Promotable */
+            promotable: boolean;
             /** Requester Email */
             requester_email: string | null;
             /** Requester Name */
@@ -73616,6 +73618,7 @@ export interface operations {
                 q?: string | null;
                 status?: ("intake" | "active" | "on_hold" | "disposed" | "closed") | null;
                 tag?: string | null;
+                tags?: string | null;
             };
             header?: never;
             path?: never;

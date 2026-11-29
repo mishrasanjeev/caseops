@@ -78,6 +78,7 @@ from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
 from caseops_api.schemas.matter_tags import MatterTagRecord
 from caseops_api.schemas.matters import (
     MATTER_CODE_ERROR,
+    MAX_MATTER_LIST_TAGS,
     MatterActivityRecord,
     MatterAttachmentMetadataUpdateRequest,
     MatterAttachmentPreviewResponse,
@@ -2361,6 +2362,31 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
             )
         )
         stmt = stmt.where(tag_exists.exists())
+    if filters.tags:
+        # Validated here: a ValueError raised inside the Depends() filter model
+        # would surface as a 500 instead of a 422.
+        tag_values = list(
+            dict.fromkeys(item.strip() for item in filters.tags.split(",") if item.strip())
+        )
+        if len(tag_values) > MAX_MATTER_LIST_TAGS or any(len(v) > 120 for v in tag_values):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Filter by at most {MAX_MATTER_LIST_TAGS} tags of up to 120 characters.",
+            )
+        any_tag_exists = (
+            select(MatterTagAssignment.id)
+            .join(MatterTag, MatterTag.id == MatterTagAssignment.tag_id)
+            .where(MatterTagAssignment.matter_id == Matter.id)
+            .where(MatterTagAssignment.company_id == Matter.company_id)
+            .where(MatterTag.company_id == Matter.company_id)
+            .where(
+                or_(
+                    MatterTag.id.in_(tag_values),
+                    MatterTag.slug.in_([slugify_tag(value) for value in tag_values]),
+                )
+            )
+        )
+        stmt = stmt.where(any_tag_exists.exists())
     if filters.has_stay is not None:
         stay_exists = (
             select(MatterCourtOrder.id)

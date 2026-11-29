@@ -483,6 +483,18 @@ def update_client(
             if field in ("pan", "gstin"):
                 value = value.upper()
             update_data[field] = value
+    # Tax identifiers are identity evidence: record which changed, masked, and
+    # the verification state at the time, so a verified client's PAN or GSTIN
+    # cannot change without a reviewable trail.
+    identifier_changes = {
+        field: {
+            "before": _mask_identifier(getattr(client, field)),
+            "after": _mask_identifier(update_data[field]),
+        }
+        for field in ("pan", "gstin")
+        if field in update_data and (update_data[field] or None) != (getattr(client, field) or None)
+    }
+    kyc_status_at_change = client.kyc_status
     for key, value in update_data.items():
         setattr(client, key, value)
     if "kyc_status" in update_data:
@@ -513,13 +525,31 @@ def update_client(
         action="client.updated",
         target_type="client",
         target_id=client.id,
-        metadata={"fields": sorted(update_data.keys())},
+        metadata={
+            "fields": sorted(update_data.keys()),
+            **(
+                {
+                    "identifier_changes": identifier_changes,
+                    "kyc_status_at_change": str(kyc_status_at_change),
+                }
+                if identifier_changes
+                else {}
+            ),
+        },
     )
     session.commit()
     session.refresh(client)
     return _client_record(
         client, matters=_matter_links_for(session, client, context=context),
     )
+
+
+def _mask_identifier(value: object) -> str | None:
+    """Keep the last four characters of a PAN or GSTIN for the audit trail."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return "*" * max(len(text) - 4, 0) + text[-4:]
 
 
 def archive_client(

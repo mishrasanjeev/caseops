@@ -26,7 +26,28 @@ function capabilityLabel(capability: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function ProductGuideSearch({ contentVersion }: { contentVersion: string }) {
+// Guide search answers with links to the canonical public guide. A reader
+// using the guide inside the workspace stays there: links to the public guide
+// (or one of its sections) are re-pointed at ``guidePath``.
+const CANONICAL_GUIDE_PATH = "/guide";
+
+export function guideResultHref(href: string, guidePath?: string): string {
+  if (!guidePath) return href;
+  if (href === CANONICAL_GUIDE_PATH) return guidePath;
+  if (href.startsWith(`${CANONICAL_GUIDE_PATH}#`)) {
+    return `${guidePath}${href.slice(CANONICAL_GUIDE_PATH.length)}`;
+  }
+  return href;
+}
+
+export function ProductGuideSearch({
+  contentVersion,
+  guidePath,
+}: {
+  contentVersion: string;
+  /** Where this guide is rendered when it is not the public ``/guide``. */
+  guidePath?: string;
+}) {
   const [query, setQuery] = useState("");
   const [response, setResponse] = useState<ProductGuideSearchResponse | null>(null);
   const [error, setError] = useState<"signed_out" | "unavailable" | null>(null);
@@ -164,7 +185,7 @@ export function ProductGuideSearch({ contentVersion }: { contentVersion: string 
                     className="flex min-w-0 flex-col py-4 sm:flex-row sm:items-start sm:gap-3"
                   >
                     <a
-                      href={result.href}
+                      href={guideResultHref(result.href, guidePath)}
                       className="group flex min-w-0 flex-1 items-start gap-3 px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-600)]"
                     >
                       <ResultIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand-600)]" aria-hidden />
