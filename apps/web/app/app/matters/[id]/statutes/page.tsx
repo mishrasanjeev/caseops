@@ -65,6 +65,7 @@ import {
   listStatutes,
   type MatterStatuteReferenceRecord,
 } from "@/lib/api/endpoints";
+import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
 
 type Relevance = "cited" | "opposing" | "context";
 
@@ -79,6 +80,8 @@ const RELEVANCE_TONE: Record<Relevance, "brand" | "warning" | "neutral"> = {
 const PENDING_GROUP_LABEL = "Verification pending — cannot be attached yet";
 const WITHDRAWN_GROUP_LABEL = "Omitted or withheld — cannot be attached";
 const GROUP_DIVIDER = "mt-1 border-t border-[var(--color-line)]";
+const REPEALED_REFERENCE_NOTE =
+  "Repealed law. Check the repeal and savings provisions for the relevant date before relying on this provision.";
 
 function sourceHost(url: string): string {
   try {
@@ -189,11 +192,23 @@ function RefRow({
           <Badge tone={RELEVANCE_TONE[ref.relevance as Relevance]}>
             {ref.relevance}
           </Badge>
+          {ref.legal_status === "repealed" ? (
+            <Badge tone="neutral">Repealed</Badge>
+          ) : null}
         </div>
         {ref.section_label ? (
           <div className="mt-0.5 text-xs text-[var(--color-mute)]">
             {ref.section_label}
           </div>
+        ) : null}
+        {ref.legal_status === "repealed" ? (
+          <p
+            role="note"
+            className="mt-1 text-xs text-[var(--color-ink)]"
+            data-testid={`matter-statute-ref-repealed-${ref.id}`}
+          >
+            {REPEALED_REFERENCE_NOTE}
+          </p>
         ) : null}
         {ref.section_url ? (
           <a
@@ -287,6 +302,9 @@ function AddReferenceDialog({ matterId }: { matterId: string }) {
       ),
     },
   ];
+  const selectedActRepealed = allStatutes.some(
+    (statute) => statute.id === statuteId && statute.legal_status === "repealed",
+  );
   const canAttach = catalogReady
     && selectableStatutes.some((statute) => statute.id === statuteId)
     && selectableSectionIds.has(sectionId);
@@ -391,7 +409,8 @@ function AddReferenceDialog({ matterId }: { matterId: string }) {
                           data-value={s.id}
                           disabled={s.section_count === 0}
                         >
-                          {s.short_name} — {s.long_name} ({s.section_count} verified of{" "}
+                          {s.short_name} — {s.long_name}
+                          {s.legal_status === "repealed" ? " — repealed" : ""} ({s.section_count} verified of{" "}
                           {s.catalog_section_count ?? s.section_count} catalogued
                           {s.section_count === 0 ? "; verification pending" : ""})
                         </SelectItem>
@@ -401,6 +420,15 @@ function AddReferenceDialog({ matterId }: { matterId: string }) {
                 )}
               </SelectContent>
             </Select>
+            {catalogReady && selectedActRepealed ? (
+              <p
+                role="note"
+                className="text-xs text-[var(--color-ink)]"
+                data-testid="matter-statute-act-repealed-note"
+              >
+                {REPEALED_ACT_NOTE}
+              </p>
+            ) : null}
             {catalogReady ? (
               <span
                 className="text-xs text-[var(--color-mute)]"

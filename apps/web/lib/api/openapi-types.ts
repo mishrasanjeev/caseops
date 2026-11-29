@@ -42187,6 +42187,8 @@ export interface components {
             created_at: string;
             /** Id */
             id: string;
+            /** Legal Status */
+            legal_status: string;
             /** Matter Id */
             matter_id: string;
             /** Notes */
@@ -50291,6 +50293,8 @@ export interface components {
             id: string;
             /** Jurisdiction */
             jurisdiction: string;
+            /** Legal Status */
+            legal_status: string;
             /** Long Name */
             long_name: string;
             /** Section Count */

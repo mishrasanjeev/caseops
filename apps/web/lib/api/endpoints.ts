@@ -3924,6 +3924,8 @@ export type StatuteListItem = {
   enacted_year: number | null;
   jurisdiction: string;
   source_url: string | null;
+  // "repealed" marks a retained historical edition, never current law.
+  legal_status: string;
   section_count: number;
   catalog_section_count?: number;
   coverage_label?: string;
@@ -4667,6 +4669,8 @@ export type MatterStatuteReferenceRecord = {
   section_number: string;
   section_label: string | null;
   section_url: string | null;
+  // The attached provision's own status; "repealed" is never current law.
+  legal_status: string;
   relevance: "cited" | "opposing" | "context";
   notes: string | null;
   created_at: string;

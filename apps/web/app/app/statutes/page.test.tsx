@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,6 +157,22 @@ describe("StatutesIndexPage", () => {
       name: /Browse sections/i,
     });
     expect(browseLinks[0]).toHaveAttribute("href", "/app/statutes/bnss-2023");
+  });
+
+  it("labels only repealed Acts on their tiles", async () => {
+    const act = (id: string, short_name: string, legal_status: string) => ({
+      id, short_name, long_name: `${short_name} long name`, enacted_year: 1961,
+      jurisdiction: "india", source_url: null, legal_status, section_count: 1,
+    });
+    listStatutesMock.mockResolvedValue({
+      statutes: [act("income-tax-1961", "Income Tax Act", "repealed"), act("bns-2023", "BNS", "enacted")],
+      total_section_count: 2,
+    });
+    render(withClient(<StatutesIndexPage />));
+    const repealed = await screen.findByTestId("statute-tile-income-tax-1961");
+    expect(within(repealed).getByTestId("statute-tile-repealed-income-tax-1961")).toHaveTextContent(/^Repealed$/);
+    const current = screen.getByTestId("statute-tile-bns-2023");
+    expect(within(current).queryByText("Repealed")).toBeNull();
   });
 
   it("shows the empty state when no acts seeded", async () => {
