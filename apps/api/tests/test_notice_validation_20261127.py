@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import AuditEvent, CompanyNotice, MatterAttachment
 from caseops_api.db.session import get_session_factory
+from caseops_api.services import notice_rules
 from caseops_api.services.file_security import (
     ALLOWED_UPLOADS,
     DEFAULT_MAX_BYTES,
@@ -34,6 +35,14 @@ RECEIVED = (TODAY - timedelta(days=10)).isoformat()
 DUE = (TODAY + timedelta(days=5)).isoformat()
 FUTURE = (TODAY + timedelta(days=1)).isoformat()
 BEFORE_RECEIPT = (TODAY - timedelta(days=11)).isoformat()
+
+
+@pytest.fixture(autouse=True)
+def _server_shares_collection_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The dates above are fixed when pytest collects this module.  The UTC+14
+    # day turns at 10:00 UTC, so a run that spans it would see FUTURE become
+    # the server's own today and be accepted (CI, 2026-11-29).
+    monkeypatch.setattr(notice_rules, "notice_today", lambda: TODAY)
 
 
 def _auth(token: str) -> dict[str, str]:
