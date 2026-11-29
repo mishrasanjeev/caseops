@@ -135,9 +135,19 @@ release and passed 4/4.
 
 - Row 1: **Properly fixed.**
 - Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
-  strategy. Research answers adopt it in PR #674, not yet released. The
-  attached-reference row and the Act option still do not show repeal status;
-  that remains open.
+  strategy. Research answers adopt it in PR #674, not yet released.
+- Repeal status on the Add reference Act option and the attached-reference row
+  (2026-11-29): fixed in code, not yet released. The Act list and matter
+  reference responses now carry `legal_status`; a repealed Act's option reads
+  "— repealed", selecting it shows a repealed-edition caution, and a repealed
+  attached provision shows a "Repealed" badge and a repeal-and-savings caution.
+  Current law shows neither. Guards that fail on the previous code:
+  `tests/test_statute_repeal_status_surfaces_20261129.py` and the new case in
+  the matter statutes `page.test.tsx`; the row 1 journeys in
+  `nova-2026-11-25-statutes.spec.ts` now assert the option text, both cautions
+  and the API status. Verdict: Inconclusive until a release carrying it passes
+  the `nov25-prod-*` row 1 journeys. Still open, not changed here: the
+  bare-acts browser Act tiles and the Act page show no repeal status.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 

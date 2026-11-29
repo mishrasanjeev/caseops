@@ -49,7 +49,7 @@ type Runtime = {
   credentials: TesterCredentials;
   headers: Record<string, string>;
 };
-type StatuteRef = { id: string; statute_id: string; section_number: string; relevance: string };
+type StatuteRef = { id: string; statute_id: string; section_number: string; relevance: string; legal_status: string };
 
 function required(name: string): string {
   const value = process.env[name]?.trim();
@@ -170,6 +170,7 @@ async function attachArticle21(page: Page, rt: Runtime, matterId: string, phone:
   await expect(incomeTax).not.toHaveAttribute("data-disabled", /.*/);
   await press(constitution, phone);
   await expect(dialog.getByTestId("matter-statute-act-select")).toContainText("The Constitution of India");
+  await expect(dialog.getByTestId("matter-statute-act-repealed-note"), "Current law carries no repeal caution").toHaveCount(0);
 
   await press(dialog.getByTestId("matter-statute-section-select"), phone);
   await expect(page.getByRole("listbox")).toBeVisible();
@@ -188,9 +189,11 @@ async function attachArticle21(page: Page, rt: Runtime, matterId: string, phone:
   await press(submit, phone);
   const response = await attached;
   const created = await json<StatuteRef>(response, "Attach Article 21 through the dialog", 201);
-  expect([created.statute_id, created.section_number, created.relevance]).toEqual(["constitution-india", "Article 21", "cited"]);
+  expect([created.statute_id, created.section_number, created.relevance, created.legal_status])
+    .toEqual(["constitution-india", "Article 21", "cited", "enacted"]);
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId(`matter-statute-ref-${created.id}`)).toContainText("Article 21");
+  await expect(page.getByTestId(`matter-statute-ref-repealed-${created.id}`)).toHaveCount(0);
   return created;
 }
 
@@ -203,14 +206,15 @@ async function attachIncomeTax80C(page: Page, rt: Runtime, matterId: string, pho
   await press(dialog.getByTestId("matter-statute-act-select"), phone);
   await expect(page.getByRole("listbox")).toBeVisible();
   const incomeTax = page.getByTestId("matter-statute-act-group-attachable")
-    .getByRole("option", { name: /^Income Tax Act — Income-tax Act, 1961 \(\d+ verified of \d+ catalogued\)$/ });
+    .getByRole("option", { name: /^Income Tax Act — Income-tax Act, 1961 — repealed \(\d+ verified of \d+ catalogued\)$/ });
   await expect(incomeTax, "The Income-tax Act is in the attachable group").toHaveCount(1);
   await expect(incomeTax).not.toHaveAttribute("data-disabled", /.*/);
   const [, verified, catalogued] = ((await incomeTax.textContent()) ?? "").match(/\((\d+) verified of (\d+) catalogued\)/) ?? [];
   expect(Number(verified), "Income-tax sections with verified edition text").toBeGreaterThanOrEqual(800);
   expect(Number(catalogued)).toBeGreaterThan(Number(verified));
   await press(incomeTax, phone);
-  await expect(dialog.getByTestId("matter-statute-act-select")).toContainText("Income-tax Act, 1961");
+  await expect(dialog.getByTestId("matter-statute-act-select")).toContainText("Income-tax Act, 1961 — repealed");
+  await expect(dialog.getByTestId("matter-statute-act-repealed-note")).toHaveText(/^Repealed Act\. Its sections are a retained historical edition/);
 
   await press(dialog.getByTestId("matter-statute-section-select"), phone);
   await expect(page.getByRole("listbox")).toBeVisible();
@@ -236,9 +240,14 @@ async function attachIncomeTax80C(page: Page, rt: Runtime, matterId: string, pho
   const attached = page.waitForResponse(isRequest("POST", new RegExp(`^/api/matters/${matterId}/statute-references$`)));
   await press(submit, phone);
   const created = await json<StatuteRef>(await attached, "Attach Income-tax Section 80C through the dialog", 201);
-  expect([created.statute_id, created.section_number, created.relevance]).toEqual(["income-tax-1961", "Section 80C", "cited"]);
+  expect([created.statute_id, created.section_number, created.relevance, created.legal_status])
+    .toEqual(["income-tax-1961", "Section 80C", "cited", "repealed"]);
   await expect(dialog).toBeHidden();
-  await expect(page.getByTestId(`matter-statute-ref-${created.id}`)).toContainText("Section 80C");
+  const row = page.getByTestId(`matter-statute-ref-${created.id}`);
+  await expect(row).toContainText("Section 80C");
+  await expect(row.getByText("Repealed", { exact: true })).toBeVisible();
+  await expect(page.getByTestId(`matter-statute-ref-repealed-${created.id}`))
+    .toHaveText(/^Repealed law\. Check the repeal and savings provisions/);
   return created;
 }
 

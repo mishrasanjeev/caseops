@@ -171,6 +171,59 @@ describe("MatterStatutesPage", () => {
     expect(screen.getByText(/opposing/i)).toBeInTheDocument();
   });
 
+  it("labels a repealed attached provision and a repealed Act, and only those", async () => {
+    const ref = (id: string, statute: string, number: string, legal_status: string) => ({
+      id, matter_id: "m-1", section_id: `sec-${id}`, statute_id: statute,
+      statute_short_name: statute, section_number: number, section_label: "Label",
+      section_url: null, legal_status, relevance: "cited", notes: null,
+      created_at: "2026-11-29T00:00:00Z",
+    });
+    listMatterStatuteReferencesMock.mockResolvedValue({
+      matter_id: "m-1",
+      references: [
+        ref("r-80c", "income-tax-1961", "Section 80C", "repealed"),
+        ref("r-21", "constitution-india", "Article 21", "enacted"),
+      ],
+    });
+    listStatutesMock.mockResolvedValue({
+      statutes: [
+        { id: "income-tax-1961", short_name: "Income Tax Act", long_name: "Income-tax Act, 1961", legal_status: "repealed", section_count: 2, catalog_section_count: 3 },
+        { id: "constitution-india", short_name: "Constitution", long_name: "The Constitution of India", legal_status: "enacted", section_count: 1, catalog_section_count: 1 },
+        { id: "ipc-1860", short_name: "IPC", long_name: "Indian Penal Code, 1860", legal_status: "repealed", section_count: 0, catalog_section_count: 4 },
+      ],
+      total_section_count: 3,
+      total_catalog_section_count: 8,
+    });
+    listStatuteSectionsMock.mockResolvedValue({
+      statute: {}, sections: [], catalog_sections: [], verified_section_count: 0, catalog_section_count: 0,
+    });
+    const user = userEvent.setup();
+    render(withClient(<MatterStatutesPage />));
+
+    const repealedRow = await screen.findByTestId("matter-statute-ref-r-80c");
+    expect(within(repealedRow).getByText("Repealed")).toBeInTheDocument();
+    expect(within(repealedRow).getByRole("note")).toHaveTextContent(/^Repealed law\. Check the repeal and savings provisions/);
+    const currentRow = screen.getByTestId("matter-statute-ref-r-21");
+    expect(within(currentRow).queryByText("Repealed")).toBeNull();
+    expect(within(currentRow).queryByRole("note")).toBeNull();
+
+    await user.click(screen.getByTestId("matter-statute-add-trigger"));
+    const acts = await openOptions("Act");
+    expect(within(acts).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Income Tax Act — Income-tax Act, 1961 — repealed (2 verified of 3 catalogued)",
+      "Constitution — The Constitution of India (1 verified of 1 catalogued)",
+      "IPC — Indian Penal Code, 1860 — repealed (0 verified of 4 catalogued; verification pending)",
+    ]);
+    expect(screen.queryByTestId("matter-statute-act-repealed-note")).toBeNull();
+    fireEvent.click(within(acts).getByRole("option", { name: /^Constitution — / }));
+    expect(screen.queryByTestId("matter-statute-act-repealed-note")).toBeNull();
+    fireEvent.click(within(await openOptions("Act")).getByRole("option", { name: /^Income Tax Act — / }));
+    expect(screen.getByTestId("matter-statute-act-select")).toHaveTextContent("Income-tax Act, 1961 — repealed");
+    expect(await screen.findByTestId("matter-statute-act-repealed-note")).toHaveTextContent(
+      /^Repealed Act\. Its sections are a retained historical edition/,
+    );
+  });
+
   it("shows every catalogued Act but enables only Acts with verified sections", async () => {
     listMatterStatuteReferencesMock.mockResolvedValue({
       matter_id: "m-1",
