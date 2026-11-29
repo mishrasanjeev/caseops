@@ -676,7 +676,7 @@ export default function MattersPage() {
           data={matters}
           columns={columns}
           filterPlaceholder="Search matters, codes, clients…"
-          onRowClick={(m) => router.push(`/app/matters/${m.id}`)}
+          rowHref={(m) => `/app/matters/${m.id}`}
           getRowId={(m) => m.id}
           pinLastColumn={canEditMatters || canArchiveMatters}
           emptyState={

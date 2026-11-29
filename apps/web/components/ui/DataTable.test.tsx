@@ -1,7 +1,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { DataTable } from "@/components/ui/DataTable";
 
@@ -30,35 +30,8 @@ describe("DataTable", () => {
     expect(screen.getByText(/1-1 of 1/)).toBeInTheDocument();
   });
 
-  it("activates rows by mouse click AND Enter/Space on keyboard", async () => {
-    const user = userEvent.setup();
-    const onRowClick = vi.fn();
-    render(
-      <DataTable completeData
-        columns={columns}
-        data={rows}
-        onRowClick={onRowClick}
-        getRowId={(r) => r.id}
-      />,
-    );
-
-    const bravoCell = screen.getByText("Bravo");
-    // <tr> is the interactive element; walk up to it.
-    const row = bravoCell.closest("tr");
-    expect(row).not.toBeNull();
-    expect(row).toHaveAttribute("role", "button");
-    expect(row).toHaveAttribute("tabindex", "0");
-
-    await user.click(bravoCell);
-    expect(onRowClick).toHaveBeenNthCalledWith(1, rows[1]);
-
-    // Keyboard — focus the row, press Enter, then Space.
-    (row as HTMLElement).focus();
-    await user.keyboard("{Enter}");
-    expect(onRowClick).toHaveBeenNthCalledWith(2, rows[1]);
-    await user.keyboard(" ");
-    expect(onRowClick).toHaveBeenNthCalledWith(3, rows[1]);
-  });
+  // Rows that open a record are covered in DataTable.row-navigation.test.tsx:
+  // a link in the first cell, never a button-role row around the row's links.
 
   it("pins only the last column when the caller asks, so row actions stay on screen", () => {
     const { unmount } = render(<DataTable completeData columns={columns} data={rows} pinLastColumn />);
