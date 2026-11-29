@@ -4,12 +4,15 @@ Retained repealed-law editions (CrPC 1973, IPC, Evidence Act and the
 Income-tax Act, 1961) stay attachable so lawyers can work on matters governed
 by the earlier law. Every prompt that quotes statute text (drafting, litigation
 strategy, research answers and recommendations) must carry an explicit caution
-beside each quoted repealed provision; current provisions must not.
+beside each quoted repealed provision; current provisions must not. The
+workspace assistant names linked provisions without quoting them, so its
+listing marks a repealed one as repealed law, for the model and for the reader.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -21,6 +24,7 @@ from caseops_api.db.session import get_session_factory
 from caseops_api.scripts.seed_statutes import _seed
 from caseops_api.services.statute_selection import (
     REPEALED_EDITION_CAUTION,
+    REPEALED_STATUS_NOTE,
     is_selectable_statute_section,
 )
 from tests.test_auth_company import auth_headers, bootstrap_company
@@ -40,7 +44,7 @@ def _section(session, statute_id: str, number: str) -> StatuteSection:
     return row
 
 
-def _attach_repealed_and_current(client: TestClient) -> str:
+def _attach_repealed_and_current(client: TestClient) -> tuple[str, str]:
     token, matter_id, _ = _bootstrap_with_statutes_and_matter(client)
     with get_session_factory()() as session:
         repealed = _section(session, "crpc-1973", "Section 482")
@@ -57,7 +61,7 @@ def _attach_repealed_and_current(client: TestClient) -> str:
             headers=auth_headers(token),
         )
         assert response.status_code == 201, response.text
-    return matter_id
+    return token, matter_id
 
 
 def _block_for(prompt: str, marker: str) -> str:
@@ -71,7 +75,7 @@ def _block_for(prompt: str, marker: str) -> str:
 def test_drafting_prompt_labels_only_the_repealed_provision(client: TestClient) -> None:
     from caseops_api.services.drafting import _attached_statute_refs, _build_messages
 
-    matter_id = _attach_repealed_and_current(client)
+    _token, matter_id = _attach_repealed_and_current(client)
     with get_session_factory()() as session:
         refs = _attached_statute_refs(session, matter_id)
         by_number = {ref["section_number"]: ref for ref in refs}
@@ -98,7 +102,7 @@ def test_drafting_prompt_labels_only_the_repealed_provision(client: TestClient) 
 def test_strategy_prompt_labels_only_the_repealed_provision(client: TestClient) -> None:
     from caseops_api.services.litigation_strategy import _assemble_context, _build_prompt
 
-    matter_id = _attach_repealed_and_current(client)
+    _token, matter_id = _attach_repealed_and_current(client)
     with get_session_factory()() as session:
         matter = session.get(Matter, matter_id)
         ctx = _assemble_context(session, matter)
@@ -325,3 +329,94 @@ def test_every_service_reading_statute_text_is_accounted_for() -> None:
     for name in QUOTES_STATUTE_TEXT_TO_A_MODEL:
         source = (SERVICES / f"{name}.py").read_text(encoding="utf-8")
         assert "repealed_edition_caution(" in source, name
+
+
+# --- Workspace assistant: the linked-section listing names a provision without
+# its text. The listing is both model evidence and the no-model statute answer.
+RECORD_QUESTION = "Who are the parties involved in this matter?"
+ACT_QUESTION = "Explain the relevant sections of the Code of Criminal Procedure, 1973"
+REPEALED_ITEM = re.compile(
+    r'Code of Criminal Procedure, 1973 Section 482(?: "[^"]*")? '
+    r'\(relevance "cited"; repealed law, retained historical edition; '
+    r"verified section text available\)"
+)
+CURRENT_ITEM = re.compile(
+    r'The Constitution of India Article 21(?: "[^"]*")? '
+    r'\(relevance "cited"; verified section text available\)'
+)
+
+
+def _workspace_case(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from caseops_api.services import workspace_assistant as assistant
+    from caseops_api.services.llm import PURPOSE_ASSISTANT, MockProvider
+    from tests.test_workspace_assistant_qa import _ask, _enable_assistant, _session
+
+    token, matter_id = _attach_repealed_and_current(client)
+    client.cookies.clear()
+    _enable_assistant(client, token)
+    conversation = _session(client, token, matter_id)
+    prompts: list[str] = []
+
+    class Recording(MockProvider):
+        def generate(self, messages, **kwargs):
+            prompts.append("\n".join(message.content for message in messages))
+            return super().generate(messages, **kwargs)
+
+    provider = Recording()
+
+    def build_provider(*, purpose):
+        assert purpose == PURPOSE_ASSISTANT
+        return provider
+
+    monkeypatch.setattr(assistant, "build_provider", build_provider)
+
+    def ask(question: str) -> dict:
+        response = _ask(
+            client,
+            token,
+            assistant_session=conversation,
+            question=question,
+            no_paid_providers=True,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["assistant_turn"]
+
+    return matter_id, prompts, ask
+
+
+def test_workspace_assistant_evidence_marks_only_the_repealed_provision(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    matter_id, prompts, ask = _workspace_case(client, monkeypatch)
+    turn = ask(RECORD_QUESTION)
+    assert turn["status"] == "completed", turn
+    assert len(prompts) == 1
+    block = re.search(
+        rf"SOURCE_ID: matter_statutes:{re.escape(matter_id)}\n(.*?)\nEND_SOURCE",
+        prompts[0],
+        re.S,
+    )
+    assert block is not None, prompts[0]
+    assert REPEALED_ITEM.search(block.group(1)), block.group(1)
+    assert CURRENT_ITEM.search(block.group(1)), block.group(1)
+    assert block.group(1).count(REPEALED_STATUS_NOTE) == 1
+
+
+def test_workspace_statute_answer_tells_the_reader_the_provision_is_repealed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _matter_id, prompts, ask = _workspace_case(client, monkeypatch)
+    turn = ask(ACT_QUESTION)
+    assert turn["status"] == "completed", turn
+    # The record's factual statute listing, answered without a model.
+    assert turn["model"] is None and prompts == []
+    assert [c["source_type"] for c in turn["citations"]] == ["matter_statutes"]
+    content = turn["content"]
+    act_line = re.search(
+        r"Sections of the Code of Criminal Procedure, 1973 linked to \S+ \(1\): (.*?)\. ",
+        content,
+    )
+    assert act_line is not None, content
+    assert REPEALED_ITEM.search(act_line.group(1)), content
+    assert content.count(REPEALED_STATUS_NOTE) == 1
+    assert "Constitution of India (1 section)" in content

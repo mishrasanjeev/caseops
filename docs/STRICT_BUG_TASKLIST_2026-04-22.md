@@ -137,6 +137,17 @@ fix is not released, and the tests prove only the prompt each model call
 receives, not that the production model then says the law is repealed.
 The caution also covers the Income-tax Act, 1961 edition compiled in #670,
 whose sections are repealed.
+The workspace assistant's linked-section listing had the same gap. It names
+each linked provision with its relevance and whether verified text exists,
+but never its repeal status. That listing is both the model's Matter
+evidence and the no-model answer to a question naming an Act ("Explain the
+relevant sections of the Code of Criminal Procedure, 1973"), so the reader
+also saw CrPC s.482 listed as an ordinary linked section. Fix: a repealed
+provision's entry now reads "repealed law, retained historical edition"
+before its text-availability note; current provisions are unchanged.
+Saved answers are pinned by record version, not rendered text, so the new
+wording does not hide existing answers. Both new tests fail on the code
+before this fix.
 Recorded by Sanjeev Kumar.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
