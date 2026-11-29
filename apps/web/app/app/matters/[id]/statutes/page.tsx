@@ -65,6 +65,7 @@ import {
   listStatutes,
   type MatterStatuteReferenceRecord,
 } from "@/lib/api/endpoints";
+import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
 
 type Relevance = "cited" | "opposing" | "context";
 
@@ -79,10 +80,6 @@ const RELEVANCE_TONE: Record<Relevance, "brand" | "warning" | "neutral"> = {
 const PENDING_GROUP_LABEL = "Verification pending — cannot be attached yet";
 const WITHDRAWN_GROUP_LABEL = "Omitted or withheld — cannot be attached";
 const GROUP_DIVIDER = "mt-1 border-t border-[var(--color-line)]";
-// Repealed law stays attachable for matters the earlier law governs, so its
-// Act option and attached row say it is not current law.
-const REPEALED_ACT_NOTE =
-  "Repealed Act. Its sections are a retained historical edition: rely on them only for matters governed by the earlier law, and check the successor Act's repeal and savings provisions for the relevant date.";
 const REPEALED_REFERENCE_NOTE =
   "Repealed law. Check the repeal and savings provisions for the relevant date before relying on this provision.";
 

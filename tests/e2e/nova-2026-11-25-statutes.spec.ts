@@ -251,6 +251,23 @@ async function attachIncomeTax80C(page: Page, rt: Runtime, matterId: string, pho
   return created;
 }
 
+// The bare-acts browser tile and the Act page carry the same repeal status.
+async function expectActBrowserStatus(page: Page, rt: Runtime, actId: string, repealed: boolean) {
+  await page.goto(`${rt.web.origin}/app/statutes`);
+  await expect(page.getByTestId(`statute-tile-${actId}`)).toBeVisible();
+  await expect(page.getByTestId(`statute-tile-repealed-${actId}`)).toHaveCount(repealed ? 1 : 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    "The Act tiles fit the viewport").toBeLessThanOrEqual(1);
+  await page.goto(`${rt.web.origin}/app/statutes/${encodeURIComponent(actId)}`);
+  const note = page.getByTestId("statute-repealed-note");
+  if (repealed) {
+    await expect(note).toHaveText(/^Repealed Act\. Its sections are a retained historical edition/);
+  } else {
+    await expect(page.getByRole("link", { name: /Back to all/ })).toBeVisible();
+    await expect(note).toHaveCount(0);
+  }
+}
+
 async function removeReference(page: Page, matterId: string, ref: StatuteRef, phone: boolean) {
   const removed = page.waitForResponse(isRequest("DELETE",
     new RegExp(`^/api/matters/${matterId}/statute-references/${ref.id}$`)));
@@ -273,6 +290,7 @@ for (const phone of [false, true]) {
       expect(stored.map((row) => [row.statute_id, row.section_number])).toEqual([["constitution-india", "Article 21"]]);
       await removeReference(page, matterId, ref, phone);
       expect(await references(request, rt, matterId)).toEqual([]);
+      await expectActBrowserStatus(page, rt, "constitution-india", false);
     } finally {
       if (matterId) await disposeMatter(page, rt, matterId);
     }
@@ -299,6 +317,7 @@ for (const phone of [false, true]) {
       expect(detail.section.section_text).toMatch(/^80C\. \(1\) In computing the total income/);
       await removeReference(page, matterId, ref, phone);
       expect(await references(request, rt, matterId)).toEqual([]);
+      await expectActBrowserStatus(page, rt, "income-tax-1961", true);
     } finally {
       if (matterId) await disposeMatter(page, rt, matterId);
     }

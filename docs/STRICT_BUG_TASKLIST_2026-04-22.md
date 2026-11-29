@@ -146,8 +146,11 @@ release and passed 4/4.
   the matter statutes `page.test.tsx`; the row 1 journeys in
   `nova-2026-11-25-statutes.spec.ts` now assert the option text, both cautions
   and the API status. Verdict: Inconclusive until a release carrying it passes
-  the `nov25-prod-*` row 1 journeys. Still open, not changed here: the
-  bare-acts browser Act tiles and the Act page show no repeal status.
+  the `nov25-prod-*` row 1 journeys. The same change labels the bare-acts
+  browser: a repealed Act's tile shows a "Repealed" badge and its Act page the
+  repealed-edition caution (shared text in `apps/web/lib/statute-status.ts`);
+  both statutes `page.test.tsx` guards fail on the previous pages, and the row 1
+  journeys now also check the tile, the Act page and tile overflow at phone width.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 

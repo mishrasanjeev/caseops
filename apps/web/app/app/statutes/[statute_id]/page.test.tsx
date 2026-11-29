@@ -94,6 +94,24 @@ describe("StatuteDetailPage", () => {
     expect(screen.getByText(/Source-backed amendment summary/i)).toBeInTheDocument();
   });
 
+  it("says a repealed Act is a retained historical edition, and only then", async () => {
+    const statute = (legal_status: string) => ({
+      id: "crpc-1973", short_name: "CrPC", long_name: "Code of Criminal Procedure, 1973",
+      enacted_year: 1973, jurisdiction: "india", source_url: null, legal_status,
+    });
+    listStatuteSectionsMock.mockResolvedValue({ statute: statute("repealed"), sections: [] });
+    const { unmount } = render(withClient(<StatuteDetailPage />));
+    expect(await screen.findByTestId("statute-repealed-note")).toHaveTextContent(
+      /^Repealed Act\. Its sections are a retained historical edition/,
+    );
+    unmount();
+
+    listStatuteSectionsMock.mockResolvedValue({ statute: statute("enacted"), sections: [] });
+    render(withClient(<StatuteDetailPage />));
+    expect(await screen.findByText(/Code of Criminal Procedure/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("statute-repealed-note")).toBeNull();
+  });
+
   it("surfaces an error state when the endpoint throws", async () => {
     listStatuteSectionsMock.mockRejectedValue(new Error("network"));
     render(withClient(<StatuteDetailPage />));
