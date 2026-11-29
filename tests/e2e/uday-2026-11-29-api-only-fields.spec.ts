@@ -266,7 +266,7 @@ test("tenant playbook dropdown explains an empty list, and a playbook created in
 
   // Retire this run's playbook through the same surface.
   await panel.getByTestId("tenant-playbook-manage").click();
-  await dialog.getByRole("button", { name: new RegExp(name) }).click();
+  await dialog.getByRole("button", { name }).click();
   await dialog.getByRole("button", { name: "Archive playbook" }).click();
   await expect(dialog.getByRole("button", { name: "Restore playbook" })).toBeVisible();
   await page.keyboard.press("Escape");

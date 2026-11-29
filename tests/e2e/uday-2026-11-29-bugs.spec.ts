@@ -167,7 +167,7 @@ test("row 2: a Rejected intake does not offer Promote to matter, other statuses 
   const closed = createdBody.status === "rejected" || createdBody.status === "completed";
   expect(createdBody.promotable).toBe(!closed);
 
-  await page.getByRole("button", { name: new RegExp(title.replace(/[()]/g, "\\$&")) }).click();
+  await page.getByRole("button", { name: title }).click();
   const promote = page.getByRole("button", { name: /^Promote to matter$/ });
   if (closed) await expect(promote).toHaveCount(0);
   else await expect(promote).toBeVisible();
@@ -191,7 +191,7 @@ test("row 2: a Rejected intake does not offer Promote to matter, other statuses 
 
   // After a reload the Rejected row still offers no Promote action.
   await page.reload();
-  await page.getByRole("button", { name: new RegExp(title.replace(/[()]/g, "\\$&")) }).click();
+  await page.getByRole("button", { name: title }).click();
   await expect(statusControl).toHaveText("Rejected");
   await expect(promote).toHaveCount(0);
 
