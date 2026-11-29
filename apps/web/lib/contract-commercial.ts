@@ -11,6 +11,8 @@
  * ContractStatusLiteral, and the server allows any status to follow any other.
  */
 
+import { formatMinorUnits } from "@/lib/minor-units";
+
 export const MAX_CONTRACT_VALUE_MINOR = Number.MAX_SAFE_INTEGER;
 
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
@@ -85,18 +87,11 @@ export function formatContractValue(minor: number | null | undefined, currency: 
   if (minor == null) return "—";
   const fractionDigits = minor % 100 === 0 ? 0 : 2;
   const code = (currency ?? "").trim().toUpperCase();
-  const amount = (minor / 100).toLocaleString("en-IN", {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
+  const digits = { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits };
+  const amount = formatMinorUnits(minor, new Intl.NumberFormat("en-IN", digits));
   if (!CURRENCY_PATTERN.test(code)) return code ? `${code} ${amount}` : amount;
   try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(minor / 100);
+    return formatMinorUnits(minor, new Intl.NumberFormat("en-IN", { style: "currency", currency: code, ...digits }));
   } catch {
     return `${code} ${amount}`;
   }

@@ -64,3 +64,39 @@ describe("contract value display", () => {
     ]);
   });
 });
+
+describe("contract value display is exact near the top of the range", () => {
+  // The formatter before the exact-integer fix: it divided by 100 as a float.
+  function floatFormat(minor: number, currency: string): string {
+    const fractionDigits = minor % 100 === 0 ? 0 : 2;
+    const code = currency.trim().toUpperCase();
+    const amount = (minor / 100).toLocaleString("en-IN", {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    });
+    if (!/^[A-Z]{3}$/.test(code)) return code ? `${code} ${amount}` : amount;
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency", currency: code,
+      minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
+    }).format(minor / 100);
+  }
+
+  it("shows every normal value exactly as before", () => {
+    for (const minor of [0, 1, 99, 100, 12_345_678, 25_000_050, 2_147_483_647]) {
+      for (const currency of ["INR", "USD", "JPY", "RUPEES", ""]) {
+        expect(formatContractValue(minor, currency)).toBe(floatFormat(minor, currency));
+      }
+    }
+  });
+
+  it.each([
+    [9_007_199_254_740_991, "₹9,00,71,99,25,47,409.91", "$9,00,71,99,25,47,409.91"],
+    [8_000_000_000_000_001, "₹8,00,00,00,00,00,000.01", "$8,00,00,00,00,00,000.01"],
+    [7_036_874_417_766_401, "₹7,03,68,74,41,77,664.01", "$7,03,68,74,41,77,664.01"],
+    [9_007_199_254_740_900, "₹9,00,71,99,25,47,409", "$9,00,71,99,25,47,409"],
+  ])("formats %d paise exactly", (minor, inr, usd) => {
+    expect(formatContractValue(minor, "INR")).toBe(inr);
+    expect(formatContractValue(minor, "usd")).toBe(usd);
+    expect(formatContractValue(minor, "RUPEES")).toBe(`RUPEES ${inr.slice(1)}`);
+  });
+});

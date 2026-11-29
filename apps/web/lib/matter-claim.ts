@@ -8,6 +8,8 @@
  * browser represents exactly, so a parsed amount is never silently rounded.
  */
 
+import { formatMinorUnits } from "@/lib/minor-units";
+
 export const MAX_CLAIM_AMOUNT_MINOR = Number.MAX_SAFE_INTEGER;
 
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
@@ -83,18 +85,11 @@ export function formatClaimAmount(
   if (minor == null) return "—";
   const code = currency && CURRENCY_PATTERN.test(currency) ? currency : "INR";
   const fractionDigits = minor % 100 === 0 ? 0 : 2;
+  const digits = { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits };
   try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(minor / 100);
+    return formatMinorUnits(minor, new Intl.NumberFormat("en-IN", { style: "currency", currency: code, ...digits }));
   } catch {
-    return `INR ${(minor / 100).toLocaleString("en-IN", {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    })}`;
+    return `INR ${formatMinorUnits(minor, new Intl.NumberFormat("en-IN", digits))}`;
   }
 }
 
