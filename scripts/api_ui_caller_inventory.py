@@ -110,6 +110,13 @@ _MUTATING_WRAPPER = re.compile(
     r"\b\w*(?:[Mm]utate|[Mm]utation|[Pp]ost|[Pp]ut|[Pp]atch|[Dd]elete|[Ss]ubmit|[Uu]pload)\w*(?:<[^>]*>)?\(\s*$"
 )
 _DECLARATION = re.compile(r"\n(?:export\s+)?(?:async\s+)?function\s|\nexport\s+const\s")
+# A fetch to an absolute URL, e.g. `${API_BASE_URL}/api/portal/...`: one
+# leading base constant before /api/ is the origin, not part of the path.
+_BASE_PREFIX = re.compile(r"^\$\{\s*\w+\s*\}(?=/api/)")
+
+
+def _strip_base(body: str) -> str:
+    return _BASE_PREFIX.sub("", body, count=1)
 
 
 def client_calls() -> list[tuple[str | None, str]]:
@@ -173,9 +180,11 @@ def client_calls() -> list[tuple[str | None, str]]:
                 if not re.search(r"function\s+$|const\s+$|\$\{\s*$", before):
                     literals.append((hit.start(), body))
         literals.sort()
-        api_starts = [position for position, body in literals if body.startswith("/api")]
+        api_starts = [
+            position for position, body in literals if _strip_base(body).startswith("/api")
+        ]
         for position, literal in literals:
-            literal = resolve(literal)
+            literal = _strip_base(resolve(literal))
             if literal.startswith("/api/"):
                 candidates = [literal]
             elif prefixes and literal.startswith("/"):

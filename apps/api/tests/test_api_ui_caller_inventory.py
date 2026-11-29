@@ -81,6 +81,39 @@ def test_a_later_function_cannot_lend_its_method(tmp_path, monkeypatch) -> None:
     assert "POST /api/matters/bulk-tags" not in uncalled
 
 
+def test_an_absolute_url_fetch_is_a_caller(tmp_path, monkeypatch) -> None:
+    """Batch 2026-11-29: `${API_BASE_URL}/api/...` fetches were invisible.
+
+    The portal KYC remove button calls fetchWithTimeout on an absolute URL, so
+    its DELETE route was reported as having no caller.
+    """
+
+    client = tmp_path / "portal.ts"
+    client.write_text(
+        "export async function removeDoc(matterId: string, documentId: string) {\n"
+        "  return fetchWithTimeout(\n"
+        "    `${API_BASE_URL}/api/portal/matters/${encodeURIComponent(matterId)}"
+        "/kyc/documents/${encodeURIComponent(documentId)}?client_id=${c}`,\n"
+        '    { method: "DELETE", credentials: "include" },\n'
+        "  );\n"
+        "}\n"
+        "export async function listDocs(matterId: string) {\n"
+        "  return fetchWithTimeout(\n"
+        "    `${API_BASE_URL}/api/portal/matters/${matterId}/kyc/documents`,\n"
+        "  );\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(inventory, "_client_files", lambda: [client])
+    calls = inventory.client_calls()
+    assert ("DELETE", "/api/portal/matters/{}/kyc/documents/{}") in calls
+    # The later GET literal still ends the DELETE call's method window.
+    assert (None, "/api/portal/matters/{}/kyc/documents") in calls
+    # Only one leading constant is an origin; a path that does not start with
+    # /api/ after it is still ignored.
+    assert not any(literal.startswith("${") for _, literal in calls)
+
+
 def test_matcher_flags_a_route_with_no_caller() -> None:
     # Positive control for detection: a path no client literal can match.
     calls = inventory.client_calls()
