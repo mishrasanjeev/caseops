@@ -7940,3 +7940,19 @@ passed the committed BUG-012 desktop and mobile cases, with all four batch4
 invocations complete. Release evidence:
 [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
+
+## November 29 — PR691 provider deadline CI entry failure
+
+**Inconclusive.** J03/J08/M02/M08, IPLF-056B. API shard10 of run46281163259
+failed the real-loopback headers fixture's unchanged two-second TCP-entry
+assertion before cancellation and starvation acceptance. Its future exception
+was not retained, so no network or event-loop root cause is proved. A local
+unchanged12-case replay passed; backend cold-import speculation remains
+unproved. The fixture now attaches bounded, secret-free stage and completed
+future exception-type diagnostics to the existing uploaded JUnit/journal on
+that original failure, preserving the assertion with a bare raise. No warmup,
+retry, production change or deadline relaxation is included. Complete original
+module plus six controls passes18/18 locally, including one expected-red child
+that proves actual failure-artifact retention and no secret sentinel leakage.
+Exact CI replacement, native and store acceptance remain pending. See
+[retained failure and verification](../ip-implementation/evidence/provider-deadline-ci-diagnostics-2026-11-29.md).
