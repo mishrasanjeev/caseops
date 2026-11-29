@@ -32,7 +32,7 @@ import { appiumSessionEvent, authenticationGate, configureNativeDriver, needsFai
 import { attestAndroidBinary } from '../../apps/mobile/e2e/installed-android.mjs';
 import { prepareHostNodeTrust, reviewHostNodeRoots, reviewHostNodeBuildConfiguration, reviewHostNodeWindowsAclProof, reviewHostNodeWindowsAclPhase, DENIED_HOST_CA, HOST_NODE_ROOTS } from './host-node-trust.mjs';
 import { localCertificates } from './host-node-trust-fixture.mjs';
-import { readIosHostInput, referenceIosHostInput, neutralIosEnvironment, composeIosHostCommand, validateIosHostArguments, reviewIosPodBuildPaths, validatePodsCurlArguments, validateIosCurlArguments, validateIosLocalArchiveArguments, projectIosGitArguments, admitIosGitRepository, iosHostCommandProjection, IOS_PODS_SOURCE_SHA256, runIosSimulatorBuild, runIosLocalQaCommand, openIosCurlTransport, reviewIosHostHome, prepareIosHomeDirectories, iosSimulatorInputEnvironment, reviewProjectNpm, renderIosHostBuildEntry, validateIosReadonlyGitArguments, reviewIosLocalArchive } from './ios-host-launch.mjs';
+import { readIosHostInput, referenceIosHostInput, neutralIosEnvironment, composeIosHostCommand, validateIosHostArguments, reviewIosPodBuildPaths, validatePodsCurlArguments, validateIosCurlArguments, validateIosLocalArchiveArguments, projectIosGitArguments, admitIosGitRepository, iosHostCommandProjection, IOS_PODS_SOURCE_SHA256, runIosSimulatorBuild, runIosLocalQaCommand, openIosCurlTransport, reviewIosHostHome, prepareIosHomeDirectories, iosSimulatorInputEnvironment, reviewProjectNpm, renderIosHostBuildEntry, validateIosReadonlyGitArguments, reviewIosLocalArchive, projectIosSimulatorBuildRequest } from './ios-host-launch.mjs';
 import { captureAndroidEmptyMavenRepository, bindAndroidEmptyMavenRepository, ANDROID_EMPTY_MAVEN_ENV } from './android-host-launch.mjs';
 
 const installedHash = 'a'.repeat(64);
@@ -4191,6 +4191,75 @@ test('iOS simulator launch is unarmed before any policy read or synthetic transp
   await assert.rejects(runIosSimulatorBuild({ path: '/NEVER_READ', sha256: '0'.repeat(64), sizeBytes: 1 }, {}, { transport: () => { calls++; } }), /IOS_HOST_SIMULATOR_NOT_ARMED/);
   assert.equal(calls, 0);
 });
+test('iOS build source staging keeps the canonical request bounds and source-root working directory', () => {
+  const source = fs.readFileSync(new URL('./ios-simulator-build.sh', import.meta.url));
+  const temporary = '/SYNTHETIC/admitted-private/temporary', end = Date.now() + 1830000;
+  const request = projectIosSimulatorBuildRequest({ paths: { temporary } }, source, end);
+  assert.equal(request.cwd, temporary);
+  assert.equal(request.kind, 'caseops-local-ios-qa-child');
+  assert.equal(request.scope, 'public-local-qa-only');
+  assert.equal(request.deadlineEpochMs, end);
+  assert.deepEqual(request.argv, ['/bin/bash', '@CASEOPS_VERIFIED_SOURCE_FD@']);
+  assert.ok(request.timeoutSeconds > 0 && request.timeoutSeconds <= 1800);
+  assert.equal(request.outputLimit, 16777216);
+  assert.equal(request.capture, false);
+  assert.equal(request.inputBase64, '');
+  assert.deepEqual(Buffer.from(request.sourceBase64, 'base64'), source);
+  assert.throws(() => projectIosSimulatorBuildRequest({ paths: { temporary } }, source, Date.now() + 29999), /IOS_HOST_DEADLINE/);
+  const helper = fs.readFileSync(new URL('./ios-host-launch.mjs', import.meta.url), 'utf8');
+  assert.equal(helper.split('const request = projectIosSimulatorBuildRequest(p, source.bytes, end);').length - 1, 1);
+  assert.match(source.toString(), /repo="\$CASEOPS_IOS_HOST_SOURCE_ROOT"/);
+  assert.match(source.toString(), /cd "\$repo\/apps\/mobile"/);
+});
+
+test('iOS actual anonymous source descriptor leaves every source-root metadata field and name unchanged',
+  { skip: process.platform === 'win32' }, t => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caseops-ios-source-staging-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const sourceRoot = path.join(root, 'source'), temporary = path.join(root, 'private-temporary');
+    fs.mkdirSync(sourceRoot, { mode: 0o700 }); fs.mkdirSync(temporary, { mode: 0o700 });
+    fs.writeFileSync(path.join(sourceRoot, 'tracked-source'), 'PUBLIC SOURCE SENTINEL\n', { mode: 0o600 });
+    const source = fs.readFileSync(new URL('./ios-simulator-build.sh', import.meta.url));
+    const request = projectIosSimulatorBuildRequest({ paths: { temporary } }, source, Date.now() + 60000);
+    const program = String.raw`import base64,hashlib,importlib.util,json,os,stat,sys
+from pathlib import Path
+value=json.load(sys.stdin);module_path=Path(sys.argv[1]);spec=importlib.util.spec_from_file_location('actual_staging_host',module_path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+source_root=Path(value['sourceRoot']);temporary=Path(value['request']['cwd']);fields=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
+frame=lambda p:[getattr(p.stat(),k)for k in fields]
+before={'metadata':frame(source_root),'names':sorted(os.listdir(source_root))};private_before=frame(temporary)
+q=dict(value['request']);q.pop('scope');q.pop('deadlineEpochMs');q['kind']='caseops-local-store-child';checked,_=m.request(json.dumps(q).encode());payload=base64.b64decode(checked['sourceBase64'],validate=True)
+handle=m.source_descriptor(payload,checked['cwd']);fd=handle.fileno()
+try:
+ observed=os.fstat(fd);assert stat.S_ISREG(observed.st_mode)and observed.st_uid==os.getuid()and observed.st_nlink==0
+ assert os.read(fd,len(payload)+1)==payload
+ assert tuple(getattr(os.fstat(fd),k)for k in m.FIELDS)==handle.caseops_frame
+finally:handle.close()
+closed=False
+try:os.fstat(fd)
+except OSError as error:assert error.errno==9;closed=True
+after={'metadata':frame(source_root),'names':sorted(os.listdir(source_root))}
+assert before==after and closed and sorted(os.listdir(temporary))==[]
+control=source_root.parent/'old-source-control';control.mkdir(mode=0o700);control_before=frame(control)
+old=m.source_descriptor(payload,str(control))
+try:assert os.read(old.fileno(),len(payload)+1)==payload
+finally:old.close()
+control_after=frame(control);assert control_before[:7]==control_after[:7]and sorted(os.listdir(control))==[]
+print(json.dumps({'sourceBefore':before,'sourceAfter':after,'privateBefore':private_before,'privateAfter':frame(temporary),'oldControlBefore':control_before,'oldControlAfter':control_after,'payloadSha256':hashlib.sha256(payload).hexdigest(),'payloadBytes':len(payload),'closed':closed,'nativeBuildExecuted':False}))`;
+    const actual = JSON.parse(execFileSync(process.env.CASEOPS_TOOLING_PYTHON || 'python3',
+      ['-I', '-B', '-c', program, fileURLToPath(new URL('./store-packaging-host.py', import.meta.url))],
+      { input: JSON.stringify({ sourceRoot, request }), encoding: 'utf8', timeout: 5000, maxBuffer: 65536 }));
+    assert.deepEqual(actual.sourceAfter, actual.sourceBefore);
+    assert.equal(actual.payloadSha256, createHash('sha256').update(source).digest('hex'));
+    assert.equal(actual.payloadBytes, source.length);
+    assert.equal(actual.closed, true);
+    assert.equal(actual.nativeBuildExecuted, false);
+    assert.deepEqual(actual.privateAfter.slice(0, 7), actual.privateBefore.slice(0, 7));
+    if (process.platform === 'darwin') {
+      assert.notDeepEqual(actual.privateAfter.slice(7), actual.privateBefore.slice(7));
+      assert.notDeepEqual(actual.oldControlAfter.slice(7), actual.oldControlBefore.slice(7));
+    }
+  });
+
 function iosDescriptorFixture(t) {
   if (typeof process.getuid !== 'function') return { role: 'curl', bundle: Buffer.from('SYNTHETIC'), policy: { paths: {} } };
   const base = trustRoot(); t.after(() => fs.rmSync(base, { recursive: true, force: true }));
