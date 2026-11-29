@@ -125,6 +125,12 @@ test.describe("Accessibility (axe-core)", () => {
     for (const width of [393, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/app/matters");
+      // Both rows rendered with their controls, then axe analyses them.
+      for (const code of codes) {
+        await expect(page.locator("tbody tr").filter({ hasText: code }).getByLabel(`Status for ${code}`)).toBeVisible();
+      }
+      await expectNoSeriousViolations(page, `/app/matters at ${width}px`);
+      await page.screenshot({ path: testInfo.outputPath(`matters-rows-${width}.png`), fullPage: true });
       const primary = page.getByRole("link", { name: codes[1], exact: true });
       await expect(primary).toBeVisible();
       await expect(primary).toHaveAttribute("href", `/app/matters/${ids[1]}`);
@@ -133,10 +139,7 @@ test.describe("Accessibility (axe-core)", () => {
       await expect(row).not.toHaveAttribute("role", "button");
       await expect(row).not.toHaveAttribute("tabindex", /.*/);
       await expect(row.getByRole("link", { name: /hearing sync/ })).toBeVisible();
-      await expect(row.getByLabel(`Status for ${codes[1]}`)).toBeVisible();
       await expect(page.locator("tbody [role='button']")).toHaveCount(0);
-      await expectNoSeriousViolations(page, `/app/matters at ${width}px`);
-      await page.screenshot({ path: testInfo.outputPath(`matters-rows-${width}.png`), fullPage: true });
 
       // A click on a non-control cell opens the row.
       await row.getByText(`Axe row matter ${codes[1]}`).click();
