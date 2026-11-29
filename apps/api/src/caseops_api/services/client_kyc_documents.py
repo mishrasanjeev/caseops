@@ -72,6 +72,7 @@ from caseops_api.services.aadhaar_privacy import (
     mask_full_aadhaar_in_filename,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.client_access import get_client_model, lock_private_client_writer
 from caseops_api.services.document_storage import (
     delete_stored_document,
     persist_workspace_attachment,
@@ -80,6 +81,7 @@ from caseops_api.services.document_storage import (
 )
 from caseops_api.services.file_security import DEFAULT_MAX_BYTES, verify_upload
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
+from caseops_api.services.portal_grants import assert_portal_grant
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.storage_governance import (
     StorageQuotaExceeded,
@@ -654,9 +656,7 @@ def _client_document(
 def list_client_kyc_documents(
     session: Session, *, context: SessionContext, client_id: str,
 ) -> ClientKycDocumentListResponse:
-    from caseops_api.services.clients import _get_client_model
-
-    client = _get_client_model(session, context=context, client_id=client_id)
+    client = get_client_model(session, context=context, client_id=client_id)
     _require_kyc_reader(session, context)
     documents = current_kyc_documents(
         session, company_id=context.company.id, client_id=client.id,
@@ -675,19 +675,17 @@ def upload_client_kyc_document(
     content_type: str | None,
     stream: BinaryIO,
 ) -> ClientKycDocumentRecord:
-    from caseops_api.services.clients import _get_client_model, _lock_private_client_writer
-
     require_read_only_upload_session(
         session, detail="KYC upload requires a read-only session before its I/O boundary.",
     )
     document_type, label = _validated_type_and_label(document_type, label)
 
     def admit() -> Client:
-        _lock_private_client_writer(
+        lock_private_client_writer(
             session, context=context, client_id=client_id,
             required_capability="clients:kyc_submit",
         )
-        client = _get_client_model(session, context=context, client_id=client_id)
+        client = get_client_model(session, context=context, client_id=client_id)
         _assert_upload_open(client)
         return client
 
@@ -768,9 +766,7 @@ def get_client_kyc_document_download(
     inline: bool,
 ) -> tuple[ClientKycDocument, str, str, str]:
     """(document, path, media type, disposition). Audits every open."""
-    from caseops_api.services.clients import _get_client_model
-
-    client = _get_client_model(session, context=context, client_id=client_id)
+    client = get_client_model(session, context=context, client_id=client_id)
     _require_kyc_reader(session, context)
     # Retired files stay openable to firm users: they are decision evidence.
     doc = _client_document(
@@ -793,13 +789,11 @@ def get_client_kyc_document_download(
 def remove_client_kyc_document(
     session: Session, *, context: SessionContext, client_id: str, document_id: str,
 ) -> str:
-    from caseops_api.services.clients import _get_client_model, _lock_private_client_writer
-
-    _lock_private_client_writer(
+    lock_private_client_writer(
         session, context=context, client_id=client_id,
         required_capability="clients:kyc_submit",
     )
-    client = _get_client_model(session, context=context, client_id=client_id)
+    client = get_client_model(session, context=context, client_id=client_id)
     _assert_upload_open(client)
     doc = _client_document(
         session, company_id=context.company.id, client_id=client.id, document_id=document_id,
@@ -828,9 +822,7 @@ def _portal_client(
 ) -> tuple[Matter, Client]:
     """The client must be linked to a Matter the portal user holds a live
     client grant on. Every miss is the same 404 (no enumeration)."""
-    from caseops_api.services.portal_matters import _assert_grant
-
-    matter, _grant = _assert_grant(
+    matter, _grant = assert_portal_grant(
         session, portal_user=portal_user, matter_id=matter_id, role="client",
     )
     target = session.scalar(

@@ -29,7 +29,7 @@ Review round 2 adds:
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -41,6 +41,7 @@ from caseops_api.db.models import (
     ClientKycDocument,
     ClientKycStatus,
     CompanyMembership,
+    MatterPortalGrant,
     MembershipRole,
 )
 from caseops_api.db.session import get_session_factory
@@ -1279,3 +1280,101 @@ def test_kyc_documents_are_not_part_of_retrieval_sources() -> None:
         if "ClientKycDocument" in path.read_text(encoding="utf-8")
     )
     assert readers == ["client_kyc_documents.py", "storage_governance.py"]
+
+
+# ---------------------------------------------------------------------------
+# Portal grant scope (Nov 29): the portal KYC routes require a live, unexpired
+# client-role grant on the Matter. A suggested refactor replaced that with a
+# firm-membership check; nothing here would have noticed.
+# ---------------------------------------------------------------------------
+
+
+def _portal_kyc_attempts(
+    client: TestClient, matter_id: str, client_id: str, document_id: str, headers: dict,
+) -> dict[str, int]:
+    base = f"/api/portal/matters/{matter_id}/kyc"
+    return {
+        "list": client.get(f"{base}/documents?client_id={client_id}").status_code,
+        "upload": portal_upload_kyc_document(
+            client, matter_id, client_id, headers, document_type="passport",
+        ).status_code,
+        "download": client.get(
+            f"{base}/documents/{document_id}/download?client_id={client_id}",
+        ).status_code,
+        "remove": client.delete(
+            f"{base}/documents/{document_id}?client_id={client_id}", headers=headers,
+        ).status_code,
+        "submit": client.post(
+            base, json={"client_id": client_id, "documents": []}, headers=headers,
+        ).status_code,
+    }
+
+
+def _kyc_document_ids(client_id: str) -> list[str]:
+    with get_session_factory()() as session:
+        return sorted(session.scalars(
+            select(ClientKycDocument.id).where(ClientKycDocument.client_id == client_id)
+        ))
+
+
+@pytest.mark.parametrize("grant_state", ["outside_counsel_role", "revoked", "expired"])
+def test_portal_kyc_needs_a_live_client_grant_on_every_route(
+    client: TestClient, grant_state: str,
+) -> None:
+    boot = _owner(client, f"kyc-grant-{grant_state.replace('_', '-')}")
+    token = boot["access_token"]
+    company_id = boot["company"]["id"]
+    matter_id = _seed_matter(company_id, code=f"KYC-G-{grant_state[:3].upper()}")
+    client_id = _seed_client_and_link(company_id, matter_id)
+    _, debug = _invite_client_portal_user(client, token, matter_id)
+    _verify_and_session(client, debug)
+    headers = _portal_csrf_headers(client)
+    own = portal_upload_kyc_document(client, matter_id, client_id, headers, document_type="pan")
+    assert own.status_code == 201, own.text
+    document_id = own.json()["id"]
+    before = _kyc_document_ids(client_id)
+    with get_session_factory()() as session:
+        status_before = session.get(Client, client_id).kyc_status
+
+    now = datetime.now(UTC)
+    changes = {
+        "outside_counsel_role": {"role": "outside_counsel"},
+        "revoked": {"revoked_at": now},
+        "expired": {"granted_at": now - timedelta(days=2), "expires_at": now - timedelta(days=1)},
+    }[grant_state]
+    with get_session_factory()() as session:
+        session.execute(
+            update(MatterPortalGrant)
+            .where(MatterPortalGrant.matter_id == matter_id)
+            .values(**changes)
+        )
+        session.commit()
+
+    attempts = _portal_kyc_attempts(client, matter_id, client_id, document_id, headers)
+    assert all(code in (401, 404) for code in attempts.values()), attempts
+    assert _kyc_document_ids(client_id) == before  # nothing uploaded, nothing removed
+    with get_session_factory()() as session:
+        assert session.get(Client, client_id).kyc_status == status_before
+
+
+def test_portal_kyc_refuses_another_tenants_portal_user(client: TestClient) -> None:
+    firm = _owner(client, "kyc-tenant-a")
+    company_a = firm["company"]["id"]
+    matter_a = _seed_matter(company_a, code="KYC-TA")
+    client_a = _seed_client_and_link(company_a, matter_a)
+    firm_doc = upload_kyc_document(client, firm["access_token"], client_a, document_type="pan")
+    assert firm_doc.status_code == 201
+
+    other = _owner(client, "kyc-tenant-b")
+    matter_b = _seed_matter(other["company"]["id"], code="KYC-TB")
+    _seed_client_and_link(other["company"]["id"], matter_b)
+    _, debug = _invite_client_portal_user(client, other["access_token"], matter_b)
+    _verify_and_session(client, debug)
+    headers = _portal_csrf_headers(client)
+    before = _kyc_document_ids(client_a)
+
+    attempts = _portal_kyc_attempts(
+        client, matter_a, client_a, firm_doc.json()["id"], headers,
+    )
+    assert all(code == 404 for code in attempts.values()), attempts
+    assert _kyc_document_ids(client_a) == before

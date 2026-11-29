@@ -142,6 +142,21 @@ fixed in PR #690: a thin glyph's one-pixel background ring could fall on a
 neighbouring glyph (a Latin invoice token, shard 11 on 897463bbb). #678 carries
 #690's `tests/pdf_legibility.py` and `tests/test_pdf_semantic_text_20261104.py`
 byte-for-byte (e525d745d), so main has one version whichever lands first.
+CodeQL notes on the batch PR (#692), same audit. Function-level import cycles
+between `clients`, `client_kyc_documents` and `portal_matters`, and an
+"unused" `AFFIDAVIT_DOCUMENT_TYPES`. Suggested fixes committed from GitHub
+were reverted: they broke `mock_hearing`'s import, left an undefined name and a
+syntax error, and replaced the portal KYC client-grant check with a
+firm-membership check. Nothing in the tests would have caught that last one.
+Now:
+- The KYC portal routes have authorization tests for an outside-counsel
+  grant, a revoked grant, an expired grant and another tenant's portal user.
+  Dropping the role, ignoring revocation and expiry, and the reverted
+  suggestion each fail them.
+- The client lookup and writer lock moved verbatim to `client_access`, and
+  the grant check to `portal_grants`, so the three services no longer import
+  each other.
+- `AFFIDAVIT_DOCUMENT_TYPES` is exported in `__all__`; `mock_hearing` uses it.
 Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
 collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
 future-date cases. The server's notice day is now pinned to the test's.
