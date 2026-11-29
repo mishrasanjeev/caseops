@@ -2341,7 +2341,7 @@ def test_supporting_suite_owes_the_research_receipt_exactly_when_it_ran(
     assert required == expected
 
 
-UDAY_NOV29_BASE = "3cd7da02785788af85ebdffab84228436dcecca2"
+UDAY_NOV29_BASE = "22b55648838a9b0001d1ecc921429fa9061dac43"
 UDAY_NOV29_SPECS = tuple(
     f"tests/e2e/uday-2026-11-29-{name}.spec.ts" for name in ("guide", "bugs", "api-only-fields")
 )

@@ -583,7 +583,7 @@ jobs:
               echo "::error::Partial Uday November 29 release-owned configuration."
               exit 1
             fi
-            git merge-base --is-ancestor HEAD 3cd7da02785788af85ebdffab84228436dcecca2
+            git merge-base --is-ancestor HEAD 22b55648838a9b0001d1ecc921429fa9061dac43
             test -z "$(git ls-tree --name-only HEAD -- "${specs[@]}")"
             mkdir -p test-results/prod-native-evidence
             printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_uday_nov29_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > test-results/prod-native-evidence/uday-nov29-predates.json
