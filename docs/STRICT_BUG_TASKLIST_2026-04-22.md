@@ -8281,3 +8281,60 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   those tenants stay labelled representative-account evidence.
 
 Recorded by Sanjeev Kumar.
+
+## November 29 — authority snippets drawn from catalogue metadata
+
+**Inconclusive until released.** J05/M04 (US-010, US-067..US-069), J07, and
+the authority consumers in drafting, briefing, litigation strategy and
+recommendations. `search_authority_catalog` scores each candidate on content
+that joins the title, case reference, citation, court, bench, `parties_json`,
+`judges_json` and `sections_cited_json` with the summary and chunk text, and
+`rank_candidates` picked the snippet from the best-matching line of that joined
+content. A query that repeats provisions chose the metadata line. On PR #674
+plus draft PR #681 the research-answer planner query ("section 138 cheque
+dishonour Section 138, Negotiable Instruments Act, 1881 ...") made the snippet
+of "Meters and Instruments Private Limited v. Kanchan Mehta" the JSON line
+`["Section 138 NI Act", "Section 143 NI Act"]`. The shared unreadable filter
+(`_filter_unreadable_authority_results`) read its brackets and quotes as dirty
+OCR tokens and dropped the judgment, retrieved with score 799, from the answer.
+The same joining worked the other way: a clean summary or metadata line stood
+in for a judgment whose own text is OCR-damaged, and that judgment reached the
+prompts.
+
+Fix (branch `fix/authority-snippet-from-text-20261129`, draft PR into main):
+`RetrievalCandidate.snippet_text` names the text the snippet is chosen from.
+Authority chunk candidates pass the chunk text and summary-only candidates the
+summary (or title). Lexical scoring still reads the joined content, and the
+unreadable filter is unchanged: it now judges the judgment's own words. Other
+`rank_candidates` callers (briefing, contract review, matter review, matter
+file Q&A, statute vectors) do not set it and are unchanged.
+
+Callers audited. Route `search_authorities` (filter, contextual relevance
+reason, reranker text); research answers `_retrieve_judgments` (filter; the
+excerpt reads chunks and only falls back to the snippet); drafting seed packs
+and IP draft, briefing, litigation strategy and recommendations (catalogue
+default `suppress_unreadable=True`; strategy and recommendations quote title,
+summary and snippet in the prompt, now judgment text instead of JSON);
+`eval_citations` (snippet term overlap warning). The contextual relevance
+reason no longer cites a section from `sections_cited_json` alone.
+
+Tests: `apps/api/tests/test_authority_snippet_metadata_20261129.py` (SQLite)
+and `..._postgres.py` (PostgreSQL, no embeddings). On the old code 5 of 7
+SQLite tests failed: the readable judgment was dropped by the route (both
+modes), by the prompt-consumer catalogue search (both queries) and as a
+summary-only record, and the OCR-damaged judgment with a clean summary was
+kept. With the fix all 7 pass, and 965 tests pass (36 PostgreSQL-only skips, 1
+opt-in native reranker skip) across the authority, retrieval, research-answer,
+recommendation, drafting, briefing, strategy and matter Q&A SQLite files. On
+PostgreSQL (own pgvector/pg17 container) the new test passes; on main 3cd7da02
+without the fix it fails the same way (the readable judgment is dropped and the
+damaged one kept). On PR #674 (56b00a47) with #681's rebase patches,
+`test_authority_name_query_20261129_postgres.py::test_research_answer_offers_every_section_138_judgment`
+fails without this fix (`['meters']` missing, status "answered") and the whole
+module plus the research-answer idle-transaction test pass with it (7 of 7, 0
+skipped). After rebasing #681, the new tests' direct
+`research_answers._retrieve_judgments` calls need `name_query=`.
+
+Not verified: production retrieval quality (`caseops-eval-hnsw-recall` needs
+the owner's approval for paid calls), and the rebased #674 + #681 release.
+Recorded by Sanjeev Kumar.

@@ -1212,6 +1212,11 @@ def search_authority_catalog(
                             if part
                         ),
                         quality_text=chunk.content,
+                        # The excerpt is the judgment's own text. Metadata
+                        # lines still score, but a sections_cited_json line
+                        # as the preview reads as dirty OCR and drops a
+                        # readable judgment (2026-11-29).
+                        snippet_text=chunk.content,
                         embedding=_decode_embedding(chunk.embedding_json),
                     )
                 )
@@ -1239,6 +1244,7 @@ def search_authority_catalog(
                     if part
                 ),
                 quality_text=document.summary,
+                snippet_text=document.summary or document.title,
             )
         )
         candidate_to_document[candidate_id] = document
