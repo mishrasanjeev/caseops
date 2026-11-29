@@ -75,6 +75,9 @@ in 45920226662. Production held the expected link (version 5, retired).
 Suspected cause: after Retire the page refetches the registry list, and the
 reopen goes to the same URL, so its listener can catch the older read.
 Inconclusive. Proposed test fix: load `about:blank` before the reopen.
+Resolved on November 28 by #677: the cause was confirmed at `:404:36`, and
+the spec now waits for the post-retire read instead (see November 28 —
+BUG-012 production reopen race).
 
 Adjacent defect, found while compiling the Income-tax Act, 1961 for row 1:
 retained repealed-law editions (CrPC 1973, IPC, Evidence Act, and the
@@ -7921,7 +7924,7 @@ entries describe earlier dates. See [contract, evidence and remaining gates](mob
 
 ## November 28 — BUG-012 production reopen race (test harness)
 
-**Inconclusive until an exact-release prod-verify passes.** J08/M08, BUG-012.
+**Properly fixed.** J08/M08, BUG-012.
 Exact-release prod-verify 46051558103 for 4232db62a failed batch4 BUG-012 on
 both attempts, and 45856740774 (e492d6472) failed it the same way. All three
 retained error locations are `tests/e2e/ram-2026-10-31-registry.spec.ts:404:36`,
@@ -7932,4 +7935,8 @@ post-retire workspace read was still in flight, so it caught that read and lost
 its body to the deep-link navigation. The product path is not implicated. The
 spec now waits for that post-retire read and asserts it shows the identity
 retired at version 5 before reopening; any other read fails the assertion.
+PR #677 merged as 48ba32355, and its exact-release prod-verify 46089627420
+passed the committed BUG-012 desktop and mobile cases, with all four batch4
+invocations complete. Release evidence:
+[release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
