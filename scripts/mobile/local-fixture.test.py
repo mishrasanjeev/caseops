@@ -2893,6 +2893,119 @@ class ComposeStartupOrderTests(unittest.TestCase):
 
 
 
+class CoreLedgerGovernedProfileTests(unittest.TestCase):
+    """Exercise canonical ledger dispatch; Docker execution remains mocked."""
+
+    def exercise(self, platform, *, governed=True):
+        config = V1GovernedProfileTests().config(platform)
+        if not governed:
+            for key in tuple(config):
+                if key.startswith("CASEOPS_MOBILE_V1_GOVERNED_"):
+                    del config[key]
+        config = bootstrap_module.validated_config(config, platform)
+        before = dict(config)
+        source = {"api": {"dirty": False}, "web": {"dirty": False}}
+        prior = {"runId": before["CASEOPS_MOBILE_GATEWAY_RUN_ID"],
+                 "requests": [{"classification": "retained-negative-control"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory).resolve()
+            (cache / "config.json").write_text(json.dumps(config))
+            (cache / "compose-secrets.json").write_text("{}")
+            args = SimpleNamespace(action="begin-core-ledger", cache=cache,
+                                   platform=platform, mfa=True)
+            with patch.object(bootstrap_module.time, "time", return_value=V1GovernedProfileTests.NOW), \
+                    patch.object(bootstrap_module, "machine", return_value="x86_64"), \
+                    patch.object(bootstrap_module, "active_sources", return_value=source), \
+                    patch.object(bootstrap_module, "snapshot", return_value={}), \
+                    patch.object(bootstrap_module, "source_identity", return_value=source), \
+                    patch.object(bootstrap_module, "https_json", return_value=prior) as status, \
+                    patch.object(bootstrap_module.secrets, "token_hex", side_effect=lambda n: "c" * (2 * n)) as tokens, \
+                    patch.object(bootstrap_module, "run") as run, \
+                    patch.object(bootstrap_module, "finish") as finish:
+                bootstrap_module.main(args)
+                after = json.loads((cache / "config.json").read_text())
+                if governed:
+                    old_profile = bootstrap_module.v1_governed_profile(before)
+                    new_profile = bootstrap_module.v1_governed_profile(after)
+                    self.assertEqual(new_profile["apiEnvironment"], old_profile["apiEnvironment"])
+                    self.assertEqual(new_profile["runId"], "v1-" + "c" * 24)
+                    self.assertEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], new_profile["runId"])
+                    changed = {"CASEOPS_MOBILE_GATEWAY_RUN_ID", "CASEOPS_MOBILE_V1_GOVERNED_RUN_ID"}
+                    self.assertEqual(tokens.call_args_list, [call(3), call(12)])
+                else:
+                    self.assertIsNone(bootstrap_module.v1_governed_profile(after))
+                    self.assertEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], before["CASEOPS_MOBILE_PROJECT"] + "-core-" + "c" * 8)
+                    changed = {"CASEOPS_MOBILE_GATEWAY_RUN_ID"}
+                    self.assertEqual(tokens.call_args_list, [call(3), call(4)])
+                self.assertNotEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], before["CASEOPS_MOBILE_GATEWAY_RUN_ID"])
+                self.assertEqual({k: v for k, v in after.items() if k not in changed},
+                                 {k: v for k, v in before.items() if k not in changed})
+                self.assertEqual(status.call_count, 1)
+                retained = list(cache.glob("gateway-prior-ledger-*.json"))
+                self.assertEqual(len(retained), 1)
+                self.assertEqual(json.loads(retained[0].read_text()), prior)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[0][-6:],
+                                 ["up", "-d", "--no-build", "--no-deps", "--force-recreate", "gateway"])
+                self.assertEqual(run.call_args.kwargs["env"]["CASEOPS_MOBILE_GATEWAY_RUN_ID"], after["CASEOPS_MOBILE_GATEWAY_RUN_ID"])
+                self.assertEqual(finish.call_count, 1)
+                self.assertEqual(finish.call_args.args[:4], (cache, after, source, args))
+                self.assertTrue(finish.call_args.kwargs["core_ledger"])
+
+    def test_governed_core_rotation_preserves_rollout_expiry_and_disposable_identity(self):
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                self.exercise(platform)
+
+    def test_ordinary_core_rotation_keeps_existing_gateway_contract(self):
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                self.exercise(platform, governed=False)
+
+    def refuse(self, *, edit=None, now=None, dirty=False, drift=False, token="c", reason):
+        config = bootstrap_module.validated_config(V1GovernedProfileTests().config("ios"), "ios")
+        if edit:
+            edit(config)
+        source = {"api": {"dirty": dirty}, "web": {"dirty": False}}
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory).resolve()
+            original = json.dumps(config).encode()
+            (cache / "config.json").write_bytes(original)
+            (cache / "compose-secrets.json").write_text("{}")
+            args = SimpleNamespace(action="begin-core-ledger", cache=cache, platform="ios", mfa=True)
+            with patch.object(bootstrap_module.time, "time", return_value=V1GovernedProfileTests.NOW if now is None else now), \
+                    patch.object(bootstrap_module, "machine", return_value="x86_64"), \
+                    patch.object(bootstrap_module, "active_sources", return_value=source), \
+                    patch.object(bootstrap_module, "snapshot", return_value={}), \
+                    patch.object(bootstrap_module, "source_identity", return_value={} if drift else source), \
+                    patch.object(bootstrap_module, "https_json", return_value={"retained": True}), \
+                    patch.object(bootstrap_module.secrets, "token_hex", side_effect=lambda n: token * (2 * n)), \
+                    patch.object(bootstrap_module, "run") as run, \
+                    patch.object(bootstrap_module, "finish") as finish:
+                with self.assertRaisesRegex(AssertionError, reason):
+                    bootstrap_module.main(args)
+                self.assertEqual((cache / "config.json").read_bytes(), original)
+                run.assert_not_called()
+                finish.assert_not_called()
+
+    def test_expired_profile_cannot_rotate_or_extend_expiry(self):
+        self.refuse(now=V1GovernedProfileTests.NOW + 3600, reason="Bounded nonexpired")
+
+    def test_partial_and_mismatched_governed_epochs_cannot_replace_active_config(self):
+        self.refuse(edit=lambda c: c.pop("CASEOPS_MOBILE_V1_GOVERNED_COMPANY_SLUG"), reason="Complete explicit")
+        self.refuse(edit=lambda c: c.update(CASEOPS_MOBILE_GATEWAY_RUN_ID="v1-" + "d" * 24), reason="Exact V1 governed gateway epoch")
+
+    def test_dirty_and_mismatched_image_sources_refuse_before_reset(self):
+        self.refuse(dirty=True, reason="Freeze and rebuild")
+        self.refuse(drift=True, reason="Freeze and rebuild")
+
+    def test_repeated_epoch_cannot_reuse_a_prior_ledger(self):
+        self.refuse(token="a", reason="Distinct fresh Core gateway epoch")
+
+    def test_invalid_generated_epoch_is_validated_before_replacing_config(self):
+        self.refuse(token="X", reason="Exact V1 governed gateway epoch")
+
+
 class V1GovernedProfileTests(unittest.TestCase):
     NOW = 1794495600
 

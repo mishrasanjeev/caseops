@@ -641,9 +641,19 @@ def main(args):
                 assert re.fullmatch(r"[a-f0-9]{40}", config[key]), "Exact serving release required"
             prior = https_json(f"https://127.0.0.1:{config['CASEOPS_MOBILE_API_PORT']}/__caseops_e2e/status", cache)
             write_new(cache / f"gateway-prior-ledger-{stamp}.json", prior)
-            config["CASEOPS_MOBILE_GATEWAY_RUN_ID"] = config["CASEOPS_MOBILE_PROJECT"] + "-core-" + secrets.token_hex(4)
-            (cache / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
-            command, env = compose(cache, config)
+            governed = v1_governed_profile(config)
+            next_config = dict(config)
+            run_id = ("v1-" + secrets.token_hex(12) if governed else
+                      config["CASEOPS_MOBILE_PROJECT"] + "-core-" + secrets.token_hex(4))
+            assert run_id != config.get("CASEOPS_MOBILE_GATEWAY_RUN_ID"), "Distinct fresh Core gateway epoch required"
+            next_config["CASEOPS_MOBILE_GATEWAY_RUN_ID"] = run_id
+            if governed:
+                next_config["CASEOPS_MOBILE_V1_GOVERNED_RUN_ID"] = run_id
+            # Validate the complete candidate before replacing the active config.
+            # The governed slug, expiry and API rollout environment stay pinned.
+            command, env = compose(cache, next_config)
+            (cache / "config.json").write_text(json.dumps(next_config, indent=2), encoding="utf-8")
+            config = next_config
             run(command + ["up", "-d", "--no-build", "--no-deps", "--force-recreate", "gateway"],
                 env=env, log=cache / f"gateway-core-start-{stamp}.log")
             finish(cache, config, source, args, "-core-" + stamp, core_ledger=True)
