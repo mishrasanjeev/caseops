@@ -2912,7 +2912,7 @@ def _assert_native_manifest(workflow):
         "prod-playwright-shards", "prod-tester-index",
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "prod-nov27-tester", "scheduled-statute-verification",
+        "prod-uday-nov29-tester", "prod-nov27-tester", "scheduled-statute-verification",
     ):
         job = workflow["jobs"][job_name]
         steps = {step.get("name"): step for step in job["steps"]}

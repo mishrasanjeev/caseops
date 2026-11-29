@@ -1280,8 +1280,8 @@ jobs:
 
   prod-uday-nov29-tester:
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-batch5-tester.result == 'success' || needs.prod-batch5-tester.result == 'failure' || needs.prod-batch5-tester.result == 'cancelled')
-    needs: [resolve-release, prod-batch5-tester]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-nov27-tester.result == 'success' || needs.prod-nov27-tester.result == 'failure' || needs.prod-nov27-tester.result == 'cancelled')
+    needs: [resolve-release, prod-nov27-tester]
     runs-on: ubuntu-24.04
     timeout-minutes: 38
     env:

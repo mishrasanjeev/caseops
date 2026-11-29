@@ -848,7 +848,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
         ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
         ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
-        ("prod-uday-nov29-tester", "prod-batch5-tester", "uday-nov29"),
+        ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
     ):
         job = jobs[name]
         assert job["name"] == "Prod Playwright (${{ matrix.suite }})"
@@ -1614,7 +1614,7 @@ SPLIT_QA_JOBS = (
     ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
     ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
     ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
-    ("prod-uday-nov29-tester", "prod-batch5-tester", "uday-nov29"),
+    ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
 )
 
 
@@ -1771,7 +1771,7 @@ LATE_SPLIT_LINKS = (
     ("prod-test-legal-write-oct13-b", "prod-test-legal-write-oct13-a"),
     ("prod-batch3-tester", "prod-test-legal-write-oct13-b"),
     ("prod-batch4-tester", "prod-batch3-tester"),
-    ("prod-uday-nov29-tester", "prod-batch5-tester"),
+    ("prod-uday-nov29-tester", "prod-nov27-tester"),
     ("prod-nov27-tester", "prod-batch5-tester"),
 )
 HISTORICAL_BATCH4_CLASSIFIER = (
@@ -2365,7 +2365,7 @@ def test_uday_nov29_workflow_is_serial_test_legal_authenticated_and_required_for
         encoding="utf-8",
     ))["jobs"]
     job = jobs["prod-uday-nov29-tester"]
-    assert job["needs"] == ["resolve-release", "prod-batch5-tester"]
+    assert job["needs"] == ["resolve-release", "prod-nov27-tester"]
     assert job["strategy"]["matrix"]["suite"] == ["uday-nov29"]
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     guard = _shard_step("Require release-owned Uday November 29 configuration")
