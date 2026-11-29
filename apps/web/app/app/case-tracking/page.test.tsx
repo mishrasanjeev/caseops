@@ -747,6 +747,8 @@ describe("CaseTrackingPage", () => {
 
       const row = await screen.findByTestId("case-tracking-bookmark-bm-target", undefined, { timeout: 5_000 });
       expect(within(row).getAllByText("MTR-2026-200")).toHaveLength(1);
+      // Truncated on a phone, so the full code stays available as the title.
+      expect(within(row).getByText("MTR-2026-200")).toHaveAttribute("title", "MTR-2026-200");
       expect(within(row).queryByTestId("case-tracking-bookmark-matter-code")).not.toBeInTheDocument();
       expect(within(row).getByText("DLHC010012342026")).toBeInTheDocument();
     });

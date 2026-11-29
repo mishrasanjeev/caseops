@@ -3360,9 +3360,10 @@ requirements when using the fallback.
   the exact expected rows. Bench seeding skipped absent courts and the test
   built its expected set from whatever courts existed, so Allahabad was
   silently never seeded and no test could fail.
-- A browser date control completes a half-typed year ("023020" becomes 0020)
-  and rolls an impossible day forward; a typed invalid date reaches the form as
-  empty or as a valid but absurd year. Validate a plausible date window on the
+- A browser date control can complete a half-typed year to an absurd one
+  (0020) or roll an impossible day forward, and how it does so differs between
+  platforms; a typed invalid date reaches the form as empty or as a valid but
+  absurd year, so tests set the absurd value instead of typing digits. Validate a plausible date window on the
   API and read the control's invalid-input flag on submit.
 - A test double shaped from our own reading of a provider cannot catch a naming
   bug the provider's real output triggers. Route new inputs through the archive

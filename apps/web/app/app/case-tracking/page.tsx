@@ -950,7 +950,8 @@ function CaseSummary({
 }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium text-[var(--color-ink)]">{title}</p>
+      {/* The full title (often the Matter Code) stays readable when truncated. */}
+      <p className="truncate text-sm font-medium text-[var(--color-ink)]" title={title}>{title}</p>
       <p className="text-xs text-[var(--color-mute)]">
         {[court, status, stage].filter(Boolean).join(" / ") || "Provider-normalized case"}
       </p>
