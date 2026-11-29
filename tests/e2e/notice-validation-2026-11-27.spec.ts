@@ -244,11 +244,12 @@ test("row 2 Notice Received refuses incomplete details and creates nothing", asy
       { testId: "matter-notice-subject", message: "Enter the notice subject." }, 0);
     await page.getByTestId("matter-notice-subject").fill(subject);
 
-    // Invalid dates, typed: a partial date, and a year the control completed to 0020.
+    // Invalid dates: a partial date typed, and a year a date control can complete
+    // to 0020 (how it completes typed digits differs between platforms, so set it).
     expect(await typeDate(page, "matter-notice-received-on", "02")).toEqual({ value: "", badInput: true });
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-received-on", message: "Enter a real calendar date." }, 0);
-    expect((await typeDate(page, "matter-notice-received-on", "023020")).value).toBe("0020-03-02");
+    await page.getByTestId("matter-notice-received-on").fill("0020-03-02");
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-received-on", message: "Enter a date between 1900 and 2100." }, 0);
     // A date in the future.
@@ -324,7 +325,7 @@ test("row 3 Notice Sent refuses invalid details and files, and handles duplicate
     expect(await typeDate(page, "matter-notice-sent-on", "02")).toEqual({ value: "", badInput: true });
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-sent-on", message: "Enter a real calendar date." }, 0);
-    expect((await typeDate(page, "matter-notice-sent-on", "0230")).value).toBe("0001-03-02");
+    await page.getByTestId("matter-notice-sent-on").fill("0001-03-02");
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-sent-on", message: "Enter a date between 1900 and 2100." }, 0);
     await page.getByTestId("matter-notice-sent-on").fill(localDate(3));

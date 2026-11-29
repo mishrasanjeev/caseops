@@ -172,22 +172,25 @@ for (const phone of [false, true]) {
     await expect(add).toBeDisabled();
 
     // The tester most likely searched a single-seat court: Delhi offers its principal seat.
+    // Other local journeys add their own Delhi benches to the shared catalogue,
+    // so the page must show exactly what the catalogue holds for the search.
     const delhi = await benchOracle(request, rt, "Delhi High Court");
-    expect(delhi.benches.map((row) => [row.court_id, row.name]),
-      "Delhi High Court is catalogued as one principal seat").toEqual([["delhi-hc", "Principal Seat at Delhi"]]);
+    const seat = delhi.benches.find((row) => row.court_id === "delhi-hc" && row.name === "Principal Seat at Delhi");
+    expect(seat, "Delhi High Court's principal seat is a release-owned bench").toBeTruthy();
+    expect(delhi.benches.every((row) => row.court_id === "delhi-hc"), "A Delhi search offers only Delhi benches").toBe(true);
     const delhiSearched = page.waitForResponse((r) => isRequest("GET", /^\/api\/judge-mapping\/catalog\/benches$/)(r)
       && new URL(r.url()).searchParams.get("q") === "Delhi High Court");
     await form.getByLabel("Search benches").fill("Delhi High Court");
     await json(await delhiSearched, "Delhi bench search from the page");
-    await expect(status).toHaveText(`1 of 1 canonical benches shown. ${BENCH_HINT}`);
-    await expect(select.locator(`option[value="${delhi.benches[0].id}"]`)).toHaveText("Principal Seat at Delhi · Delhi HC");
-    await select.selectOption(delhi.benches[0].id);
+    await expect(status).toHaveText(`${delhi.benches.length} of ${delhi.total_count} canonical benches shown. ${BENCH_HINT}`);
+    await expect(select.locator(`option[value="${seat!.id}"]`)).toHaveText("Principal Seat at Delhi · Delhi HC");
+    await select.selectOption(seat!.id);
     await form.getByLabel("Alias").fill(stamp("Nov27 Delhi seat alias"));
     await form.getByLabel("Official source URL").fill("https://delhihighcourt.nic.in/");
     await expect(add).toBeEnabled();
     if (rt.local) {
       const delhiSaved = page.waitForResponse(isRequest("POST",
-        new RegExp(`^/api/judge-mapping/benches/${delhi.benches[0].id}/aliases$`)));
+        new RegExp(`^/api/judge-mapping/benches/${seat!.id}/aliases$`)));
       await add.click();
       expect((await json<{ is_active: boolean }>(await delhiSaved, "Add Delhi principal seat alias")).is_active).toBe(true);
     }
