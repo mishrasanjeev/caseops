@@ -17,7 +17,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
@@ -172,9 +172,16 @@ export default function MattersPage() {
   // The table's search box and the filter panel's Search field are one
   // server query (`q`), so typing in either searches every Matter.
   const [searchText, setSearchText] = useState("");
+  // The last search text copied into the filters. The debounce syncs only a
+  // real change of the table search, so its mount run (and the run after
+  // Apply or Reset, which already set `q`) cannot overwrite panel text typed
+  // in the meantime.
+  const syncedSearchRef = useRef("");
   useEffect(() => {
+    const next = searchText.trim();
+    if (next === syncedSearchRef.current) return;
     const handle = window.setTimeout(() => {
-      const next = searchText.trim();
+      syncedSearchRef.current = next;
       setAppliedFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
       setDraftFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
     }, SEARCH_DEBOUNCE_MS);
@@ -421,12 +428,15 @@ export default function MattersPage() {
     );
     setClaimError(error);
     if (error) return;
-    setAppliedFilters({ ...draftFilters, q: draftFilters.q.trim() });
-    setSearchText(draftFilters.q.trim());
+    const q = draftFilters.q.trim();
+    syncedSearchRef.current = q;
+    setAppliedFilters({ ...draftFilters, q });
+    setSearchText(q);
   }
 
   function clearFilters() {
     setClaimError(null);
+    syncedSearchRef.current = "";
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setSearchText("");
