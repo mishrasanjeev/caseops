@@ -89,6 +89,8 @@ class IntakeRequestRecord(BaseModel):
     assigned_to_name: str | None
     linked_matter_id: str | None
     linked_matter_code: str | None
+    # True only when POST .../promote would accept this request now.
+    promotable: bool
     title: str
     category: str
     priority: IntakePriorityLiteral

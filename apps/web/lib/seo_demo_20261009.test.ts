@@ -55,8 +55,6 @@ describe("public legal-safety claims reflect bounded checks", () => {
     ["solo-lawyers", /no cross-statute confusion|Fact gaps render as placeholders|fact placeholders for anything not in the record/i, "not every attribution error"],
     ["law-firms", /Every substantive output is grounded|not a polished hallucination|Substantive output is grounded|catches BNS/i,
       "Generated output can contain legal or factual errors"],
-    ["guide", /is never confused|every inline citation (?:has a source|resolves)|Every\s+fact gap|CaseOps will refuse to invent facts|Missing facts render as|first pass finishes in|every piece of content|grounded in named/i,
-      "Review the Act and subsection before use"],
     ["general-counsels", /Every line is traceable|Every duty becomes a task/i,
       "Per-line provenance is not guaranteed"],
   ] as const)("qualifies the %s claim", (page, prohibited, limitation) => {
@@ -66,6 +64,9 @@ describe("public legal-safety claims reflect bounded checks", () => {
   });
 
   it.each([
+    // The guide body is shared by /guide and /app/guide.
+    ["components/guide/GuideContent.tsx", /is never confused|every inline citation (?:has a source|resolves)|Every\s+fact gap|CaseOps will refuse to invent facts|Missing facts render as|first pass finishes in|every piece of content|grounded in named/i,
+      "Review the Act and subsection before use"],
     ["components/marketing/ProductGallery.tsx", /Every inline citation resolves|Fact gaps render as/i,
       "Check proposed citations and facts before use"],
     ["components/marketing/Features.tsx", /Every answer is grounded/i,

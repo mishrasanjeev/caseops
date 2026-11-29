@@ -33,6 +33,7 @@ export type WorkspaceMatter = {
   claim_amount_minor?: number | null;
   claim_currency?: string;
   claim_amount_notes?: string | null;
+  responsible_lawyer_membership_id?: string | null;
   tags?: Array<{
     id: string;
     company_id: string;

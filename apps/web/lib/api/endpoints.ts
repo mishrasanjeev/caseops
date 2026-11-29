@@ -88,6 +88,7 @@ import {
   type MatterStrategyEntryStatus,
   type MatterStrategyEntryType,
   type MatterTimelineResponse,
+  type MatterTag,
   type MatterTagsList,
   type MattersList,
   type NextHearingHistoryResponse,
@@ -226,6 +227,7 @@ import {
   matterStrategyEntry,
   matterStrategyEntryList,
   matterTimelineResponse,
+  matterTag,
   matterTagsList,
   mattersList,
   nextHearingHistoryResponse,
@@ -478,6 +480,8 @@ export type MatterListParams = {
   next_hearing_from?: string;
   next_hearing_to?: string;
   tag?: string;
+  /** Matters carrying any of these tag slugs (sent comma-separated). */
+  tags?: string[];
   has_stay?: boolean;
   min_claim_amount_minor?: number;
   max_claim_amount_minor?: number;
@@ -583,6 +587,7 @@ export async function listMatters(params?: MatterListParams): Promise<MattersLis
   appendMatterListParam(qs, "next_hearing_from", params?.next_hearing_from);
   appendMatterListParam(qs, "next_hearing_to", params?.next_hearing_to);
   appendMatterListParam(qs, "tag", params?.tag);
+  if (params?.tags && params.tags.length > 0) qs.set("tags", params.tags.join(","));
   appendMatterListParam(qs, "has_stay", params?.has_stay);
   appendMatterListParam(qs, "min_claim_amount_minor", params?.min_claim_amount_minor);
   appendMatterListParam(qs, "max_claim_amount_minor", params?.max_claim_amount_minor);
@@ -737,6 +742,54 @@ export async function fetchMatterHearingFollowUp(params?: {
 export async function listMatterTags(): Promise<MatterTagsList> {
   const data = await apiRequest<unknown>("/api/matter-tags/");
   return matterTagsList.parse(data);
+}
+
+/** Create a tenant tag (owners and admins: `matter_access:manage`). */
+export async function createMatterTag(input: { name: string }): Promise<MatterTag> {
+  const data = await apiRequest<unknown>("/api/matter-tags/", {
+    method: "POST",
+    body: { name: input.name },
+  });
+  return matterTag.parse(data);
+}
+
+/** Members the Matter save accepts as responsible lawyer (Matter editors). */
+export async function fetchResponsibleLawyerCandidates(
+  matterId: string,
+): Promise<{ matter_id: string; membership_ids: string[] }> {
+  return apiRequest<{ matter_id: string; membership_ids: string[] }>(
+    `/api/matters/${encodeURIComponent(matterId)}/responsible-lawyer-candidates`,
+  );
+}
+
+/** Rename a tenant tag (owners and admins). Its slug follows the name. */
+export async function renameMatterTag(input: { tagId: string; name: string }): Promise<MatterTag> {
+  const data = await apiRequest<unknown>(`/api/matter-tags/${encodeURIComponent(input.tagId)}`, {
+    method: "PATCH",
+    body: { name: input.name },
+  });
+  return matterTag.parse(data);
+}
+
+/** Delete a tenant tag and its assignments (owners and admins). */
+export async function deleteMatterTag(tagId: string): Promise<void> {
+  await apiRequest<unknown>(`/api/matter-tags/${encodeURIComponent(tagId)}`, { method: "DELETE" });
+}
+
+/** Attach an existing tag to one Matter (Matter editors). Idempotent. */
+export async function assignMatterTag(input: { matterId: string; tagId: string }): Promise<void> {
+  await apiRequest<unknown>(`/api/matters/${encodeURIComponent(input.matterId)}/tags`, {
+    method: "POST",
+    body: { tag_id: input.tagId, source: "manual" },
+  });
+}
+
+/** Detach a tag from one Matter (Matter editors). */
+export async function removeMatterTag(input: { matterId: string; tagId: string }): Promise<void> {
+  await apiRequest<unknown>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/tags/${encodeURIComponent(input.tagId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export async function bulkAssignMatterTag(input: {
@@ -5651,6 +5704,8 @@ export type IntakeRequest = {
   assigned_to_name: string | null;
   linked_matter_id: string | null;
   linked_matter_code: string | null;
+  /** The server's answer to "would Promote succeed now" (status and link). */
+  promotable: boolean;
   title: string;
   category: string;
   priority: IntakePriority;
@@ -7003,6 +7058,8 @@ export async function updateMatter(input: {
   claim_amount_minor?: number | null;
   claim_currency?: string | null;
   claim_amount_notes?: string | null;
+  /** Null clears it; omitted leaves it unchanged. */
+  responsible_lawyer_membership_id?: string | null;
   status?: "intake" | "active" | "on_hold";
 }): Promise<Matter> {
   const { matterId, ...body } = input;

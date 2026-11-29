@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { listContracts } from "@/lib/api/endpoints";
 import type { Contract } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { formatContractValue } from "@/lib/contract-commercial";
 import { formatLegalDate } from "@/lib/dates";
 import { useServerPages } from "@/lib/use-server-pages";
 
@@ -32,15 +33,6 @@ function formatDate(value: string | null | undefined): string {
     month: "short",
     year: "numeric",
   });
-}
-
-function formatMoney(minor: number | null, currency: string): string {
-  if (minor === null || minor === undefined) return "—";
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 0,
-  }).format(minor / 100);
 }
 
 export default function ContractsPage() {
@@ -143,7 +135,7 @@ export default function ContractsPage() {
         header: "Value",
         cell: (ctx) => (
           <span className="tabular">
-            {formatMoney(ctx.getValue<number | null>(), ctx.row.original.currency)}
+            {formatContractValue(ctx.getValue<number | null>(), ctx.row.original.currency)}
           </span>
         ),
       },

@@ -8183,3 +8183,49 @@ passed the committed BUG-012 desktop and mobile cases, with all four batch4
 invocations complete. Release evidence:
 [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
+
+## November 29 — Uday workbook (5 rows) and API-only sweep
+
+**Inconclusive until the exact release passes production Playwright.** J03/M02,
+J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
+
+- Row 1 (User guide leaves the workspace): valid. The catalog command pointed
+  to public `/guide`. Fixed with `/app/guide` rendering the shared guide body;
+  public `/guide` unchanged. The production sidebar spec had pinned the bug.
+- Row 2 (Promote on Rejected intake): valid, web only. The server refused
+  rejected and completed requests; the row checked only the linked matter.
+  Records now carry `promotable` from the endpoint's own rule.
+- Row 3 (empty Tag filter): valid missing feature. Tags were API-only since
+  LW-S1. Tags can now be created, attached, removed, renamed and deleted, and
+  the list filters by any of several tags.
+- Row 4 (no claim field): valid missing feature. Claim was API-only since
+  LW-S1. New Matter and Edit Matter take amount, currency and notes.
+- Row 5 (location SEO): valid enhancement. One High Court directory resource
+  and a generated keyword map; demand and competition were not measured.
+- Adjacent (same mechanism): responsible lawyer, client PAN/GSTIN, contract
+  value/status, contract playbook dropdown, tag rename/delete were displayed
+  but not writable; tag-list filter validation returned 500; claim amounts
+  above 2^53 paise overflowed instead of 422. Remaining API-only routes are
+  waived with reasons in `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json`.
+- Independent review (same day) found nine more defects; fixed: member tag
+  visibility, filter by tag id (rename/delete safe), create-then-attach error,
+  Kolhapur circuit bench, staff-list error label, masked PAN/GSTIN audit, and
+  a ratchet that passed on the old code. Open (Partially fixed): contract value
+  above Rs 2.15 crore refused with 422 pending a BigInteger migration; the
+  responsible-lawyer picker now lists only members the save accepts (server
+  endpoint `responsible-lawyer-candidates`, tested in both directions).
+- Production residue exception (owner instruction 2026-11-29 to verify these
+  fixes end to end in test-legal): record types the product cannot retire are
+  not created per run. Production reuses fixed-identity QA records, each
+  created through the UI only on the first run: one intake request "QA Uday
+  intake promote gate (retained)" (left Rejected, never promoted) and three
+  contracts UDAY-QA-CONTRACT-VALUE, -PLAYBOOK and -PHONE. Per-run records are
+  retired by the run: clients archived, playbooks archived, tags removed;
+  matters UDAY-QA-TAG-A/B/C and UDAY-QA-CLAIM are persistent fixtures. Total
+  unretirable residue: 4 records, once. Cleanup owner: Sanjeev Kumar.
+- Evidence scope: production runs as the test-legal tester (Ram), a
+  representative account, because the reporting testers' uday-legal and
+  nova-legal credentials are not stored as release secrets. Rows reported in
+  those tenants stay labelled representative-account evidence.
+
+Recorded by Sanjeev Kumar.

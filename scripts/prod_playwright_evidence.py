@@ -44,8 +44,8 @@ APP_PROJECT_PARTITIONS = {
     "ci-app-chromium": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_PROJECT_COUNTS = {"app-chromium": 796, "app-mobile": 73}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 779, "app-mobile": 63}
+APP_PROJECT_COUNTS = {"app-chromium": 806, "app-mobile": 76}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 789, "app-mobile": 66}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -137,6 +137,41 @@ NOV24_FILE = "ram-2026-11-24-bugs.spec.ts"
 NOV25_STATUTES_FILE = "nova-2026-11-25-statutes.spec.ts"
 NOV25_CLIENTS_FILE = "nova-2026-11-25-client-links.spec.ts"
 NOV25_ASSISTANT_FILE = "nova-2026-11-25-ask-workspace.spec.ts"
+# Uday workbook 29 Nov 2026 journeys and the High Court directory, pinned by exact identity.
+UDAY_NOV29_BUGS_FILE = "uday-2026-11-29-bugs.spec.ts"
+UDAY_NOV29_GUIDE_FILE = "uday-2026-11-29-guide.spec.ts"
+UDAY_NOV29_FIELDS_FILE = "uday-2026-11-29-api-only-fields.spec.ts"
+UDAY_NOV29_DESKTOP_CASES = (
+    (UDAY_NOV29_FIELDS_FILE, "client PAN and GSTIN set at create and edit survive a reload"),
+    (UDAY_NOV29_FIELDS_FILE,
+     "contract value and status edited on the detail page show in the contracts list"),
+    (UDAY_NOV29_FIELDS_FILE,
+     "tenant playbook dropdown explains an empty list, and a playbook created in the UI "
+     "appears"),
+    (UDAY_NOV29_BUGS_FILE,
+     "row 2: a Rejected intake does not offer Promote to matter, other statuses keep it"),
+    (UDAY_NOV29_BUGS_FILE,
+     "row 3: tags are created on a matter and filter the Matters list by one or more tags"),
+    (UDAY_NOV29_BUGS_FILE,
+     "row 4: a claim is added in Edit Matter and shows in the portfolio, header, overview "
+     "and claim filters"),
+    (UDAY_NOV29_GUIDE_FILE, "sidebar User guide opens the guide inside the workspace on a desktop"),
+    (UDAY_NOV29_GUIDE_FILE,
+     "signed out, /app/guide asks for sign-in and the public /guide keeps its marketing shell"),
+)
+UDAY_NOV29_MOBILE_CASES = (
+    (UDAY_NOV29_FIELDS_FILE, "[mobile] identity and commercial editors fit a phone"),
+    (UDAY_NOV29_BUGS_FILE, "[mobile] row 4: the claim and tag controls fit a phone screen"),
+    (UDAY_NOV29_GUIDE_FILE,
+     "[mobile] drawer User guide opens the guide inside the workspace on a phone"),
+)
+HIGH_COURTS_PUBLIC_CASES = (
+    ("public-content.spec.ts", "Public landing page and user guide",
+     "High Court directory lists all 25 courts with structured data and no overflow at "
+     "1440px and 390px"),
+    ("public-content.spec.ts", "Public landing page and user guide",
+     "/resources/legal-software-indian-high-courts has no dead internal links or fragments"),
+)
 # November 26 workbook BUG-001 research answer layout geometry.
 NOV26_LAYOUT_FILE = "research-answer-layout-2026-11-26.spec.ts"
 # November 26 workbook BUG-002/003/004 research focus, timing and guidance.
@@ -353,6 +388,9 @@ APP_REQUIRED_CASES = (
     ("app-mobile", NOV25_CLIENTS_FILE, (
         NOV25_CLIENTS_FILE, "[mobile] row 2 links a client from the matter overview on a phone",
     )),
+    *(("app-chromium", file, (file, title)) for file, title in UDAY_NOV29_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UDAY_NOV29_MOBILE_CASES),
+    *(("app-chromium", titles[0], titles) for titles in HIGH_COURTS_PUBLIC_CASES),
     ("app-chromium", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
         "BUG-001 research answer column is centred with shared edges and even spacing at "
@@ -544,6 +582,12 @@ BATCH4_MANDATORY_CASES = {
         (_B4("governance-ui"), "[mobile] BUG-005 governance card controls fit 393px with a "
          "computed source hash"),
     )),
+}
+# Uday workbook 29 Nov 2026: every production case per role, exactly, as the
+# test-legal tester against the exact serving release.
+UDAY_NOV29_MANDATORY_CASES = {
+    "uday-nov29-desktop": ("uday-nov29-prod-chromium", UDAY_NOV29_DESKTOP_CASES),
+    "uday-nov29-mobile": ("uday-nov29-prod-mobile", UDAY_NOV29_MOBILE_CASES),
 }
 GOVERNANCE_STATE = Path("deploy/ip-rule-governance-state.json")
 GOVERNANCE_STATE_KEYS = {
@@ -1049,6 +1093,19 @@ def _check_batch4_evidence(binding, document, *, execution=False):
         return
     project, cases = expected
     _check_mandatory_cases("batch4", project, cases, binding, document, execution=execution)
+
+
+def _check_uday_nov29_evidence(binding, document, *, execution=False):
+    invocation, project = binding["invocation"], binding.get("project")
+    expected = UDAY_NOV29_MANDATORY_CASES.get(invocation)
+    if expected is None:
+        if invocation.startswith("uday-nov29") or project in {
+            role_project for role_project, _ in UDAY_NOV29_MANDATORY_CASES.values()
+        }:
+            raise EvidenceError("unreviewed_uday_nov29_invocation")
+        return
+    project, cases = expected
+    _check_mandatory_cases("uday_nov29", project, cases, binding, document, execution=execution)
 
 
 def batch4_governance_state(root: Path) -> bool:
@@ -1746,6 +1803,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         _write(destination / "discovery.json", discovery)
         _check_batch3_evidence(binding, discovery)
         _check_batch4_evidence(binding, discovery)
+        _check_uday_nov29_evidence(binding, discovery)
         _check_notes22_evidence(binding, discovery)
         partition = _tester_partition(binding)
         app_partition = _app_project_partition(binding)
@@ -1829,6 +1887,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
             _check_batch5_selection(binding, result, canonical, execution=True)
         _check_batch3_evidence(binding, result, execution=True)
         _check_batch4_evidence(binding, result, execution=True)
+        _check_uday_nov29_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, result, execution=True)
         if (
             process.returncode < 0
@@ -2245,6 +2304,8 @@ def validate(root: Path, required, expected: str) -> None:
         _check_batch3_evidence(binding, result, execution=True)
         _check_batch4_evidence(binding, discovery)
         _check_batch4_evidence(binding, result, execution=True)
+        _check_uday_nov29_evidence(binding, discovery)
+        _check_uday_nov29_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, discovery)
         _check_notes22_evidence(binding, result, execution=True)
         _junit(directory / "native-results.xml", None, {}, result)

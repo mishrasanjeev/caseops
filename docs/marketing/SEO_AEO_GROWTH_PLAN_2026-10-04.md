@@ -97,6 +97,7 @@ Search Console queries and customer interviews are available.
 | Solo lawyer practice management India | `/solo-lawyers` | Persona/buyer | Live and indexed; initial heading/copy correction verified; broader #515 audit open |
 | Legal operations software India; in-house legal matter management | `/general-counsels` | Persona/buyer | Live metadata updated |
 | CaseOps pricing; legal software pricing India | `/pricing` | Transactional | Live metadata updated |
+| Legal software near a High Court; legal software in `<city>` (445 location keywords) | `/resources/legal-software-indian-high-courts` (one anchor per High Court plus `#delhi-ncr`) | Directory/education | Added 2026-11-29; no city or court duplicates; see [LOCATION_KEYWORD_STRATEGY_2026-11-29.md](LOCATION_KEYWORD_STRATEGY_2026-11-29.md) |
 | Hearing tracking software India; CNR tracking | Future source-aware guide | Workflow | Hold until evidence-rich page is ready |
 | AI legal drafting India; citation-grounded drafting | Future workflow guide | Workflow | Hold until representative claims are rechecked |
 | Legal billing software India; GST matter invoice | Future workflow guide | Workflow | Hold until current pricing and billing copy are reconciled |

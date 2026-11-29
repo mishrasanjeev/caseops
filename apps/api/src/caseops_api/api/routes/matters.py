@@ -140,6 +140,7 @@ from caseops_api.schemas.matters import (
     MatterNoteRecord,
     MatterPortfolioHealthResponse,
     MatterRecord,
+    MatterResponsibleLawyerCandidatesResponse,
     MatterTaskCreateRequest,
     MatterTaskListResponse,
     MatterTaskRecord,
@@ -306,6 +307,7 @@ from caseops_api.services.matters import (
     list_matter_hearing_portfolio,
     list_matter_tasks,
     list_matters,
+    list_responsible_lawyer_candidates,
     matter_code_available,
     request_matter_attachment_processing,
     transition_matter_lifecycle_status,
@@ -1069,6 +1071,24 @@ def delete_current_company_matter_tag(
     remove_tag_from_matter(session, context=context, matter_id=matter_id, tag_id=tag_id)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{matter_id}/responsible-lawyer-candidates",
+    response_model=MatterResponsibleLawyerCandidatesResponse,
+    summary="Members this Matter can name as responsible lawyer",
+)
+def get_current_company_matter_responsible_lawyer_candidates(
+    matter_id: str,
+    context: MatterEditor,
+    session: DbSession,
+) -> MatterResponsibleLawyerCandidatesResponse:
+    return MatterResponsibleLawyerCandidatesResponse(
+        matter_id=matter_id,
+        membership_ids=list_responsible_lawyer_candidates(
+            session, context=context, matter_id=matter_id
+        ),
+    )
 
 
 @router.get(

@@ -11659,6 +11659,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/responsible-lawyer-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members this Matter can name as responsible lawyer */
+        get: operations["get_current_company_matter_responsible_lawyer_candidates_api_matters__matter_id__responsible_lawyer_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/statute-references": {
         parameters: {
             query?: never;
@@ -26681,6 +26698,8 @@ export interface components {
              * @enum {string}
              */
             priority: "low" | "medium" | "high" | "urgent";
+            /** Promotable */
+            promotable: boolean;
             /** Requester Email */
             requester_email: string | null;
             /** Requester Name */
@@ -42121,6 +42140,16 @@ export interface components {
             matter_id: string;
             /** Renditions */
             renditions: components["schemas"]["RenditionSummary"][];
+        };
+        /**
+         * MatterResponsibleLawyerCandidatesResponse
+         * @description Members the Matter save accepts as responsible lawyer right now.
+         */
+        MatterResponsibleLawyerCandidatesResponse: {
+            /** Matter Id */
+            matter_id: string;
+            /** Membership Ids */
+            membership_ids: string[];
         };
         /** MatterRestrictedAccessRequest */
         MatterRestrictedAccessRequest: {
@@ -73633,6 +73662,7 @@ export interface operations {
                 q?: string | null;
                 status?: ("intake" | "active" | "on_hold" | "disposed" | "closed") | null;
                 tag?: string | null;
+                tags?: string | null;
             };
             header?: never;
             path?: never;
@@ -77329,6 +77359,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_company_matter_responsible_lawyer_candidates_api_matters__matter_id__responsible_lawyer_candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterResponsibleLawyerCandidatesResponse"];
                 };
             };
             /** @description Validation Error */

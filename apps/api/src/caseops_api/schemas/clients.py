@@ -1,10 +1,11 @@
 """Pydantic schemas for the Clients module (MOD-TS-009)."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 ClientTypeLiteral = Literal["individual", "corporate", "government", "nonprofit"]
 ClientVerificationStatusLiteral = Literal[
@@ -31,7 +32,49 @@ KycDocumentStatusLiteral = Literal[
 ]
 
 
-class ClientCreateRequest(BaseModel):
+# Indian tax identifiers, checked on write only (create, and PATCH for the
+# fields sent) so a value stored before this check stays readable and an
+# unrelated edit does not trip over it. apps/web/lib/client-identifiers.ts
+# mirrors these rules for the create and edit forms.
+# PAN: 5 letters, 4 digits, 1 letter. GSTIN: a 2-digit state code and 13
+# letters or digits; the tail differs for regular, TDS/TCS, UIN and
+# non-resident registrations, so only the shared shape is enforced.
+PAN_PATTERN = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+GSTIN_PATTERN = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
+
+
+def normalize_tax_identifier(value: str | None, *, label: str, pattern: re.Pattern[str],
+                             rule: str) -> str | None:
+    """Trim and upper-case; blank clears; anything else must match ``pattern``."""
+    if value is None:
+        return None
+    cleaned = value.strip().upper()
+    if not cleaned:
+        return None
+    if not pattern.fullmatch(cleaned):
+        raise ValueError(f"{label} must be {rule}.")
+    return cleaned
+
+
+PAN_RULE = "10 characters: 5 letters, 4 digits, then 1 letter (for example ABCDE1234F)"
+GSTIN_RULE = "15 characters: a 2-digit state code, then 13 letters or digits"
+
+
+class _TaxIdentifierFields(BaseModel):
+    @field_validator("pan", check_fields=False)
+    @classmethod
+    def _validate_pan(cls, value: str | None) -> str | None:
+        return normalize_tax_identifier(value, label="PAN", pattern=PAN_PATTERN, rule=PAN_RULE)
+
+    @field_validator("gstin", check_fields=False)
+    @classmethod
+    def _validate_gstin(cls, value: str | None) -> str | None:
+        return normalize_tax_identifier(
+            value, label="GSTIN", pattern=GSTIN_PATTERN, rule=GSTIN_RULE,
+        )
+
+
+class ClientCreateRequest(_TaxIdentifierFields):
     name: str = Field(min_length=2, max_length=255)
     client_type: ClientTypeLiteral = "individual"
     primary_contact_name: str | None = Field(default=None, max_length=255)
@@ -53,7 +96,7 @@ class ClientCreateRequest(BaseModel):
     kyc_status: ClientKycStatusInputLiteral = "not_required"
 
 
-class ClientUpdateRequest(BaseModel):
+class ClientUpdateRequest(_TaxIdentifierFields):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     client_type: ClientTypeLiteral | None = None
     primary_contact_name: str | None = Field(default=None, max_length=255)

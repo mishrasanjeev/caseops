@@ -557,6 +557,7 @@ def test_mandatory_titles_survive_both_redactors_unchanged():
     """
     cases = [(row[1], row[2]) for row in evidence.BATCH3_MANDATORY_CASES.values()]
     cases += [case for _, rows in evidence.BATCH4_MANDATORY_CASES.values() for case in rows]
+    cases += [case for _, rows in evidence.UDAY_NOV29_MANDATORY_CASES.values() for case in rows]
     browser_redacted = re.compile(
         r"https?://|\S*\?\S+|\bBearer\s|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
         r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
@@ -655,8 +656,8 @@ def _restat_capture(state):
     state.junit_count = sum(len(suite["specs"]) for suite in state.runtime["suites"])
 
 
-def _batch4_capture(state, invocation):
-    project, cases = evidence.BATCH4_MANDATORY_CASES[invocation]
+def _batch4_capture(state, invocation, table=None):
+    project, cases = (table or evidence.BATCH4_MANDATORY_CASES)[invocation]
     config = state.root / "playwright.prod-ram.config.ts"
     config.write_text("// synthetic offline Batch4 evidence contract\n", encoding="utf-8")
     state.args[:2] = [f"--config={config.name}", f"--project={project}"]
@@ -680,12 +681,13 @@ def _batch4_capture(state, invocation):
     return state
 
 
-def _foreign_batch4_case(invocation):
-    other = next(key for key in evidence.BATCH4_MANDATORY_CASES if key != invocation)
-    return evidence.BATCH4_MANDATORY_CASES[other][1][0]
+def _foreign_batch4_case(invocation, table=None):
+    table = table or evidence.BATCH4_MANDATORY_CASES
+    other = next(key for key in table if key != invocation)
+    return table[other][1][0]
 
 
-def _damage_batch4_capture(state, invocation, damage):
+def _damage_batch4_capture(state, invocation, damage, table=None):
     if damage in {"skipped", "expected_failure"}:
         test = state.runtime["suites"][-1]["specs"][-1]["tests"][0]
         status = "skipped" if damage == "skipped" else "failed"
@@ -701,7 +703,7 @@ def _damage_batch4_capture(state, invocation, damage):
         state.args[2] = "--workers=2"
     elif damage == "missing_retry_flag":
         state.args.remove("--retries=0")
-    foreign_file, foreign_title = _foreign_batch4_case(invocation)
+    foreign_file, foreign_title = _foreign_batch4_case(invocation, table)
     (state.root / foreign_file).touch(exist_ok=True)
     for document in (state.discovery, state.runtime):
         suite = document["suites"][-1]
@@ -827,6 +829,135 @@ def test_batch4_validation_rejects_a_missing_required_role(capture):
         evidence.validate(state.root, ["batch4-desktop", "batch4-mobile"], BASE)
 
 
+UDAY_NOV29_ROLES = {
+    "uday-nov29-desktop": "uday-nov29-prod-chromium",
+    "uday-nov29-mobile": "uday-nov29-prod-mobile",
+}
+UDAY_NOV29_FILES = {
+    "uday-2026-11-29-api-only-fields.spec.ts",
+    "uday-2026-11-29-bugs.spec.ts",
+    "uday-2026-11-29-guide.spec.ts",
+}
+
+
+def _uday_nov29_source_cases():
+    """Derive every production Uday Nov29 case per role from the spec sources."""
+    roles = {invocation: Counter() for invocation in UDAY_NOV29_ROLES}
+    # The same files the prod-ram UDAY_NOV29_SPECS pattern selects.
+    paths = sorted((ROOT / "tests/e2e").glob("uday-2026-11-29-*.spec.ts"))
+    assert {path.name for path in paths} == UDAY_NOV29_FILES
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        # Top-level tests only: a describe() title would change the evidence title path.
+        assert "test(`" not in source and "test.describe(" not in source, path.name
+        titles = re.findall(r'(?<![.\w])test\(\s*"((?:[^"\\]|\\.)*)"', source)
+        assert titles, path.name
+        for title in titles:
+            assert "[local-only]" not in title, (path.name, title)
+            role = "uday-nov29-mobile" if "[mobile]" in title else "uday-nov29-desktop"
+            roles[role][(path.name, title)] += 1
+    return roles
+
+
+def test_uday_nov29_mandatory_inventory_is_every_production_case_in_the_specs():
+    derived = _uday_nov29_source_cases()
+    assert set(evidence.UDAY_NOV29_MANDATORY_CASES) == set(UDAY_NOV29_ROLES)
+    for invocation, (project, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items():
+        assert project == UDAY_NOV29_ROLES[invocation]
+        assert Counter(cases) == derived[invocation], invocation
+        assert len(set(cases)) == len(cases)
+        assert all(("[mobile]" in title) is invocation.endswith("-mobile") for _, title in cases)
+        assert {file for file, _ in cases} == UDAY_NOV29_FILES
+    assert {key: len(cases) for key, (_, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items()} == {
+        "uday-nov29-desktop": 8, "uday-nov29-mobile": 3,
+    }
+    # The same journeys are pinned for the App CI projects.
+    app = {(project, file, titles[-1]) for project, file, titles in evidence.APP_REQUIRED_CASES}
+    for invocation, (_, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items():
+        project = "app-mobile" if invocation.endswith("-mobile") else "app-chromium"
+        assert all((project, file, title) in app for file, title in cases)
+
+
+@pytest.mark.parametrize("invocation", list(UDAY_NOV29_ROLES))
+def test_uday_nov29_full_envelope_requires_every_owned_case_to_actually_pass(capture, invocation):
+    table = evidence.UDAY_NOV29_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    project, cases = table[invocation]
+    assert state.run() == 0
+    evidence.validate(state.root, [invocation], BASE)
+    completion = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))
+    assert completion["completed"] is True and completion["test_count"] == len(cases)
+    assert not list(ET.parse(state.path / "results.xml").iter("skipped"))
+    rows = json.loads((state.path / "results.json").read_text(encoding="utf-8"))["tests"]
+    assert Counter((row["file"], row["title_path"][-1]) for row in rows) == Counter(cases)
+    assert all(
+        row["project_name"] == project and row["status"] == "expected"
+        and [result["status"] for result in row["results"]] == ["passed"]
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invocation", list(UDAY_NOV29_ROLES))
+@pytest.mark.parametrize("damage", [
+    "expected_failure", "skipped", "missing_case", "duplicate", "extra_case", "substitution",
+    "wrong_title", "wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag",
+])
+@pytest.mark.parametrize("phase", ["run", "validate"])
+def test_uday_nov29_full_envelope_rejects_nonpositive_partial_or_substituted_evidence(
+    capture, monkeypatch, invocation, damage, phase,
+):
+    table = evidence.UDAY_NOV29_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    if damage in {"expected_failure", "skipped"}:
+        reason = "mandatory_uday_nov29_case_not_passed"
+    elif damage in {"wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag"}:
+        reason = "uday_nov29_role_binding_mismatch"
+    else:
+        reason = "mandatory_uday_nov29_case_inventory_mismatch"
+    _damage_batch4_capture(state, invocation, damage, table)
+    if phase == "run":
+        assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["completed"] is False
+        assert exit_marker["incomplete_reason"] == reason
+        if damage not in {"expected_failure", "skipped"}:
+            assert all("--list" in command for command, _ in state.calls)
+        return
+    # An older producer accepting a malformed but internally consistent envelope
+    # must still be refused by the independent final validation.
+    with monkeypatch.context() as producer:
+        producer.setattr(evidence, "_check_uday_nov29_evidence", lambda *a, **kw: None)
+        assert state.run() == 0
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.validate(state.root, [invocation], BASE)
+
+
+def test_uday_nov29_validation_rejects_a_missing_required_role(capture):
+    state = _batch4_capture(capture, "uday-nov29-desktop", evidence.UDAY_NOV29_MANDATORY_CASES)
+    assert state.run() == 0
+    evidence.validate(state.root, ["uday-nov29-desktop"], BASE)
+    with pytest.raises(evidence.EvidenceError, match="^missing_or_oversized_report$"):
+        evidence.validate(state.root, ["uday-nov29-desktop", "uday-nov29-mobile"], BASE)
+
+
+@pytest.mark.parametrize("invocation,role", [
+    ("uday-nov29-tablet", "uday-nov29-desktop"),
+    ("legacy", "uday-nov29-desktop"),
+    ("legacy", "uday-nov29-mobile"),
+])
+def test_uday_nov29_reserved_roles_refuse_unreviewed_invocations(capture, invocation, role):
+    # A generic or unknown invocation bound to a reserved Uday project is never accepted.
+    state = _batch4_capture(capture, role, evidence.UDAY_NOV29_MANDATORY_CASES)
+    state.path = state.root / evidence.EVIDENCE / invocation
+    assert evidence.run(
+        state.root, invocation, state.args, env=state.env, launch=state.launch,
+    ) == 1
+    exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+    assert exit_marker["incomplete_reason"] == "unreviewed_uday_nov29_invocation"
+    assert all("--list" in command for command, _ in state.calls)
+
+
 def _damage_stored_mandatory_rows(document, damage):
     """Per-row and execution damage that leaves the role binding untouched."""
     row = document["tests"][-1]
@@ -855,7 +986,9 @@ def _damage_stored_mandatory_rows(document, damage):
         document["global_error_count"] = 1
 
 
-@pytest.mark.parametrize("invocation", [*BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES])
+@pytest.mark.parametrize("invocation", [
+    *BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES, *evidence.UDAY_NOV29_MANDATORY_CASES,
+])
 @pytest.mark.parametrize(("damage", "kind"), [
     ("row_project", "inventory"), ("row_retries", "inventory"), ("row_repeat", "inventory"),
     ("flaky", "not_passed"), ("retried_pass", "not_passed"), ("result_retry", "not_passed"),
@@ -867,8 +1000,12 @@ def test_mandatory_case_checker_pins_row_and_execution_rules_of_stored_evidence(
 ):
     # The generic producer rejects these today; the mandatory policy must reject
     # them on its own, against the stored (validate-phase) receipt.
-    batch = "batch3" if invocation.startswith("batch3-") else "batch4"
-    state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
+    batch = ("batch3" if invocation.startswith("batch3-")
+             else "uday_nov29" if invocation.startswith("uday-nov29-") else "batch4")
+    if batch == "uday_nov29":
+        state = _batch4_capture(capture, invocation, evidence.UDAY_NOV29_MANDATORY_CASES)
+    else:
+        state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
     assert state.run() == 0
     binding = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))["binding"]
     document = json.loads((state.path / "results.json").read_text(encoding="utf-8"))
@@ -1942,7 +2079,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 796, "app-mobile": 73}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 806, "app-mobile": 76}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -2685,6 +2822,8 @@ def test_all_production_invocations_have_native_capture_and_success_artifacts():
         "batch4-governance-mobile",
         "batch5-desktop",
         "batch5-mobile",
+        "uday-nov29-desktop",
+        "uday-nov29-mobile",
         "legacy",
         "test-legal-readonly",
         "ip-a0",
@@ -3083,7 +3222,7 @@ def test_non_oct13_generic_binding_stays_unpartitioned(capture, invocation, conf
 
 
 APP_ROLES = {"ci-app-chromium": "app-chromium", "ci-app-mobile": "app-mobile"}
-APP_COUNTS = {"app-chromium": 779, "app-mobile": 63}
+APP_COUNTS = {"app-chromium": 789, "app-mobile": 66}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3132,6 +3271,9 @@ NOV24_FILE = "ram-2026-11-24-bugs.spec.ts"
 NOV25_STATUTES_FILE = "nova-2026-11-25-statutes.spec.ts"
 NOV25_CLIENTS_FILE = "nova-2026-11-25-client-links.spec.ts"
 NOV25_ASSISTANT_FILE = "nova-2026-11-25-ask-workspace.spec.ts"
+UDAY_FIELDS_FILE = "uday-2026-11-29-api-only-fields.spec.ts"
+UDAY_BUGS_FILE = "uday-2026-11-29-bugs.spec.ts"
+UDAY_GUIDE_FILE = "uday-2026-11-29-guide.spec.ts"
 NOV26_LAYOUT_FILE = "research-answer-layout-2026-11-26.spec.ts"
 NOV26_RESEARCH_FILE = "research-answer-2026-11-26.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
@@ -3346,6 +3488,56 @@ APP_REQUIRED_NATIVE_CASES = (
     ("app-mobile", NOV25_CLIENTS_FILE, (
         NOV25_CLIENTS_FILE, "[mobile] row 2 links a client from the matter overview on a phone",
     )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE, "client PAN and GSTIN set at create and edit survive a reload",
+    )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE,
+        "contract value and status edited on the detail page show in the contracts list",
+    )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE,
+        "tenant playbook dropdown explains an empty list, and a playbook created in the UI "
+        "appears",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 2: a Rejected intake does not offer Promote to matter, other statuses keep it",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 3: tags are created on a matter and filter the Matters list by one or more tags",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 4: a claim is added in Edit Matter and shows in the portfolio, header, overview "
+        "and claim filters",
+    )),
+    ("app-chromium", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE, "sidebar User guide opens the guide inside the workspace on a desktop",
+    )),
+    ("app-chromium", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE,
+        "signed out, /app/guide asks for sign-in and the public /guide keeps its marketing shell",
+    )),
+    ("app-mobile", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE, "[mobile] identity and commercial editors fit a phone",
+    )),
+    ("app-mobile", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE, "[mobile] row 4: the claim and tag controls fit a phone screen",
+    )),
+    ("app-mobile", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE,
+        "[mobile] drawer User guide opens the guide inside the workspace on a phone",
+    )),
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "High Court directory lists all 25 courts with structured data and no overflow at "
+        "1440px and 390px",
+    )),
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "/resources/legal-software-indian-high-courts has no dead internal links or fragments",
     ("app-chromium", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
         "BUG-001 research answer column is centred with shared edges and even spacing at "
@@ -3672,12 +3864,14 @@ def app_envelopes(app_capture):
     return state
 
 
+def test_app_capture_and_union_bind_all850_native_json_xml_progress_and_preserved21_skips(
 def test_app_capture_and_union_bind_all842_native_json_xml_progress_and_preserved21_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
+    assert sum(APP_COUNTS.values()) == 850
     assert sum(APP_COUNTS.values()) == 842
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 21

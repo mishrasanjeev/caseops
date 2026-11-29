@@ -812,10 +812,12 @@ def test_exact_release_dispatch_records_only_the_claim_proven_by_the_suite() -> 
         "resolve-release", "prod-playwright-shards", "prod-tester-index",
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
+        "prod-uday-nov29-tester",
     ]
     assert "needs.prod-tester-index.result == 'success'" in job["if"]
     for name in ("prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
-                 "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester"):
+                 "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
+                 "prod-uday-nov29-tester"):
         assert f"needs.{name}.result == 'success'" in job["if"]
     assert "CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET" in writer["env"]
     assert "needs.resolve-release.outputs.release_sha" in writer["env"]["SERVING_RELEASE_SHA"]
@@ -845,6 +847,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
         ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
         ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
+        ("prod-uday-nov29-tester", "prod-batch5-tester", "uday-nov29"),
     ):
         job = jobs[name]
         assert job["name"] == "Prod Playwright (${{ matrix.suite }})"
@@ -853,7 +856,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         assert f"needs.{predecessor}.result == 'failure'" in job["if"]
         cancelled = f"needs.{predecessor}.result == 'cancelled'"
         if name in {"prod-test-legal-write-oct13-b", "prod-batch3-tester",
-                    "prod-batch4-tester", "prod-batch5-tester"}:
+                    "prod-batch4-tester", "prod-batch5-tester", "prod-uday-nov29-tester"}:
             assert cancelled in job["if"]
         else:
             assert cancelled not in job["if"]
@@ -862,7 +865,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         assert job["steps"] == original["steps"]
     for name in ("prod-playwright-shards", "prod-tester-index", "prod-test-legal-write-oct13-a",
                  "prod-test-legal-write-oct13-b", "prod-batch3-tester", "prod-batch4-tester",
-                 "prod-batch5-tester"):
+                 "prod-batch5-tester", "prod-uday-nov29-tester"):
         job = jobs[name]
         assert job["timeout-minutes"] == 38
         assert job["strategy"]["max-parallel"] == 1
@@ -892,7 +895,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         "prod-playwright-report-test-legal-write-oct13-a",
         "prod-playwright-report-test-legal-write-oct13-b",
         "prod-playwright-report-batch3", "prod-playwright-report-batch4",
-        "prod-playwright-report-batch5",
+        "prod-playwright-report-batch5", "prod-playwright-report-uday-nov29",
     }
 
 
@@ -1446,7 +1449,7 @@ BROWSER_WORKFLOW_JOBS = {
         "prod-playwright-shards", "prod-tester-index",
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "scheduled-statute-verification",
+        "prod-uday-nov29-tester", "scheduled-statute-verification",
     ),
     "release-verify.yml": ("release-playwright",),
     "mobile-source.yml": ("source", "browser-handoff"),
@@ -1571,7 +1574,8 @@ def test_browser_runner_inventory_rejects_unreviewed_direct_or_script_callers(co
 
 @pytest.mark.parametrize("job", ["prod-tester-index", "prod-test-legal-write-oct13-a",
                                  "prod-test-legal-write-oct13-b", "prod-batch3-tester",
-                                 "prod-batch4-tester", "prod-batch5-tester"])
+                                 "prod-batch4-tester", "prod-batch5-tester",
+                                 "prod-uday-nov29-tester"])
 def test_browser_runner_inventory_keeps_both_yaml_anchor_consumers(job: str) -> None:
     workflows, scripts = _browser_workflows()
     del workflows["prod-verify.yml"]["jobs"][job]
@@ -1608,6 +1612,7 @@ SPLIT_QA_JOBS = (
     ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
     ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
     ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
+    ("prod-uday-nov29-tester", "prod-batch5-tester", "uday-nov29"),
 )
 
 
@@ -1764,6 +1769,7 @@ LATE_SPLIT_LINKS = (
     ("prod-test-legal-write-oct13-b", "prod-test-legal-write-oct13-a"),
     ("prod-batch3-tester", "prod-test-legal-write-oct13-b"),
     ("prod-batch4-tester", "prod-batch3-tester"),
+    ("prod-uday-nov29-tester", "prod-batch5-tester"),
 )
 HISTORICAL_BATCH4_CLASSIFIER = (
     "Reject historical Batch4 markers before current-release certification"
@@ -2337,3 +2343,198 @@ def test_supporting_suite_owes_the_research_receipt_exactly_when_it_ran(
     )
     assert result.returncode == 0 and invoked == []
     assert required == expected
+
+
+UDAY_NOV29_BASE = "22b55648838a9b0001d1ecc921429fa9061dac43"
+UDAY_NOV29_SPECS = tuple(
+    f"tests/e2e/uday-2026-11-29-{name}.spec.ts" for name in ("guide", "bugs", "api-only-fields")
+)
+UDAY_NOV29_RUN_STEP = "Run release-owned Uday November 29 tester acceptance"
+UDAY_NOV29_CERTIFY_STEP = (
+    "Require current release-owned Uday November 29 evidence before certification"
+)
+
+
+def test_uday_nov29_workflow_is_serial_test_legal_authenticated_and_required_for_certification():
+    import yaml
+
+    jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
+        encoding="utf-8",
+    ))["jobs"]
+    job = jobs["prod-uday-nov29-tester"]
+    assert job["needs"] == ["resolve-release", "prod-batch5-tester"]
+    assert job["strategy"]["matrix"]["suite"] == ["uday-nov29"]
+    assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
+    guard = _shard_step("Require release-owned Uday November 29 configuration")
+    assert guard["id"] == "uday-nov29-prerequisites"
+    assert guard["if"] == "matrix.suite == 'uday-nov29'"
+    step = _shard_step(UDAY_NOV29_RUN_STEP)
+    assert step["if"] == (
+        "matrix.suite == 'uday-nov29' && "
+        "steps.uday-nov29-prerequisites.outputs.state == 'current'"
+    )
+    assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
+    assert step["env"]["CASEOPS_RAM_PROD_EMAIL"] == "ram@testfirm.com"
+    assert step["env"]["CASEOPS_RAM_PROD_PASSWORD"] == (
+        "${{ secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD }}"
+    )
+    assert step["env"]["CASEOPS_EXPECTED_RELEASE_SHA"] == (
+        "${{ needs.resolve-release.outputs.release_sha }}"
+    )
+    assert "CASEOPS_QA_PASSWORD" not in step["env"]
+    reconcile = _shard_step("Reconcile required native Playwright evidence")
+    assert reconcile["env"]["UDAY_NOV29_STATE"] == (
+        "${{ steps.uday-nov29-prerequisites.outputs.state }}"
+    )
+    claim = jobs["record-release-evidence"]
+    names = [row.get("name") for row in claim["steps"]]
+    retain = next(row for row in claim["steps"]
+                  if row.get("name") == "Retain Uday November 29 partition evidence")
+    assert retain["with"]["name"] == "prod-playwright-report-uday-nov29"
+    assert (names.index(retain["name"]) < names.index(UDAY_NOV29_CERTIFY_STEP)
+            < names.index("Record exact-release public-claims evidence"))
+
+
+def test_uday_nov29_run_step_invokes_exactly_both_reviewed_roles(tmp_path):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    result, invoked, required, recorded = _run_offline_step(
+        tmp_path, _shard_step(UDAY_NOV29_RUN_STEP)["run"], root, BATCH4_PRESENT_ENV,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert required == [] and recorded == []
+    assert invoked == [[
+        f"uday-nov29-{width}", "--config=playwright.prod-ram.config.ts",
+        f"--project=uday-nov29-prod-{project}", "--workers=1", "--retries=0",
+        "--reporter=list", f"--output=test-results/uday-nov29-{width}",
+    ] for width, project in (("desktop", "chromium"), ("mobile", "mobile"))]
+
+
+@pytest.mark.parametrize("key", [
+    "CASEOPS_RAM_PROD_SLUG", "CASEOPS_RAM_PROD_EMAIL", "CASEOPS_RAM_PROD_PASSWORD",
+    "CASEOPS_EXPECTED_RELEASE_SHA",
+])
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_uday_nov29_run_step_refuses_missing_tester_setup(tmp_path, key, value):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    env = {name: item for name, item in BATCH4_PRESENT_ENV.items() if name != key}
+    if value is not None:
+        env[key] = value
+    result, invoked, _, _ = _run_offline_step(
+        tmp_path, _shard_step(UDAY_NOV29_RUN_STEP)["run"], root, env,
+    )
+    assert result.returncode == 1 and invoked == []
+    assert f"Missing Uday November 29 fixture key: {key}" in result.stderr
+
+
+@pytest.mark.parametrize("state,code,expected", [
+    ("current", 0, ["uday-nov29-desktop", "uday-nov29-mobile"]),
+    ("historical", 0, []), ("historical-without-marker", 1, []), ("", 1, []), ("unknown", 1, []),
+])
+def test_uday_nov29_suite_owes_both_native_receipts_unless_the_release_predates_it(
+    tmp_path, state, code, expected,
+):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    if state == "historical":
+        marker = root / "test-results/prod-native-evidence/uday-nov29-predates.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("{}\n", encoding="utf-8")
+    result, invoked, required, _ = _run_offline_step(
+        tmp_path, _shard_step("Reconcile required native Playwright evidence")["run"], root,
+        {"SUITE": "uday-nov29", "UDAY_NOV29_STATE": state.split("-")[0]},
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert invoked == [] and required == expected
+
+
+@pytest.mark.parametrize("marker,code", [(False, 0), (True, 1)])
+def test_uday_nov29_certification_rejects_historical_markers_and_requires_both_roles(
+    tmp_path, marker, code,
+):
+    import yaml
+
+    claim = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
+        encoding="utf-8",
+    ))["jobs"]["record-release-evidence"]
+    assert "prod-uday-nov29-tester" in claim["needs"]
+    assert "needs.prod-uday-nov29-tester.result == 'success'" in claim["if"]
+    step = next(row for row in claim["steps"] if row.get("name") == UDAY_NOV29_CERTIFY_STEP)
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    if marker:
+        path = root / "test-results/prod-native-evidence/uday-nov29-predates.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}\n", encoding="utf-8")
+    result, invoked, required, _ = _run_offline_step(
+        tmp_path, step["run"], root, {"CASEOPS_EXPECTED_RELEASE_SHA": "a" * 40},
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert invoked == []
+    assert required == ([] if marker else ["uday-nov29-desktop", "uday-nov29-mobile"])
+    if marker:
+        assert "Historical Uday November 29 diagnostics cannot certify" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "mode", ["older", "newer-missing", "partial", "current", "dirty", "wrong-sha"],
+)
+def test_actual_uday_nov29_guard_never_executes_new_contract_on_old_source(tmp_path, mode):
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, capture_output=True, check=True, encoding="utf-8",
+        ).stdout.strip()
+
+    def commit(message):
+        git("add", ".")
+        git("-c", "user.name=Offline", "-c", "user.email=offline@example.invalid",
+            "commit", "--allow-empty", "-m", message)
+
+    git("init")
+    helper = tmp_path / "scripts/prod_playwright_evidence.py"
+    helper.parent.mkdir()
+    helper.write_text("BATCH5_CONTRACT_VERSION = 1\n", encoding="utf-8")
+    config = tmp_path / "playwright.prod-ram.config.ts"
+    config.write_text('name: "batch5-prod-chromium"\n', encoding="utf-8")
+    commit("independent pre-Uday boundary")
+    boundary = git("rev-parse", "HEAD")
+    if mode in {"partial", "current", "dirty"}:
+        helper.write_text("UDAY_NOV29_MANDATORY_CASES = {\n", encoding="utf-8")
+        config.write_text(
+            'name: "uday-nov29-prod-chromium"\nname: "uday-nov29-prod-mobile"\n',
+            encoding="utf-8",
+        )
+        if mode != "partial":
+            for file in UDAY_NOV29_SPECS:
+                (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+                (tmp_path / file).touch()
+    if mode != "older":
+        commit("independent later release")
+    if mode == "dirty":
+        helper.write_text(helper.read_text() + "# changed after checkout\n")
+    guard = _shard_step("Require release-owned Uday November 29 configuration")["run"]
+    assert guard.count(UDAY_NOV29_BASE) == 1
+    script = tmp_path / "guard.sh"
+    script.write_text(guard.replace(UDAY_NOV29_BASE, boundary), newline="\n")
+    output = tmp_path / "guard-output"
+    env = dict(
+        os.environ, GITHUB_OUTPUT=str(output),
+        CASEOPS_EXPECTED_RELEASE_SHA="f" * 40 if mode == "wrong-sha" else git("rev-parse", "HEAD"),
+    )
+    result = subprocess.run(
+        [_git_bash(), str(script)], cwd=tmp_path, env=env,
+        capture_output=True, encoding="utf-8", timeout=60, check=False,
+    )
+    marker = tmp_path / "test-results/prod-native-evidence/uday-nov29-predates.json"
+    if mode in {"older", "current"}:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert output.read_text().strip() == (
+            "state=historical" if mode == "older" else "state=current"
+        )
+        if mode == "older":
+            assert json.loads(marker.read_text()) == {
+                "release_sha": boundary, "completed": False,
+                "reason": "serving_release_predates_uday_nov29_acceptance",
+            }
+        else:
+            assert not marker.exists()
+    else:
+        assert result.returncode != 0
+        assert not output.exists() and not marker.exists()

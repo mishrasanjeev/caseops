@@ -78,6 +78,7 @@ from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
 from caseops_api.schemas.matter_tags import MatterTagRecord
 from caseops_api.schemas.matters import (
     MATTER_CODE_ERROR,
+    MAX_MATTER_LIST_TAGS,
     MatterActivityRecord,
     MatterAttachmentMetadataUpdateRequest,
     MatterAttachmentPreviewResponse,
@@ -2361,6 +2362,31 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
             )
         )
         stmt = stmt.where(tag_exists.exists())
+    if filters.tags:
+        # Validated here: a ValueError raised inside the Depends() filter model
+        # would surface as a 500 instead of a 422.
+        tag_values = list(
+            dict.fromkeys(item.strip() for item in filters.tags.split(",") if item.strip())
+        )
+        if len(tag_values) > MAX_MATTER_LIST_TAGS or any(len(v) > 120 for v in tag_values):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Filter by at most {MAX_MATTER_LIST_TAGS} tags of up to 120 characters.",
+            )
+        any_tag_exists = (
+            select(MatterTagAssignment.id)
+            .join(MatterTag, MatterTag.id == MatterTagAssignment.tag_id)
+            .where(MatterTagAssignment.matter_id == Matter.id)
+            .where(MatterTagAssignment.company_id == Matter.company_id)
+            .where(MatterTag.company_id == Matter.company_id)
+            .where(
+                or_(
+                    MatterTag.id.in_(tag_values),
+                    MatterTag.slug.in_([slugify_tag(value) for value in tag_values]),
+                )
+            )
+        )
+        stmt = stmt.where(any_tag_exists.exists())
     if filters.has_stay is not None:
         stay_exists = (
             select(MatterCourtOrder.id)
@@ -2727,6 +2753,66 @@ def list_matter_hearing_follow_up(
 
 def get_matter(session: Session, *, context: SessionContext, matter_id: str) -> MatterRecord:
     return _matter_record(_get_matter_model(session, context=context, matter_id=matter_id))
+
+
+def list_responsible_lawyer_candidates(
+    session: Session, *, context: SessionContext, matter_id: str
+) -> list[str]:
+    """Membership ids update_matter would accept as this Matter's responsible lawyer.
+
+    The same checks the save applies, without its locks: an active member and
+    user, a member of the assigned team when team scoping is on, and durable
+    access to the Matter and every active linked IP record (walls,
+    restriction, grants). The save still re-validates under its locks.
+    """
+
+    matter = _get_matter_model(
+        session, context=context, matter_id=matter_id, load_locked_children=False
+    )
+    linked_dockets = list(
+        session.scalars(
+            _active_linked_docket_statement(
+                company_id=context.company.id,
+                matter_id=matter.id,
+            )
+        )
+    )
+    memberships = list(
+        session.scalars(
+            select(CompanyMembership)
+            .options(joinedload(CompanyMembership.user))
+            .where(CompanyMembership.company_id == context.company.id)
+            .where(CompanyMembership.is_active.is_(True))
+            .order_by(CompanyMembership.id)
+        )
+    )
+    team_member_ids: set[str] | None = None
+    if context.company.team_scoping_enabled and matter.team_id:
+        team_member_ids = set(
+            session.scalars(
+                select(TeamMembership.membership_id).where(
+                    TeamMembership.team_id == matter.team_id
+                )
+            )
+        )
+    eligible: list[str] = []
+    for membership in memberships:
+        if membership.user is None or not membership.user.is_active:
+            continue
+        if team_member_ids is not None and membership.id not in team_member_ids:
+            continue
+        try:
+            _assert_membership_can_access_matter(
+                session,
+                context=context,
+                matter=matter,
+                membership=membership,
+                linked_dockets=linked_dockets,
+            )
+        except HTTPException:
+            continue
+        eligible.append(membership.id)
+    return eligible
 
 
 def matter_code_available(

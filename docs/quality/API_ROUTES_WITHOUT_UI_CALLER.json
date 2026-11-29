@@ -1,0 +1,422 @@
+{
+  "schema_version": 1,
+  "description": "Mutating API routes with no web or mobile caller, each with a reviewed reason. Maintained by scripts/api_ui_caller_inventory.py --check; the list may only shrink unless a reviewed entry is added. Recorded 2026-11-29 (Uday workbook).",
+  "routes": {
+    "POST /api/admin/audit/export/async": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/admin/data-governance/operations/{operation_id}/execute": {
+      "class": "operations-tooling",
+      "reason": "Release or operations tooling; deliberately not offered to tenants."
+    },
+    "POST /api/admin/google-calendar-sync/replay": {
+      "class": "operations-tooling",
+      "reason": "Release or operations tooling; deliberately not offered to tenants."
+    },
+    "POST /api/admin/outlook-sync/replay": {
+      "class": "operations-tooling",
+      "reason": "Release or operations tooling; deliberately not offered to tenants."
+    },
+    "PATCH /api/admin/security-policy": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ai/contracts/{contract_id}/reviews/generate": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ai/matters/{matter_id}/briefs/generate": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ai/matters/{matter_id}/documents/review": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ai/matters/{matter_id}/search": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "DELETE /api/authorities/annotations/{annotation_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PATCH /api/authorities/annotations/{annotation_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/authorities/documents/{authority_document_id}/legal-source-review": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/authorities/ingestions/pull": {
+      "class": "operations-tooling",
+      "reason": "Release or operations tooling; deliberately not offered to tenants."
+    },
+    "POST /api/authorities/providers/indian-kanoon/documents/{document_id}/fragment": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/authorities/providers/indian-kanoon/documents/{document_id}/import": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/calendar/provider-event-candidates": {
+      "class": "provider-callback",
+      "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
+    },
+    "POST /api/calendar/sync/deadlines/{deadline_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/calendar/sync/google-calendar/deadlines/{deadline_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "DELETE /api/calendar/sync/google-calendar/hearings/{hearing_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/calendar/sync/google-calendar/tasks/{task_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/calendar/sync/tasks/{task_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/case-tracking/bookmarks/{bookmark_id}/release-smoke": {
+      "class": "operations-tooling",
+      "reason": "Release or operations tooling; deliberately not offered to tenants."
+    },
+    "PATCH /api/companies/current/profile": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/companies/current/users": {
+      "class": "superseded",
+      "reason": "Staff are created through the employees API used by Admin > Employees."
+    },
+    "PATCH /api/companies/current/users/{membership_id}": {
+      "class": "superseded",
+      "reason": "Role and status changes go through the employees API used by Admin > Employees."
+    },
+    "POST /api/contracts/{contract_id}/clauses": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/contracts/{contract_id}/playbook-rules": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/internal/machine-readiness/evidence": {
+      "class": "internal-worker",
+      "reason": "Called by a scheduled job or worker with machine credentials."
+    },
+    "POST /api/internal/portfolio-exports/run": {
+      "class": "internal-worker",
+      "reason": "Called by a scheduled job or worker with machine credentials."
+    },
+    "POST /api/ip/applications/{application_id}/filing-transactions/confirmation": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/applications/{application_id}/filing-transactions/preparation": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/deadline-coverages/reassign-preview": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/deadline-coverages/reassign-propose": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/deadlines/{deadline_id}/notification-preview": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/applications": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/assets": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/deadline-coverages": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/deadline-coverages/{coverage_id}/reassign": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "DELETE /api/ip/dockets/{docket_id}/deadline-incidents/{incident_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/notice-links": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/renewal-terms": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/dockets/{docket_id}/versions": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PUT /api/ip/document-taxonomy/{key}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/documents/{document_id}/authorize-action": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/operational-deadlines": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PATCH /api/ip/operational-deadlines/{deadline_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/operational-deadlines/{deadline_id}/terminalize": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/specialist/records/{record_id}/corrections": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/specialist/records/{record_id}/workflows/{workflow_id}/revisions": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/ip/tasks": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PATCH /api/ip/tasks/{task_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PATCH /api/mailbox/attachment-candidates/{candidate_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/mailbox/gmail/webhook": {
+      "class": "provider-callback",
+      "reason": "Called by the provider, not by a screen."
+    },
+    "PATCH /api/mailbox/inbound-events/{event_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/mailbox/inbound/webhook": {
+      "class": "provider-callback",
+      "reason": "Called by the provider, not by a screen."
+    },
+    "POST /api/mailbox/outlook/candidates": {
+      "class": "provider-callback",
+      "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
+    },
+    "POST /api/matters/{matter_id}/attachments/{attachment_id}/renditions/{rendition_id}/translations": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "PATCH /api/matters/{matter_id}/client-verification/{client_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/matters/{matter_id}/communications/import-email": {
+      "class": "provider-callback",
+      "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
+    },
+    "PATCH /api/matters/{matter_id}/court-orders/{order_id}": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/matters/{matter_id}/court-orders/{order_id}/proceeding-intelligence/extract": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/matters/{matter_id}/court-sync/import": {
+      "class": "provider-callback",
+      "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
+    },
+    "POST /api/matters/{matter_id}/imports/drive/dry-run": {
+      "class": "superseded",
+      "reason": "Kept for API clients; the import screen previews through its own job flow (review)."
+    },
+    "POST /api/matters/{matter_id}/summary/regenerate": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/payments/pine-labs/webhook": {
+      "class": "provider-callback",
+      "reason": "Called by the provider, not by a screen."
+    },
+    "POST /api/platform-admin/case-tracking/support-matrix": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "PATCH /api/platform-admin/case-tracking/support-matrix/{row_id}": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/companies/{company_id}/credits/grant": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "PUT /api/platform-admin/companies/{company_id}/overage-policy": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/companies/{company_id}/subscription": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/companies/{company_id}/subscription/add-ons": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/companies/{company_id}/subscription/resume": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/companies/{company_id}/subscription/suspend": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "PATCH /api/platform-admin/cost-profiles/{profile_id}": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/coupons": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "DELETE /api/platform-admin/enrollments/{enrollment_id}": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/enrollments/{enrollment_id}/retry-notification": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/manual-invoices": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/manual-invoices/{invoice_id}/mark-paid": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/platform-admin/pine-labs/uat-runs": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
+    "POST /api/private-retrieval/autocomplete": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/private-retrieval/count": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/private-retrieval/search": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/private-retrieval/search/stream": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/source-actions/inspect": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/statutes/verification/conflicts/{conflict_id}/decision": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/statutes/verification/sections/{section_id}/conflicts": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/statutes/verification/sections/{section_id}/link-check": {
+      "class": "user-facing-gap",
+      "reason": "Writes data a user may need; no screen calls it yet.",
+      "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/webhooks/sendgrid/events": {
+      "class": "provider-callback",
+      "reason": "Called by the provider, not by a screen."
+    },
+    "POST /api/webhooks/whatsapp": {
+      "class": "provider-callback",
+      "reason": "Called by the provider, not by a screen."
+    }
+  }
+}

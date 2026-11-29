@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
+import { formatClaimAmount } from "@/lib/matter-claim";
 
 const FORUM_LABEL: Record<string, string> = {
   lower_court: "Lower court",
@@ -16,7 +17,6 @@ const FORUM_LABEL: Record<string, string> = {
   supreme_court: "Supreme Court",
   tribunal: "Tribunal",
 };
-const CLAIM_CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
 function formatDate(value: string | null | undefined): string {
   // next_hearing_on is a SQL Date — parse local to avoid the off-by-
@@ -28,25 +28,6 @@ function formatDate(value: string | null | undefined): string {
   });
 }
 
-function formatClaimAmount(matter: WorkspaceMatter): string {
-  if (matter.claim_amount_minor == null) return "—";
-  const currency =
-    matter.claim_currency && CLAIM_CURRENCY_PATTERN.test(matter.claim_currency)
-      ? matter.claim_currency
-      : "INR";
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(matter.claim_amount_minor / 100);
-  } catch {
-    return `INR ${(matter.claim_amount_minor / 100).toLocaleString("en-IN", {
-      maximumFractionDigits: 0,
-    })}`;
-  }
-}
-
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
   const forumLabel = matter.forum_level ? FORUM_LABEL[matter.forum_level] ?? matter.forum_level : null;
   const facts: { icon: typeof Briefcase; label: string; value: string }[] = [
@@ -54,7 +35,11 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
     { icon: Scale, label: "Forum", value: forumLabel ?? "—" },
     { icon: Gavel, label: "Next hearing", value: formatDate(matter.next_hearing_on) },
     { icon: User, label: "Client", value: matter.client_name ?? "—" },
-    { icon: Banknote, label: "Claim", value: formatClaimAmount(matter) },
+    {
+      icon: Banknote,
+      label: "Claim",
+      value: formatClaimAmount(matter.claim_amount_minor, matter.claim_currency),
+    },
   ];
 
   return (

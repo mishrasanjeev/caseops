@@ -87,6 +87,8 @@ export default defineConfig({
     /ram-2026-11-11-(?:statutes|drafting|contracts|bugs)\.spec\.ts$/,
     /ram-2026-11-24-bugs\.spec\.ts$/,
     /nova-2026-11-25-(?:statutes|client-links|ask-workspace)\.spec\.ts$/,
+    // Uday workbook 2026-11-29: guide, intake, tags, claim and API-only fields.
+    /uday-2026-11-29-(?:guide|bugs|api-only-fields)\.spec\.ts$/,
     /research-answer-layout-2026-11-26\.spec\.ts$/,
     /research-answer-2026-11-26\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
@@ -181,6 +183,7 @@ export default defineConfig({
         /ram-2026-11-11-(?:statutes|drafting|contracts|bugs)\.spec\.ts$/,
         /ram-2026-11-24-bugs\.spec\.ts$/,
         /nova-2026-11-25-(?:statutes|client-links)\.spec\.ts$/,
+        /uday-2026-11-29-(?:guide|bugs|api-only-fields)\.spec\.ts$/,
         /research-answer-layout-2026-11-26\.spec\.ts$/,
         /research-answer-2026-11-26\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,

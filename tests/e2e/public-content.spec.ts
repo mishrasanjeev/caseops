@@ -12,6 +12,7 @@ const PUBLIC_SITEMAP_PATHS = [
   "/pricing",
   "/privacy",
   "/resources/legal-matter-management-india",
+  "/resources/legal-software-indian-high-courts",
   "/resources/source-grounded-legal-recommendations",
   "/solo-lawyers",
 ] as const;
@@ -481,6 +482,58 @@ test.describe("Public landing page and user guide", () => {
     const articleNonce = await page.locator("#matter-management-article-jsonld")
       .evaluate((element) => (element as HTMLScriptElement).nonce);
     expect(articleNonce).toBe(nonce);
+  });
+
+  test("High Court directory lists all 25 courts with structured data and no overflow at 1440px and 390px", async ({ page }) => {
+    const pathname = "/resources/legal-software-indian-high-courts";
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 844 },
+    ] as const) {
+      await page.setViewportSize(viewport);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(page.locator(`footer a[href="${pathname}"]`)).toHaveCount(1);
+
+      const response = await page.goto(pathname, { waitUntil: "domcontentloaded" });
+      expect(response?.status()).toBe(200);
+      const nonce = response?.headers()["content-security-policy"]?.match(/script-src[^;]*'nonce-([^']+)'/)?.[1];
+      expect(nonce, "directory JSON-LD must use the request's CSP nonce").toBeTruthy();
+      await expect(page.locator("main h1")).toHaveCount(1);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Legal software for lawyers near India's High Courts" }),
+      ).toBeVisible();
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://caseops.ai${pathname}`);
+      await expect(page.locator("#directory section[data-high-court]")).toHaveCount(25);
+      await expect(page.locator("#delhi-ncr")).toContainText("Allahabad High Court");
+      await expect(page.locator("#availability")).toContainText(
+        "not a claim that CaseOps has a physical presence, staff or existing customers there",
+      );
+
+      const documents = (await page.locator('script[type="application/ld+json"]').allTextContents())
+        .map((value) => JSON.parse(value) as { "@type"?: string; headline?: string });
+      expect(documents.find((value) => value["@type"] === "Article")?.headline)
+        .toBe("Legal software for lawyers near India's High Courts");
+      expect(documents.some((value) => value["@type"] === "BreadcrumbList")).toBe(true);
+      for (const id of ["#high-courts-article-jsonld", "#high-courts-breadcrumb-jsonld"]) {
+        expect(await page.locator(id).evaluate((element) => (element as HTMLScriptElement).nonce)).toBe(nonce);
+      }
+
+      const jump = page.getByRole("navigation", { name: "High Courts" })
+        .locator('a[href="#punjab-and-haryana-high-court"]');
+      await jump.scrollIntoViewIfNeeded();
+      await jump.click();
+      await expect(page).toHaveURL(/#punjab-and-haryana-high-court$/);
+      await expect(page.locator("#punjab-and-haryana-high-court h3")).toBeInViewport();
+
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const widths = await page.evaluate(() => ({
+        client: document.documentElement.clientWidth,
+        scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      }));
+      expect(widths.scroll, `directory overflows at ${viewport.width}px`).toBeLessThanOrEqual(widths.client + 1);
+    }
   });
 
   test("solo page does not promise unmeasured savings or universal provider coverage", async ({ page }) => {

@@ -1806,6 +1806,42 @@ requirements when using the fallback.
 
 ## Permanent regression learnings
 
+- A feature is not implemented until a user can create the state the screen
+  displays or filters on. Matter tags and claim amounts were marked
+  "Implemented in LW-S1" in May 2026 with working APIs, list columns and
+  filters, yet no screen could create a tag or enter a claim, so every tenant
+  saw an empty Tag dropdown and a Claim column of dashes until the Uday
+  workbook of 2026-11-29. Tests seeded tags and claims through the API, so they
+  could never notice. For every displayed or filterable field, name the form
+  that writes it and drive that form in the regression; seeding through the
+  API proves only the read path. `scripts/api_ui_caller_inventory.py --check`
+  (pytest `test_api_ui_caller_inventory.py`) now fails on any new mutating
+  route without a web or mobile caller unless a reviewed waiver names why.
+- A screen that offers an action must ask the server whether the action is
+  possible, not re-derive part of the rule. The intake queue showed Promote for
+  rejected and completed requests because it checked only the linked matter;
+  the server already refused both. Publish the decision on the record (for
+  example `promotable`) from the same function the endpoint enforces, and test
+  every status in both directions: shown exactly when the endpoint accepts.
+- A test that pins today's href or option list can freeze the bug it should
+  catch. The production sidebar test asserted that "User guide" pointed to the
+  public /guide, which is the reported defect. Before re-pinning such a test,
+  write down the user-visible contract (stay inside the workspace) and assert
+  that, not the current value.
+- An empty dropdown is a defect report, not a passing state. Assert that a
+  filter shown to users has options in a realistic tenant, or that it says why
+  it has none and how to add them. "The Tag filter is within the viewport"
+  passed for six months while the filter could never contain an option.
+- A new guard is evidence only after it fails on the pre-fix commit. The first
+  version of the route-caller ratchet passed on the old code for three of the
+  four routes it was written for: it borrowed a `method:` from the next
+  function and counted method-less GET literals as POST callers. An
+  independent review found it. Run every new guard against the commit that had
+  the bug, record which cases it catches, and say plainly what it cannot see.
+- A validation error raised inside a FastAPI `Depends()` query model surfaces
+  as a 500, not a 422. Validate list-filter values in the service (or as typed
+  query parameters) and assert the 422 in a test.
+
 - Native authorization can require fresh browser-session MFA even when ordinary
   tenant login policy is optional. Exercise that exact combination through the
   real system browser; a working server refusal without an inline verification

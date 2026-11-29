@@ -76,7 +76,7 @@ describe("IntakePage", () => {
             requester_name: "X", description: "", priority: "low",
             submitted_by_membership_id: null, submitted_by_name: null,
             assigned_to_membership_id: null, assigned_to_name: null,
-            linked_matter_id: null, linked_matter_code: null,
+            linked_matter_id: null, linked_matter_code: null, promotable: true,
             triage_notes: null, business_unit: null,
             created_at: "2026-04-22T00:00:00Z",
             updated_at: "2026-04-22T00:00:00Z" },
@@ -84,7 +84,7 @@ describe("IntakePage", () => {
             requester_name: "Y", description: "", priority: "low",
             submitted_by_membership_id: null, submitted_by_name: null,
             assigned_to_membership_id: null, assigned_to_name: null,
-            linked_matter_id: null, linked_matter_code: null,
+            linked_matter_id: null, linked_matter_code: null, promotable: true,
             triage_notes: null, business_unit: null,
             created_at: "2026-04-22T00:00:00Z",
             updated_at: "2026-04-22T00:00:00Z" },
@@ -92,7 +92,7 @@ describe("IntakePage", () => {
             requester_name: "Z", description: "", priority: "low",
             submitted_by_membership_id: null, submitted_by_name: null,
             assigned_to_membership_id: null, assigned_to_name: null,
-            linked_matter_id: null, linked_matter_code: "M-001",
+            linked_matter_id: null, linked_matter_code: "M-001", promotable: false,
             triage_notes: null, business_unit: null,
             created_at: "2026-04-22T00:00:00Z",
             updated_at: "2026-04-22T00:00:00Z" },
@@ -118,6 +118,42 @@ describe("IntakePage", () => {
     },
   );
 
+  it.each([
+    ["rejected", false],
+    ["completed", false],
+    ["new", true],
+    ["triaging", true],
+    ["in_progress", true],
+  ] as const)(
+    "Uday 2026-11-29: a %s intake offers Promote to matter only when the server says it is promotable",
+    async (status, promotable) => {
+      const user = userEvent.setup();
+      listIntakeMock.mockResolvedValue({
+        requests: [
+          {
+            id: `r-${status}`, status, title: `Request ${status}`, category: "other",
+            requester_name: "Uday", requester_email: null,
+            description: "A request that may or may not become a matter.",
+            priority: "medium", submitted_by_membership_id: null, submitted_by_name: null,
+            assigned_to_membership_id: null, assigned_to_name: null,
+            linked_matter_id: null, linked_matter_code: null, promotable,
+            triage_notes: null, business_unit: null, desired_by: null,
+            created_at: "2026-11-29T00:00:00Z", updated_at: "2026-11-29T00:00:00Z",
+          },
+        ],
+      });
+      render(withClient(<IntakePage />));
+      await user.click(await screen.findByRole("button", { name: new RegExp(`Request ${status}`) }));
+      // The row is expanded: its status control is on screen either way.
+      expect(await screen.findByRole("combobox", { name: "Update status" })).toBeInTheDocument();
+      if (promotable) {
+        expect(screen.getByRole("button", { name: /Promote to matter/i })).toBeInTheDocument();
+      } else {
+        expect(screen.queryByRole("button", { name: /Promote to matter/i })).toBeNull();
+      }
+    },
+  );
+
   it("blocks promote-to-matter when the matter code contains spaces or symbols", async () => {
     const user = userEvent.setup();
     listIntakeMock.mockResolvedValue({
@@ -137,6 +173,7 @@ describe("IntakePage", () => {
           assigned_to_name: null,
           linked_matter_id: null,
           linked_matter_code: null,
+          promotable: true,
           triage_notes: null,
           business_unit: null,
           desired_by: null,

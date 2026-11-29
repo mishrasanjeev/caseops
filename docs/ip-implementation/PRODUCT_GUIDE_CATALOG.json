@@ -258,6 +258,6 @@
     {"id":"platform-forum-aliases","label":"Forum aliases","href":"/app/platform-admin/forum-aliases","icon":"Languages","group":"admin","summary":"Maintain source-backed aliases against the canonical forum catalog.","keywords":["court complex","forum alias","court mapping","registry label"],"required_capabilities":["platform:catalog_manage"]},
     {"id":"platform-costs","label":"Platform costs","href":"/app/platform-admin/costs","icon":"CreditCard","group":"admin","summary":"Review platform provider costs.","keywords":["provider spend","platform billing","costs"],"required_capabilities":["platform:admin"]},
     {"id":"notifications","label":"Notifications","href":"/app/notification-preferences","icon":"ListTodo","group":"admin","summary":"Set personal notification preferences.","keywords":["reminder","email alert","preference"],"required_capabilities":[]},
-    {"id":"user-guide","label":"User guide","href":"/guide","icon":"BookOpenText","group":"admin","summary":"Open the complete CaseOps product guide.","keywords":["help","documentation","how to"],"required_capabilities":[]}
+    {"id":"user-guide","label":"User guide","href":"/app/guide","icon":"BookOpenText","group":"admin","summary":"Open the complete CaseOps product guide.","keywords":["help","documentation","how to"],"required_capabilities":[]}
   ]
 }

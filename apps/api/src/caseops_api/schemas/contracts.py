@@ -59,6 +59,15 @@ ContractAttachmentRoleLiteral = Literal[
 ]
 
 
+# ``contracts.total_value_minor`` is a 32-bit INTEGER column, so a larger
+# value fails on PostgreSQL. The list and detail screens format the value with
+# ``Intl.NumberFormat``, which throws on anything but a 3-letter currency code.
+# apps/web/lib/contract-commercial.ts mirrors both bounds. Surrounding
+# whitespace is tolerated (the service strips and upper-cases the code).
+MAX_CONTRACT_VALUE_MINOR = 2_147_483_647
+CONTRACT_CURRENCY_PATTERN = r"^\s*[A-Za-z]{3}\s*$"
+
+
 def _blank_to_none(value: object) -> object:
     if isinstance(value, str):
         cleaned = value.strip()
@@ -81,8 +90,8 @@ class ContractCreateRequest(BaseModel):
     expires_on: date | None = None
     renewal_on: date | None = None
     auto_renewal: bool = False
-    currency: str = Field(default="INR", min_length=3, max_length=8)
-    total_value_minor: int | None = Field(default=None, ge=0)
+    currency: str = Field(default="INR", pattern=CONTRACT_CURRENCY_PATTERN)
+    total_value_minor: int | None = Field(default=None, ge=0, le=MAX_CONTRACT_VALUE_MINOR)
     summary: str | None = Field(default=None, max_length=4000)
 
     @field_validator("contract_type_key", "contract_type_notes", mode="before")
@@ -108,8 +117,8 @@ class ContractUpdateRequest(BaseModel):
     expires_on: date | None = None
     renewal_on: date | None = None
     auto_renewal: bool | None = None
-    currency: str | None = Field(default=None, min_length=3, max_length=8)
-    total_value_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, pattern=CONTRACT_CURRENCY_PATTERN)
+    total_value_minor: int | None = Field(default=None, ge=0, le=MAX_CONTRACT_VALUE_MINOR)
     summary: str | None = Field(default=None, max_length=4000)
 
     @field_validator("contract_type_key", "contract_type_notes", mode="before")
@@ -119,6 +128,9 @@ class ContractUpdateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_metadata_edit(self) -> ContractUpdateRequest:
+        for field in ("status", "currency"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
         metadata_fields = set(ContractMetadataUpdateRequest.model_fields) - {"expected_updated_at"}
         if self.model_fields_set & metadata_fields:
             ContractMetadataUpdateRequest.model_validate(self.model_dump(

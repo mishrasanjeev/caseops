@@ -18,9 +18,15 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  ContractCommercialEditor,
+  type ContractLinkedMatter,
+  type ContractOwnerOption,
+} from "@/components/app/ContractCommercialEditor";
 import { ContractMetadataEditor } from "@/components/app/ContractMetadataEditor";
 import { ContractObligationEntry } from "@/components/app/ContractObligationEntry";
 import { ContractTermEntry } from "@/components/app/ContractTermEntry";
+import { TenantPlaybookManager } from "@/components/app/TenantPlaybookManager";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -95,8 +101,15 @@ type Workspace = {
     auto_renewal: boolean;
     jurisdiction: string | null;
     summary: string | null;
+    currency: string;
+    total_value_minor: number | null;
+    owner_membership_id: string | null;
+    linked_matter_id: string | null;
     updated_at: string;
   };
+  owner?: ContractOwnerOption | null;
+  available_owners?: ContractOwnerOption[];
+  linked_matter?: ContractLinkedMatter | null;
   attachments: Array<{
     id: string;
     original_filename: string;
@@ -419,6 +432,7 @@ export default function ContractDetailPage() {
     term_suggestions = [],
   } = workspace;
   const attachmentGroups = groupAttachmentsByRole(attachments);
+  const activeTenantPlaybooks = (tenantPlaybooksQuery.data ?? []).filter((pb) => !pb.is_archived);
   const canEditDetails = canEdit;
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -496,6 +510,20 @@ export default function ContractDetailPage() {
                 await invalidateWorkspace();
                 await queryClient.invalidateQueries({ queryKey: ["contracts", "list"] });
               }} />
+
+              <ContractCommercialEditor
+                key={contract.id}
+                contractId={contractId}
+                contract={contract}
+                owner={workspace.owner ?? null}
+                availableOwners={workspace.available_owners ?? []}
+                linkedMatter={workspace.linked_matter ?? null}
+                canEdit={canEditDetails}
+                onSaved={async () => {
+                  await invalidateWorkspace();
+                  await queryClient.invalidateQueries({ queryKey: ["contracts", "list"] });
+                }}
+              />
 
               <section className="rounded-lg border border-[var(--color-line)] bg-white p-4">
                 <h2 className="text-sm font-semibold text-[var(--color-ink)]">
@@ -863,31 +891,58 @@ export default function ContractDetailPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
+              {tenantPlaybooksQuery.isError ? (
+                <p role="alert" className="text-sm text-[var(--color-danger-500)]">
+                  {apiErrorMessage(tenantPlaybooksQuery.error, "Could not load tenant playbooks.")}
+                </p>
+              ) : tenantPlaybooksQuery.isSuccess && activeTenantPlaybooks.length === 0 ? (
+                <p className="text-sm text-[var(--color-mute)]" data-testid="tenant-playbook-empty">
+                  No tenant playbooks yet. A tenant playbook records your firm&apos;s preferred
+                  position for each clause type.{" "}
+                  {canManageRules
+                    ? "Create one with Create a playbook, then add its rules."
+                    : "Ask a team member with playbook-management access to create one."}
+                </p>
+              ) : null}
               <div className="flex flex-wrap items-center gap-3">
                 <select
-                  className="rounded border border-[var(--color-line)] bg-white px-3 py-1 text-sm"
+                  aria-label="Tenant playbook"
+                  className="min-w-0 max-w-full rounded border border-[var(--color-line)] bg-white px-3 py-1 text-sm"
                   data-testid="tenant-playbook-select"
                   value={selectedTenantPlaybookId}
+                  disabled={activeTenantPlaybooks.length === 0}
                   onChange={(event) =>
                     setSelectedTenantPlaybookId(event.target.value)
                   }
                 >
-                  <option value="__none">Select a tenant playbook…</option>
-                  {(tenantPlaybooksQuery.data ?? [])
-                    .filter((pb) => !pb.is_archived)
-                    .map((pb) => (
-                      <option key={pb.id} value={pb.id}>
-                        {pb.name} ({pb.active_rule_count} active rule
-                        {pb.active_rule_count === 1 ? "" : "s"})
-                      </option>
-                    ))}
+                  <option value="__none">
+                    {tenantPlaybooksQuery.isPending
+                      ? "Loading tenant playbooks…"
+                      : activeTenantPlaybooks.length === 0
+                        ? "No tenant playbooks yet"
+                        : "Select a tenant playbook…"}
+                  </option>
+                  {activeTenantPlaybooks.map((pb) => (
+                    <option key={pb.id} value={pb.id} disabled={pb.active_rule_count === 0}>
+                      {`${pb.name} (${pb.active_rule_count === 0
+                        ? "no active rules"
+                        : `${pb.active_rule_count} active rule${pb.active_rule_count === 1 ? "" : "s"}`})`}
+                    </option>
+                  ))}
                 </select>
+                {canManageRules ? (
+                  <TenantPlaybookManager
+                    triggerLabel={activeTenantPlaybooks.length === 0 ? "Create a playbook" : "Manage playbooks"}
+                  />
+                ) : null}
                 <Button
                   size="sm"
                   data-testid="tenant-playbook-compare-button"
                   disabled={
                     runTenantPlaybookCompare.isPending ||
-                    selectedTenantPlaybookId === "__none"
+                    !activeTenantPlaybooks.some(
+                      (pb) => pb.id === selectedTenantPlaybookId && pb.active_rule_count > 0,
+                    )
                   }
                   onClick={() => runTenantPlaybookCompare.mutate()}
                 >

@@ -3512,14 +3512,15 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 216 commands and
+  // Two explicitly fenced scheduling proofs supplement the 245 commands and
   // 21 setups; every command still owns all nine trust outputs. The research
-  // answer acceptance adds one command to the shared prod-verify step list
-  // that seven jobs reuse.
+  // answer acceptance adds one command to the shared prod-verify step list;
+  // the uday-nov29 tester job (2026-11-29) is the eighth job reusing it and
+  // adds its own prerequisite and run steps to that list.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
   assert.equal(setupCount, 21);
-  assert.equal(commandCount - nativePhaseCommands.length, 216);
-  assert.equal(commandCount, 218);
+  assert.equal(commandCount - nativePhaseCommands.length, 245);
+  assert.equal(commandCount, 247);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');

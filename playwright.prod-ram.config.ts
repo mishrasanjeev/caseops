@@ -33,6 +33,8 @@ const BATCH5_SPECS = /ram-2026-11-11-(?:statutes|drafting|contracts|bugs)\.spec\
 const NOV24_SPECS = /ram-2026-11-24-bugs\.spec\.ts$/;
 // Nov 25 workbook (2): rows 1-3 run as the nova-legal tester.
 const NOV25_SPECS = /nova-2026-11-25-(?:statutes|client-links|ask-workspace)\.spec\.ts$/;
+// Uday workbook 29 Nov 2026: run as the test-legal tester (CASEOPS_RAM_PROD_*).
+const UDAY_NOV29_SPECS = /uday-2026-11-29-(?:guide|bugs|api-only-fields)\.spec\.ts$/;
 const BATCH3_DRAFT_READONLY_SPEC = /ram-2026-10-22-drafting\.prod\.spec\.ts$/;
 const NOTES22_PROD_SPEC = /ram-2026-10-22-prod\.spec\.ts$/;
 const OFFICIAL_REFERENCE_PROD_SPEC = /ram-2026-11-14-prod\.spec\.ts$/;
@@ -146,6 +148,37 @@ export default defineConfig({
     {
       name: "nov25-prod-mobile",
       testMatch: NOV25_SPECS,
+      grep: /\[mobile\]/,
+      fullyParallel: false,
+      retries: 0,
+      dependencies: [],
+      use: {
+        ...devices["Pixel 5"],
+        viewport: { width: 393, height: 851 },
+        storageState: { cookies: [], origins: [] },
+        extraHTTPHeaders: noPaidProviderHeaders,
+        trace: "off", screenshot: "off", video: "off",
+      },
+    },
+    {
+      name: "uday-nov29-prod-chromium",
+      testMatch: UDAY_NOV29_SPECS,
+      grepInvert: /\[mobile\]|\[local-only\]/,
+      fullyParallel: false,
+      retries: 0,
+      dependencies: [],
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+        storageState: { cookies: [], origins: [] },
+        extraHTTPHeaders: noPaidProviderHeaders,
+        trace: "off", screenshot: "off", video: "off",
+        launchOptions: browserExecutablePath ? { executablePath: browserExecutablePath } : undefined,
+      },
+    },
+    {
+      name: "uday-nov29-prod-mobile",
+      testMatch: UDAY_NOV29_SPECS,
       grep: /\[mobile\]/,
       fullyParallel: false,
       retries: 0,
