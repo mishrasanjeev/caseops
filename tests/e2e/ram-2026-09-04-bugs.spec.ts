@@ -318,7 +318,12 @@ test.describe.serial("Ram 2026-09-04 automatic next-hearing sync", () => {
     await page.getByRole("button", { name: /Apply/i }).click();
     const matterRow = page.locator("tbody tr").filter({ hasText: matterCode });
     await expect(matterRow).toHaveCount(1);
-    await expect(matterRow).toHaveAttribute("role", "button");
+    // The row opens through the link in its first cell, not a button role (A22).
+    await expect(matterRow).not.toHaveAttribute("role", "button");
+    await expect(matterRow.getByRole("link", { name: matterCode, exact: true })).toHaveAttribute(
+      "href",
+      `/app/matters/${original.id}`,
+    );
     const hearingCell = matterRow.getByText(formattedDate, { exact: true });
     await hearingCell.scrollIntoViewIfNeeded();
     await expect(hearingCell).toBeVisible();

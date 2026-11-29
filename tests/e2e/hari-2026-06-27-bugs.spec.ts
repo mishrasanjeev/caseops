@@ -249,12 +249,11 @@ test.describe("Hari 2026-06-27 bugs", () => {
     await signIn(page, slug, ownerEmail);
 
     await page.goto("/app/matters");
-    // Clickable DataTable rows intentionally expose role="button" for keyboard
-    // activation, so locate the semantic <tr> directly instead of asking for
-    // the overridden ARIA row role.
+    // A DataTable row that opens a record stays an ARIA row; its first cell
+    // holds the link that opens it (A22).
     const matterRow = page
-      .locator('tr[role="button"]')
-      .filter({ hasText: "H627-STATUS" });
+      .locator("tbody tr")
+      .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });
     await expect(matterRow).toBeVisible({ timeout: 15_000 });
 
     const patchResponse = page.waitForResponse(
@@ -284,8 +283,8 @@ test.describe("Hari 2026-06-27 bugs", () => {
 
     await page.reload();
     const reloadedMatterRow = page
-      .locator('tr[role="button"]')
-      .filter({ hasText: "H627-STATUS" });
+      .locator("tbody tr")
+      .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });
     await expect(
       reloadedMatterRow.getByTestId("matter-reopen-trigger"),
     ).toBeVisible({ timeout: 15_000 });

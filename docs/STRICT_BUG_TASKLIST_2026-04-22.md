@@ -187,6 +187,47 @@ Adjacent defect found by the exact-release prod-verify (run 45772687035): the
 row 3 sidebar markup broke `ram-2026-08-16-prod.spec.ts` (heading-parent
 lookup now lands on the group toggle button). Test-only; fixed in PR #667.
 
+## A22 - clickable DataTable rows were buttons around their links (adjacent defect, Nov 27 production sweep)
+
+Found by the production-only sweep of PR #678 and left out of it as a shared,
+pre-existing defect. Valid bug (accessibility pattern, shared primitive).
+
+- Mechanism: `DataTable` with `onRowClick` rendered `<tr role="button"
+  tabIndex=0>`. The Matters list rows hold a Next hearing link, a status
+  select and a lifecycle button (and, with #678, a Court website link), so axe
+  reports `nested-interactive` (serious): a screen reader announces the row as
+  one button and the controls inside it are hidden or confusing. The existing
+  `a11y.spec.ts` gate checked `/app/matters` only on an empty tenant, so no
+  row was ever analysed. A second defect of the same mechanism: on the old
+  primitive any inner control without its own `stopPropagation` also opened
+  the row, and so did a click inside a dialog portalled from a cell (6 stray
+  navigations in the unit regression with `onRowClick`).
+- Fix (primitive, every caller): `onRowClick` is removed and no longer
+  compiles; `rowHref` renders the first cell as a real link marked
+  `data-row-primary`, the row's only keyboard stop for opening it. Rows keep
+  their table role. `lib/row-activation.ts` forwards a click anywhere else in
+  the row to that link, keeping Ctrl/Cmd/Shift, and ignores clicks on other
+  row controls, clicks that end a text selection and clicks from portalled
+  content.
+- Caller inventory: `DataTable` callers are Matters (row navigation, now
+  `rowHref`), Contracts and Outside counsel (no row navigation, unchanged).
+  The only other clickable row, Matters import history, had no keyboard path
+  at all; it now uses the same helper with a button in its first cell.
+  Case tracking does not use `DataTable`; its bookmark entries are a button
+  beside separate controls, not nested, and axe now checks that page too.
+- Tests: `components/ui/DataTable.row-navigation.test.tsx` (role structure,
+  click-through, modifiers, inner link/select/button/portal isolation, text
+  selection, tab order and Enter). Against origin/main 88604f75 it fails 5 of 8
+  with `rowHref` and 6 of 8 with the old `onRowClick`. `a11y.spec.ts` adds a
+  Matters journey with real rows at 393 and 1280 px (no `nested-interactive`,
+  click-through, Enter on the link, dialog isolation) and axe on Case
+  tracking; `hari-2026-06-27` and `ram-2026-09-04` no longer pin
+  `tr[role="button"]`.
+
+Verdict: Properly fixed locally; Inconclusive on production until the release
+that ships it passes `a11y.spec.ts` and a reviewer confirms with a screen
+reader. Recorded by Sanjeev Kumar.
+
 ## November24 — issue #513 public lead failure observability
 
 **Partially fixed / Inconclusive; issue stays open.** Issue #513 exit criteria
