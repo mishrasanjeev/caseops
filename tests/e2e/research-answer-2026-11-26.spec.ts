@@ -43,6 +43,7 @@ type Source = {
 };
 type Record_ = {
   id: string; status: string; error_code: string | null; message: string | null;
+  created_at: string; completed_at: string | null;
   answer: { question_focus: string[] } | null; sources: Source[]; suggestions: string[];
 };
 
@@ -100,10 +101,19 @@ for (const phone of [false, true]) {
     await expect(page.getByTestId("research-answer-elapsed")).toHaveText(/^\d{2}:\d{2}$/);
     await expect(page.getByTestId("research-answer-expectation")).toContainText("one to two minutes");
     await expect(page.getByRole("button", { name: /Researching/ })).toBeDisabled();
-    const repeat = await json<{ id: string }>(await request.post(`${rt.api.origin}/api/research/answers`, {
+    const repeat = await json<Record_>(await request.post(`${rt.api.origin}/api/research/answers`, {
       headers: rt.headers, data: { query: question },
-    }), "Repeat the identical request while it runs", 202);
-    expect(repeat.id, "an identical request while one runs returns the same answer").toBe(first.id);
+    }), "Repeat the identical request", 202);
+    if (repeat.id !== first.id) {
+      // Only a settled answer lets the same words start anew. The scripted local
+      // answer can settle in ~40 ms, before the repeat arrives (Docker 2026-11-29);
+      // the in-flight rule itself is pinned without timing in pytest.
+      const settled = await readRecord(rt, page, first.id);
+      expect(settled.status, "an identical request while one runs returns the same answer")
+        .toMatch(/^(answered|abstained|failed)$/);
+      expect(Date.parse(settled.completed_at ?? ""), "the first answer settled before the repeat was accepted")
+        .toBeLessThanOrEqual(Date.parse(repeat.created_at));
+    }
 
     const answer = page.getByTestId("research-answer");
     const unavailable = page.getByTestId("research-answer-unavailable");

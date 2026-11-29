@@ -3395,6 +3395,13 @@ requirements when using the fallback.
   usable query vector, became the whole candidate set. Ask the tester's exact
   question on PostgreSQL, with and without vectors, before calling a research
   fix done; Docker acceptance is the gate that runs it.
+- A browser journey cannot prove an "only while it runs" rule (an identical
+  request joins the answer in flight). Locally the scripted answer settled in
+  42 ms, before the journey's repeat arrived 21 ms later, so Docker acceptance
+  failed after nine hours on a correct server. Pin such rules in pytest with
+  the run held open (stub the dispatch, set the state), prove the test fails
+  with the rule disabled, and let the journey assert only what timing cannot
+  break: a repeat that starts anew follows a settled first answer.
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

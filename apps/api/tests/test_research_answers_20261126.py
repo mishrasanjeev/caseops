@@ -969,6 +969,46 @@ def test_a_human_never_receives_an_automated_runs_answer(
     assert runs == [automated["id"], human["id"]]
 
 
+def test_an_identical_request_joins_the_answer_in_flight_and_a_settled_one_starts_anew(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BUG-003: one run per question while it runs (Docker acceptance 2026-11-29).
+
+    The browser journey cannot hold a run open: the scripted local answer
+    settled in 42 ms, before its repeat arrived. This pins the rule without timing.
+    """
+    runs: list[str] = []
+    monkeypatch.setattr(ANSWER_ROUTE, runs.append)
+    token = bootstrap_company(client)["access_token"]
+    headers = auth_headers(token)
+
+    first = client.post("/api/research/answers", headers=headers, json={"query": RAM_BENCHMARK})
+    # Same words with different spacing and case, while the first is still queued.
+    repeat = client.post(
+        "/api/research/answers",
+        headers=headers,
+        json={"query": "  " + RAM_BENCHMARK.upper().replace(" ", "  ") + " "},
+    )
+    assert (first.status_code, repeat.status_code) == (202, 202)
+    assert repeat.json()["id"] == first.json()["id"]
+    assert runs == [first.json()["id"]]
+
+    with get_session_factory()() as session:
+        session.get(ResearchAnswer, first.json()["id"]).status = "running"
+        session.commit()
+    running = client.post("/api/research/answers", headers=headers, json={"query": RAM_BENCHMARK})
+    assert running.json()["id"] == first.json()["id"]
+    assert runs == [first.json()["id"]]
+
+    with get_session_factory()() as session:
+        session.get(ResearchAnswer, first.json()["id"]).status = "answered"
+        session.commit()
+    after = client.post("/api/research/answers", headers=headers, json={"query": RAM_BENCHMARK})
+    assert after.status_code == 202
+    assert after.json()["id"] != first.json()["id"]
+    assert runs == [first.json()["id"], after.json()["id"]]
+
+
 def test_a_run_claimed_late_is_not_settled_under_it_and_a_late_finish_never_overwrites(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
