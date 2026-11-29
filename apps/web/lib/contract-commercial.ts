@@ -5,12 +5,13 @@
  *
  * The bounds are the server's (apps/api/src/caseops_api/schemas/contracts.py):
  * `total_value_minor` is an integer in minor units (paise for INR) from 0 to
- * MAX_CONTRACT_VALUE_MINOR, the 32-bit column limit; `currency` is a 3-letter
- * code; `status` is ContractStatusLiteral, and the server allows any status
- * to follow any other.
+ * MAX_CONTRACT_VALUE_MINOR, the largest integer a browser represents exactly
+ * (the same bound as Matter claim amounts), so a parsed value is never
+ * silently rounded; `currency` is a 3-letter code; `status` is
+ * ContractStatusLiteral, and the server allows any status to follow any other.
  */
 
-export const MAX_CONTRACT_VALUE_MINOR = 2_147_483_647;
+export const MAX_CONTRACT_VALUE_MINOR = Number.MAX_SAFE_INTEGER;
 
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
@@ -62,12 +63,7 @@ export function parseContractValueInput(text: string): ContractValueParse {
   const minorText = `${match[1]}${(match[2] ?? "").padEnd(2, "0")}`.replace(/^0+(?=\d)/, "");
   const minor = Number(minorText);
   if (!Number.isSafeInteger(minor) || minor > MAX_CONTRACT_VALUE_MINOR) {
-    return {
-      ok: false,
-      error: `Enter a contract value of at most ${(MAX_CONTRACT_VALUE_MINOR / 100).toLocaleString("en-IN", {
-        minimumFractionDigits: 2,
-      })}.`,
-    };
+    return { ok: false, error: "That contract value is larger than CaseOps can store." };
   }
   return { ok: true, minor };
 }

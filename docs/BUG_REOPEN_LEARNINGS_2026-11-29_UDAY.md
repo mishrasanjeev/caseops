@@ -56,7 +56,8 @@ the product guide (section 9.2, IPLF-061), and J19/M21 for public discovery
    bench, a "former member" label on a network error, an unaudited PAN change,
    a contract value capped at Rs 2.15 crore by a 32-bit column, and a ratchet
    that would have passed on the old code. All were fixed except the contract
-   column width (needs a migration; values above the cap now get a clear 422)
+   column width (needs a migration; values above the cap now get a clear 422;
+   since fixed in code by migration `20261129_0001`, awaiting release)
    and a responsible-lawyer picker that still lists members the server will
    refuse (the server refusal is tested).
 
@@ -104,8 +105,12 @@ ledger item in `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json` and
 `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (EH-UI-PARITY-01). Also open:
 
 - Bulk import and bulk update have no claim or tag columns (two-path parity).
-- `contracts.total_value_minor` is a 32-bit column; values above Rs
-  21,474,836.47 are refused with a 422 until a BigInteger migration lands.
+- Contract value cap: Fixed in code, awaiting release (was Partially fixed).
+  Migration `20261129_0001` widens `contracts.total_value_minor` from a 32-bit
+  column (cap Rs 2,14,74,836.47) to BIGINT; the API and both contract screens
+  accept up to 9,007,199,254,740,991 paise, the Matter claim bound. Production
+  proof is the updated `uday-2026-11-29-api-only-fields.spec.ts` saving about
+  Rs 5,000 crore after release.
 - The responsible-lawyer picker lists every active member; the server refuses
   one without durable access (walls, restriction, linked IP) with a 400.
 - Whether a PAN/GSTIN change should reopen KYC verification is a product

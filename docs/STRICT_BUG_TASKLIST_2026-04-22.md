@@ -8466,6 +8466,12 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   above Rs 2.15 crore refused with 422 pending a BigInteger migration; the
   responsible-lawyer picker now lists only members the save accepts (server
   endpoint `responsible-lawyer-candidates`, tested in both directions).
+- Contract value cap (supersedes the Partially fixed note above): Fixed in
+  code, awaiting release. Migration `20261129_0001` widens
+  `contracts.total_value_minor` to BIGINT (values kept, restore-forward); the
+  create and PATCH API, New contract and the commercial editor accept up to
+  9,007,199,254,740,991 paise, the Matter claim bound, and refuse more with
+  422. The API-only-fields production spec now saves about Rs 5,000 crore.
 - Production residue exception (owner instruction 2026-11-29 to verify these
   fixes end to end in test-legal): record types the product cannot retire are
   not created per run. Production reuses fixed-identity QA records, each
