@@ -3368,6 +3368,14 @@ requirements when using the fallback.
   bug the provider's real output triggers. Route new inputs through the archive
   path a real provider run has already proved, and keep the verdict
   Inconclusive until a signed-in run on the reported file succeeds.
+- A branch is green only when every job of its last CI run is green. The
+  Playwright evidence wrapper redacts error text, so locate each failure from
+  `progress.jsonl` (file and line) and reproduce it locally. When a change
+  narrows what a writer accepts, move every test caller of that writer to the
+  new contract in the same change, including `*-prod.spec.ts` files that never
+  run in PR CI; when a request gains query parameters, update every
+  `page.route` glob that matched the bare path, or the mock silently stops
+  applying. (Nov 28 workbook, #678: 16 app-suite failures went unread.)
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing
