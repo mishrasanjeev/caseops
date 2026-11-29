@@ -36,7 +36,11 @@ from caseops_api.schemas.matter_bulk_updates import (
     MatterBulkUpdateRow,
     MatterBulkUpdateSummary,
 )
-from caseops_api.schemas.matters import MatterUpdateRequest, normalize_matter_code
+from caseops_api.schemas.matters import (
+    MatterUpdateRequest,
+    normalize_matter_code,
+    parse_claim_amount_text,
+)
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access, can_access, visible_matters_filter
 from caseops_api.services.matter_imports import _unsafe_import_cell
@@ -68,7 +72,13 @@ HEADERS = [
     "Temporary E-Case Number",
     "CNR Number",
     "Next Hearing Date",
+    "Claim Amount",
+    "Claim Currency",
+    "Claim Notes",
 ]
+# Templates downloaded before the claim columns were added stay valid: the same
+# reviewed inventory without its last three columns, which then mean "no change".
+LEGACY_HEADERS = HEADERS[: HEADERS.index("Claim Amount")]
 MAX_ROWS = 500
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_XLSX_EXPANDED_BYTES = 16 * 1024 * 1024
@@ -182,7 +192,14 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
             status_code=status.HTTP_400_BAD_REQUEST, detail="The workbook is empty."
         )
     received_headers = [_cell(value) for value in values[0]]
-    if received_headers != HEADERS:
+    # A workbook's used range may pad the header row with empty cells.
+    while received_headers and not received_headers[-1]:
+        received_headers.pop()
+    if received_headers == HEADERS:
+        layout = HEADERS
+    elif received_headers == LEGACY_HEADERS:
+        layout = LEGACY_HEADERS
+    else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -193,15 +210,15 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
         )
     rows: list[tuple[int, dict[str, str]]] = []
     for row_number, raw in enumerate(values[1:], start=2):
-        if len(raw) > len(HEADERS) and any(_cell(value) for value in raw[len(HEADERS) :]):
+        if len(raw) > len(layout) and any(_cell(value) for value in raw[len(layout) :]):
             raise HTTPException(
                 status_code=400,
                 detail=f"Row {row_number} contains columns outside the bulk update template.",
             )
-        cells = [_cell(value) for value in raw[: len(HEADERS)]]
+        cells = [_cell(value) for value in raw[: len(layout)]]
         if any(
             _unsafe_import_cell(header, value)
-            for header, value in zip(HEADERS, cells, strict=False)
+            for header, value in zip(layout, cells, strict=False)
         ):
             raise HTTPException(
                 status_code=400,
@@ -214,7 +231,9 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Bulk update supports at most {MAX_ROWS} populated rows.",
             )
-        rows.append((row_number, dict(zip(HEADERS, cells, strict=False))))
+        row_values = dict.fromkeys(HEADERS, "")
+        row_values.update(zip(layout, cells, strict=False))
+        rows.append((row_number, row_values))
     return hashlib.sha256(content).hexdigest(), rows, manifest_format
 
 
@@ -285,6 +304,8 @@ def _updates_for_row(
         "Temporary E-Case Number": "temporary_e_case_number",
         "CNR Number": "cnr_number",
         "Next Hearing Date": "next_hearing_on",
+        "Claim Currency": "claim_currency",
+        "Claim Notes": "claim_amount_notes",
     }
     for source, target in mapping.items():
         if row[source]:
@@ -315,6 +336,12 @@ def _updates_for_row(
                 )
             except ValueError as exc:
                 errors.append(str(exc))
+    if row["Claim Amount"]:
+        # The Edit Matter form's parser; a blank cell leaves the claim as is.
+        try:
+            updates["claim_amount_minor"] = parse_claim_amount_text(row["Claim Amount"])
+        except ValueError as exc:
+            errors.append(f"Claim Amount: {exc}")
     if row["Assigned Team"]:
         try:
             updates["team_id"] = _resolve_team(
@@ -728,6 +755,13 @@ def matter_bulk_update_template(manifest_format: str) -> tuple[bytes, str, str]:
         ["Matter Code is required and must match one existing matter in this workspace."]
     )
     instructions.append(["Blank cells leave the existing value unchanged."])
+    instructions.append(
+        [
+            "Claim Amount is in major units (rupees for INR), for example 12,50,000.50 "
+            "or 1250000.50: at most two decimals, never negative. Claim Currency is a "
+            "3-letter code such as INR or USD."
+        ]
+    )
     instructions.append(
         ["Matter Status is deliberately excluded; use the dedicated lifecycle workflow."]
     )

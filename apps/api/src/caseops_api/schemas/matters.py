@@ -135,6 +135,38 @@ def _normalize_claim_currency(value: object) -> str:
     return normalized
 
 
+# Typed claim text in major units, with the same rules as the web forms'
+# parseClaimAmountInput (apps/web/lib/matter-claim.ts): commas and spaces are
+# digit grouping ("12,50,000.50"), at most two decimals, never negative. The
+# character classes are JavaScript's: ``\d`` is ASCII only and ``\s`` is the
+# ECMAScript whitespace set, which differs from Python's. tests/fixtures/
+# matter_claim_amount_parity_cases.json pins both parsers to one table.
+_CLAIM_AMOUNT_GROUPING = re.compile(
+    r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff,]"
+)
+_CLAIM_AMOUNT_TEXT_PATTERN = re.compile(r"([0-9]+)(?:\.([0-9]{0,2}))?")
+CLAIM_AMOUNT_TEXT_ERROR = "Enter digits only, with at most two decimals (for example 2,50,000.50)."
+CLAIM_AMOUNT_NEGATIVE_ERROR = "Enter a claim of zero or more."
+CLAIM_AMOUNT_TOO_LARGE_ERROR = "That claim is larger than CaseOps can store."
+
+
+def parse_claim_amount_text(text: str) -> int | None:
+    """Major-unit claim text to minor units; blank is ``None`` (no claim)."""
+
+    compact = _CLAIM_AMOUNT_GROUPING.sub("", text)
+    if not compact:
+        return None
+    match = _CLAIM_AMOUNT_TEXT_PATTERN.fullmatch(compact)
+    if match is None:
+        raise ValueError(
+            CLAIM_AMOUNT_NEGATIVE_ERROR if compact.startswith("-") else CLAIM_AMOUNT_TEXT_ERROR
+        )
+    minor = int(match.group(1) + (match.group(2) or "").ljust(2, "0"))
+    if minor > MAX_CLAIM_AMOUNT_MINOR:
+        raise ValueError(CLAIM_AMOUNT_TOO_LARGE_ERROR)
+    return minor
+
+
 def _clean_judge_names(value: list[str] | None) -> list[str] | None:
     if value is None:
         return None

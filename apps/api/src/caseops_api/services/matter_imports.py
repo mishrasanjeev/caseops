@@ -50,7 +50,7 @@ from caseops_api.schemas.matter_imports import (
     MatterImportJobResponse,
     MatterImportRowRecord,
 )
-from caseops_api.schemas.matters import MatterCreateRequest
+from caseops_api.schemas.matters import MatterCreateRequest, parse_claim_amount_text
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.forum_catalog import (
     active_verified_aliases,
@@ -108,6 +108,9 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Responsible Lawyer",
     "Temporary E-Case Number",
     "CNR Number",
+    "Claim Amount",
+    "Claim Currency",
+    "Claim Notes",
 ]
 
 _DEFAULT_PRACTICE_AREAS = (
@@ -236,6 +239,15 @@ _FIELD_ALIASES = {
     "assignedteam": "team_slug",
     "responsiblelawyer": "responsible_lawyer_email",
     "responsiblelawyeremail": "responsible_lawyer_email",
+    "claimamount": "claim_amount",
+    "claimvalue": "claim_amount",
+    "amountclaimed": "claim_amount",
+    "claimedamount": "claim_amount",
+    "amountindispute": "claim_amount",
+    "claimcurrency": "claim_currency",
+    "claimamountcurrency": "claim_currency",
+    "claimnotes": "claim_amount_notes",
+    "claimamountnotes": "claim_amount_notes",
     "documents": "document_filenames",
     "documentfilenames": "document_filenames",
     "documentfilename": "document_filenames",
@@ -2071,6 +2083,17 @@ def dry_run_bulk_matter_import(
             else (None, False)
         )
         category = _normalise_document_category(row.get("document_category"))
+        # Claim columns go through the same parser as the New/Edit Matter
+        # forms and the same MatterCreateRequest validators as the API: a
+        # blank amount is no claim, a blank currency is the API default.
+        claim_amount_minor: int | None = None
+        try:
+            claim_amount_minor = parse_claim_amount_text(row.get("claim_amount", ""))
+        except ValueError as exc:
+            errors.append(f"Claim amount: {exc}")
+        supplied_claim_currency = row.get("claim_currency", "").strip() or None
+        claim_amount_notes = row.get("claim_amount_notes", "").strip() or None
+        claim_currency: str | None = None
 
         if title is None:
             errors.append("Matter title is required.")
@@ -2229,9 +2252,18 @@ def dry_run_bulk_matter_import(
                             responsible_membership.id if responsible_membership else None
                         ),
                         "team_id": team.id if team else None,
+                        "claim_amount_minor": claim_amount_minor,
+                        **(
+                            {"claim_currency": supplied_claim_currency}
+                            if supplied_claim_currency
+                            else {}
+                        ),
+                        "claim_amount_notes": claim_amount_notes,
                     }
                 )
                 matter_code = validated_payload.matter_code
+                if supplied_claim_currency or claim_amount_minor is not None:
+                    claim_currency = validated_payload.claim_currency
                 matter_status = validated_payload.status
                 practice_area = validated_payload.practice_area
                 forum_level = validated_payload.forum_level
@@ -2291,6 +2323,9 @@ def dry_run_bulk_matter_import(
                 responsible_lawyer_membership_id=(
                     responsible_membership.id if responsible_membership else None
                 ),
+                claim_amount_minor=claim_amount_minor,
+                claim_currency=claim_currency,
+                claim_amount_notes=claim_amount_notes,
                 forum_candidates=list(resolved_forum.candidates),
                 document_references=document_references,
                 duplicate_candidates=duplicate_candidates,
@@ -2443,6 +2478,9 @@ def _matter_template_csv_bytes() -> bytes:
             "",
             "",
             "",
+            "12,50,000.50",
+            "INR",
+            "Principal with interest to the date of filing.",
         ]
     )
     return buffer.getvalue().encode("utf-8")
@@ -2490,6 +2528,9 @@ def _matter_template_xlsx_bytes(
             "",
             "",
             "",
+            "12,50,000.50",
+            "INR",
+            "Principal with interest to the date of filing.",
         ],
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
@@ -2541,6 +2582,15 @@ def _matter_template_xlsx_bytes(
             ),
         ],
         ["Teams", "Assigned Team must be an active team name or slug in this company."],
+        [
+            "Claim",
+            (
+                "Claim Amount is optional and is entered in major units (rupees for "
+                + "INR), for example 12,50,000.50 or 1250000.50: at most two decimals "
+                + "and never negative. Claim Currency is a 3-letter code such as INR or "
+                + "USD and defaults to INR. Claim Notes are optional."
+            ),
+        ],
         [
             "Duplicates",
             (
@@ -3060,6 +3110,13 @@ def _payload_from_normalized(normalized: dict[str, object]) -> MatterCreateReque
             "assignee_membership_id": normalized.get("owner_membership_id"),
             "team_id": normalized.get("team_id"),
             "responsible_lawyer_membership_id": normalized.get("responsible_lawyer_membership_id"),
+            "claim_amount_minor": normalized.get("claim_amount_minor"),
+            **(
+                {"claim_currency": normalized["claim_currency"]}
+                if normalized.get("claim_currency")
+                else {}
+            ),
+            "claim_amount_notes": normalized.get("claim_amount_notes"),
         }
     )
 

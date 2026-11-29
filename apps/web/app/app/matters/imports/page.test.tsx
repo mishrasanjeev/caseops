@@ -89,6 +89,8 @@ const validatedJob = {
         title: "Valid matter",
         client_name: "Acme",
         court_forum_number: "Court #7 / Bench-A",
+        claim_amount_minor: 125000050,
+        claim_currency: "INR",
       },
       errors: [],
       created_matter_id: null,
@@ -188,6 +190,26 @@ describe("BulkMatterImportPage", () => {
     fireEvent.click(screen.getByTestId("matter-import-confirm"));
     await waitFor(() => expect(commitMatterImportMock).toHaveBeenCalledWith("job-1"));
     expect(await screen.findByText("completed with errors")).toBeInTheDocument();
+  });
+
+  it("explains the claim columns and shows each row's claim before import", async () => {
+    render(withClient(<BulkMatterImportPage />));
+    expect(screen.getByTestId("matter-import-compatibility-guidance")).toHaveTextContent(
+      /Claim Amount is optional and uses the same rules as New Matter/,
+    );
+    expect(screen.getByTestId("matter-import-compatibility-guidance")).toHaveTextContent(
+      /12,50,000\.50 or 1250000\.50/,
+    );
+
+    const file = new File(["header\nrow"], "matters.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByTestId("matter-import-file"), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByTestId("matter-import-validate"));
+
+    expect(await screen.findByRole("columnheader", { name: "Claim" })).toBeInTheDocument();
+    expect(screen.getByTestId("matter-import-claim-2")).toHaveTextContent("₹12,50,000.50");
+    expect(screen.getByTestId("matter-import-claim-3")).toHaveTextContent("—");
   });
 
   it("searches import history by file or uploader", async () => {
