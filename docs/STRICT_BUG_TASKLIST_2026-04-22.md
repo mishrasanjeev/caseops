@@ -81,6 +81,46 @@ Triage and fixes:
   `lib/icon-only-controls.test.ts` fails on any new unlabeled icon control (it
   caught two KYC buttons during integration).
 
+PR CI app suite (first push, 16 failures, unread until 2026-11-29; fixed in
+421b8b172). Four were product defects found through the same audit:
+
+- KYC preview re-downloaded on every client refresh - adjacent defect, own
+  regression. The inline file query sat under the `["clients"]` key prefix,
+  so submit, contact and matter-link refreshes downloaded (and audited) the
+  open file again, and one fetch cancelled another (`net::ERR_ABORTED`). The
+  preview has its own key; `ClientKycPanel.test.tsx` counts one download (old
+  code: three).
+- Draft Save revision off a phone screen - adjacent defect, pre-existing. The
+  draft page grid had no column template below lg; its implicit track grew to
+  1,900 px at 393 px. `overflow-x-hidden` hid the button from the user while
+  Playwright could still scroll the hidden box; the shell's `overflow-x-clip`
+  (row 9) exposed it. One bounded column below lg.
+- Matter Code printed twice on Matter-linked bookmarks - own regression (row
+  6). Shown once; unit test fails on the old row.
+- Register notice journeys on the old contract - own regression (rows 2/3).
+  Rows 2/3 changed four server writers; the matter-page journeys moved, the
+  register dialog, API helpers and `ram-2026-07-15-prod.spec.ts` did not.
+
+Test integrity: six case-tracking route mocks matched the bare path and
+silently stopped applying once the list request carried query parameters;
+court-link locators matched the new official-website links; the bench row 1
+check assumed no other local journey adds Delhi benches; the notice-date
+checks depended on how a platform's date control completes typed digits; the
+sidebar row 3 count ran before render; two statute-vector PostgreSQL tests
+assumed an empty statute table (Docker seeds 5,578 sections). Workstation
+only: the statute source-data journey fails on an IST host (naive UTC
+timestamps from SQLite read as local time).
+
+Production-only sweep (independent, all `*-prod` specs against these contract
+changes): `ram-2026-08-05-prod` assumed every bookmark renders on one page;
+now that the list pages by 50 it opens the list searched for the release-smoke
+case. Production precondition: `ram-2026-11-27-case-tracking` needs a
+Matter-linked bookmark in test-legal and fails closed with that instruction
+otherwise. Pre-existing, not fixed here: `DataTable` rows that open on click
+(`tr role="button"`) contain links (Next hearing, now Court), which axe reports
+as nested interactive content; clicks do not reach the row (propagation is
+stopped), so it is an accessibility-pattern gap in the shared primitive.
+
 Open owner decisions: global alias writes via `court_sync:run` for any
 tenant's staff; portal users not bound to one client (co-client KYC); KYC files
 not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court
