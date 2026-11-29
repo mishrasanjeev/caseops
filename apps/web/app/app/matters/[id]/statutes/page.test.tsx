@@ -212,7 +212,7 @@ describe("MatterStatutesPage", () => {
     expect(within(acts).getAllByRole("option").map((option) => option.textContent)).toEqual([
       "Income Tax Act — Income-tax Act, 1961 — repealed (2 verified of 3 catalogued)",
       "Constitution — The Constitution of India (1 verified of 1 catalogued)",
-      "IPC — Indian Penal Code, 1860 — repealed (0 verified of 4 catalogued; verification pending)",
+      "IPC — Indian Penal Code, 1860 — repealed (0 verified of 4 catalogued; not attachable until verified)",
     ]);
     expect(screen.queryByTestId("matter-statute-act-repealed-note")).toBeNull();
     fireEvent.click(within(acts).getByRole("option", { name: /^Constitution — / }));
