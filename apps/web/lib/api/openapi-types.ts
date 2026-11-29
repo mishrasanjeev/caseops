@@ -49352,6 +49352,11 @@ export interface components {
             kind: "statute_section" | "judgment";
             /** Number */
             number: number;
+            /**
+             * Repealed
+             * @default false
+             */
+            repealed: boolean;
             /** Retrieved At */
             retrieved_at?: string | null;
             source_action?: components["schemas"]["SourceActionRecord"] | null;

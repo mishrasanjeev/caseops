@@ -126,10 +126,11 @@ CURRENT_QUESTION = (
 )
 
 
-def _research_prompts(
+def _research_run(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, question: str
-) -> list[str]:
-    """Every prompt the model receives for `question`, over the real catalogue."""
+) -> tuple[list[str], dict, str]:
+    """The prompts, the answer record and the token for `question`, over the
+    real catalogue."""
     from caseops_api.services import research_answers
     from tests.test_research_answers_20261124 import _answer, _ask, _Scripted
 
@@ -150,7 +151,13 @@ def _research_prompts(
     monkeypatch.setattr(research_answers, "build_provider", lambda **_: provider)
     record = _ask(client, token, query=question)
     assert provider.prompts, (record["status"], record["error_code"], record["message"])
-    return provider.prompts
+    return provider.prompts, record, token
+
+
+def _research_prompts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, question: str
+) -> list[str]:
+    return _research_run(client, monkeypatch, question)[0]
 
 
 def _research_statute_sources(prompt: str) -> list[dict]:
@@ -191,6 +198,55 @@ def test_research_prompt_leaves_a_current_provision_unlabelled(
         assert "REPEALED LAW" not in prompt
 
 
+def _statute_cards(record: dict) -> dict[str, bool]:
+    return {
+        source["citation"]: source["repealed"]
+        for source in record["sources"]
+        if source["kind"] == "statute_section"
+    }
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        (REPEALED_QUESTION, {"CrPC, Section 482": True}),
+        (CURRENT_QUESTION, {"NI Act, Section 138": False}),
+    ],
+    ids=["repealed", "current"],
+)
+def test_research_source_card_flags_only_a_repealed_provision(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, question: str, expected: dict
+) -> None:
+    from caseops_api.db.models import ResearchAnswer
+
+    _prompts, record, token = _research_run(client, monkeypatch, question)
+    assert record["status"] == "answered", record
+    assert _statute_cards(record) == expected
+    assert all(
+        source["repealed"] is False for source in record["sources"] if source["kind"] == "judgment"
+    )
+    with get_session_factory()() as session:
+        manifest = json.loads(session.get(ResearchAnswer, record["id"]).source_manifest_json)
+        assert {
+            entry["citation"]: entry["repealed"]
+            for entry in manifest
+            if entry["kind"] == "statute_section"
+        } == expected
+
+    # An answer saved before the manifest recorded the flag reads it from the
+    # catalogue, so it is labelled the same way.
+    with get_session_factory()() as session:
+        row = session.get(ResearchAnswer, record["id"])
+        legacy = json.loads(row.source_manifest_json)
+        for entry in legacy:
+            entry.pop("repealed")
+        row.source_manifest_json = json.dumps(legacy)
+        session.commit()
+    reread = client.get(f"/api/research/answers/{record['id']}", headers=auth_headers(token))
+    assert reread.status_code == 200, reread.text
+    assert _statute_cards(reread.json()) == expected
+
+
 # --------------------------------------------------------------------------- #
 # Recommendations: linked statute references in the matter context.
 # --------------------------------------------------------------------------- #
@@ -200,7 +256,16 @@ LONG_NOTE = "Quashing petition filed in 2023 under the earlier Code. " * 25
 CONTEXT_LINE_BUDGET = 700
 
 
-def _recommendation_prompt(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> str:
+SSANGYONG = "[1] Ssangyong Engg v. NHAI (2019)"
+
+
+def _recommendation_run(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    citations: tuple[str, ...] = (SSANGYONG,),
+) -> tuple[str, dict]:
+    """The one prompt and the saved recommendation, with CrPC s.482 and NI
+    Act s.138 linked to the matter and the model citing `citations`."""
     from caseops_api.services.llm import LLMCompletion
     from tests.test_recommendations import _seed_relevant_authority, _setup_matter
 
@@ -240,7 +305,7 @@ def _recommendation_prompt(client: TestClient, monkeypatch: pytest.MonkeyPatch) 
                             "which is the patent illegality ground under Section 34."
                         ),
                         "confidence": "medium",
-                        "supporting_citations": ["[1] Ssangyong Engg v. NHAI (2019)"],
+                        "supporting_citations": list(citations),
                         "risk_notes": None,
                     }
                 ],
@@ -266,7 +331,11 @@ def _recommendation_prompt(client: TestClient, monkeypatch: pytest.MonkeyPatch) 
     )
     assert response.status_code == 200, response.text
     assert len(prompts) == 1
-    return prompts[0]
+    return prompts[0], response.json()
+
+
+def _recommendation_prompt(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> str:
+    return _recommendation_run(client, monkeypatch)[0]
 
 
 def test_recommendation_prompt_labels_only_the_repealed_provision(
@@ -292,6 +361,32 @@ def test_recommendation_prompt_labels_only_the_repealed_provision(
     prefix = len("- statute: ")
     assert len(current) == prefix + CONTEXT_LINE_BUDGET
     assert len(repealed) - len(f"{REPEALED_EDITION_CAUTION} | ") == prefix + CONTEXT_LINE_BUDGET
+
+
+def test_recommendation_citations_never_carry_a_linked_statute(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recommendation cites only retrieved judgment-corpus authorities.
+
+    A linked statute section is never one of them, so a repealed provision
+    cannot appear as a recommendation citation and there is no citation to
+    label. If statute sections ever become citable here, this fails and the
+    citation must carry the repeal status first.
+    """
+    _prompt, record = _recommendation_run(
+        client,
+        monkeypatch,
+        citations=(
+            "CrPC, Section 482",
+            "Code of Criminal Procedure, 1973, Section 482",
+            "NI Act, Section 138",
+            SSANGYONG,
+        ),
+    )
+    cited = [c for option in record["options"] for c in option["supporting_citations"]]
+    assert cited == ["Ssangyong Engg v. NHAI (2019)"]
+    for identifier in [*cited, *record["retrieved_authorities"]]:
+        assert "Section" not in identifier and "Criminal Procedure" not in identifier
 
 
 # --------------------------------------------------------------------------- #

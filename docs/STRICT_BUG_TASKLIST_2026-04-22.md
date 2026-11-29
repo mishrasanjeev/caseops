@@ -148,6 +148,22 @@ before its text-availability note; current provisions are unchanged.
 Saved answers are pinned by record version, not rendered text, so the new
 wording does not hide existing answers. Both new tests fail on the code
 before this fix.
+Research source cards told only the model. A lawyer reading an answer
+grounded on CrPC s.482 saw an ordinary "Statute" card. Fix: each research
+source carries `repealed`, recorded in the answer's source manifest. An
+answer saved before this change reads it from the catalogue. A repealed
+card shows a "Repealed law" chip and a Status row, and Copy text and
+Download HTML carry the same Status line. Recommendation citations need no
+label. They can be only retrieved judgment-corpus authorities (judgments,
+orders, practice directions, notices). A model citation of a linked statute
+section matches no source and is dropped as `unknown_source`. The strategy
+payload has no statute field.
+`test_recommendation_citations_never_carry_a_linked_statute` pins this, so a
+change that makes statutes citable must carry the repeal status first. The
+new API tests fail with `KeyError:
+'repealed'` on the code before this fix. The new repealed-card web test
+also fails there, while the current-provision control passes before and
+after.
 Recorded by Sanjeev Kumar.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
