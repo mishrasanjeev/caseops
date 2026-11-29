@@ -1001,6 +1001,11 @@ in the physical native graph. The configured high/critical gate passes, not
 an advisory-free verdict or evidence of server reachability. Preserve this
 for separate MacBook/native release review; do not alter app archives/locks,
 native source or MacBook execution under the server/shared-CI task.
+2026-11-29 lock readback: `main` (`3cd7da027`) pins `node-forge` 1.4.3
+through the `apps/mobile/package.json` override and its single lock entry,
+and `npm audit --package-lock-only` in `apps/mobile` reports zero advisories
+at every severity. That proves the lock, not the installed native graph on
+the MacBook, so issue618 stays open for that review.
 
 ## PERF-PATENT-2026-11-12: Imported Disclosure Hydration
 
@@ -6459,12 +6464,12 @@ serves 200.
 
 ### EH-DEPLOY-05 - The private resume guard's execution and log reads exceeded their per-call deadline
 
-- **Status:** Partially implemented. The fix is on
-  `fix/scheduler-resume-guard-bounded-reads` and is **not yet merged**. It
-  becomes `Implemented` once it is on `main` with CI green and the next guarded
-  `scheduler_inventory.py resume` of
-  `caseops-private-projection-maintenance-cadence` completes from the release
-  workstation without a raised timeout.
+- **Status:** Implemented. The fix is on `main` (`8814ae924`, 2026-11-22),
+  and the complete nightly CI `46099154141` on `3eeaa069` passed with it.
+  The unmodified guard resumed `caseops-private-projection-maintenance-cadence`
+  from the release workstation with no raised timeout for release
+  `48ba32355` on 2026-11-28 (prod-verify `46089627420`, executions `-z6vnl`
+  and `-qkmjq`, `result: pass`).
 - **Gap found:** on 2026-11-08 the resume failed with "gcloud control-plane
   deadline exceeded". `_private_resume_evidence` listed executions with
   `gcloud run jobs executions list --sort-by=~metadata.creationTimestamp
@@ -6834,3 +6839,35 @@ reads are not available to the verifier.
   created at 02:39 UTC, about 6 hours after its 20:17 UTC cron time, because
   GitHub delays scheduled runs under load, so treat the nightly time as
   approximate.
+
+## November 27 - release worker admission after a failed drain (EH-DEPLOY-06)
+
+### EH-DEPLOY-06 - A release that stops between worker prepare and activate leaves worker admission off
+
+- **Status:** Missing. There is no supported restore command or runbook step.
+- **Gap found:** on 2026-11-27 the first `deploy-prod.sh` run for
+  `4232db62a` stopped at `scheduler_inventory.py quiesce` with "gcloud
+  control-plane deadline exceeded". The two `document_worker_release.py
+  prepare` calls before it had already set
+  `CASEOPS_DOCUMENT_WORKER_ADMISSION_ENABLED` and
+  `CASEOPS_COURT_SYNC_WORKER_ADMISSION_ENABLED` to false. Only `activate`,
+  near the end of the script, turns admission back on, and no exit path
+  restores it. `document_worker_release.py` offers only `preflight`,
+  `prepare`, `activate` and `quiesce-qa`. While the flags stayed off,
+  document processing and court sync admitted no new work, although API,
+  web, migration and schedulers were all unchanged.
+- **Recovery used:** both flags were set back with `gcloud run jobs update
+  <job> --update-env-vars <flag>=true` and read back true with the job image
+  unchanged. The retry then released normally. Evidence:
+  [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
+- **Proposed fix:** keep admission fail-closed whenever a migration may be
+  in flight. For a stop before the pre-migration backup, add a reviewed
+  restore driven by the state JSON that `prepare` already prints, and
+  document the manual recovery for a stop after it.
+- **Cause of this stop:** gcloud calls from the release workstation took
+  47-73 s each, 26-45 s of it CLI startup. The quiesce path still makes
+  gcloud CLI calls (token print, scheduler pause and scheduler describe),
+  each limited to `min(90, remaining)` seconds. Which call exceeded its
+  limit was not captured; the document-processing scheduler stayed
+  ENABLED, so the stop came before any pause took effect. No limit was
+  raised.

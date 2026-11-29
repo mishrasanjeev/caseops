@@ -102,6 +102,9 @@ in 45920226662. Production held the expected link (version 5, retired).
 Suspected cause: after Retire the page refetches the registry list, and the
 reopen goes to the same URL, so its listener can catch the older read.
 Inconclusive. Proposed test fix: load `about:blank` before the reopen.
+Resolved on November 28 by #677: the cause was confirmed at `:404:36`, and
+the spec now waits for the post-retire read instead (see November 28 —
+BUG-012 production reopen race).
 
 Adjacent defect, found while compiling the Income-tax Act, 1961 for row 1:
 retained repealed-law editions (CrPC 1973, IPC, Evidence Act, and the
@@ -140,6 +143,28 @@ IEA and now this Act) without its repeal status, and the attached-reference row
 and Act option do not show it either; only the Section option and the section
 page do. Verdict: Inconclusive until `nov25-prod-*` passes on a deployed release
 carrying this bundle.
+
+Row 1 closure (2026-11-29). Release 7744d2214 (main, merge of PR #670; it also
+carries #672) is served by API `caseops-api-00542-8zw` and web
+`caseops-web-00518-bkv`, and `/api/build` reports that SHA. Workflow-dispatch
+prod-verify 46183867174 on that SHA: 15 jobs succeeded and 1 was skipped
+(scheduled read-only statute verification). Projection executions `-27mwd` and
+`-jg6dz`, then the guarded cadence resume, passed. prod-verify does not run the
+`nov25-prod-*` projects,
+so they were run separately against production as the nova-legal tester, with
+the spec and `playwright.prod-ram.config.ts` byte-identical to 7744d2214. The
+row 1 journeys passed 4/4: Constitution Article 21 and Income-tax Act, 1961
+Section 80C, each picked in the Add Reference dialog on desktop (1365 px) and
+phone (Pixel 5, 393 px). The API oracle stored `income-tax-1961` / `Section
+80C` / `cited`, and the section detail returned the edition text beginning
+"80C. (1) In computing the total income". Rows 2 and 3 were rerun on the same
+release and passed 4/4.
+
+- Row 1: **Properly fixed.**
+- Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
+  strategy. Research answers adopt it in PR #674, not yet released. The
+  attached-reference row and the Act option still do not show repeal status;
+  that remains open.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 
@@ -8088,7 +8113,7 @@ the bug-fixing skill, item 11) and triaged on 27 Nov. Three claims:
 
 ## November 28 — BUG-012 production reopen race (test harness)
 
-**Inconclusive until an exact-release prod-verify passes.** J08/M08, BUG-012.
+**Properly fixed.** J08/M08, BUG-012.
 Exact-release prod-verify 46051558103 for 4232db62a failed batch4 BUG-012 on
 both attempts, and 45856740774 (e492d6472) failed it the same way. All three
 retained error locations are `tests/e2e/ram-2026-10-31-registry.spec.ts:404:36`,
@@ -8099,4 +8124,8 @@ post-retire workspace read was still in flight, so it caught that read and lost
 its body to the deep-link navigation. The product path is not implicated. The
 spec now waits for that post-retire read and asserts it shows the identity
 retired at version 5 before reopening; any other read fails the assertion.
+PR #677 merged as 48ba32355, and its exact-release prod-verify 46089627420
+passed the committed BUG-012 desktop and mobile cases, with all four batch4
+invocations complete. Release evidence:
+[release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
