@@ -8319,6 +8319,24 @@ prefilter. Open: Act names and place names the planner adds ("Negotiable",
 (`caseops-eval-hnsw-recall`) has not been run for this change. Recorded by
 Sanjeev Kumar.
 
+2026-11-30, reopen found by prod-verify 46432026007 on 8a8f5932d (first
+production run of the spec): the bare leg failed at
+`research-answer-2026-11-26.spec.ts:150`. Answer d49258aa ("explain the
+section 138? (B6 20261130-155156-5)") had `question_focus: []` and six
+insurance, MACT and Telangana judgments, none citing a Section 138. A no-paid
+repeat without the stamp (e73348eb) also had no focus, with six matrimonial
+appeals. Cause, deterministic: automated runs have no query vector, so the
+catalog ranks only its newest 96 of 828,210 judgments, and the bare-section
+vote had nothing to count. The 2026-11-28 PostgreSQL regression passed on a
+five-judgment corpus, a proxy for the production condition. Fix (PR #697):
+when the question's own judgments leave a bare section unplaced, vote over
+the indexed `act_section` metadata search (no provider call; 471 ms in
+production). A tie places nothing, and a question naming any enactment is
+never moved into another Act. Regressions crowd the corpus with 110 newer
+off-topic judgments and fail on 8a8f5932d. Status for this leg: **Not fixed**
+in production until #697 is released and prod-verify passes the bare leg; the
+human path with vectors was not re-run (paid). Recorded by Sanjeev Kumar.
+
 ## November 26 - BUG-003 research answers slow, and failing (Ram, High)
 
 **Inconclusive** until the release creates `caseops-ai-jobs` and a production
