@@ -199,6 +199,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     await page.getByRole("button", { name: "New notice" }).first().click();
     let dialog = page.getByTestId("create-notice-dialog");
     await dialog.getByLabel("Subject").fill(receivedSubject);
+    await dialog.getByLabel("Notice type", { exact: true }).fill("Legal notice");
     await dialog.getByLabel("Authority / counterparty").fill("Tax Authority");
     await dialog.getByLabel("Received from").fill("Assessment Division");
     await expect(dialog.getByText(/link matters \(optional\)/i)).toBeVisible();
@@ -246,6 +247,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     dialog = page.getByTestId("create-notice-dialog");
     await dialog.getByLabel("Direction").selectOption("sent");
     await dialog.getByLabel("Subject").fill(sentSubject);
+    await dialog.getByLabel("Notice type", { exact: true }).fill("Legal notice");
     await dialog.getByLabel("Owner").selectOption({ label: "Hari Gupta" });
     await dialog
       .getByRole("checkbox", { name: new RegExp(firstMatter.matter_code) })

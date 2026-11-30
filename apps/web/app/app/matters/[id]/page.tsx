@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardList,
   Loader2,
@@ -21,6 +21,7 @@ import { ConflictCheckCard } from "@/components/matters/ConflictCheckCard";
 import { MatterClientsCard, useMatterClients } from "@/components/matters/MatterClientsCard";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
 import { MatterForumCard } from "@/components/matters/MatterForumCard";
+import { MatterTagsSection } from "@/components/matters/MatterTagsSection";
 import { NextActionCard } from "@/components/matters/NextActionCard";
 import { OrderBadges } from "@/components/matters/OrderBadges";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
@@ -36,13 +37,25 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { PersonPicker, personLabel } from "@/components/ui/PersonPicker";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
-import { assignClientToMatter, updateMatter } from "@/lib/api/endpoints";
+import {
+  assignClientToMatter,
+  fetchResponsibleLawyerCandidates,
+  listCompanyUsers,
+  updateMatter,
+} from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import {
+  claimAmountInputValue,
+  claimCurrencyOptions,
+  formatClaimAmount,
+  parseClaimAmountInput,
+} from "@/lib/matter-claim";
 import { normalizeMatterCodeInput } from "@/lib/matter-code";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
@@ -86,6 +99,12 @@ type MatterEditDraft = {
   courtForumNumber: string;
   judgeName: string;
   nextHearingOn: string;
+  /** Claim in major units as typed ("2,50,000.50"); blank clears it. */
+  claimAmount: string;
+  claimCurrency: string;
+  claimNotes: string;
+  /** Membership id of the responsible lawyer; blank means none. */
+  responsibleLawyerId: string;
   description: string;
 };
 
@@ -129,6 +148,10 @@ function draftFromMatter(matter: Matter): MatterEditDraft {
     courtForumNumber: matter.court_forum_number ?? "",
     judgeName: matter.judge_name ?? "",
     nextHearingOn: matter.next_hearing_on ?? "",
+    claimAmount: claimAmountInputValue(matter.claim_amount_minor),
+    claimCurrency: matter.claim_currency || "INR",
+    claimNotes: matter.claim_amount_notes ?? "",
+    responsibleLawyerId: matter.responsible_lawyer_membership_id ?? "",
     description: matter.description ?? "",
   };
 }
@@ -193,6 +216,23 @@ function buildMatterUpdateInput(
   }
   if (description !== (matter.description ?? null))
     input.description = description;
+  // The form refuses to submit an unparseable amount (claimDraftError), so a
+  // failed parse here only means "leave the stored claim alone".
+  const claim = parseClaimAmountInput(draft.claimAmount);
+  if (claim.ok && claim.minor !== (matter.claim_amount_minor ?? null)) {
+    input.claim_amount_minor = claim.minor;
+  }
+  if (draft.claimCurrency !== (matter.claim_currency || "INR")) {
+    input.claim_currency = draft.claimCurrency;
+  }
+  const claimNotes = blankToNull(draft.claimNotes);
+  if (claimNotes !== (matter.claim_amount_notes ?? null)) {
+    input.claim_amount_notes = claimNotes;
+  }
+  const responsibleLawyerId = draft.responsibleLawyerId || null;
+  if (responsibleLawyerId !== (matter.responsible_lawyer_membership_id ?? null)) {
+    input.responsible_lawyer_membership_id = responsibleLawyerId;
+  }
   if (
     draft.status !== matter.status &&
     draft.status !== "disposed" &&
@@ -201,6 +241,12 @@ function buildMatterUpdateInput(
     input.status = draft.status;
   }
   return input;
+}
+
+/** Why the typed claim cannot be saved, or null. */
+function claimDraftError(draft: MatterEditDraft): string | null {
+  const claim = parseClaimAmountInput(draft.claimAmount);
+  return claim.ok ? null : claim.error;
 }
 
 function hasMatterChanges(input: MatterUpdateInput): boolean {
@@ -246,6 +292,26 @@ function MatterDetail({
   );
 }
 
+/** The responsible lawyer's name from the staff directory, or the raw id. */
+function ResponsibleLawyerDetail({ membershipId }: { membershipId: string | null | undefined }) {
+  const users = useQuery({
+    queryKey: ["company-users"],
+    queryFn: () => listCompanyUsers(),
+    enabled: Boolean(membershipId),
+  });
+  const person = (users.data?.users ?? []).find((user) => user.membership_id === membershipId);
+  const value = !membershipId
+    ? null
+    : person
+      ? personLabel(person)
+      : users.isPending
+        ? "Loading…"
+        : users.isError
+          ? "Could not load the staff list"
+          : "A former member of this workspace";
+  return <MatterDetail label="Responsible lawyer" value={value} />;
+}
+
 function caseTrackingHrefForMatter(matter: {
   id: string;
   court_name?: string | null;
@@ -271,6 +337,12 @@ export default function MatterOverviewPage() {
   const primaryClient =
     matterClients.data?.clients.find((client) => client.is_primary) ?? null;
   const [isEditingMatter, setIsEditingMatter] = useState(false);
+  // Offer only members the save accepts (walls, restriction, team, linked IP).
+  const responsibleCandidates = useQuery({
+    queryKey: ["matters", params.id, "responsible-lawyer-candidates"],
+    queryFn: () => fetchResponsibleLawyerCandidates(params.id),
+    enabled: isEditingMatter && canEditMatter,
+  });
   const [matterDraft, setMatterDraft] = useState<MatterEditDraft | null>(null);
   const [matterEditBase, setMatterEditBase] = useState<Matter | null>(null);
   const [supportSequence, setSupportSequence] = useState({
@@ -460,6 +532,7 @@ export default function MatterOverviewPage() {
               className="grid gap-3 md:grid-cols-2"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (claimDraftError(matterDraft)) return;
                 const input = buildMatterUpdateInput(
                   params.id,
                   matterEditBase,
@@ -736,6 +809,87 @@ export default function MatterOverviewPage() {
                   data-testid="matter-edit-next-hearing"
                 />
               </div>
+              <div>
+                <Label htmlFor="matter-edit-claim-amount">Claim amount</Label>
+                <Input
+                  id="matter-edit-claim-amount"
+                  className="mt-1.5"
+                  inputMode="decimal"
+                  placeholder="e.g. 2,50,000"
+                  value={matterDraft.claimAmount}
+                  aria-invalid={claimDraftError(matterDraft) ? true : undefined}
+                  aria-describedby="matter-edit-claim-help"
+                  onChange={(event) =>
+                    updateMatterDraft({ claimAmount: event.target.value })
+                  }
+                  data-testid="matter-edit-claim-amount"
+                />
+                <p
+                  id="matter-edit-claim-help"
+                  className={
+                    claimDraftError(matterDraft)
+                      ? "mt-1 text-xs text-[var(--color-danger-500)]"
+                      : "mt-1 text-xs text-[var(--color-mute)]"
+                  }
+                  role={claimDraftError(matterDraft) ? "alert" : undefined}
+                >
+                  {claimDraftError(matterDraft) ??
+                    "Amount in dispute. Leave blank if there is no claim."}
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="matter-edit-claim-currency">Claim currency</Label>
+                <select
+                  id="matter-edit-claim-currency"
+                  className="mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  value={matterDraft.claimCurrency}
+                  onChange={(event) =>
+                    updateMatterDraft({ claimCurrency: event.target.value })
+                  }
+                  data-testid="matter-edit-claim-currency"
+                >
+                  {claimCurrencyOptions(matterEditBase.claim_currency).map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <Label htmlFor="matter-edit-responsible-lawyer">Responsible lawyer</Label>
+                <PersonPicker
+                  id="matter-edit-responsible-lawyer"
+                  className="mt-1.5"
+                  value={matterDraft.responsibleLawyerId}
+                  onlyMembershipIds={responsibleCandidates.data?.membership_ids ?? []}
+                  disabled={!responsibleCandidates.isSuccess}
+                  emptyText={
+                    responsibleCandidates.isError
+                      ? "Could not check who can be responsible for this matter."
+                      : responsibleCandidates.isSuccess
+                        ? "No colleague with access to this matter can be named."
+                        : "Checking who can be responsible for this matter…"
+                  }
+                  placeholder="No responsible lawyer"
+                  onChange={(membershipId) =>
+                    updateMatterDraft({ responsibleLawyerId: membershipId })
+                  }
+                />
+              </div>
+              <div className="md:col-span-2">
+                <Label htmlFor="matter-edit-claim-notes">Claim notes</Label>
+                <Input
+                  id="matter-edit-claim-notes"
+                  className="mt-1.5"
+                  value={matterDraft.claimNotes}
+                  maxLength={2000}
+                  placeholder="Basis of the amount, e.g. principal plus interest to filing"
+                  onChange={(event) =>
+                    updateMatterDraft({ claimNotes: event.target.value })
+                  }
+                  data-testid="matter-edit-claim-notes"
+                />
+              </div>
               <div className="md:col-span-2">
                 <Label htmlFor="matter-edit-description">Summary</Label>
                 <Textarea
@@ -764,7 +918,7 @@ export default function MatterOverviewPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={matterMutation.isPending}
+                  disabled={matterMutation.isPending || Boolean(claimDraftError(matterDraft))}
                   data-testid="matter-edit-save"
                 >
                   {matterMutation.isPending ? (
@@ -836,7 +990,26 @@ export default function MatterOverviewPage() {
                   label="Next hearing"
                   value={formatDate(data.matter.next_hearing_on)}
                 />
+                <MatterDetail
+                  label="Claim"
+                  value={
+                    data.matter.claim_amount_minor == null
+                      ? null
+                      : formatClaimAmount(
+                          data.matter.claim_amount_minor,
+                          data.matter.claim_currency,
+                        )
+                  }
+                />
+                <MatterDetail
+                  label="Claim notes"
+                  value={data.matter.claim_amount_notes}
+                />
+                <ResponsibleLawyerDetail
+                  membershipId={data.matter.responsible_lawyer_membership_id}
+                />
               </div>
+              <MatterTagsSection matter={data.matter} />
             </div>
           )}
         </CardContent>

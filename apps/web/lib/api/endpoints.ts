@@ -81,6 +81,7 @@ import {
   type MatterHearingPortfolio,
   type LitigationIntelligenceReviewResponse,
   type MockHearingListResponse,
+  type MockHearingReadinessResponse,
   type MockHearingSession,
   type ProceedingIntelligenceResponse,
   type MatterStrategyEntry,
@@ -88,6 +89,7 @@ import {
   type MatterStrategyEntryStatus,
   type MatterStrategyEntryType,
   type MatterTimelineResponse,
+  type MatterTag,
   type MatterTagsList,
   type MattersList,
   type NextHearingHistoryResponse,
@@ -154,6 +156,7 @@ import {
   type InboundEmailAliasRecord,
   type InboundEmailEventListResponse,
   type MailboxMessageReviewResponse,
+  type Microsoft365ReadinessTestResponse,
   type Microsoft365TenantConfigurationResponse,
   type NotificationPreferenceResponse,
   type PhoneChannel,
@@ -226,10 +229,12 @@ import {
   matterStrategyEntry,
   matterStrategyEntryList,
   matterTimelineResponse,
+  matterTag,
   matterTagsList,
   mattersList,
   nextHearingHistoryResponse,
   mockHearingListResponse,
+  mockHearingReadinessResponse,
   mockHearingSession,
   notificationRuleListResponse,
   notificationRuleRecord,
@@ -287,6 +292,7 @@ import {
   inboundEmailAliasRecord,
   inboundEmailEventListResponse,
   mailboxMessageReviewResponse,
+  microsoft365ReadinessTestResponse,
   microsoft365TenantConfigurationResponse,
   notificationPreferenceResponse,
   phoneChannelAdminResponse,
@@ -478,6 +484,8 @@ export type MatterListParams = {
   next_hearing_from?: string;
   next_hearing_to?: string;
   tag?: string;
+  /** Matters carrying any of these tag slugs (sent comma-separated). */
+  tags?: string[];
   has_stay?: boolean;
   min_claim_amount_minor?: number;
   max_claim_amount_minor?: number;
@@ -583,6 +591,7 @@ export async function listMatters(params?: MatterListParams): Promise<MattersLis
   appendMatterListParam(qs, "next_hearing_from", params?.next_hearing_from);
   appendMatterListParam(qs, "next_hearing_to", params?.next_hearing_to);
   appendMatterListParam(qs, "tag", params?.tag);
+  if (params?.tags && params.tags.length > 0) qs.set("tags", params.tags.join(","));
   appendMatterListParam(qs, "has_stay", params?.has_stay);
   appendMatterListParam(qs, "min_claim_amount_minor", params?.min_claim_amount_minor);
   appendMatterListParam(qs, "max_claim_amount_minor", params?.max_claim_amount_minor);
@@ -737,6 +746,54 @@ export async function fetchMatterHearingFollowUp(params?: {
 export async function listMatterTags(): Promise<MatterTagsList> {
   const data = await apiRequest<unknown>("/api/matter-tags/");
   return matterTagsList.parse(data);
+}
+
+/** Create a tenant tag (owners and admins: `matter_access:manage`). */
+export async function createMatterTag(input: { name: string }): Promise<MatterTag> {
+  const data = await apiRequest<unknown>("/api/matter-tags/", {
+    method: "POST",
+    body: { name: input.name },
+  });
+  return matterTag.parse(data);
+}
+
+/** Members the Matter save accepts as responsible lawyer (Matter editors). */
+export async function fetchResponsibleLawyerCandidates(
+  matterId: string,
+): Promise<{ matter_id: string; membership_ids: string[] }> {
+  return apiRequest<{ matter_id: string; membership_ids: string[] }>(
+    `/api/matters/${encodeURIComponent(matterId)}/responsible-lawyer-candidates`,
+  );
+}
+
+/** Rename a tenant tag (owners and admins). Its slug follows the name. */
+export async function renameMatterTag(input: { tagId: string; name: string }): Promise<MatterTag> {
+  const data = await apiRequest<unknown>(`/api/matter-tags/${encodeURIComponent(input.tagId)}`, {
+    method: "PATCH",
+    body: { name: input.name },
+  });
+  return matterTag.parse(data);
+}
+
+/** Delete a tenant tag and its assignments (owners and admins). */
+export async function deleteMatterTag(tagId: string): Promise<void> {
+  await apiRequest<unknown>(`/api/matter-tags/${encodeURIComponent(tagId)}`, { method: "DELETE" });
+}
+
+/** Attach an existing tag to one Matter (Matter editors). Idempotent. */
+export async function assignMatterTag(input: { matterId: string; tagId: string }): Promise<void> {
+  await apiRequest<unknown>(`/api/matters/${encodeURIComponent(input.matterId)}/tags`, {
+    method: "POST",
+    body: { tag_id: input.tagId, source: "manual" },
+  });
+}
+
+/** Detach a tag from one Matter (Matter editors). */
+export async function removeMatterTag(input: { matterId: string; tagId: string }): Promise<void> {
+  await apiRequest<unknown>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/tags/${encodeURIComponent(input.tagId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export async function bulkAssignMatterTag(input: {
@@ -915,6 +972,14 @@ export async function fetchMockHearings(input: {
   const matterId = encodeURIComponent(input.matterId);
   const data = await apiRequest<unknown>(`/api/matters/${matterId}/mock-hearings`);
   return mockHearingListResponse.parse(data);
+}
+
+export async function fetchMockHearingReadiness(input: {
+  matterId: string;
+}): Promise<MockHearingReadinessResponse> {
+  const matterId = encodeURIComponent(input.matterId);
+  const data = await apiRequest<unknown>(`/api/matters/${matterId}/mock-hearing-readiness`);
+  return mockHearingReadinessResponse.parse(data);
 }
 
 export async function startMockHearing(input: {
@@ -1267,6 +1332,8 @@ export type StorageUploadPolicy = {
   quota_bytes: number | null;
   remaining_bytes: number | null;
   max_upload_size_bytes: number;
+  /** The API allow-list (file_security); pickers read this, never a copy. */
+  allowed_upload_extensions: string[];
   state: StorageQuotaState;
   warning_threshold_percent: number;
 };
@@ -2938,6 +3005,8 @@ export async function uploadMatterAttachment(input: {
   sequenceIndex?: number | null;
   linkedCourtOrderId?: string | null;
   hearingId?: string | null;
+  /** Record a primary notice whose details match an existing one (audited). */
+  allowDuplicate?: boolean;
 }): Promise<MatterAttachmentRecord> {
   const body = new FormData();
   body.append("file", input.file);
@@ -3002,6 +3071,7 @@ export async function uploadMatterAttachment(input: {
   if (input.hearingId) {
     body.append("hearing_id", input.hearingId);
   }
+  if (input.allowDuplicate) body.append("allow_duplicate", "true");
   const data = await apiRequest<unknown>(
     `/api/matters/${input.matterId}/attachments`,
     { method: "POST", body },
@@ -3924,6 +3994,8 @@ export type StatuteListItem = {
   enacted_year: number | null;
   jurisdiction: string;
   source_url: string | null;
+  // "repealed" marks a retained historical edition, never current law.
+  legal_status: string;
   section_count: number;
   catalog_section_count?: number;
   coverage_label?: string;
@@ -4536,6 +4608,8 @@ export type CaseTrackingBookmarkRecord = {
   tracked_case_id: string;
   created_by_membership_id: string;
   matter_id: string | null;
+  /** Linked Matter's code; null when unlinked or no longer visible to the reader. */
+  matter_code?: string | null;
   name: string | null;
   notification_enabled: boolean;
   is_archived: boolean;
@@ -4548,6 +4622,10 @@ export type CaseTrackingBookmarkRecord = {
 
 export type CaseTrackingBookmarkListResponse = {
   bookmarks: CaseTrackingBookmarkRecord[];
+  /** Present on a paged read when more matches follow. */
+  next_cursor?: string | null;
+  /** Server count of every match; only when include_total was requested. */
+  total_count?: number | null;
 };
 
 export type CaseTrackingBookmarkInput = {
@@ -4627,8 +4705,24 @@ export async function createCaseTrackingBookmark(
   });
 }
 
-export async function listCaseTrackingBookmarks(): Promise<CaseTrackingBookmarkListResponse> {
-  return apiRequest("/api/case-tracking/bookmarks");
+/**
+ * Without params: every active bookmark (complete list). With `limit` or
+ * `cursor`: one server page; `q` searches Matter code, CNR, case number,
+ * title, bookmark name and parties on the server, across every page.
+ */
+export async function listCaseTrackingBookmarks(params?: {
+  q?: string;
+  limit?: number;
+  cursor?: string | null;
+  include_total?: boolean;
+}): Promise<CaseTrackingBookmarkListResponse> {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set("q", params.q);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.cursor) qs.set("cursor", params.cursor);
+  if (params?.include_total) qs.set("include_total", "true");
+  const query = qs.toString();
+  return apiRequest(query ? `/api/case-tracking/bookmarks?${query}` : "/api/case-tracking/bookmarks");
 }
 
 export async function updateCaseTrackingBookmark(
@@ -4667,6 +4761,8 @@ export type MatterStatuteReferenceRecord = {
   section_number: string;
   section_label: string | null;
   section_url: string | null;
+  // The attached provision's own status; "repealed" is never current law.
+  legal_status: string;
   relevance: "cited" | "opposing" | "context";
   notes: string | null;
   created_at: string;
@@ -4771,16 +4867,29 @@ export type JudgeIdentityRecord = {
   record_version: number;
   merged_into_judge_id: string | null;
   is_active: boolean;
+  /** Present on catalogue listings so the picker can name the court. */
+  court_name?: string | null;
+  court_short_name?: string | null;
 };
 
 export type BenchIdentityRecord = {
   id: string;
   court_id: string;
+  court_name: string;
+  court_short_name: string;
   name: string;
+  seat_city: string | null;
   source_name: string | null;
   source_url: string | null;
   source_reference: string | null;
   record_version: number;
+};
+
+// An active court the bench search names that has no catalogued seat yet.
+export type CourtWithoutBenchesRecord = {
+  id: string;
+  name: string;
+  short_name: string;
 };
 
 export async function listJudgeMappingReviews(
@@ -4803,6 +4912,7 @@ export async function listCuratorJudges(params: {
 } = {}): Promise<{
   judges: JudgeIdentityRecord[];
   returned_count: number;
+  total_count: number;
   limit: number;
   has_more: boolean;
 }> {
@@ -4820,8 +4930,11 @@ export async function listCuratorBenches(params: {
 } = {}): Promise<{
   benches: BenchIdentityRecord[];
   returned_count: number;
+  total_count: number;
   limit: number;
   has_more: boolean;
+  courts_without_benches: CourtWithoutBenchesRecord[];
+  courts_without_benches_total: number;
 }> {
   const query = new URLSearchParams();
   if (params.courtId) query.set("court_id", params.courtId);
@@ -5647,6 +5760,8 @@ export type IntakeRequest = {
   assigned_to_name: string | null;
   linked_matter_id: string | null;
   linked_matter_code: string | null;
+  /** The server's answer to "would Promote succeed now" (status and link). */
+  promotable: boolean;
   title: string;
   category: string;
   priority: IntakePriority;
@@ -6999,6 +7114,8 @@ export async function updateMatter(input: {
   claim_amount_minor?: number | null;
   claim_currency?: string | null;
   claim_amount_notes?: string | null;
+  /** Null clears it; omitted leaves it unchanged. */
+  responsible_lawyer_membership_id?: string | null;
   status?: "intake" | "active" | "on_hold";
 }): Promise<Matter> {
   const { matterId, ...body } = input;
@@ -7946,12 +8063,12 @@ export async function updateMicrosoft365TenantConfiguration(
   return microsoft365TenantConfigurationResponse.parse(data);
 }
 
-export async function testMicrosoft365TenantConfiguration(): Promise<Microsoft365TenantConfigurationResponse> {
-  await apiRequest<unknown>("/api/admin/microsoft365-configuration/test", {
+export async function testMicrosoft365TenantConfiguration(): Promise<Microsoft365ReadinessTestResponse> {
+  const data = await apiRequest<unknown>("/api/admin/microsoft365-configuration/test", {
     method: "POST",
     body: {},
   });
-  return fetchMicrosoft365TenantConfiguration();
+  return microsoft365ReadinessTestResponse.parse(data);
 }
 
 export async function listProviderOperations(input?: {
@@ -8643,20 +8760,89 @@ export async function submitClientKyc(input: {
   );
 }
 
-export async function verifyClientKyc(clientId: string): Promise<unknown> {
+/**
+ * Approve a submitted KYC pack. `reviewedDocumentIds` must name every file in
+ * the client's current pack; the API refuses an approval of a pack that
+ * changed after the reviewer loaded it (BUG-003).
+ */
+export async function verifyClientKyc(input: {
+  clientId: string;
+  reviewedDocumentIds: string[];
+}): Promise<unknown> {
   return apiRequest<unknown>(
-    `/api/clients/${clientId}/kyc/verify`, { method: "POST" },
+    `/api/clients/${input.clientId}/kyc/verify`,
+    { method: "POST", body: { reviewed_document_ids: input.reviewedDocumentIds } },
   );
 }
 
 export async function rejectClientKyc(input: {
   clientId: string;
   reason: string;
+  reviewedDocumentIds?: string[];
 }): Promise<unknown> {
   return apiRequest<unknown>(
     `/api/clients/${input.clientId}/kyc/reject`,
-    { method: "POST", body: { reason: input.reason } },
+    {
+      method: "POST",
+      body: { reason: input.reason, reviewed_document_ids: input.reviewedDocumentIds ?? [] },
+    },
   );
+}
+
+// BUG-003 — uploaded KYC files. Types, requirements, accepted extensions and
+// the size cap all come from the API so the form offers only what the
+// validator accepts.
+export type KycDocumentType = components["schemas"]["KycDocumentTypeOption"]["value"];
+export type ClientKycDocument = components["schemas"]["ClientKycDocumentRecord"];
+export type ClientKycDocumentList = components["schemas"]["ClientKycDocumentListResponse"];
+export type KycRequirement = components["schemas"]["KycRequirementRecord"];
+export type KycDocumentTypeOption = components["schemas"]["KycDocumentTypeOption"];
+
+function clientKycDocumentsPath(clientId: string): string {
+  return `/api/clients/${encodeURIComponent(clientId)}/kyc/documents`;
+}
+
+export async function listClientKycDocuments(clientId: string): Promise<ClientKycDocumentList> {
+  return apiRequest<ClientKycDocumentList>(clientKycDocumentsPath(clientId));
+}
+
+export async function uploadClientKycDocument(input: {
+  clientId: string;
+  documentType: KycDocumentType;
+  label?: string | null;
+  file: File;
+}): Promise<ClientKycDocument> {
+  const body = new FormData();
+  body.append("document_type", input.documentType);
+  if (input.label && input.label.trim()) body.append("label", input.label.trim());
+  body.append("file", input.file);
+  return apiRequest<ClientKycDocument>(clientKycDocumentsPath(input.clientId), {
+    method: "POST",
+    body,
+  });
+}
+
+export async function removeClientKycDocument(input: {
+  clientId: string;
+  documentId: string;
+}): Promise<void> {
+  await apiRequest<void>(
+    `${clientKycDocumentsPath(input.clientId)}/${encodeURIComponent(input.documentId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function fetchClientKycDocumentBlob(input: {
+  clientId: string;
+  documentId: string;
+  inline?: boolean;
+  signal?: AbortSignal;
+}): Promise<Blob> {
+  const path = `${clientKycDocumentsPath(input.clientId)}/${encodeURIComponent(
+    input.documentId,
+  )}/download${input.inline ? "?inline=true" : ""}`;
+  const { blob } = await apiDownloadRequest(path, { signal: input.signal });
+  return blob;
 }
 
 // SaaS billing, checkout, tenant usage, and founder-only platform admin.

@@ -38,56 +38,11 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.clients import KycDocumentRecord
 from caseops_api.services.audit import record_audit
-from caseops_api.services.clients import lock_client_provenance_references
+from caseops_api.services.client_access import lock_client_provenance_references
+from caseops_api.services.client_kyc_documents import assert_kyc_pack_complete
+from caseops_api.services.clients import _ensure_verification_transition
 from caseops_api.services.matter_operational_guard import require_operational_matter
-
-
-def _assert_grant(
-    session: Session,
-    *,
-    portal_user: PortalUser,
-    matter_id: str,
-    role: str | None = None,
-) -> tuple[Matter, MatterPortalGrant]:
-    """Assert the portal_user has a live grant on this matter.
-    Returns ``(matter, grant)``. Raises 404 on miss — never 403,
-    so a probe cannot distinguish 'matter not granted to me' from
-    'matter does not exist'.
-
-    ``role`` constrains the grant role (e.g. 'client'); mismatch
-    raises the same 404.
-    """
-    grant = session.scalars(
-        select(MatterPortalGrant).where(
-            MatterPortalGrant.portal_user_id == portal_user.id,
-            MatterPortalGrant.matter_id == matter_id,
-            MatterPortalGrant.revoked_at.is_(None),
-            or_(
-                MatterPortalGrant.expires_at.is_(None),
-                MatterPortalGrant.expires_at > datetime.now(UTC),
-            ),
-        )
-    ).first()
-    if grant is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    if role is not None and grant.role != role:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    matter = session.get(Matter, matter_id)
-    if matter is None or matter.company_id != portal_user.company_id:
-        # Defense-in-depth: a grant pointing at a matter outside the
-        # portal user's company should not happen, but if it does
-        # (data corruption, cross-tenant misuse) we fail closed.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Matter not found.",
-        )
-    return matter, grant
+from caseops_api.services.portal_grants import assert_portal_grant as _assert_grant
 
 
 def list_granted_matters(
@@ -402,6 +357,11 @@ def submit_matter_kyc(
         matter = require_operational_matter(
             session, matter=matter, operation="submit KYC",
         )
+        # BUG-003: the portal follows the firm's submit rules. A verified or
+        # under-review pack cannot be reset from the portal, and a pack is
+        # the client's uploaded files, which must meet the KYC requirements.
+        _ensure_verification_transition(target.kyc_status, ClientKycStatus.SUBMITTED.value)
+        pack = assert_kyc_pack_complete(session, client=target, action="submitted")
     now = datetime.now(UTC)
     safe_documents: list[dict] = []
     for doc in documents or []:
@@ -424,6 +384,10 @@ def submit_matter_kyc(
     target.kyc_status = ClientKycStatus.SUBMITTED.value
     target.kyc_submitted_at = now
     target.kyc_documents_json = safe_documents
+    # A fresh cycle: clear the previous decision, as the firm's submit does.
+    target.kyc_rejection_reason = None
+    target.kyc_verified_at = None
+    target.kyc_verified_by_membership_id = None
     session.flush()
     from caseops_api.services.private_retrieval import (
         private_source_version,
@@ -460,6 +424,7 @@ def submit_matter_kyc(
             "portal_user_id": portal_user.id,
             "client_id": target.id,
             "doc_count": len(documents or []),
+            "uploaded_document_ids": [doc.id for doc in pack],
         },
         ip=request_ip,
         commit=True,

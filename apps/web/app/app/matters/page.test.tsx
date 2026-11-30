@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -251,6 +253,44 @@ describe("MattersPage", () => {
     );
   });
 
+  // CI run 46180992090: text typed into the panel Search within 300 ms of
+  // mount was wiped when the table search's first debounce fired with "", so
+  // Apply applied no filter and Reset never appeared.
+  it("keeps panel Search text typed before the first search debounce fires", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    vi.useFakeTimers();
+    try {
+      render(withClient(<MattersPage />));
+      // Let the first list read resolve so the filter panel renders, while
+      // staying well inside the 300 ms search debounce started on mount.
+      let elapsed = 0;
+      while (!document.getElementById("matter-filter-q") && elapsed < 100) {
+        await act(() => vi.advanceTimersByTimeAsync(5));
+        elapsed += 5;
+      }
+      const search = screen.getByLabelText("Search");
+      expect(elapsed).toBeLessThan(300);
+      fireEvent.change(search, { target: { value: "bounds-1280" } });
+
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(search).toHaveValue("bounds-1280");
+
+      fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
+      await act(() => vi.advanceTimersByTimeAsync(400));
+
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "bounds-1280" }),
+      );
+      expect(screen.getByRole("button", { name: /^Reset$/ })).toBeVisible();
+      expect(search).toHaveValue("bounds-1280");
+      expect(
+        screen.getByRole("searchbox", { name: "Search all rows" }),
+      ).toHaveValue("bounds-1280");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the complete filter surface shrinkable and wrapped across breakpoints", async () => {
     listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
     render(withClient(<MattersPage />));
@@ -317,5 +357,118 @@ describe("MattersPage", () => {
       expected_updated_at: "2026-04-15T00:00:00Z",
     });
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("MattersPage — Uday 2026-11-29 tag and claim filters", () => {
+  beforeEach(() => {
+    listMatterTagsMock.mockReset();
+    listMattersMock.mockReset();
+    useCapabilityMock.mockReset();
+    // Creation dialogs are covered elsewhere; keep their catalog reads out.
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability !== "matters:create" && capability !== "matters:bulk_import",
+    );
+    useRouterMock.mockReturnValue({ push: vi.fn() });
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+  });
+
+  it("filters by several tags at once and sends them on Apply", async () => {
+    const user = userEvent.setup();
+    listMatterTagsMock.mockResolvedValue({
+      tags: [
+        { id: "t-1", company_id: "c-1", name: "Consumer", slug: "consumer" },
+        { id: "t-2", company_id: "c-1", name: "Arbitration", slug: "arbitration" },
+      ],
+    });
+    render(withClient(<MattersPage />));
+    await waitFor(() => expect(listMattersMock).toHaveBeenCalled());
+
+    await user.click(await screen.findByRole("button", { name: "Tag filter" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Consumer" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Arbitration" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Tag filter" })).toHaveTextContent("2 tags");
+    await user.click(screen.getByRole("button", { name: /Apply/i }));
+
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tags: ["t-1", "t-2"] }),
+      ),
+    );
+    // Reset clears the tag selection as well.
+    await user.click(screen.getByRole("button", { name: /^Reset$/i }));
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tags: undefined }),
+      ),
+    );
+  });
+
+  it("tells the user how to create tags when the firm has none", async () => {
+    const user = userEvent.setup();
+    listMatterTagsMock.mockResolvedValue({ tags: [] });
+    render(withClient(<MattersPage />));
+    await waitFor(() => expect(listMatterTagsMock).toHaveBeenCalled());
+    await user.click(await screen.findByRole("button", { name: "Tag filter" }));
+    expect(await screen.findByTestId("matter-tag-filter-empty")).toHaveTextContent(/No tags yet/);
+  });
+
+  it("refuses an invalid or inverted claim range instead of ignoring it", async () => {
+    listMatterTagsMock.mockResolvedValue({ tags: [] });
+    render(withClient(<MattersPage />));
+    await waitFor(() => expect(listMattersMock).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(await screen.findByLabelText("Min claim"), { target: { value: "-500" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/i }));
+    expect(await screen.findByTestId("matter-claim-filter-error")).toHaveTextContent(/^Min claim:/);
+
+    fireEvent.change(screen.getByLabelText("Min claim"), { target: { value: "5,00,000" } });
+    fireEvent.change(screen.getByLabelText("Max claim"), { target: { value: "1,00,000" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/i }));
+    expect(await screen.findByTestId("matter-claim-filter-error")).toHaveTextContent(
+      "Min claim cannot be more than Max claim.",
+    );
+    expect(listMattersMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText("Max claim"), { target: { value: "10,00,000.50" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply/i }));
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          min_claim_amount_minor: 50_000_000,
+          max_claim_amount_minor: 100_000_050,
+        }),
+      ),
+    );
+    expect(screen.queryByTestId("matter-claim-filter-error")).toBeNull();
+  });
+
+  it("drops a deleted tag from the filter instead of filtering by it", async () => {
+    const user = userEvent.setup();
+    listMatterTagsMock.mockResolvedValueOnce({
+      tags: [
+        { id: "t-1", company_id: "c-1", name: "Consumer", slug: "consumer" },
+        { id: "t-2", company_id: "c-1", name: "Arbitration", slug: "arbitration" },
+      ],
+    });
+    listMatterTagsMock.mockResolvedValue({
+      tags: [{ id: "t-1", company_id: "c-1", name: "Consumer", slug: "consumer" }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MattersPage /></QueryClientProvider>);
+    await user.click(await screen.findByRole("button", { name: "Tag filter" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Arbitration" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /^Apply$/ }));
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(expect.objectContaining({ tags: ["t-2"] })),
+    );
+    // Another admin deletes "Arbitration"; the refreshed tag list no longer has it.
+    await client.invalidateQueries({ queryKey: ["matter-tags"] });
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(expect.objectContaining({ tags: undefined })),
+    );
+    expect(screen.getByRole("button", { name: "Tag filter" })).toHaveTextContent("All tags");
   });
 });

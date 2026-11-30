@@ -342,7 +342,7 @@ const NAV_GROUPS: ReadonlyArray<{
         capability: "platform:admin",
       },
       { label: "Notifications", href: "/app/notification-preferences" },
-      { label: "User guide", href: "/guide" },
+      { label: "User guide", href: "/app/guide" },
     ],
   },
 ];
@@ -599,7 +599,7 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     expect(actions.at(-1)).toEqual({
       group: "Workspace",
       label: "User guide",
-      href: "/guide",
+      href: "/app/guide",
     });
 
     for (const action of actions) {

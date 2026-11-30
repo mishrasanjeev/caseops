@@ -29,6 +29,14 @@ vi.mock("@/lib/use-matter-workspace", () => ({
 
 vi.mock("@/lib/api/endpoints", () => ({
   assignClientToMatter: assignClientToMatterMock,
+  // The overview's Tags section reads and edits the firm's tags.
+  listMatterTags: vi.fn().mockResolvedValue({ tags: [] }),
+  // The responsible-lawyer picker and overview read the staff directory.
+  listCompanyUsers: vi.fn().mockResolvedValue({ users: [] }),
+  fetchResponsibleLawyerCandidates: vi.fn().mockResolvedValue({ matter_id: "m-1", membership_ids: [] }),
+  assignMatterTag: vi.fn(),
+  removeMatterTag: vi.fn(),
+  createMatterTag: vi.fn(),
   fetchBenchStrategy: vi.fn().mockResolvedValue({
     matter_id: "m-1",
     bench_judge_ids: [],

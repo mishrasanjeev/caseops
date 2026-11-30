@@ -11,11 +11,13 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
+import { forwardRowClick } from "@/lib/row-activation";
 
 // A pinned last column stays at the right edge of the scrolling table, so a
 // row's actions are on screen (B4-ADJ-13). Below 40rem a pinned column would
@@ -59,7 +61,15 @@ type DataTableProps<TData, TValue> = {
   filterPlaceholder?: string;
   emptyState?: ReactNode;
   initialPageSize?: number;
-  onRowClick?: (row: TData) => void;
+  /**
+   * Rows that open a record. The first cell renders as a link to this href:
+   * the row's one keyboard stop, announced as a link, while a click anywhere
+   * else in the row that is not another control follows it. The first column
+   * must therefore hold plain content, never its own link or button. A row is
+   * never a button, because a button around a row's links and selects hides
+   * them from screen readers (axe nested-interactive, A22).
+   */
+  rowHref?: (row: TData) => string;
   getRowId?: (row: TData, index: number) => string;
   /** Keep the last column (a row's actions) on screen while the others scroll sideways. */
   pinLastColumn?: boolean;
@@ -78,7 +88,7 @@ export function DataTable<TData, TValue>({
   filterPlaceholder = "Search…",
   emptyState,
   initialPageSize = 25,
-  onRowClick,
+  rowHref,
   getRowId,
   pinLastColumn = false,
   server,
@@ -216,43 +226,42 @@ export function DataTable<TData, TValue>({
               </tr>
             ) : (
               table.getRowModel().rows.map((row) => {
-                const activate = onRowClick
-                  ? () => onRowClick(row.original)
-                  : undefined;
+                const href = rowHref ? rowHref(row.original) : undefined;
                 return (
                   <tr
                     key={row.id}
-                    onClick={activate}
-                    onKeyDown={
-                      activate
-                        ? (event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              activate();
-                            }
-                          }
-                        : undefined
-                    }
-                    role={activate ? "button" : undefined}
-                    tabIndex={activate ? 0 : undefined}
+                    onClick={href ? forwardRowClick : undefined}
                     className={cn(
                       "border-b border-[var(--color-line-2)] last:border-0 transition-colors",
-                      activate &&
-                        "cursor-pointer hover:bg-[var(--color-bg-2)] focus-visible:bg-[var(--color-bg-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--color-brand-500)]",
+                      href &&
+                        "cursor-pointer hover:bg-[var(--color-bg-2)] has-[[data-row-primary]:focus-visible]:bg-[var(--color-bg-2)]",
                     )}
                   >
-                    {row.getVisibleCells().map((cell, index, cells) => (
-                      <td
-                        key={cell.id}
-                        data-label={pinLastColumn && typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : undefined}
-                        className={cn(
-                          "px-4 py-3 text-[var(--color-ink-2)]",
-                          pinLastColumn && index === cells.length - 1 && PINNED_CELL,
-                        )}
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
+                    {row.getVisibleCells().map((cell, index, cells) => {
+                      const content = flexRender(cell.column.columnDef.cell, cell.getContext());
+                      return (
+                        <td
+                          key={cell.id}
+                          data-label={pinLastColumn && typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : undefined}
+                          className={cn(
+                            "px-4 py-3 text-[var(--color-ink-2)]",
+                            pinLastColumn && index === cells.length - 1 && PINNED_CELL,
+                          )}
+                        >
+                          {href && index === 0 ? (
+                            <Link
+                              href={href}
+                              data-row-primary=""
+                              className="rounded-sm text-inherit no-underline outline-none hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
+                            >
+                              {content}
+                            </Link>
+                          ) : (
+                            content
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })

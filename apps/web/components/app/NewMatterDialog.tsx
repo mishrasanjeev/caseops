@@ -41,6 +41,7 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatter, fetchForumCatalog } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { CLAIM_CURRENCIES, parseClaimAmountInput } from "@/lib/matter-claim";
 import {
   MATTER_CODE_MESSAGE,
   normalizeMatterCodeInput,
@@ -68,11 +69,26 @@ const schema = z.object({
     .optional(),
   cnr_number: z.string().max(32, "CNR number is too long.").optional(),
   next_hearing_on: z.string().optional(),
+  claim_amount: z.string().superRefine((value, ctx) => {
+    const parsed = parseClaimAmountInput(value);
+    if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+  }),
+  claim_currency: z.string().regex(/^[A-Z]{3}$/, "Choose a currency."),
   status: z.enum(["intake", "active", "on_hold"]),
   description: z.string().max(2000).optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
+
+/** The claim part of the create payload; nothing when no amount was typed. */
+function claimPayload(values: FormValues): {
+  claim_amount_minor?: number;
+  claim_currency?: string;
+} {
+  const parsed = parseClaimAmountInput(values.claim_amount);
+  if (!parsed.ok || parsed.minor === null) return {};
+  return { claim_amount_minor: parsed.minor, claim_currency: values.claim_currency };
+}
 
 const STATUSES: { value: FormValues["status"]; label: string }[] = [
   { value: "active", label: "Active" },
@@ -107,6 +123,8 @@ export function NewMatterDialog() {
       temporary_e_case_number: "",
       cnr_number: "",
       next_hearing_on: "",
+      claim_amount: "",
+      claim_currency: "INR",
       practice_area: "",
       status: "active",
       description: "",
@@ -183,6 +201,7 @@ export function NewMatterDialog() {
           values.temporary_e_case_number?.trim() || undefined,
         cnr_number: values.cnr_number?.trim() || undefined,
         next_hearing_on: values.next_hearing_on || undefined,
+        ...claimPayload(values),
         practice_area: values.practice_area?.trim() || undefined,
         description: values.description?.trim() || undefined,
         forum_level: forumSelection.forum_level,
@@ -392,6 +411,35 @@ export function NewMatterDialog() {
                 data-testid="new-matter-next-hearing-on"
                 {...form.register("next_hearing_on")}
               />
+            )}
+          </Field>
+          <Field label="Claim amount (optional)" error={form.formState.errors.claim_amount?.message}>
+            {({ fieldId, errorId, invalid }) => (
+              <Input
+                id={fieldId}
+                inputMode="decimal"
+                placeholder="e.g. 2,50,000"
+                aria-invalid={invalid || undefined}
+                aria-describedby={errorId}
+                data-testid="new-matter-claim-amount"
+                {...form.register("claim_amount")}
+              />
+            )}
+          </Field>
+          <Field label="Claim currency">
+            {({ fieldId }) => (
+              <select
+                id={fieldId}
+                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                data-testid="new-matter-claim-currency"
+                {...form.register("claim_currency")}
+              >
+                {CLAIM_CURRENCIES.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
             )}
           </Field>
           <Field label="Status">

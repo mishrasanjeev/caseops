@@ -260,13 +260,13 @@ Statuses use the CaseOps roadmap vocabulary:
 | LW-004 | Interim order and stay tracking | Matters, Hearings, Audit; US-005, US-022, US-041, FT-037, FT-063 | Implemented in LW-S2 | Court orders carry order kind, interim, and stay metadata; matter list/header/timeline/order surfaces show stay/interim badges and audit stay/interim changes. |
 | LW-005 | Hierarchical forum selector | Courts/Judge Intelligence; US-014, US-015, FT-023, FT-024 | Implemented in LW-S4 | Forum catalog supports Supreme Court, High Court, District Court, and Consumer Forum hierarchy with legacy court_name fallback and spoof-resistant court_id validation. |
 | LW-006 | Order sheet management with date, judge/bench, summary, attachment, sort toggle | Hearings and Courts; US-005, US-014, FT-037, FT-023 | Implemented in LW-S2 | Hearings page order section supports bench/judge, order kind, linked viewer attachment, interim/stay metadata, and latest/oldest sorting; a separate Orders tab remains intentionally deferred. |
-| LW-007 | Party-based search and auto-tagging | Matter search, Clients, Recommendations; US-004, US-006, US-026, FT-004, FT-034 | Implemented in LW-S1 with deterministic suggestions | Server filters and tenant-scoped tags support party/client/opponent search, tag CRUD, access-scoped tag listing, suggestions, and visible-row bulk assignment; no LLM auto-tagging is used in v1. |
+| LW-007 | Party-based search and auto-tagging | Matter search, Clients, Recommendations; US-004, US-006, US-026, FT-004, FT-034 | Stale-doc until 2026-11-29 (API only); UI implemented 2026-11-29 | Server filters and tenant-scoped tags support party/client/opponent search, tag CRUD, access-scoped tag listing, suggestions, and visible-row bulk assignment; no LLM auto-tagging is used in v1. |
 | LW-008 | Outlook calendar sync | Calendar and Notifications; US-022, US-023, FT-037 through FT-043 | Implemented with manual sync; durable automation blocked pending Temporal | ICS remains available; Outlook connection state, token-safe OAuth API, and idempotent manual hearing sync are implemented in LW-S10. |
 | LW-009 | Hearing and order alerts | Calendar and Notifications; US-023, US-024, FT-040 through FT-043 | Implemented for tenant-scoped rules and in-app new-order notifications; external durable delivery blocked pending Temporal | Notification rules, scope validation, transactional in-app notification creation for linked order uploads, and admin controls are implemented; Temporal-backed email/SMS/WhatsApp retry remains blocked. |
 | LW-010 | Matter audit filters and export | Admin and Audit; US-041, FT-059 through FT-063 | Implemented in LW-S11 | Per-matter `AuditEvent` list supports date, actor, action, keyword filters, safe pagination, and scoped JSONL/CSV export. |
 | LW-011 | Recommendation and Strategy tab overlap | Recommendations and Strategy; US-026, US-027, US-028, FT-034 through FT-036 | Implemented in LW-S11 | AI Recommendations remain system decision support; Strategy Plan uses separate lawyer-owned strategy entries with CRUD and audit. |
-| LW-012 | Enhanced matter filters | Matters; US-004, US-006, FT-004, FT-005 | Implemented in LW-S1 | Matter API/list filters cover party/client/opponent, forum, court, status, created range, next-hearing range, tags, stay, and claim amount while preserving pagination. |
-| LW-013 | Claim amount tracking | Matters, Billing, Portfolio; US-004, US-032, US-033 | Implemented in LW-S1 | Claim amount, currency, and notes persist, validate, display, filter, and audit; frontend formatting has a safe fallback for legacy/invalid display values. |
+| LW-012 | Enhanced matter filters | Matters; US-004, US-006, FT-004, FT-005 | Stale-doc until 2026-11-29 (tag filter could never have options); multi-tag filter implemented 2026-11-29 | Matter API/list filters cover party/client/opponent, forum, court, status, created range, next-hearing range, tags, stay, and claim amount while preserving pagination. |
+| LW-013 | Claim amount tracking | Matters, Billing, Portfolio; US-004, US-032, US-033 | Stale-doc until 2026-11-29 (no claim input in any form); UI implemented 2026-11-29 | Claim amount, currency, and notes persist, validate, display, filter, and audit; frontend formatting has a safe fallback for legacy/invalid display values. |
 | LW-014 | Contract legal classification by acts/sections/clauses | Contracts, Research/Statutes; US-011, US-029, US-030, FT-050 through FT-054 | Implemented | Source-grounded legal references have APIs, UI review state, audit, and AI suggestions cannot bypass review into accepted. |
 | LW-015 | Contract type dropdown | Contracts; US-029, FT-050 | Implemented | Controlled type keys are supported with known legacy-value mapping and safe unknown/freeform notes preservation. |
 | LW-016 | Contract term extraction | Contracts; US-029, US-030, FT-050, FT-052 | Implemented | Reviewable term suggestions require source evidence before acceptance and use terminal accepted/rejected states. |
@@ -2646,3 +2646,18 @@ The highest-value first wave is:
 10. Outlook sync and notification rules, gated by Temporal readiness for durable automation
 
 This order keeps early work useful, limits rework, and respects the existing CaseOps architecture.
+
+### 2026-11-29 correction (Uday workbook rows 3-4)
+
+LW-007, LW-012 and LW-013 were recorded as implemented in LW-S1 while only the
+API and read paths existed. No screen could create or attach a tag, so the
+Matters Tag filter was always empty, and no form had a claim input, so the
+Claim column always showed a dash. The Uday workbook of 2026-11-29 reported
+both. The UI now creates, attaches, removes, renames and deletes tags (Matter
+overview Tags section; Manage tags for owners and admins), filters the Matters
+list by any of several tags (`GET /api/matters/?tags=a,b`), and edits claim
+amount, currency and notes in New Matter and Edit Matter, shown in the
+portfolio column, header and overview and used by the Min/Max claim filters.
+Proof: `apps/api/tests/test_uday_2026_11_29.py`,
+`tests/e2e/uday-2026-11-29-bugs.spec.ts` (local and production), and the
+route-caller ratchet `apps/api/tests/test_api_ui_caller_inventory.py`.

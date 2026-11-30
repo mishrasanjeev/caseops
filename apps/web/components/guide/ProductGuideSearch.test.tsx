@@ -12,7 +12,7 @@ vi.mock("@/lib/api/product-guide", () => ({
   searchProductGuide: searchProductGuideMock,
 }));
 
-import { ProductGuideSearch } from "@/components/guide/ProductGuideSearch";
+import { guideResultHref, ProductGuideSearch } from "@/components/guide/ProductGuideSearch";
 
 const CURRENT_VERSION = "2026.09.07.1";
 
@@ -175,6 +175,79 @@ describe("ProductGuideSearch", () => {
       "href",
       "/guide#research",
     );
+  });
+
+  it("keeps guide links inside the workspace when the guide is rendered at /app/guide", async () => {
+    // Uday 2026-11-29: a section result on the workspace guide jumped to the
+    // public /guide and left the signed-in workspace.
+    const user = userEvent.setup();
+    searchProductGuideMock.mockResolvedValue({
+      status: "matched",
+      version_status: "current",
+      content_version: CURRENT_VERSION,
+      catalog_fingerprint: "fingerprint",
+      query: "research",
+      results: [
+        {
+          kind: "guide",
+          id: "research",
+          title: "Research section",
+          summary: "Run source-backed legal research.",
+          href: "/guide#research",
+          required_capabilities: [],
+        },
+        {
+          kind: "command",
+          id: "user-guide",
+          title: "User guide",
+          summary: "Open the complete CaseOps product guide.",
+          href: "/guide",
+          required_capabilities: [],
+        },
+        {
+          kind: "command",
+          id: "research",
+          title: "Research workspace",
+          summary: "Open legal research.",
+          href: "/app/research",
+          required_capabilities: [],
+        },
+        {
+          kind: "command",
+          id: "guided-lookalike",
+          title: "Lookalike route",
+          summary: "A route that only shares the /guide prefix.",
+          href: "/guides-elsewhere",
+          required_capabilities: [],
+        },
+      ],
+      permission: null,
+      suggested_queries: [],
+    });
+
+    render(<ProductGuideSearch contentVersion={CURRENT_VERSION} guidePath="/app/guide" />);
+    await user.type(screen.getByRole("searchbox"), "research");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(await screen.findByRole("link", { name: /Research section/ })).toHaveAttribute(
+      "href",
+      "/app/guide#research",
+    );
+    expect(screen.getByRole("link", { name: /^User guide/ })).toHaveAttribute("href", "/app/guide");
+    expect(screen.getByRole("link", { name: /Research workspace/ })).toHaveAttribute(
+      "href",
+      "/app/research",
+    );
+    expect(screen.getByRole("link", { name: /Lookalike route/ })).toHaveAttribute(
+      "href",
+      "/guides-elsewhere",
+    );
+  });
+
+  it("leaves public guide links unchanged when no workspace guide path is given", () => {
+    expect(guideResultHref("/guide#research")).toBe("/guide#research");
+    expect(guideResultHref("/guide")).toBe("/guide");
+    expect(guideResultHref("/guide#research", "/app/guide")).toBe("/app/guide#research");
   });
 
   it("requires a meaningful query and gives signed-out users a sign-in path", async () => {

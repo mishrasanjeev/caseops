@@ -25,6 +25,105 @@ export function updateContractDetails(
   });
 }
 
+/** PATCH /api/contracts/{id}: the fields the /metadata endpoint does not carry. */
+export type EditableContractCommercial = {
+  status: string;
+  currency: string;
+  total_value_minor: number | null;
+  owner_membership_id: string | null;
+  linked_matter_id: string | null;
+  updated_at: string;
+};
+
+export function updateContractCommercial(
+  contractId: string,
+  fields: Partial<Omit<EditableContractCommercial, "updated_at">> & { expected_updated_at: string },
+) {
+  return apiRequest<EditableContractCommercial>(`/api/contracts/${encodeURIComponent(contractId)}`, {
+    method: "PATCH", body: fields,
+  });
+}
+
+// ADP-14 tenant playbooks: management endpoints (contracts:manage_rules for
+// writes). The compare dropdown's list read stays in endpoints.ts.
+export type TenantPlaybookSeverity = "low" | "medium" | "high";
+
+export type TenantPlaybookRule = {
+  id: string;
+  playbook_id: string;
+  rule_name: string;
+  clause_type: string;
+  expected_position: string;
+  fallback_text: string | null;
+  rationale: string | null;
+  keyword_pattern: string | null;
+  severity: TenantPlaybookSeverity;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TenantPlaybookSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  is_archived: boolean;
+  rule_count: number;
+  active_rule_count: number;
+  updated_at: string;
+};
+
+export type TenantPlaybookDetail = TenantPlaybookSummary & { rules: TenantPlaybookRule[] };
+
+export type TenantPlaybookRuleInput = {
+  rule_name: string;
+  clause_type: string;
+  expected_position: string;
+  keyword_pattern?: string | null;
+  fallback_text?: string | null;
+  rationale?: string | null;
+  severity: TenantPlaybookSeverity;
+};
+
+export async function listAllTenantPlaybooks(): Promise<TenantPlaybookSummary[]> {
+  const result = await apiRequest<{ playbooks: TenantPlaybookSummary[] }>(
+    "/api/contracts/tenant-playbooks?include_archived=true",
+  );
+  return result.playbooks;
+}
+
+export function fetchTenantPlaybook(playbookId: string) {
+  return apiRequest<TenantPlaybookDetail>(
+    `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}`,
+  );
+}
+
+export function createTenantPlaybook(body: { name: string; description: string | null }) {
+  return apiRequest<TenantPlaybookDetail>("/api/contracts/tenant-playbooks", { method: "POST", body });
+}
+
+export function updateTenantPlaybook(
+  playbookId: string,
+  body: { name?: string; description?: string; is_archived?: boolean },
+) {
+  return apiRequest<TenantPlaybookDetail>(
+    `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}`, { method: "PATCH", body },
+  );
+}
+
+export function createTenantPlaybookRule(playbookId: string, body: TenantPlaybookRuleInput) {
+  return apiRequest<TenantPlaybookRule>(
+    `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}/rules`, { method: "POST", body },
+  );
+}
+
+export function updateTenantPlaybookRule(playbookId: string, ruleId: string, body: { is_archived: boolean }) {
+  return apiRequest<TenantPlaybookRule>(
+    `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}/rules/${encodeURIComponent(ruleId)}`,
+    { method: "PATCH", body },
+  );
+}
+
 export type ContractAttachmentSource = {
   original_filename: string; content_type: string | null; size_bytes: number; sha256_hex: string;
 };

@@ -11,6 +11,16 @@ export const RENDITION_LANGUAGES: Array<{ value: RenditionLanguage; label: strin
   { value: "en", label: "English" },
   { value: "hi", label: "Hindi" },
   { value: "mr", label: "Marathi" },
+  { value: "gu", label: "Gujarati" },
+  { value: "ta", label: "Tamil" },
+  { value: "te", label: "Telugu" },
+  { value: "kn", label: "Kannada" },
+  { value: "bn", label: "Bengali" },
+  { value: "ml", label: "Malayalam" },
+  { value: "pa", label: "Punjabi" },
+  { value: "od", label: "Odia" },
+  { value: "ur", label: "Urdu" },
+  { value: "as", label: "Assamese" },
 ];
 
 export function languageLabel(code: string | null | undefined): string {
@@ -129,9 +139,66 @@ export function translationTargets(
   source: RenditionLanguage | "",
 ): RenditionLanguage[] {
   if (!providers || !source) return [];
+  // The server lists pairs by code; show targets in the source list's order.
+  const order = (code: string) => {
+    const index = RENDITION_LANGUAGES.findIndex((item) => item.value === code);
+    return index < 0 ? RENDITION_LANGUAGES.length : index;
+  };
   return providers.translation_pairs
     .filter((pair) => pair.source === source)
-    .map((pair) => pair.target);
+    .map((pair) => pair.target)
+    .sort((a, b) => order(a) - order(b));
+}
+
+/**
+ * OCR languages that no translation pair uses, as one phrase for the dialog
+ * ("Odia, Urdu and Assamese"); empty when every OCR language translates.
+ */
+export function ocrOnlyLanguagesPhrase(providers: RenditionProviderReadiness | undefined): string {
+  if (!providers) return "";
+  const translated = new Set(providers.translation_pairs.flatMap((pair) => [pair.source, pair.target]));
+  const labels = RENDITION_LANGUAGES.filter(
+    (item) => item.value !== "en" && providers.ocr_languages.includes(item.value) && !translated.has(item.value),
+  ).map((item) => item.label);
+  if (labels.length <= 1) return labels.join("");
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+function joinLabels(labels: string[]): string {
+  if (labels.length <= 1) return labels.join("");
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+/**
+ * The languages the server accepts, stated in words, so a short list reads as
+ * the supported set rather than a broken dropdown (Ram BUG-005, 2026-11-26).
+ * Built only from the readiness payload: it can never name a language the
+ * server would reject, and grows with it.
+ */
+export function supportedLanguagesSummary(
+  providers: RenditionProviderReadiness | undefined,
+): { ocr: string; translation: string | null } | null {
+  if (!providers || providers.ocr_languages.length === 0) return null;
+  const ocr = `OCR reads documents in ${joinLabels(providers.ocr_languages.map(languageLabel))}.`;
+  if (!providers.translation_available || providers.translation_pairs.length === 0) {
+    return { ocr, translation: null };
+  }
+  const seen = new Set<string>();
+  const phrases: string[] = [];
+  for (const pair of providers.translation_pairs) {
+    const key = [pair.source, pair.target].sort().join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const both = providers.translation_pairs.some(
+      (other) => other.source === pair.target && other.target === pair.source,
+    );
+    phrases.push(
+      both
+        ? `${languageLabel(pair.source)} ↔ ${languageLabel(pair.target)}`
+        : `${languageLabel(pair.source)} → ${languageLabel(pair.target)}`,
+    );
+  }
+  return { ocr, translation: `Translation: ${phrases.join(", ")}.` };
 }
 
 const PAGE_REASONS: Record<string, string> = {

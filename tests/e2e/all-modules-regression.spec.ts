@@ -171,7 +171,7 @@ test.describe.serial("All modules and critical court operations", () => {
     ).toBeVisible();
     const bookmarkResponse = page.waitForResponse(
       (candidate) =>
-        candidate.url().endsWith("/api/case-tracking/bookmarks") &&
+        new URL(candidate.url()).pathname.endsWith("/api/case-tracking/bookmarks") &&
         candidate.request().method() === "POST",
     );
     await page.getByRole("button", { name: /^Bookmark$/ }).click();

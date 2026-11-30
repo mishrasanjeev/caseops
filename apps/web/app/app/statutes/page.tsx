@@ -115,13 +115,20 @@ export default function StatutesIndexPage() {
             <li key={s.id}>
               <Card data-testid={`statute-tile-${s.id}`}>
                 <CardHeader>
-                  <CardTitle className="flex items-baseline justify-between gap-2 text-base">
-                    <Link
-                      href={`/app/statutes/${s.id}`}
-                      className="hover:text-[var(--color-brand-600)] hover:underline"
-                    >
-                      {s.short_name}
-                    </Link>
+                  <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <Link
+                        href={`/app/statutes/${s.id}`}
+                        className="hover:text-[var(--color-brand-600)] hover:underline"
+                      >
+                        {s.short_name}
+                      </Link>
+                      {s.legal_status === "repealed" ? (
+                        <span data-testid={`statute-tile-repealed-${s.id}`}>
+                          <Badge tone="neutral">Repealed</Badge>
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="text-xs font-mono text-[var(--color-mute)]">
                       {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
                     </span>

@@ -17,11 +17,14 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
+import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
+import { ManageTagsDialog } from "@/components/matters/ManageTagsDialog";
+import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -51,6 +54,11 @@ import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
+import {
+  claimFilterError,
+  formatClaimAmount,
+  parseClaimAmountInput,
+} from "@/lib/matter-claim";
 
 // One server page per table page. Search, paging and the total all come from
 // the server, so a Matter on a page nobody has opened yet is still found and
@@ -59,7 +67,6 @@ const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
 // MatterListFilters.q max_length on the API.
 const SEARCH_MAX_LENGTH = 255;
-const CLAIM_CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
 const FORUMS: Record<string, string> = {
   lower_court: "Lower",
@@ -72,7 +79,8 @@ type FilterState = {
   q: string;
   status: string;
   forum_level: string;
-  tag: string;
+  /** Tag ids; a Matter matches when it carries any of them. */
+  tags: string[];
   min_claim_amount: string;
   max_claim_amount: string;
 };
@@ -81,7 +89,7 @@ const EMPTY_FILTERS: FilterState = {
   q: "",
   status: "all",
   forum_level: "all",
-  tag: "all",
+  tags: [],
   min_claim_amount: "",
   max_claim_amount: "",
 };
@@ -109,31 +117,10 @@ function formatDate(value: string | null | undefined): string {
   });
 }
 
-function toMinor(value: string): number | undefined {
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
-  return Math.round(parsed * 100);
-}
-
-function formatClaimAmount(matter: Matter): string {
-  if (matter.claim_amount_minor == null) return "—";
-  const currency =
-    matter.claim_currency && CLAIM_CURRENCY_PATTERN.test(matter.claim_currency)
-      ? matter.claim_currency
-      : "INR";
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(matter.claim_amount_minor / 100);
-  } catch {
-    return `INR ${(matter.claim_amount_minor / 100).toLocaleString("en-IN", {
-      maximumFractionDigits: 0,
-    })}`;
-  }
+/** A claim filter bound in minor units, or undefined when blank or invalid. */
+function claimFilterMinor(value: string): number | undefined {
+  const parsed = parseClaimAmountInput(value);
+  return parsed.ok && parsed.minor !== null ? parsed.minor : undefined;
 }
 
 function TagCell({ matter }: { matter: Matter }) {
@@ -167,6 +154,7 @@ export default function MattersPage() {
   const canBulkImportMatters = useCapability("matters:bulk_import");
   const canEditMatters = useCapability("matters:edit");
   const canArchiveMatters = useCapability("matters:archive");
+  const canManageTags = useCapability("matter_access:manage");
   const listParams = useMemo(
     () => ({
       q: appliedFilters.q.trim() || undefined,
@@ -176,18 +164,25 @@ export default function MattersPage() {
         appliedFilters.forum_level === "all"
           ? undefined
           : appliedFilters.forum_level,
-      tag: appliedFilters.tag === "all" ? undefined : appliedFilters.tag,
-      min_claim_amount_minor: toMinor(appliedFilters.min_claim_amount),
-      max_claim_amount_minor: toMinor(appliedFilters.max_claim_amount),
+      tags: appliedFilters.tags.length > 0 ? appliedFilters.tags : undefined,
+      min_claim_amount_minor: claimFilterMinor(appliedFilters.min_claim_amount),
+      max_claim_amount_minor: claimFilterMinor(appliedFilters.max_claim_amount),
     }),
     [appliedFilters],
   );
   // The table's search box and the filter panel's Search field are one
   // server query (`q`), so typing in either searches every Matter.
   const [searchText, setSearchText] = useState("");
+  // The last search text copied into the filters. The debounce syncs only a
+  // real change of the table search, so its mount run (and the run after
+  // Apply or Reset, which already set `q`) cannot overwrite panel text typed
+  // in the meantime.
+  const syncedSearchRef = useRef("");
   useEffect(() => {
+    const next = searchText.trim();
+    if (next === syncedSearchRef.current) return;
     const handle = window.setTimeout(() => {
-      const next = searchText.trim();
+      syncedSearchRef.current = next;
       setAppliedFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
       setDraftFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
     }, SEARCH_DEBOUNCE_MS);
@@ -225,10 +220,12 @@ export default function MattersPage() {
     fetchNextPage,
     errorMessage: "Could not load the next page of matters.",
   });
-  const { data: tagData } = useQuery({
+  const tagQuery = useQuery({
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
   });
+  const tagData = tagQuery.data;
+  const [claimError, setClaimError] = useState<string | null>(null);
   const statusMutation = useMutation({
     mutationFn: (input: { matter: Matter; status: MatterStatusValue }) => {
       if (!input.matter.updated_at) {
@@ -288,7 +285,13 @@ export default function MattersPage() {
       {
         accessorKey: "court_name",
         header: "Court",
-        cell: (ctx) => ctx.getValue<string>() ?? "—",
+        cell: (ctx) => (
+          <CourtName
+            name={ctx.getValue<string | null>()}
+            websiteUrl={ctx.row.original.court_website_url}
+            testId={`matter-court-${ctx.row.original.id}`}
+          />
+        ),
       },
       {
         accessorKey: "next_hearing_on",
@@ -300,7 +303,10 @@ export default function MattersPage() {
         header: "Claim",
         cell: (ctx) => (
           <span className="tabular-nums text-[var(--color-ink-2)]">
-            {formatClaimAmount(ctx.row.original)}
+            {formatClaimAmount(
+              ctx.row.original.claim_amount_minor,
+              ctx.row.original.claim_currency,
+            )}
           </span>
         ),
       },
@@ -391,6 +397,18 @@ export default function MattersPage() {
   // The rows on screen: the current server page. "Tag visible" acts on these.
   const matters = pager.page?.matters ?? [];
   const matterTags = tagData?.tags ?? [];
+  // A tag deleted (for example from Manage tags) leaves the filter, so the
+  // list never silently filters by a tag that no longer exists.
+  useEffect(() => {
+    if (!tagData) return;
+    const known = new Set(tagData.tags.map((tag) => tag.id));
+    const prune = (prev: FilterState) =>
+      prev.tags.every((id) => known.has(id))
+        ? prev
+        : { ...prev, tags: prev.tags.filter((id) => known.has(id)) };
+    setDraftFilters(prune);
+    setAppliedFilters(prune);
+  }, [tagData]);
   const bulkMutation = useMutation({
     mutationFn: () =>
       bulkAssignMatterTag({
@@ -404,16 +422,28 @@ export default function MattersPage() {
       );
     },
   });
-  const hasActiveFilters = Object.entries(appliedFilters).some(
-    ([key, value]) => value !== EMPTY_FILTERS[key as keyof FilterState],
+  const hasActiveFilters = Object.entries(appliedFilters).some(([key, value]) =>
+    Array.isArray(value)
+      ? value.length > 0
+      : value !== EMPTY_FILTERS[key as keyof FilterState],
   );
 
   function applyFilters() {
-    setAppliedFilters({ ...draftFilters, q: draftFilters.q.trim() });
-    setSearchText(draftFilters.q.trim());
+    const error = claimFilterError(
+      draftFilters.min_claim_amount,
+      draftFilters.max_claim_amount,
+    );
+    setClaimError(error);
+    if (error) return;
+    const q = draftFilters.q.trim();
+    syncedSearchRef.current = q;
+    setAppliedFilters({ ...draftFilters, q });
+    setSearchText(q);
   }
 
   function clearFilters() {
+    setClaimError(null);
+    syncedSearchRef.current = "";
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setSearchText("");
@@ -482,32 +512,24 @@ export default function MattersPage() {
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label>Tag</Label>
-          <Select
-            value={draftFilters.tag}
-            onValueChange={(value) =>
-              setDraftFilters((prev) => ({ ...prev, tag: value }))
+          <MatterTagFilter
+            value={draftFilters.tags}
+            onChange={(next) =>
+              setDraftFilters((prev) => ({ ...prev, tags: next }))
             }
-          >
-            <SelectTrigger aria-label="Tag filter">
-              <SelectValue placeholder="All tags" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tags</SelectItem>
-              {matterTags.map((tag) => (
-                <SelectItem key={tag.id} value={tag.slug}>
-                  {tag.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            tags={matterTags}
+            isPending={tagQuery.isPending}
+            isError={tagQuery.isError}
+            onRetry={() => void tagQuery.refetch()}
+          />
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="matter-filter-min-claim">Min claim</Label>
           <Input
             id="matter-filter-min-claim"
-            inputMode="numeric"
-            type="number"
-            min={0}
+            inputMode="decimal"
+            placeholder="e.g. 2,50,000"
+            aria-invalid={claimError?.startsWith("Min") ? true : undefined}
             value={draftFilters.min_claim_amount}
             onChange={(event) =>
               setDraftFilters((prev) => ({
@@ -521,9 +543,9 @@ export default function MattersPage() {
           <Label htmlFor="matter-filter-max-claim">Max claim</Label>
           <Input
             id="matter-filter-max-claim"
-            inputMode="numeric"
-            type="number"
-            min={0}
+            inputMode="decimal"
+            placeholder="e.g. 2,50,000"
+            aria-invalid={claimError?.startsWith("Max") ? true : undefined}
             value={draftFilters.max_claim_amount}
             onChange={(event) =>
               setDraftFilters((prev) => ({
@@ -533,6 +555,15 @@ export default function MattersPage() {
             }
           />
         </div>
+        {claimError ? (
+          <p
+            role="alert"
+            className="text-sm text-[var(--color-danger-500)] sm:col-span-2 lg:col-span-3 2xl:col-span-6"
+            data-testid="matter-claim-filter-error"
+          >
+            {claimError}
+          </p>
+        ) : null}
         <div className="flex min-w-0 flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
           <Button
             type="button"
@@ -554,8 +585,10 @@ export default function MattersPage() {
           ) : null}
         </div>
       </div>
-      {canEditMatters && matterTags.length > 0 ? (
+      {(canEditMatters && matterTags.length > 0) || canManageTags ? (
         <div className="flex flex-wrap items-end gap-2 border-t border-[var(--color-line)] pt-3">
+          {canEditMatters && matterTags.length > 0 ? (
+          <>
           <div className="w-56">
             <Label>Bulk tag visible rows</Label>
             <Select value={bulkTagId} onValueChange={setBulkTagId}>
@@ -584,6 +617,9 @@ export default function MattersPage() {
           >
             <Tags className="h-4 w-4" /> Tag visible
           </Button>
+          </>
+          ) : null}
+          {canManageTags ? <ManageTagsDialog tags={matterTags} /> : null}
         </div>
       ) : null}
     </div>
@@ -676,7 +712,7 @@ export default function MattersPage() {
           data={matters}
           columns={columns}
           filterPlaceholder="Search matters, codes, clients…"
-          onRowClick={(m) => router.push(`/app/matters/${m.id}`)}
+          rowHref={(m) => `/app/matters/${m.id}`}
           getRowId={(m) => m.id}
           pinLastColumn={canEditMatters || canArchiveMatters}
           emptyState={

@@ -104,6 +104,12 @@ export function decodeMatterRef(value: unknown): MatterRef {
     matter_code: string(row.matter_code, "matter code"),
   };
 }
+export type MatterTag = { id: string; name: string };
+export type MatterClaim = {
+  amountMinor: number | null;
+  currency: string;
+  notes: string | null;
+};
 export type Matter = MatterRef & {
   status: string;
   lifecycle_version: number;
@@ -117,7 +123,53 @@ export type Matter = MatterRef & {
   description: string | null;
   next_hearing_on: string | null;
   next_hearing_source: string | null;
+  // Null denotes an older response that supplies none of these additive facts.
+  // A supplied null amount and an empty tag list have distinct meanings.
+  claim: MatterClaim | null;
+  tags: MatterTag[] | null;
 };
+function decodeMatterClaim(row: ObjectValue): MatterClaim | null {
+  const fields = ["claim_amount_minor", "claim_currency", "claim_amount_notes"];
+  if (fields.every((field) => !Object.hasOwn(row, field))) return null;
+  if (!fields.every((field) => Object.hasOwn(row, field)))
+    throw new ContractError("matter claim fields");
+  const currency = string(row.claim_currency, "claim currency", 3);
+  if (!/^[A-Z]{3}$/.test(currency)) throw new ContractError("claim currency");
+  return {
+    amountMinor:
+      row.claim_amount_minor === null
+        ? null
+        : integer(row.claim_amount_minor, "claim amount"),
+    currency,
+    notes:
+      row.claim_amount_notes === null
+        ? null
+        // Retained storage is nullable Text, not the new form's 2000-character
+        // write contract. Keep the existing bounded native text-read budget.
+        : string(row.claim_amount_notes, "claim notes"),
+  };
+}
+function decodeMatterTags(row: ObjectValue): MatterTag[] | null {
+  if (!Object.hasOwn(row, "tags")) return null;
+  const companyId = id(row.company_id, "matter company");
+  const tags = array(
+    row.tags,
+    "matter tags",
+    (value) => {
+      const tag = object(value, "matter tag");
+      if (id(tag.company_id, "tag company") !== companyId)
+        throw new ContractError("matter tag company");
+      // Pydantic and String(120) count Unicode codepoints, not UTF16 units.
+      const name = string(tag.name, "tag name", 240);
+      if ([...name].length > 120) throw new ContractError("tag name");
+      if (!name.trim()) throw new ContractError("tag name");
+      return { id: id(tag.id, "tag identity"), name };
+    },
+  );
+  if (new Set(tags.map((tag) => tag.id)).size !== tags.length)
+    throw new ContractError("duplicate matter tag");
+  return tags;
+}
 export function decodeMatter(value: unknown): Matter {
   const row = object(value, "matter");
   return {
@@ -137,6 +189,8 @@ export function decodeMatter(value: unknown): Matter {
     description: optional(row.description, "description"),
     next_hearing_on: optionalDate(row.next_hearing_on),
     next_hearing_source: optional(row.next_hearing_source, "hearing source"),
+    claim: decodeMatterClaim(row),
+    tags: decodeMatterTags(row),
   };
 }
 export function canAddNote(matter: Matter): boolean {

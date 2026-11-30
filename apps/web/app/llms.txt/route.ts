@@ -13,6 +13,7 @@ const body = `# CaseOps - Indian legal operating system
 - Home: ${siteConfig.url}
 - User guide: ${siteConfig.url}/guide
 - Legal matter management checklist: ${siteConfig.url}/resources/legal-matter-management-india
+- High Court directory and practice guide: ${siteConfig.url}/resources/legal-software-indian-high-courts
 - For law firms: ${siteConfig.url}/law-firms
 - For general counsels: ${siteConfig.url}/general-counsels
 - For solo lawyers: ${siteConfig.url}/solo-lawyers

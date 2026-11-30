@@ -401,7 +401,8 @@ async function followUpJourney(page: Page, rt: TesterRuntime, first: FollowUpPag
 async function linkedNoticeJourney(page: Page, request: APIRequestContext, rt: TesterRuntime, oldest: MatterRow, mobile: boolean) {
   const subject = stamp("B4 ADJ LINKED NOTICE");
   const notice = await json<{ id: string }>(await request.post(`${rt.api.origin}/api/notices/`, {
-    headers: rt.headers, data: { subject, matter_ids: [oldest.id] },
+    // A received notice needs its type and date of receipt (Nov 27 row 2).
+    headers: rt.headers, data: { subject, type: "Legal notice", received_on: new Date().toISOString().slice(0, 10), matter_ids: [oldest.id] },
   }), "Stamped notice linked to the oldest Matter", 201);
   try {
     await page.goto(`${rt.web.origin}/app/notices`);
