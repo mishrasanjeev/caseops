@@ -209,7 +209,11 @@ async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: R
     await panel.getByRole("button", { name: `Open ${expected.label}`, exact: true }).click();
     const response = await opened;
     expect(response.status(), `Open ${expected.label}`).toBe(200);
-    expect(await response.finished(), `The ${expected.label} download completed without an abort`).toBeNull();
+    // No response.finished() here: it waits on Chromium's loadingFinished
+    // event with no time limit, and CI run 46361426289 lost that event while
+    // the page already held the whole file (the preview rendered and the
+    // Reviewed box enabled). The requestfailed listener and the attempt count
+    // below catch an aborted or repeated download.
     expect(response.headers()["content-type"]).toContain(expected.mediaType);
     expect(response.headers()["content-disposition"]).toMatch(/^inline/);
     expect(response.headers()["x-content-type-options"]).toBe("nosniff");
