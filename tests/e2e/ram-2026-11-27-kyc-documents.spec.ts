@@ -183,7 +183,8 @@ async function expectApprovalRefusedUnopened(request: APIRequestContext, rt: Run
 }
 
 /** Reviewer opens one document inline, sees the exact uploaded bytes, marks it reviewed. */
-async function openAndMarkReviewed(page: Page, clientId: string, doc: KycDocument, expected: {
+async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: Runtime, clientId: string,
+  doc: KycDocument, expected: {
   label: string; bytes: Buffer; mediaType: string; image: boolean; text?: string;
 }) {
   const panel = page.getByTestId("kyc-panel");
@@ -197,7 +198,18 @@ async function openAndMarkReviewed(page: Page, clientId: string, doc: KycDocumen
   expect(response.headers()["content-disposition"]).toMatch(/^inline/);
   expect(response.headers()["x-content-type-options"]).toBe("nosniff");
   expect(response.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'; sandbox");
-  expect(Buffer.compare(await response.body(), expected.bytes), "The reviewer sees the uploaded bytes").toBe(0);
+  // Byte proof through an explicit authenticated read of the same inline
+  // download. The body the browser captured is not durable evidence: Chromium
+  // can discard it after the page has consumed the response, and
+  // response.body() then throws "Network.getResponseBody: No data found"
+  // although the status and headers above passed (CI run 46331723177). The
+  // rendered page, text and image below prove what the reviewer saw.
+  const served = await request.get(
+    `${rt.api.origin}/api/clients/${clientId}/kyc/documents/${doc.id}/download?inline=true`,
+    { headers: rt.headers });
+  expect(served.status(), `Read ${expected.label} back`).toBe(200);
+  expect(served.headers()["content-type"]).toContain(expected.mediaType);
+  expect(Buffer.compare(await served.body(), expected.bytes), "The reviewer sees the uploaded bytes").toBe(0);
   const preview = panel.locator(`[data-testid="kyc-document-preview"][data-document-id="${doc.id}"]`);
   if (expected.image) {
     const image = preview.getByTestId("kyc-document-preview-image");
@@ -259,7 +271,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
 
     // Reviewer rejects after opening the Aadhaar: the tester's starting state.
     await expect(panel.getByTestId("kyc-verify")).toBeDisabled();
-    await openAndMarkReviewed(page, clientId, firstAadhaar, {
+    await openAndMarkReviewed(page, request, rt, clientId, firstAadhaar, {
       label: "Aadhaar (masked)", bytes: syntheticPdf("Synthetic QA masked Aadhaar XXXX XXXX 0000"),
       mediaType: "application/pdf", image: false, text: "Synthetic QA masked Aadhaar XXXX XXXX 0000",
     });
@@ -295,7 +307,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
     const panName = "PAN card (pan-synthetic.pdf)";
     const aadhaarName = "Aadhaar (masked) (aadhaar-masked.png)";
     await expectApprovalRefusedUnopened(request, rt, clientId, [pan.id, aadhaar.id], [panName, aadhaarName], []);
-    await openAndMarkReviewed(page, clientId, pan, {
+    await openAndMarkReviewed(page, request, rt, clientId, pan, {
       label: "PAN card", bytes: panPdf, mediaType: "application/pdf", image: false,
       text: `Synthetic QA PAN ${clientName}`,
     });
@@ -308,7 +320,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
       .toBeLessThanOrEqual(0);
     await page.setViewportSize(DESKTOP);
     await expectApprovalRefusedUnopened(request, rt, clientId, [pan.id, aadhaar.id], [aadhaarName], [panName]);
-    await openAndMarkReviewed(page, clientId, aadhaar, {
+    await openAndMarkReviewed(page, request, rt, clientId, aadhaar, {
       label: "Aadhaar (masked)", bytes: MASKED_AADHAAR_PNG, mediaType: "image/png", image: true,
     });
     await expect(approve).toBeEnabled();
