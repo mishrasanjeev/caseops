@@ -396,7 +396,12 @@ test.describe("Ram 2026-08-05 exact-release case tracking evidence", () => {
     expect((await source.body()).byteLength).toBeGreaterThan(16);
 
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.goto(`${PROD_BASE_URL}/app/case-tracking`);
+    // The list shows 50 bookmarks a page; open it searched for this case, as a
+    // user with a retained production history would (Nov 27 row 6).
+    const smokeCase = canaryBody.bookmark.tracked_case;
+    const smokeNeedle = String(smokeCase.cnr_number ?? smokeCase.case_number ?? "");
+    expect(smokeNeedle, "the release-smoke case has a CNR or case number").not.toBe("");
+    await page.goto(`${PROD_BASE_URL}/app/case-tracking?bookmarkSearch=${encodeURIComponent(smokeNeedle)}`);
     await expect(
       page.getByRole("heading", { name: "CNR and case-number tracking" }),
     ).toBeVisible();

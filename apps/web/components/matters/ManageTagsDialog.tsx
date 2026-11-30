@@ -14,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/Dialog";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatterTag, deleteMatterTag, renameMatterTag } from "@/lib/api/endpoints";
@@ -168,11 +169,11 @@ export function ManageTagsDialog({ tags }: { tags: TagOption[] }) {
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 break-words text-sm text-[var(--color-ink)]">{tag.name}</span>
-                    <Button
+                    <IconButton
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Rename ${tag.name}`}
+                      label={`Rename ${tag.name}`}
                       disabled={busy}
                       onClick={() => {
                         setConfirmDeleteId(null);
@@ -181,12 +182,12 @@ export function ManageTagsDialog({ tags }: { tags: TagOption[] }) {
                       }}
                     >
                       <Pencil className="h-4 w-4" aria-hidden />
-                    </Button>
-                    <Button
+                    </IconButton>
+                    <IconButton
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Delete ${tag.name}`}
+                      label={`Delete ${tag.name}`}
                       disabled={busy}
                       onClick={() => {
                         setEditingId(null);
@@ -194,7 +195,7 @@ export function ManageTagsDialog({ tags }: { tags: TagOption[] }) {
                       }}
                     >
                       <Trash2 className="h-4 w-4" aria-hidden />
-                    </Button>
+                    </IconButton>
                   </>
                 )}
               </li>

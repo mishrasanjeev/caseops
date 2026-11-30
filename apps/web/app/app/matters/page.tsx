@@ -17,10 +17,11 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
+import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
 import { ManageTagsDialog } from "@/components/matters/ManageTagsDialog";
 import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
@@ -172,9 +173,16 @@ export default function MattersPage() {
   // The table's search box and the filter panel's Search field are one
   // server query (`q`), so typing in either searches every Matter.
   const [searchText, setSearchText] = useState("");
+  // The last search text copied into the filters. The debounce syncs only a
+  // real change of the table search, so its mount run (and the run after
+  // Apply or Reset, which already set `q`) cannot overwrite panel text typed
+  // in the meantime.
+  const syncedSearchRef = useRef("");
   useEffect(() => {
+    const next = searchText.trim();
+    if (next === syncedSearchRef.current) return;
     const handle = window.setTimeout(() => {
-      const next = searchText.trim();
+      syncedSearchRef.current = next;
       setAppliedFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
       setDraftFilters((prev) => (prev.q === next ? prev : { ...prev, q: next }));
     }, SEARCH_DEBOUNCE_MS);
@@ -277,7 +285,13 @@ export default function MattersPage() {
       {
         accessorKey: "court_name",
         header: "Court",
-        cell: (ctx) => ctx.getValue<string>() ?? "—",
+        cell: (ctx) => (
+          <CourtName
+            name={ctx.getValue<string | null>()}
+            websiteUrl={ctx.row.original.court_website_url}
+            testId={`matter-court-${ctx.row.original.id}`}
+          />
+        ),
       },
       {
         accessorKey: "next_hearing_on",
@@ -421,12 +435,15 @@ export default function MattersPage() {
     );
     setClaimError(error);
     if (error) return;
-    setAppliedFilters({ ...draftFilters, q: draftFilters.q.trim() });
-    setSearchText(draftFilters.q.trim());
+    const q = draftFilters.q.trim();
+    syncedSearchRef.current = q;
+    setAppliedFilters({ ...draftFilters, q });
+    setSearchText(q);
   }
 
   function clearFilters() {
     setClaimError(null);
+    syncedSearchRef.current = "";
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setSearchText("");
@@ -695,7 +712,7 @@ export default function MattersPage() {
           data={matters}
           columns={columns}
           filterPlaceholder="Search matters, codes, clients…"
-          onRowClick={(m) => router.push(`/app/matters/${m.id}`)}
+          rowHref={(m) => `/app/matters/${m.id}`}
           getRowId={(m) => m.id}
           pinLastColumn={canEditMatters || canArchiveMatters}
           emptyState={

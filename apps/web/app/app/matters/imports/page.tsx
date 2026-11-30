@@ -36,6 +36,7 @@ import {
   type MatterImportRow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { forwardRowClick } from "@/lib/row-activation";
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -529,10 +530,21 @@ export default function BulkMatterImportPage() {
                 {history.data.imports.map((item) => (
                   <tr
                     key={item.id}
-                    className="cursor-pointer hover:bg-[var(--color-bg-2)]"
-                    onClick={() => historyDetailMutation.mutate(item.id)}
+                    className="cursor-pointer hover:bg-[var(--color-bg-2)] has-[[data-row-primary]:focus-visible]:bg-[var(--color-bg-2)]"
+                    onClick={forwardRowClick}
                   >
-                    <td className="px-4 py-3">{new Date(item.created_at).toLocaleString()}</td>
+                    <td className="px-4 py-3">
+                      {/* The row's one control: it opens the import from the keyboard, and a click elsewhere in the row follows it. */}
+                      <button
+                        type="button"
+                        data-row-primary=""
+                        className="rounded-sm text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
+                        aria-label={`Open import ${item.filename}, uploaded ${new Date(item.created_at).toLocaleString()}`}
+                        onClick={() => historyDetailMutation.mutate(item.id)}
+                      >
+                        {new Date(item.created_at).toLocaleString()}
+                      </button>
+                    </td>
                     <td className="px-4 py-3 font-medium">{item.filename}</td>
                     <td className="px-4 py-3">{item.uploaded_by_name ?? item.uploaded_by_email ?? "Former user"}</td>
                     <td className="px-4 py-3"><Badge tone={statusTone(item.status)}>{item.status.replaceAll("_", " ")}</Badge></td>

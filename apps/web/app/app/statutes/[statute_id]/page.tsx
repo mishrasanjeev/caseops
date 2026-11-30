@@ -28,6 +28,7 @@ import {
   fetchStatuteAmendmentHistory,
   listStatuteSections,
 } from "@/lib/api/endpoints";
+import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
 
 function sectionStateLabel(state: string): string {
   if (state === "verified_selectable") return "Verified text";
@@ -114,6 +115,15 @@ export default function StatuteDetailPage() {
           ) : undefined
         }
       />
+      {statute.legal_status === "repealed" ? (
+        <p
+          role="note"
+          className="text-sm text-[var(--color-ink)]"
+          data-testid="statute-repealed-note"
+        >
+          {REPEALED_ACT_NOTE}
+        </p>
+      ) : null}
 
       <Card data-testid="statute-amendment-history">
         <CardHeader>

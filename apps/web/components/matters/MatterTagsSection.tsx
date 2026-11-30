@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   Select,
   SelectContent,
@@ -149,15 +150,16 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
             >
               {tag.name}
               {blockedReason ? null : (
-                <button
-                  type="button"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-mute)] hover:bg-[var(--color-line)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-600)] disabled:opacity-50"
-                  aria-label={`Remove tag ${tag.name}`}
-                  disabled={busy}
-                  onClick={() => removeMutation.mutate(tag.id)}
-                >
-                  <X className="h-3 w-3" aria-hidden />
-                </button>
+                <Tooltip label={`Remove tag ${tag.name}`}>
+                  <button
+                    type="button"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-mute)] hover:bg-[var(--color-line)] hover:text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-600)] disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => removeMutation.mutate(tag.id)}
+                  >
+                    <X className="h-3 w-3" aria-hidden />
+                  </button>
+                </Tooltip>
               )}
             </li>
           ))}
