@@ -621,8 +621,11 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
         name: new RegExp(escapeRegExp(linkedMatter.matter_code)),
       })
       .check();
+    // Unique bytes per run: the notice register refuses a file whose SHA-256
+    // matches another visible notice (Nov 27 duplicate rule), and cleanup keeps
+    // every earlier run's closed notice and its file (prod-verify 46432026007).
     const sentFileBody =
-      "Ram July 15 deployed multi-matter sent notice regression document.";
+      `Ram July 15 deployed multi-matter sent notice regression document ${RUN_ID}.`;
     await dialog.getByLabel("Notice document (optional)").setInputFiles({
       name: `ram-0715-${RUN_ID.toLowerCase()}-sent-notice.txt`,
       mimeType: "text/plain",
