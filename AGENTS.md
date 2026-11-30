@@ -3438,6 +3438,13 @@ requirements when using the fallback.
   the run held open (stub the dispatch, set the state), prove the test fails
   with the rule disabled, and let the journey assert only what timing cannot
   break: a repeat that starts anew follows a settled first answer.
+- A "no vectors" test on a seeded corpus of five judgments is a proxy, not the
+  production condition. Without a query vector the catalog ranks only its
+  newest 96 of 828,210 judgments, so prod-verify's "explain the section 138?"
+  retrieved insurance and matrimonial appeals and showed no focus, while the
+  PostgreSQL test passed. Crowd such tests with more newer off-topic judgments
+  than the fallback reads, and place anything a question needs (a bare
+  section's Act) from an indexed metadata search, not from the wording search.
 - A rule added by a fix must hold on every writer of that state, through the
   API, not only on the form the tester used. The Nov 27 batch shipped seven
   fixes whose new tests all failed on old code, and an independent review still
