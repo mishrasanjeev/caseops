@@ -478,7 +478,7 @@ function fixedChannel(child, endNs) {
 }
 function supervisorStartupRole(role) {
   const code = 'ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE';
-  if (role === null || role === undefined)
+  if (role == null)
     throw new assert.AssertionError({ message: code, actual: role, expected: true, operator: '==' });
   assert.ok(role && typeof role === 'object' && !Array.isArray(role), code);
   const verifyStartup = role.verifyStartup, python = role.python, flags = role.flags;

@@ -8601,3 +8601,7 @@ The seven-alert verdict on acc1fe8d is retained; fresh CI, three analyses and
 the independent alert verdict must pass before closure. SDK assembly, native
 83-case acceptance on each platform, signing and store submission remain open.
 No new store artifact or production update is claimed. Release stays **NO-GO**.
+
+## December 1 — single nullish predicate follow-up (E)
+
+**Partially fixed; fresh E CI pending.** J20/M22, US-MOB-01 through US-MOB-08. D e6fa8a22 has three successful CodeQL analyses and a successful separate verdict with one retained js/unneeded-defensive-code note, not zero alerts. E changes only the SDK supervisor nullish predicate to `role == null` and adds a no-coercion getter assertion in the existing last test. The same 30 IDs pass with zero failures, cancellations, skips or todos; source/runtime, descriptors and natural process cleanup reconcile. D's full45/40/144 evidence retains only its exact scope. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--single-nullish-predicate-follow-up-e). Fresh E CI and its alert verdict remain unverified; latest-main parity is not claimed. Android and iOS remain 0/83 each, with no new store artifact or submission established. Release stays **NO-GO**.

@@ -431,15 +431,17 @@ test('SDK supervisor snapshot retains source-owned flags and the original startu
   assert.equal(returned, startup); assert.equal(receiver, role); assert.equal(received, input);
   assert.equal(captured.pythonPath, '/public/fixture/python3.13'); assert.deepEqual(captured.flags, expected);
   assert.equal(Object.isFrozen(captured), true); assert.equal(Object.isFrozen(captured.flags), true);
-  const reads = { verifyStartup: 0, python: 0, flags: 0 }; let getterReceiver, getterInput;
+  const reads = { verifyStartup: 0, python: 0, flags: 0 }; let getterReceiver, getterInput, coercions = 0;
   const python = { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 };
   const originalStartup = function(value) { getterReceiver = this; getterInput = value; return startup; };
   const getterRole = {
+    get [Symbol.toPrimitive]() { coercions++; throw new Error('PUBLIC_ROLE_MUST_NOT_COERCE'); },
     get verifyStartup() { reads.verifyStartup++; return originalStartup; },
     get python() { reads.python++; return python; },
     get flags() { reads.flags++; return expected; },
   };
   const getterSnapshot = helpers.supervisorStartupRole(getterRole);
+  assert.equal(coercions, 0);
   assert.deepEqual(reads, { verifyStartup: 1, python: 1, flags: 1 });
   assert.equal(getterSnapshot.verifyStartup, originalStartup);
   assert.equal(getterSnapshot.verifyStartup.call(getterSnapshot.role, input), startup);

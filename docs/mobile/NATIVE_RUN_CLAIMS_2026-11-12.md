@@ -252,3 +252,7 @@ Final-source Android/iOS binaries and full 83-case suites, physical hardware
 checks, signing and store submission remain open. No new APK, AAB, archive or
 store update is established here. Apple membership purchase awaits Support
 case103029233878; no account-country cause has been verified.
+
+## December 1 — single nullish predicate follow-up (E)
+
+E is prepared atop D e6fa8a22 without a latest-main parity claim. Only `android-maintained-sdk.mjs` changes its null/undefined double predicate to `role == null`; its existing 30-case test adds a throwing Symbol.toPrimitive getter and asserts zero coercion. The original throw payload, object guard, getter counts, flags, receiver and promise remain unchanged. Focused30 passes 30/30 with zero failures/cancellations/skips/todos under original 1200+one30, with complete source/runtime/FD finals and natural group cleanup (proof fe16b233; root acceptance 83c16a87). D's prior full45/40/144 gates remain evidence only for their exact source. D's successful analyses/verdict still contain one retained note; fresh E CI/zero-alert acceptance is unverified. These two ledger appends follow the measured focused run. Native acceptance is Android 0/83 and iOS 0/83; no new APK/AAB/archive, signing or store submission is established. **NO-GO** remains.
