@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { createIosLocalRun, prepareIosLocalRun } from './prepare-ios-local-run.mjs';
+import { createIosLocalRun, prepareIosLocalRun, observeWdaDeviceLocale, validateWdaLocaleReceipt } from './prepare-ios-local-run.mjs';
 import { inspectLocalPlan } from '../../apps/mobile/e2e/local-run.mjs';
 import { binaryHash } from '../../apps/mobile/e2e/support.mjs';
 
@@ -13,6 +16,105 @@ const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const reference = (file) => ({ path: file, sha256: sha(readFileSync(file)) });
 const appId = 'ai.caseops.mobile.dev.simulatoracceptance';
 const operations = ['disposeMatter', 'readMatterState', 'revokeMatterAccess', 'readNoteState'];
+async function wdaLocaleFixture(t, reply) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'caseops-wda-locale-unit-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const udid = '11111111-1111-1111-1111-111111111111', sourceRevision = 'a'.repeat(40), nativeFingerprint = 'b'.repeat(64), runnerBinaryHash = 'c'.repeat(64);
+  const save = (name, value) => { const file = path.join(directory, name); writeFileSync(file, JSON.stringify(value), { mode: 0o600 }); return reference(file); };
+  const runnerIdentity = save('runner.json', { passed: true, udid, bundleId: 'com.facebook.WebDriverAgentRunner.xctrunner', binaryHash: runnerBinaryHash,
+    matchingRunnerBundleIds: ['com.facebook.WebDriverAgentRunner.xctrunner'] });
+  const coldSessionBoundary = save('cold-boundary.json', { acknowledged: true, onePost: true, transportRetries: 0, actualCapabilitiesMatched: true,
+    appAutoLaunched: false, udid, sourceRevision, nativeFingerprint, runnerBinaryHash });
+  const received = [];
+  const server = createServer((request, response) => {
+    received.push({ method: request.method, path: request.url, marker: request.headers['x-caseops-automated-test'], authorization: request.headers.authorization });
+    reply(response);
+  });
+  t.after(async () => { if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(8101, '127.0.0.1', resolve); });
+  return { input: { udid, sourceRevision, nativeFingerprint, runnerBinaryHash, runnerIdentity, coldSessionBoundary, deadlineEpochMs: Date.now() + 5000 }, received };
+}
+test('public WDA locale producer retains only locale and Simulator identity through the marked bounded client', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end(JSON.stringify({ value: { currentLocale: 'en_GB@rg=inzzzz', isSimulator: true, name: 'not-retained', uuid: 'not-retained' } })));
+  const charges = [], value = await observeWdaDeviceLocale(f.input, { charge: (...row) => charges.push(row) });
+  assert.deepEqual(f.received, [{ method: 'GET', path: '/wda/device/info', marker: 'no-paid-providers', authorization: undefined }]);
+  assert.deepEqual(value.observation, { currentLocale: 'en_GB@rg=inzzzz', isSimulator: true });
+  assert.ok(!JSON.stringify(value).includes('not-retained')); assert.ok(charges.length >= 3);
+  assert.equal(validateWdaLocaleReceipt(value, f.input), value);
+  assert.throws(() => validateWdaLocaleReceipt({ ...value, observation: { ...value.observation, name: 'forbidden' } }, f.input));
+});
+test('WDA locale client refuses a redirect without following or retrying', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => { response.writeHead(302, { Location: 'https://example.invalid/' }); response.end(); });
+  await assert.rejects(observeWdaDeviceLocale(f.input), /WDA_LOCALE_STATUS_OR_ENCODING/); assert.equal(f.received.length, 1);
+});
+test('WDA locale client bounds the actual received body before retaining an extra byte', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end(Buffer.alloc(65537, 32)));
+  await assert.rejects(observeWdaDeviceLocale(f.input), /WDA_LOCALE_RESPONSE_BOUND/); assert.equal(f.received.length, 1);
+});
+test('WDA locale client inherits the cold body deadline without a fresh five-second window', async (t) => {
+  const f = await wdaLocaleFixture(t, () => {}); f.input.deadlineEpochMs = Date.now() + 150;
+  await assert.rejects(observeWdaDeviceLocale(f.input), /WDA_LOCALE_ORIGINAL_DEADLINE/); assert.ok(f.received.length <= 1);
+});
+test('WDA locale client rejects a changed cold issuer before making a request', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end('{}'));
+  writeFileSync(f.input.coldSessionBoundary.path, '{}');
+  await assert.rejects(observeWdaDeviceLocale(f.input)); assert.equal(f.received.length, 0);
+});
+test('WDA locale issuer files require strict UTF8 bytes without encoding markers', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end('{}'));
+  for (const name of ['runnerIdentity', 'coldSessionBoundary']) {
+    const ref = f.input[name], plain = readFileSync(ref.path), wide = Buffer.alloc((plain.length + 1) * 4);
+    wide.writeUInt32LE(0xfeff, 0); for (let i = 0; i < plain.length; i++) wide.writeUInt32LE(plain[i], (i + 1) * 4);
+    const variants = [Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(plain.toString('utf8'), 'utf16le')]), wide,
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), plain]),
+      Buffer.concat([plain.subarray(0, -1), Buffer.from(',"unused":"'), Buffer.from([0xff]), Buffer.from('"}')])];
+    for (const bytes of variants) {
+      writeFileSync(ref.path, bytes); ref.sha256 = sha(bytes);
+      await assert.rejects(observeWdaDeviceLocale({ ...f.input, deadlineEpochMs: Date.now() + 5000 }));
+    }
+    writeFileSync(ref.path, plain); ref.sha256 = sha(plain);
+  }
+  assert.equal(f.received.length, 0);
+});
+test('WDA locale response rejects a UTF8 byte order marker', async (t) => {
+  const body = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify({ value: { currentLocale: 'en_US', isSimulator: true } }))]);
+  const f = await wdaLocaleFixture(t, (response) => response.end(body));
+  await assert.rejects(observeWdaDeviceLocale(f.input), /WDA_UTF8_BOM_FORBIDDEN/); assert.equal(f.received.length, 1);
+});
+test('WDA locale timestamp matches the canonical millisecond UTC producer contract', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end(JSON.stringify({ value: { currentLocale: 'en_US', isSimulator: true } })));
+  const value = await observeWdaDeviceLocale(f.input);
+  for (const observedAt of ['2026-11-30', '2026-11-30T05:00:00Z', '2026-11-30T05:00:00.000+01:00', 'invalid', '2026-02-31T05:00:00.000Z', '0000-01-01T00:00:00.000Z']) {
+    assert.throws(() => validateWdaLocaleReceipt({ ...value, observedAt }, f.input));
+  }
+  assert.equal(validateWdaLocaleReceipt(value, f.input), value);
+});
+test('WDA locale final issuer reads remain inside the original deadline and final elapsed observation', async (t) => {
+  const f = await wdaLocaleFixture(t, (response) => response.end(JSON.stringify({ value: { currentLocale: 'en_US', isSimulator: true } })));
+  const realOpen = fs.openSync, realRead = fs.readSync, realNow = Date.now;
+  for (const advancedMs of [5001, 23]) {
+    const start = realNow(); let now = start, coldOpens = 0, finalColdFd;
+    const clock = t.mock.method(Date, 'now', () => now);
+    const opened = t.mock.method(fs, 'openSync', (...args) => {
+      const fd = realOpen(...args);
+      if (args[0] === f.input.coldSessionBoundary.path && ++coldOpens === 2) finalColdFd = fd;
+      return fd;
+    });
+    const read = t.mock.method(fs, 'readSync', (...args) => {
+      const result = realRead(...args);
+      if (args[0] === finalColdFd) now = start + advancedMs;
+      return result;
+    });
+    syncBuiltinESMExports();
+    try {
+      const promise = observeWdaDeviceLocale({ ...f.input, deadlineEpochMs: start + 5000 });
+      if (advancedMs > 5000) await assert.rejects(promise, /WDA_LOCALE_ORIGINAL_DEADLINE/);
+      else assert.equal((await promise).transport.elapsedMs, advancedMs);
+      assert.equal(coldOpens, 2);
+    } finally { read.mock.restore(); opened.mock.restore(); clock.mock.restore(); syncBuiltinESMExports(); }
+  }
+  assert.equal(f.received.length, 2);
+});
 function fixture(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'caseops-ios-export-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

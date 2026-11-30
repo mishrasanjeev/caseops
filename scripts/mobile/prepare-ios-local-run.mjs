@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { request as httpRequest } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { verifiedFile } from '../../apps/mobile/e2e/evidence.mjs';
 import { OWNER_OPERATIONS, SEARCH_KINDS, validateBuildReceipt } from '../../apps/mobile/e2e/fixture-contract.mjs';
@@ -41,6 +42,107 @@ function outside(file) {
 }
 function requireIdentity(left, right, keys, code) {
   for (const key of keys) assert.equal(left?.[key], right?.[key], code);
+}
+const WDA_LOCALE_KIND = 'ios-wda-device-info-locale';
+const WDA_LOCALE_ROUTE = 'http://127.0.0.1:8101/wda/device/info';
+export const WDA_LOCALE_EXTRA_READ_BUDGETS = Object.freeze({ producerIssuerReadPasses: 2, issuerPassReadBytes: 32768,
+  issuerPassMetadata: 512, pythonConsumerReadBytes: 49152, pythonConsumerMetadata: 128,
+  exportConsumerIssuerReadBytes: 32768, exportConsumerIssuerMetadata: 512 });
+function parseWdaUtf8Json(bytes) {
+  assert.ok(!(bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf), 'WDA_UTF8_BOM_FORBIDDEN');
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
+
+function validateWdaLocaleIssuer(issuer, udid, expected) {
+  assert.match(udid, /^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/);
+  assert.deepEqual(Object.keys(issuer).sort(), ['coldSessionBoundary', 'nativeFingerprint', 'runnerBinaryHash', 'runnerIdentity', 'sourceRevision']);
+  for (const field of ['sourceRevision', 'nativeFingerprint', 'runnerBinaryHash']) {
+    assert.match(issuer[field], field === 'sourceRevision' ? /^[a-f0-9]{40}$/ : /^[a-f0-9]{64}$/);
+    if (expected[field] !== undefined) assert.equal(issuer[field], expected[field], 'WDA_LOCALE_ISSUER_IDENTITY');
+  }
+  const boundedRead = (ref) => {
+    assert.deepEqual(Object.keys(ref).sort(), ['path', 'sha256'], 'EXACT_WDA_ISSUER_REFERENCE');
+    const checked = reference(ref);
+    assert.ok(checked.path.length <= 4096 && checked.path.split(path.sep).length <= 64, 'BOUNDED_WDA_ISSUER_NAMESPACE');
+    assert.ok(realpathSync(checked.path).split(path.sep).length <= 64, 'BOUNDED_CANONICAL_WDA_ISSUER_NAMESPACE');
+    return parseWdaUtf8Json(verifiedFile(checked.path, checked.sha256, 16384));
+  };
+  const runner = boundedRead(issuer.runnerIdentity), cold = boundedRead(issuer.coldSessionBoundary);
+  assert.equal(runner.passed, true); assert.equal(runner.udid, udid);
+  assert.equal(runner.bundleId, 'com.facebook.WebDriverAgentRunner.xctrunner');
+  assert.equal(runner.binaryHash, issuer.runnerBinaryHash);
+  assert.deepEqual(runner.matchingRunnerBundleIds, [runner.bundleId]);
+  assert.equal(cold.acknowledged, true); assert.equal(cold.onePost, true); assert.equal(cold.transportRetries, 0);
+  assert.equal(cold.actualCapabilitiesMatched, true); assert.equal(cold.appAutoLaunched, false);
+  requireIdentity(cold, { udid, ...issuer }, ['udid', 'runnerBinaryHash', 'sourceRevision', 'nativeFingerprint'], 'WDA_LOCALE_COLD_ISSUER');
+}
+
+export function validateWdaLocaleReceipt(value, expected) {
+  assert.deepEqual(Object.keys(value).sort(), ['issuer', 'kind', 'observation', 'observedAt', 'platform', 'schemaVersion', 'transport', 'udid']);
+  assert.equal(value.schemaVersion, 1, 'WDA_LOCALE_SCHEMA');
+  assert.equal(value.kind, WDA_LOCALE_KIND, 'WDA_LOCALE_KIND');
+  requireIdentity(value, { platform: 'ios', udid: expected.udid }, ['platform', 'udid'], 'WDA_LOCALE_DEVICE');
+  assert.deepEqual(Object.keys(value.observation).sort(), ['currentLocale', 'isSimulator']);
+  assert.equal(value.observation.isSimulator, true, 'WDA_LOCALE_SIMULATOR');
+  assert.match(value.observation.currentLocale, /^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*(?:@rg=(?:[A-Za-z]{2}|[0-9]{3})[zZ]{4})?$/);
+  assert.ok(value.observation.currentLocale.length <= 64, 'WDA_LOCALE_LENGTH');
+  assert.deepEqual(Object.keys(value.transport).sort(), ['bodyBytes', 'elapsedMs', 'method', 'noPaidMarker', 'route', 'status', 'timeoutMs']);
+  assert.equal(value.transport.method, 'GET'); assert.equal(value.transport.route, WDA_LOCALE_ROUTE);
+  assert.equal(value.transport.status, 200); assert.equal(value.transport.noPaidMarker, 'no-paid-providers');
+  assert.ok(Number.isInteger(value.transport.bodyBytes) && value.transport.bodyBytes > 0 && value.transport.bodyBytes <= 65536);
+  assert.ok(Number.isFinite(value.transport.timeoutMs) && value.transport.timeoutMs > 0 && value.transport.timeoutMs <= 5000);
+  assert.ok(Number.isFinite(value.transport.elapsedMs) && value.transport.elapsedMs >= 0 && value.transport.elapsedMs <= value.transport.timeoutMs);
+  assert.ok(typeof value.observedAt === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(value.observedAt)
+    && !value.observedAt.startsWith('0000-') && new Date(value.observedAt).toISOString() === value.observedAt, 'WDA_LOCALE_TIME');
+  validateWdaLocaleIssuer(value.issuer, value.udid, expected);
+  return value;
+}
+
+// Run only after a positively acknowledged cold session, within its original
+// body deadline. The public SDK response is never persisted in full.
+export async function observeWdaDeviceLocale(input, { charge = () => {} } = {}) {
+  const start = Date.now(), timeoutMs = Math.min(5000, input.deadlineEpochMs - start);
+  assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'WDA_LOCALE_ORIGINAL_DEADLINE');
+  const issuer = { runnerIdentity: reference(input.runnerIdentity), coldSessionBoundary: reference(input.coldSessionBoundary),
+    sourceRevision: input.sourceRevision, nativeFingerprint: input.nativeFingerprint, runnerBinaryHash: input.runnerBinaryHash };
+  charge(WDA_LOCALE_EXTRA_READ_BUDGETS.issuerPassReadBytes, WDA_LOCALE_EXTRA_READ_BUDGETS.issuerPassMetadata);
+  validateWdaLocaleIssuer(issuer, input.udid, input);
+  const remainingMs = start + timeoutMs - Date.now();
+  assert.ok(remainingMs > 0, 'WDA_LOCALE_ORIGINAL_DEADLINE');
+  const result = await new Promise((resolve, reject) => {
+    let finished = false, bytes = 0; const chunks = [];
+    const finish = (error, value) => { if (finished) return; finished = true; clearTimeout(timer); error ? reject(error) : resolve(value); };
+    const request = httpRequest(WDA_LOCALE_ROUTE, { method: 'GET', agent: false,
+      headers: { 'X-CaseOps-Automated-Test': 'no-paid-providers', Accept: 'application/json', 'Accept-Encoding': 'identity' } }, (response) => {
+      if (response.statusCode !== 200 || response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') {
+        response.destroy(); request.destroy(); finish(new Error('WDA_LOCALE_STATUS_OR_ENCODING')); return;
+      }
+      response.on('data', (chunk) => {
+        try { assert.ok(bytes + chunk.length <= 65536, 'WDA_LOCALE_RESPONSE_BOUND'); charge(chunk.length, 0); bytes += chunk.length; chunks.push(chunk); }
+        catch (error) { response.destroy(); request.destroy(); finish(error); }
+      });
+      response.on('error', (error) => finish(error));
+      response.on('end', () => {
+        try {
+          assert.ok(Date.now() - start <= timeoutMs, 'WDA_LOCALE_ORIGINAL_DEADLINE');
+          const body = parseWdaUtf8Json(Buffer.concat(chunks, bytes));
+          assert.ok(body && typeof body.value === 'object' && body.value !== null, 'WDA_DEVICE_INFO_VALUE');
+          finish(null, { observation: { currentLocale: body.value.currentLocale, isSimulator: body.value.isSimulator }, bodyBytes: bytes });
+        } catch (error) { finish(error); }
+      });
+    });
+    const timer = setTimeout(() => { request.destroy(); finish(new Error('WDA_LOCALE_ORIGINAL_DEADLINE')); }, remainingMs);
+    request.on('error', (error) => finish(error)); request.end();
+  });
+  charge(WDA_LOCALE_EXTRA_READ_BUDGETS.issuerPassReadBytes, WDA_LOCALE_EXTRA_READ_BUDGETS.issuerPassMetadata);
+  const value = validateWdaLocaleReceipt({ schemaVersion: 1, kind: WDA_LOCALE_KIND, platform: 'ios', udid: input.udid, issuer,
+    observedAt: new Date().toISOString(), observation: result.observation,
+    transport: { method: 'GET', route: WDA_LOCALE_ROUTE, status: 200, noPaidMarker: 'no-paid-providers', timeoutMs,
+      bodyBytes: result.bodyBytes, elapsedMs: Date.now() - start } }, input);
+  const completedAt = Date.now();
+  assert.ok(completedAt >= start && completedAt <= start + timeoutMs, 'WDA_LOCALE_ORIGINAL_DEADLINE');
+  value.transport.elapsedMs = completedAt - start;
+  return value;
 }
 function applyLabels(expectations, observation, extension, device) {
   assert.equal(observation.schemaVersion, 1, 'LABEL_OBSERVATION_VERSION_REQUIRED');
@@ -152,6 +254,13 @@ export function createIosLocalRun(request) {
   assert.equal(locale.platform, 'ios', 'IOS_LOCALE_EVIDENCE_REQUIRED');
   assert.equal(locale.udid, request.udid, 'LOCALE_DEVICE_MISMATCH');
   assert.equal(locale.locale, extension.locale, 'EXTENSION_LOCALE_MISMATCH');
+  if (locale.observations?.wda !== undefined) {
+    const observed = validateWdaLocaleReceipt(locale.observations.wda, { udid: request.udid,
+      sourceRevision: build.sourceSha, nativeFingerprint: build.sourceFingerprint });
+    const [base, modifier] = observed.observation.currentLocale.split('@');
+    assert.equal(locale.locale, base.replaceAll('_', '-') + (modifier ? '-u-' + modifier.replace('=', '-').toLowerCase() : ''), 'WDA_OBSERVED_LOCALE_MISMATCH');
+    assert.ok(!Object.hasOwn(locale.observations, 'AppleLocale'), 'WDA_EVIDENCE_CANNOT_CLAIM_CLI_OBSERVATION');
+  }
   assert.equal(authObservation.schemaVersion, 1, 'AUTH_OBSERVATION_VERSION_REQUIRED');
   assert.equal(authObservation.observed, true, 'ACTUAL_AUTH_OBSERVATION_REQUIRED');
   requireIdentity(authObservation, { platform: 'ios', udid: request.udid, mode: 'web-context',

@@ -77,3 +77,59 @@ change is its exact base-module digest. The separate reviewed gateway digest
 in `prepare-gateway-routes.mjs` is updated to those actual bytes; runtime source
 matching, immutable evidence, exact routes and64/65-event guards stay required.
 The complete replacement source inventory must pass before another native build.
+
+## November 30 — complete local tooling replacement
+
+J20/M22, US-MOB-01 through US-MOB-08: **Partially fixed**. The local process
+observer repair is verified; app and store acceptance remain **NO-GO**.
+
+The earlier attempts remain retained. The first rejected an owned Bash
+working-directory change; a later serial attempt rejected an executable and
+argument change. The latter captured the changed fields and argument digests,
+but not the resulting executable path. A separate native regression now proves
+the relevant lifecycle: an admitted Bash process executes the pinned Node
+24.22.3 binary without changing PID, creation time, UID or process group. The
+old six-field predicate rejects that transition; the corrected four kernel
+identity fields accept it. Exact initial command, working directory, parent,
+UID and group admission, kernel before/after identity checks and subsequent
+ancestry checks remain unchanged. Genuine identity changes still refuse.
+
+All 37 existing Python test identities remain, with one additional real Mac
+exec regression. Both real Mac regressions finish naturally with complete
+cleanup and no signals. The six affected source files retain their complete
+digest chain, including the actual canonical iOS shell renderer.
+
+On source base `496ca9342dc9ec0a1c00c334cbf6135c22b39906` plus the explicitly
+captured candidate changes, the complete replacement `actual-05` passes:
+
+- Python: 38 passed, zero failures, errors or skips. The verified module bytes
+  reach the interpreter through stdin and run in the real main-module scope.
+- Node: all 45 requested modules and five transitive files execute 1,985
+  distinct cases: 1,982 passed, three declared Windows-only checks skipped,
+  zero failures, cancellations or todos. Every identity and per-file count
+  matches the complete retained inventory.
+- The local run uses per-file concurrency one with normal process isolation.
+  The committed CI command and its default concurrency remain unchanged.
+- Complete canonical source, all three installed JavaScript dependency graphs,
+  qualified runtime and held descriptors reconcile before completion. The
+  controller is reaped after exiting zero; no owned processes remain,
+  with no cleanup signals or separate errors.
+- Original 1,200-second body and one 30-second cleanup, 8 GiB read limit,
+  2,000,000 observations and 500,000 entries remain. Actual usage is
+  2,703,201,886 bytes, 1,143,342 observations and 131,192 entries.
+
+Evidence under `native-release-20261111-ZzEIol4V/`:
+
+- `appium-sharp-native-repair-20261130-01/evidence/private496-native-harness45-actual-05/proof.json`,
+  SHA-256 `a45c0c0ef8b524d492a468f438c681a9c1b1bbcf05dcfd19e8391acb1c7ae49e`.
+- `appium-sharp-native-repair-20261130-01/evidence/process-owner-exec-lifetime-source-01/source-packet-01.json`,
+  SHA-256 `5e77369f9a5644cb119dd1ee48a505cc1374ceed640bbac3e91e7fdd170bd175`.
+- `release-review-20261129-01/root-process-owner-exec-native38-acceptance-01.json`,
+  SHA-256 `3fdcacd818b4f757eeec9ba530af9022c5ba4534195e01f7ee53f39835fbacb3`.
+
+These are tooling results. Neither platform has a qualified final-source
+83-case app run. The maintained Android SDK registry remains disabled; actual
+SDK generation and the complete Gradle view inventory are pending. No fresh
+release APK/AAB, iOS distribution archive, signing, submission or store update
+is established by this replacement. Fresh CI on the pushed candidate and
+source-bound app builds, backend, browser and device evidence remain required.

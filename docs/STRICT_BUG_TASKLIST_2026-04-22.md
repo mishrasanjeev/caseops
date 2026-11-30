@@ -8524,3 +8524,21 @@ skipped). After rebasing #681, the new tests' direct
 Not verified: production retrieval quality (`caseops-eval-hnsw-recall` needs
 the owner's approval for paid calls), and the rebased #674 + #681 release.
 Recorded by Sanjeev Kumar.
+
+## November 30 — native tooling process lifetime and replacement gate
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. The local observer
+incorrectly treated an owned process's working directory, executable and
+arguments as immutable lifetime identity. Initial exact command admission and
+kernel identity/ancestry checks remain intact; lifetime comparison now uses
+PID, process group, UID and creation time. Actual Mac Bash directory and
+Bash-to-Node exec regressions prove the old rejection and corrected behavior.
+All 38 Python cases and the complete 45-module/50-file Node inventory pass
+(1,982 passed, three declared Windows-only skips), with complete source,
+installed dependency graphs, runtime, descriptor and process-group final
+reconciliation. Exact source and evidence, including all retained failed
+attempts, are recorded in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#november-30--complete-local-tooling-replacement).
+This does not close the user-visible app: final Android/iOS builds and 83-case
+native runs, actual maintained-SDK/Gradle consumption, distribution signing
+and store submission remain unverified. Release verdict stays **NO-GO**.

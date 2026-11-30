@@ -6387,7 +6387,19 @@ test('IOS-ARCHIVE-04 the separately executed actual CLI fixture retains every lo
   assert.match(source, /assert\.equal\(sourceOpens,1\)/);
 });
 
+function restoreAndroidMaintainedSdkRepository(source) {
+  const helper = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url));
+  assert.equal(helper.length, 3659, 'EXACT_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(helper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  const loader = "apply from:new File(gradleHome,'caseops-sdk.gradle')\nfinal File sdk=gradle.ext.caseopsSdk\n";
+  const branch = "!(sdk != null && local == sdk) && ";
+  assert.equal(source.split(loader).length - 1, 1, 'EXACT_MAINTAINED_HELPER_APPLICATION');
+  assert.equal(source.split(branch).length - 1, 1, 'EXACT_MAINTAINED_REPOSITORY_BRANCH');
+  return source.replace(loader, '').replace(branch, '');
+}
+
 function restoreAndroidDependencySecurity(source) {
+  source = restoreAndroidMaintainedSdkRepository(source);
   const begin = '\n// BEGIN CASEOPS ANDROID DEPENDENCY SECURITY\n';
   const end = '// END CASEOPS ANDROID DEPENDENCY SECURITY\n';
   assert.equal(source.split(begin).length - 1, 1, 'EXACT_ANDROID_SECURITY_LAYER_BEGIN');

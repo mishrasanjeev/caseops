@@ -358,6 +358,281 @@ class IosLocalQaControls(unittest.TestCase):
         self.assertTrue(result["cleanup"]["complete"])
 
 
+class ProcessOwnerIdentityControls(unittest.TestCase):
+    """Portable identity doubles; these do not claim native OS admission."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.owner = M.owner_module()
+        self.owner['os'] = type('PublicOs',(),{'getpid':staticmethod(lambda:100),'getuid':staticmethod(lambda:501)})()
+
+    def fixture(self):
+        before = {'pid':424242, 'ppid':100, 'pgid':424242,
+                  'uid':501, 'createdUtc':'2026-11-30T00:00:00.000001Z',
+                  'cwd':str(self.root), 'executable':str(Path(sys.executable).resolve()),
+                  'argv':[sys.executable, '-c', 'PUBLIC_IDENTITY_FIXTURE']}
+        class Backend:
+            def __init__(self):
+                self.values = {424242:dict(before, argv=list(before['argv']))}
+                self.parent_present = True
+                self.extra = {}
+                self.signals = []
+            def identity(self, pid, _deadline):
+                value = self.values.get(pid)
+                return None if value is None else dict(value, argv=list(value['argv']))
+            def snapshot(self, _deadline):
+                rows = {pid:{k:v[k] for k in ('pid','ppid','pgid')} for pid,v in self.values.items()}
+                if self.parent_present:
+                    rows[100] = {'pid':100, 'ppid':99, 'pgid':100}
+                rows.update(self.extra)
+                return rows
+            def signal_group(self, group, sig):
+                self.signals.append((group,sig))
+                raise AssertionError('FAKE_MUST_NOT_SIGNAL')
+        process = type('Process', (), {'pid':424242, 'poll':lambda self:None})()
+        backend = Backend()
+        return before,process,backend,time.monotonic()+3
+
+    def test_cwd_transition_preserves_every_other_lifetime_identity_field(self):
+        self.assertEqual(self.owner['_STABLE'], ('pid','pgid','uid','createdUtc'))
+        before,process,backend,end = self.fixture()
+        group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+        backend.values[process.pid]['cwd'] = str(self.root.parent)
+        current = group._admit_snapshot(backend.snapshot(end),end)
+        self.assertEqual(current[process.pid]['cwd'],str(self.root.parent))
+        self.assertEqual(group.records[process.pid]['cwd'],str(self.root))
+        # Image and argument observations are mutable across same-process exec.
+        backend.values[process.pid]['executable'] = str(self.root/'different-tool')
+        backend.values[process.pid]['argv'] = before['argv']+['extra']
+        changed_image = group._admit_snapshot(backend.snapshot(end),end)
+        self.assertEqual(changed_image[process.pid]['executable'],str(self.root/'different-tool'))
+        self.assertEqual(changed_image[process.pid]['argv'],before['argv']+['extra'])
+        self.assertEqual(group.records[process.pid]['executable'],before['executable'])
+        self.assertEqual(group.records[process.pid]['argv'],before['argv'])
+        legacy = ('pid','pgid','uid','createdUtc','executable','argv')
+        with patch.dict(self.owner,{'_STABLE':legacy}):
+            with self.assertRaisesRegex(self.owner['OwnershipError'],'OWNED_PROCESS_IDENTITY_CHANGED'):
+                group._admit_snapshot(backend.snapshot(end),end)
+        changes = {'pid':424243,'pgid':424243,'uid':501+1,
+                   'createdUtc':'2026-11-30T00:00:00.000002Z'}
+        for key,value in changes.items():
+            with self.subTest(field=key):
+                before,process,backend,end = self.fixture()
+                group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+                backend.values[process.pid][key] = value
+                with self.assertRaisesRegex(self.owner['OwnershipError'],'OWNED_PROCESS_IDENTITY_CHANGED'):
+                    group._admit_snapshot(backend.snapshot(end),end)
+                self.assertEqual(backend.signals,[])
+
+    def test_initial_command_and_working_directory_admission_stays_exact(self):
+        for key in ('cwd','executable','argv','ppid','pgid','uid'):
+            with self.subTest(field=key):
+                before,process,backend,end = self.fixture()
+                values = {'cwd':str(self.root.parent),'executable':str(self.root/'other'),
+                          'argv':before['argv']+['extra'],'ppid':100+1,
+                          'pgid':424243,'uid':501+1}
+                backend.values[process.pid][key] = values[key]
+                with self.assertRaises(self.owner['OwnershipError']):
+                    self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+                self.assertEqual(backend.signals,[])
+
+    def test_foreign_ancestry_and_pid_reuse_remain_unadmitted(self):
+        for parent in (1,999999):
+            with self.subTest(parent=parent):
+                before,process,backend,end = self.fixture()
+                group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+                backend.values[process.pid]['ppid'] = parent
+                with self.assertRaisesRegex(self.owner['OwnershipError'],'OWNED_PROCESS_ANCESTRY_CHANGED'):
+                    group._admit_snapshot(backend.snapshot(end),end)
+                self.assertEqual(backend.signals,[])
+        before,process,backend,end = self.fixture()
+        group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+        backend.parent_present = False
+        backend.values[process.pid]['ppid'] = 1
+        self.assertEqual(group._admit_snapshot(backend.snapshot(end),end)[process.pid]['ppid'],1)
+        before,process,backend,end = self.fixture()
+        group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+        backend.extra[424243] = {'pid':424243,'ppid':999999,'pgid':424242}
+        with self.assertRaisesRegex(self.owner['OwnershipError'],'PROCESS_GROUP_HAS_UNADMITTED_MEMBER'):
+            group.sample(end)
+        self.assertEqual(set(group.records),{424242})
+        self.assertEqual(backend.signals,[])
+        before,process,backend,end = self.fixture()
+        group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+        backend.values[424243] = dict(before,pid=424243,ppid=424242,uid=501+1)
+        with self.assertRaisesRegex(self.owner['OwnershipError'],'OWNED_DESCENDANT_ADMISSION_REFUSED'):
+            group._admit_snapshot(backend.snapshot(end),end)
+        self.assertEqual(set(group.records),{424242})
+        self.assertEqual(backend.signals,[])
+
+
+@unittest.skipUnless(sys.platform == 'darwin','actual MacBackend/Bash identity proof requires macOS')
+class ProcessOwnerMacControls(unittest.TestCase):
+    def test_real_bash_directory_transition_keeps_admitted_lifetime_identity(self):
+        import select
+        owner = M.owner_module()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            first,second = root/'first',root/'second'
+            first.mkdir();second.mkdir()
+            started = time.monotonic();body_end = started+10;cleanup_end = started+20
+            script = 'printf "READY\\n"; IFS= read -r command; test "$command" = GO || exit 64; cd -- "$1" || exit 65; printf "ACK\\n"; IFS= read -r command; test "$command" = EXIT || exit 66'
+            argv = ['/bin/bash','--noprofile','--norc','-c',script,'caseops-public-cwd-transition',str(second)]
+            process = subprocess.Popen(argv,cwd=first,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                env={'PATH':'/usr/bin:/bin','HOME':str(root),'LANG':'C','LC_ALL':'C'},start_new_session=True)
+            group = None;primary = None;cleanup = None;close_errors = [];before = after = None
+            def line():
+                result = bytearray()
+                for _ in range(128):
+                    remaining = body_end-time.monotonic()
+                    self.assertGreater(remaining,0)
+                    ready,_,_ = select.select([process.stdout.fileno()],[],[],min(.1,remaining))
+                    if not ready:continue
+                    try:part = os.read(process.stdout.fileno(),32)
+                    except BlockingIOError:continue
+                    self.assertTrue(part)
+                    result.extend(part)
+                    self.assertLessEqual(len(result),32)
+                    if result.endswith(b'\n'):return bytes(result)
+                self.fail('PUBLIC_BASH_ACK_BOUND')
+            try:
+                os.set_blocking(process.stdout.fileno(),False)
+                ready = line()
+                self.assertEqual(ready,b'READY\n')
+                group = owner['OwnedGroup'](process,argv,str(first),deadline=body_end)
+                before = dict(group.records[process.pid])
+                process.stdin.write(b'GO\n');process.stdin.flush()
+                acknowledged = line()
+                self.assertEqual(acknowledged,b'ACK\n')
+                after = group.backend.identity(process.pid,body_end)
+                self.assertEqual((before['cwd'],after['cwd']),(str(first),str(second)))
+                for key in owner['_STABLE']:self.assertEqual(before[key],after[key])
+                legacy = ('pid','pgid','uid','createdUtc','cwd','executable','argv')
+                with patch.dict(owner,{'_STABLE':legacy}):
+                    with self.assertRaisesRegex(owner['OwnershipError'],'OWNED_PROCESS_IDENTITY_CHANGED'):
+                        group._admit_snapshot(group.backend.snapshot(body_end),body_end)
+                observed = group.sample(body_end)
+                self.assertEqual(observed[process.pid]['cwd'],str(second))
+                self.assertEqual(group.records[process.pid]['cwd'],str(first))
+                process.stdin.write(b'EXIT\n');process.stdin.flush()
+                exit_code = process.wait(timeout=max(.001,body_end-time.monotonic()))
+                self.assertEqual(exit_code,0)
+            except BaseException as error:
+                primary = error
+                raise
+            finally:
+                try:
+                    if group is not None:cleanup = group.finish(cleanup_end)
+                    else:
+                        process.stdin.close()
+                        process.wait(timeout=max(.001,cleanup_end-time.monotonic()))
+                except BaseException as error:close_errors.append(type(error).__name__)
+                for stream in (process.stdin,process.stdout,process.stderr):
+                    try:stream.close()
+                    except BaseException as error:close_errors.append(type(error).__name__)
+                if primary is not None and (close_errors or cleanup is not None and not cleanup['complete']):
+                    primary.add_note('Separate public Bash cleanup incomplete: '+','.join(close_errors))
+            self.assertEqual(close_errors,[])
+            self.assertTrue(cleanup['complete'])
+            self.assertTrue(cleanup['rootReaped'])
+            self.assertEqual(cleanup['signals'],[])
+            self.assertEqual(process.returncode,0)
+            print(json.dumps({'kind':'caseops-real-bash-cwd-lifetime-regression','legacyRejected':True,
+                'before':owner['public_identity'](before),'after':owner['public_identity'](after),
+                'newMonitorAccepted':True,'naturalExit':process.returncode,'cleanup':cleanup},separators=(',',':')))
+
+
+    def test_real_exec_transition_keeps_kernel_lifetime_identity(self):
+        import select
+        owner = M.owner_module()
+        selected_node = shutil.which('node')
+        self.assertIsNotNone(selected_node)
+        node = str(Path(selected_node).resolve(strict=True))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            started = time.monotonic();body_end = started+10;cleanup_end = started+20
+            source = ('const fs=require("node:fs");'
+                      'fs.writeSync(1,JSON.stringify({kind:"caseops-public-exec-node-ready",pid:process.pid,nodeVersion:process.versions.node,executable:process.execPath})+"\\n");'
+                      'const b=Buffer.alloc(1);const n=fs.readSync(0,b,0,1,null);if(n!==1||b[0]!==69)process.exitCode=67;')
+            script = 'printf "READY\\n"; IFS= read -r command; test "$command" = GO || exit 64; exec "$1" --no-addons --input-type=commonjs -e "$2"'
+            argv = ['/bin/bash','--noprofile','--norc','-c',script,'caseops-public-image-transition',node,source]
+            process = subprocess.Popen(argv,cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                env={'PATH':'/usr/bin:/bin','HOME':str(root),'LANG':'C','LC_ALL':'C'},start_new_session=True)
+            group = None;primary = None;cleanup = None;close_errors = [];before = after = None;ack = None
+            def line():
+                result = bytearray()
+                for _ in range(128):
+                    remaining = body_end-time.monotonic()
+                    self.assertGreater(remaining,0)
+                    ready,_,_ = select.select([process.stdout.fileno()],[],[],min(.1,remaining))
+                    if not ready:continue
+                    try:part = os.read(process.stdout.fileno(),256)
+                    except BlockingIOError:continue
+                    self.assertTrue(part)
+                    result.extend(part)
+                    self.assertLessEqual(len(result),1024)
+                    if result.endswith(b'\n'):return bytes(result)
+                self.fail('PUBLIC_EXEC_ACK_BOUND')
+            try:
+                os.set_blocking(process.stdout.fileno(),False)
+                ready = line()
+                self.assertEqual(ready,b'READY\n')
+                group = owner['OwnedGroup'](process,argv,str(root),deadline=body_end)
+                before = dict(group.records[process.pid])
+                self.assertEqual(before['executable'],'/bin/bash')
+                process.stdin.write(b'GO\n');process.stdin.flush()
+                acknowledged = line()
+                ack = json.loads(acknowledged)
+                self.assertEqual(set(ack),{'kind','pid','nodeVersion','executable'})
+                self.assertEqual(ack['kind'],'caseops-public-exec-node-ready')
+                self.assertEqual(ack['pid'],process.pid)
+                self.assertEqual(ack['nodeVersion'],'24.22.3')
+                self.assertEqual(ack['executable'],node)
+                after = group.backend.identity(process.pid,body_end)
+                for key in ('pid','pgid','uid','createdUtc'):self.assertEqual(before[key],after[key])
+                self.assertEqual(after['executable'],node)
+                self.assertNotEqual(before['argv'],after['argv'])
+                legacy = ('pid','pgid','uid','createdUtc','executable','argv')
+                snapshot = group.backend.snapshot(body_end)
+                with patch.dict(owner,{'_STABLE':legacy}):
+                    with self.assertRaisesRegex(owner['OwnershipError'],'OWNED_PROCESS_IDENTITY_CHANGED'):
+                        group._admit_snapshot(snapshot,body_end)
+                observed = group.sample(body_end)
+                self.assertEqual(observed[process.pid]['executable'],node)
+                self.assertEqual(observed[process.pid]['argv'],after['argv'])
+                self.assertEqual(group.records[process.pid]['executable'],'/bin/bash')
+                process.stdin.write(b'E');process.stdin.flush()
+                exit_code = process.wait(timeout=max(.001,body_end-time.monotonic()))
+                self.assertEqual(exit_code,0)
+                stderr = process.stderr.read(65537)
+                self.assertEqual(stderr,b'')
+            except BaseException as error:
+                primary = error
+                raise
+            finally:
+                try:
+                    if group is not None:cleanup = group.finish(cleanup_end)
+                    else:
+                        process.stdin.close()
+                        process.wait(timeout=max(.001,cleanup_end-time.monotonic()))
+                except BaseException as error:close_errors.append(type(error).__name__)
+                for stream in (process.stdin,process.stdout,process.stderr):
+                    try:stream.close()
+                    except BaseException as error:close_errors.append(type(error).__name__)
+                if primary is not None and (close_errors or cleanup is not None and not cleanup['complete']):
+                    primary.add_note('Separate public exec cleanup incomplete: '+','.join(close_errors))
+            self.assertEqual(close_errors,[])
+            self.assertTrue(cleanup['complete'])
+            self.assertTrue(cleanup['rootReaped'])
+            self.assertEqual(cleanup['signals'],[])
+            self.assertEqual(process.returncode,0)
+            print(json.dumps({'kind':'caseops-real-exec-lifetime-regression','legacyRejected':True,
+                'before':owner['public_identity'](before),'after':owner['public_identity'](after),
+                'nodeVersion':ack['nodeVersion'],'newMonitorAccepted':True,'naturalExit':process.returncode,
+                'cleanup':cleanup},separators=(',',':')))
+
+
 FAST_SPEC = importlib.util.spec_from_file_location("ios_git_readonly", Path(__file__).with_name("ios-git-readonly.py"))
 FAST = importlib.util.module_from_spec(FAST_SPEC)
 FAST_SPEC.loader.exec_module(FAST)
