@@ -166,6 +166,7 @@ function rejectOverrides(environment, bootstrap, role, fixture, argv, approvedIm
   for (const key of ['NODE_USE_SYSTEM_CA', 'NODE_USE_ENV_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'OPENSSL_CONF', 'OPENSSL_CONF_INCLUDE', 'NODE_TLS_REJECT_UNAUTHORIZED']) requireThat(envValue(environment, key) === undefined, 'HOST_TRUST_OVERRIDE_REFUSED');
   const forbidden = ['--use-bundled-ca', '--use-system-ca', '--use-openssl-ca', '--no-use-bundled-ca', '--no-use-system-ca', '--no-use-openssl-ca', '--security-revert', '--use-env-proxy', '--no-use-env-proxy'];
   const compiledCipherOption = '--tls-cipher-list=' + cryptoConstants.defaultCoreCipherList;
+  requireThat(!argv.some(arg => /^--(?:no-)?addons(?:=|$)/.test(arg) && arg !== '--no-addons'), 'HOST_TRUST_CLI_OVERRIDE_REFUSED');
   requireThat(!argv.some(arg => arg !== compiledCipherOption && arg !== approvedImport && arg !== '--use-openssl-ca' && (arg.startsWith('-r') || /^--(?:tls-|openssl-|require|import|experimental-loader|loader)/.test(arg) || forbidden.some(flag => arg === flag || arg.startsWith(flag + '=')))), 'HOST_TRUST_CLI_OVERRIDE_REFUSED');
   const extra = envValue(environment, 'NODE_EXTRA_CA_CERTS'); requireThat(extra === undefined || role === 'native-qa' && fixture && extra === fixture.path, 'HOST_TRUST_EXTRA_CA_REFUSED');
   if (role === 'native-qa') for (const key of ['K_SERVICE', 'K_REVISION', 'CLOUD_RUN_JOB', 'FUNCTION_TARGET', 'GAE_ENV']) requireThat(environment[key] === undefined, 'HOST_TRUST_QA_CLOUD_REFUSED');
@@ -240,7 +241,7 @@ function validatePolicy({ policyRef, role = 'base', expectedFixtureCA = null } =
   const roots = reviewHostNodeRoots(); requireThat(descriptor.inputCount === roots.inputCount && descriptor.inputSetSha256 === roots.inputSetSha256 && descriptor.removedCount === roots.removedCount && descriptor.outputCount === roots.outputCount && descriptor.outputSetSha256 === roots.outputSetSha256, 'HOST_TRUST_POLICY_ROOTS');
   const options = sourceRecipe(descriptor.runtimeSource, check);
   rejectOverrides(environment, false, role, expectedFixtureCA, execArgv, options.slice('--use-openssl-ca '.length));
-  requireThat(envValue(environment, 'NODE_OPTIONS') === options || envValue(environment, 'NODE_OPTIONS') === options + ' --enable-source-maps', 'HOST_TRUST_BOOTSTRAP_SOURCE_REQUIRED');
+  requireThat(['', ' --enable-source-maps', ' --no-addons', ' --enable-source-maps --no-addons'].some(suffix => envValue(environment, 'NODE_OPTIONS') === options + suffix), 'HOST_TRUST_BOOTSTRAP_SOURCE_REQUIRED');
   requireThat(equal(descriptor.fixtureCA, expectedFixtureCA) && (role === 'native-qa' ? expectedFixtureCA !== null : expectedFixtureCA === null), 'HOST_TRUST_EXPECTED_FIXTURE_REQUIRED');
   const parent = path.dirname(policyRef.path); privateDirectory(parent, check, false, 'POLICY_DIRECTORY'); exactKeys(descriptor.bundle, ['path', 'sha256', 'sizeBytes']);
   requireThat(path.basename(policyRef.path) === 'policy.json' && descriptor.bundle.path === path.join(parent, 'roots.pem') && descriptor.emptyDirectory === path.join(parent, 'empty'), 'HOST_TRUST_POLICY_PATHS');

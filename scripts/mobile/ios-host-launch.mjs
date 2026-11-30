@@ -11,8 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const IOS_HOST_ENV = Object.freeze({ file: 'CASEOPS_IOS_HOST_POLICY_FILE', sha256: 'CASEOPS_IOS_HOST_POLICY_SHA256' });
 export const RUBY_ROOT_SET = '105453e7eeeb26f9778e22b4212b7a6725079827b4de684784eacde93845787a';
 const DENIED_CA = '86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b';
-const NODE_HELPER = 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623';
-const NODE_BOOTSTRAP = 'd30ea50bbe6e026fa2dea1fee1e62afda00c3b49d05de8547c8207f976330431';
+const NODE_HELPER = 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f';
+const NODE_BOOTSTRAP = '9c87bdc921c205df556895ceef47d04377015b03c0f5c503bfe77368e94b6804';
 export const IOS_PODS_SOURCE_SHA256 = 'bcac5eb3bf33069d711759ba925b8ff54d474bc1f64b36176be52b6daec32947';
 const SOURCE_PINS = Object.freeze({ 'ios-host-pods.rb': IOS_PODS_SOURCE_SHA256,
   'ios-simulator-build.sh': 'f825762b8a2ab942ad905284c3c772fb659dbf95a81973647f3a781d6fb2d5eb',

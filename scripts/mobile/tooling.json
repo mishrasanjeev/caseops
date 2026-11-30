@@ -11,29 +11,29 @@
   "node": "24.22.3",
   "npm": "11.12.1",
   "hostNodeTrust": {
-    "helperSha256": "fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623",
-    "bootstrapSha256": "d30ea50bbe6e026fa2dea1fee1e62afda00c3b49d05de8547c8207f976330431"
+    "helperSha256": "bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f",
+    "bootstrapSha256": "9c87bdc921c205df556895ceef47d04377015b03c0f5c503bfe77368e94b6804"
   },
   "sourceGateObserver": {
     "recorder": {
       "file": "source-gate-observer.mjs",
-      "sha256": "f6c20fbf20b9c3861852a7ee0c9eae22a8f090b89d294b19e3284115e5f944e4",
+      "sha256": "cb268fb1371fa8a4699a8f45ebb0a5233a858261b4edf0108e6b10d92c62df9c",
       "sizeBytes": 40728
     },
     "bootstrapReadable": {
       "file": "host-node-trust-start.source.mjs",
-      "sha256": "ad9678d59e8d04a104a82202921b4f40367560f8cca3180a3209212cfe564d6d",
+      "sha256": "4d5d3fe3924c9b5e3c63e8d50485c3cc8c8c177cfe0b048eeba807e191bc8545",
       "sizeBytes": 7096
     },
     "generator": {
       "file": "rebuild-host-node-bootstrap.mjs",
-      "sha256": "9039369eb907625b6986b735fa3ab8ab7d7179a2a9b760842a8e5eb000a78f8c",
-      "sizeBytes": 7507
+      "sha256": "9b39b0639a90408f55673b7ebf0fffd79f64f05732af3b7b3c76888672bb8ba0",
+      "sizeBytes": 7665
     },
     "provenance": {
       "file": "host-node-trust-start.provenance.json",
-      "sha256": "9ac961e4c1a07f054db7db7b1376e797f57f8032f948b8fb9ab5ede7cfb814fd",
-      "sizeBytes": 789
+      "sha256": "eb10c5df2b8a0e52842a877239dc021228d53ae7096506f6d139f358061228f4",
+      "sizeBytes": 833
     }
   }
 }

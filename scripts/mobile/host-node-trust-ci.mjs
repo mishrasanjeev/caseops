@@ -184,8 +184,8 @@ export function appendCITrustOutputs(file, root, environment, context = undefine
 // Exact reviewed Git blobs computed from these source bytes; public data inputs only.
 // Executed copies must independently pass the unchanged strict owner rule.
 const REVIEWED_RUNTIME_SOURCES = Object.freeze([
-  Object.freeze({ role: 'helper', name: 'host-node-trust.mjs', gitMode: '100644', gitBlobSha1: '7f1c1da587791ccba39c53ebbc7f37cb03f3c254', sha256: 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623', sizeBytes: 30213 }),
-  Object.freeze({ role: 'bootstrap', name: 'host-node-trust-start.mjs', gitMode: '100644', gitBlobSha1: 'a9f2b1c32e8976602e1863c6c373fc59d368f9b2', sha256: 'd30ea50bbe6e026fa2dea1fee1e62afda00c3b49d05de8547c8207f976330431', sizeBytes: 6068 }),
+  Object.freeze({ role: 'helper', name: 'host-node-trust.mjs', gitMode: '100644', gitBlobSha1: '7f349f0edae9947d356bc62f19942259c6585b47', sha256: 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f', sizeBytes: 30374 }),
+  Object.freeze({ role: 'bootstrap', name: 'host-node-trust-start.mjs', gitMode: '100644', gitBlobSha1: '6d16dd69d5d0bbe7e5d780d89a3519e57e3ac6b6', sha256: '9c87bdc921c205df556895ceef47d04377015b03c0f5c503bfe77368e94b6804', sizeBytes: 6068 }),
 ]);
 const sha = data => createHash('sha256').update(data).digest('hex');
 function sourceAclFrames(objects, check) {
