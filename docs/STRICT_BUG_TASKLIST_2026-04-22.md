@@ -49,6 +49,18 @@ Triage and fixes:
   `curatable_bench_predicate`; a searched court with no catalogued seat is
   named with the next step. Allahabad, Calcutta, Gauhati court rows: owner
   decision (no migration creates them).
+  Production verification on 8a8f5932d (prod-verify 46432026007, test-legal):
+  `bugs7-2026-11-27-bench-statutes.spec.ts:120` failed at :172 on desktop and
+  mobile - own regression, product defect. The alias forms kept a judge or
+  bench picked before a new search dropped it from the list, so Add stayed
+  enabled and would save the alias to an entry the curator could no longer
+  see. Local runs saved the alias first (which clears it) and never reached
+  that state; production skips the write. A pick now counts only while the
+  current search lists it (value, Add and request, both alias forms; the merge
+  form already resolved picks against the list). Two vitest regressions fail
+  on 8a8f5932d; the spec refills the alias so the local path proves it too.
+  Verdict: Partially fixed until the fix is released and the spec passes in
+  production.
 - nova row 2 Notice Received accepts incomplete details, row 3 Notice Sent
   accepts invalid inputs - valid bugs. `services/notice_rules.py` is the one
   rule set for all four notice writers (matter upload, matter PATCH, register
