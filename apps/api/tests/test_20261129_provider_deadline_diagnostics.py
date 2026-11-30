@@ -117,10 +117,13 @@ def test_diagnostic_sink_failure_cannot_replace_original_assertion():
 
     pending = Future()
     diagnostic = ProviderDeadlineDiagnostics()
-    with pytest.raises(AssertionError, match="original entry failure") as observed:
+    original = AssertionError("original entry failure")
+    try:
         diagnostic.retain(BrokenNode(), pending, Event(), Event())
-        raise AssertionError("original entry failure")
-    assert observed.value.__cause__ is None
+        raise original
+    except AssertionError as observed:
+        assert observed is original
+        assert observed.__cause__ is None
 
 
 def test_real_fixture_pre_tcp_failure_retains_safe_diagnostics_in_existing_junit(tmp_path):
