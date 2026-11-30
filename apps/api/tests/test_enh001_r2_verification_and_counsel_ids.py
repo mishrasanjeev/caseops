@@ -241,7 +241,7 @@ def _race_first_branding_save(monkeypatch: pytest.MonkeyPatch) -> None:
     original = document_branding._row
     raced = {"done": False}
 
-    def racing_row(session, company_id):
+    def racing_row(session, company_id, *, lock=False):
         if not raced["done"]:
             raced["done"] = True
             with get_session_factory()() as other:
@@ -252,7 +252,7 @@ def _race_first_branding_save(monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 other.commit()
             return None
-        return original(session, company_id)
+        return original(session, company_id, lock=lock)
 
     monkeypatch.setattr(document_branding, "_row", racing_row)
 
