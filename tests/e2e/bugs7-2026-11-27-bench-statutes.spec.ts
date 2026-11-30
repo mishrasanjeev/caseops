@@ -163,12 +163,19 @@ for (const phone of [false, true]) {
       await expect(page.getByText("Bench alias added.")).toBeVisible();
     }
 
-    // A search with no match explains itself instead of leaving an empty list.
+    // A search with no match explains itself instead of leaving an empty list,
+    // and Add never saves to the Nagpur pick the search no longer lists. The
+    // alias is refilled so this holds after the local save cleared it too
+    // (production run 46432026007 found the stale pick only on the prod path).
+    await form.getByLabel("Alias").fill(stamp("Nov27 hidden pick alias"));
+    await expect(select).toHaveValue(nagpur!.id);
+    await expect(add).toBeEnabled();
     const none = `No Such Bench ${randomUUID().slice(0, 6)}`;
     await form.getByLabel("Search benches").fill(none);
     await expect(status).toHaveText(
       `No canonical bench matches “${none}”. ${BENCH_HINT}`);
     await expect(select.locator("option")).toHaveCount(1);
+    await expect(select).toHaveValue("");
     await expect(add).toBeDisabled();
 
     // The tester most likely searched a single-seat court: Delhi offers its principal seat.
