@@ -1,3 +1,54 @@
+## November28 - gaps found while fixing the Nov 27 workbooks
+
+Recorded from the `fix/bugs7-20261127` audit and its independent review. Code
+fixes for the reported rows are in that branch; these remain open.
+
+- **Missing** - global judge and bench alias writes are gated by
+  `court_sync:run` (`api/routes/judge_mapping.py:40`), which
+  `services/capability_catalog.py:13,85` grants to owner, admin and partner of
+  every tenant. Any tenant's staff can write cross-tenant reference aliases.
+  Owner decision: restrict to platform administrators.
+- **Missing** - portal users are not bound to one client (`PortalUser`,
+  `db/models.py`; `services/client_kyc_documents.py` `_portal_client`,
+  `services/portal_matters.py` `submit_matter_kyc`). A portal user with a client
+  grant can list, upload and submit KYC for every client on that matter.
+- **Missing** - KYC documents are company-scoped, not wall-aware
+  (`services/clients.py` `_get_client_model`). A wall-aware rule would refuse
+  KYC list, open, upload and review when a linked matter walls the member out.
+- **Missing** - `clients.internal_notes` accepts and returns a full Aadhaar
+  number; every other KYC text field refuses or masks it.
+- **Missing** - update endpoints turn `null` on a required field into a 500,
+  not a 422: matter title, practice area and forum level
+  (`schemas/matters.py:254,276,277`), task title/status/priority (`:663,666,667`),
+  deadline due date and title (`:723,725`), billing profile
+  (`schemas/matter_billing.py:86-101`), outside-counsel spend description
+  (`schemas/outside_counsel.py:79`).
+- **Missing** - date pairs still unchecked: calendar provider event candidates
+  (`schemas/calendar.py:345`), court order stay date (`schemas/matters.py:947,978`),
+  async audit export range (`schemas/audit.py:13`), settlement import period
+  (`schemas/production_safety.py:320`), contract term suggestions
+  (`schemas/contracts.py:405,432`), contract renewal date, IP renewal due date,
+  matter filing date against next hearing.
+- **Missing** - no Microsoft 365 OAuth flow consumes
+  `TenantMicrosoft365Configuration`; it feeds readiness only, and
+  `connector_health.py:643-650` reports Outlook Calendar health from it rather
+  than from the Outlook configuration the sign-in uses.
+- **Partially implemented** - court catalogue: no migration creates
+  Allahabad, Calcutta or Gauhati High Court rows, so their benches are not
+  seeded; Allahabad's official site is not on a government domain and is not
+  linked.
+- **Partially implemented** - the case-tracking bookmark list stays unbounded
+  for callers that send no `limit`; its keyset cursor orders by `updated_at`,
+  so a refresh while paging can skip or repeat rows.
+- **Partially implemented** - Radix tooltips do not open on touch, so phones
+  still get no visible explanation for icon-only buttons (accessible names are
+  present).
+- **Missing** - retired KYC files are kept indefinitely; no retention policy.
+- **Missing** - invoice `payment_adjustment_minor` is unbounded and can produce
+  a negative balance on the path without a billing profile
+  (`schemas/billing.py:87`, `services/matters.py:7229`); owner decision on
+  whether negative adjustments are allowed.
+
 ## November26 - statute vector index is an operator-run, unscheduled job
 
 **Partially implemented** (J05/M04, MOD-TS-017, FT-117..FT-122, NFT-026,
@@ -1001,6 +1052,11 @@ in the physical native graph. The configured high/critical gate passes, not
 an advisory-free verdict or evidence of server reachability. Preserve this
 for separate MacBook/native release review; do not alter app archives/locks,
 native source or MacBook execution under the server/shared-CI task.
+2026-11-29 lock readback: `main` (`3cd7da027`) pins `node-forge` 1.4.3
+through the `apps/mobile/package.json` override and its single lock entry,
+and `npm audit --package-lock-only` in `apps/mobile` reports zero advisories
+at every severity. That proves the lock, not the installed native graph on
+the MacBook, so issue618 stays open for that review.
 
 ## PERF-PATENT-2026-11-12: Imported Disclosure Hydration
 
@@ -6459,12 +6515,12 @@ serves 200.
 
 ### EH-DEPLOY-05 - The private resume guard's execution and log reads exceeded their per-call deadline
 
-- **Status:** Partially implemented. The fix is on
-  `fix/scheduler-resume-guard-bounded-reads` and is **not yet merged**. It
-  becomes `Implemented` once it is on `main` with CI green and the next guarded
-  `scheduler_inventory.py resume` of
-  `caseops-private-projection-maintenance-cadence` completes from the release
-  workstation without a raised timeout.
+- **Status:** Implemented. The fix is on `main` (`8814ae924`, 2026-11-22),
+  and the complete nightly CI `46099154141` on `3eeaa069` passed with it.
+  The unmodified guard resumed `caseops-private-projection-maintenance-cadence`
+  from the release workstation with no raised timeout for release
+  `48ba32355` on 2026-11-28 (prod-verify `46089627420`, executions `-z6vnl`
+  and `-qkmjq`, `result: pass`).
 - **Gap found:** on 2026-11-08 the resume failed with "gcloud control-plane
   deadline exceeded". `_private_resume_evidence` listed executions with
   `gcloud run jobs executions list --sort-by=~metadata.creationTimestamp
@@ -6718,6 +6774,18 @@ reads are not available to the verifier.
     workflow), a starved run can still reach the 10-minute `timed_out`
     settle.
   - Status stays Partially implemented.
+- **2026-11-26 (BUG-003):** production logs confirmed the risk: polls spread
+  over 4 instances, answer efea077b ran 9 minutes and crashed, typical answers
+  took 50-105 s. Branch `fix/bugs6-jobs-20261126` moves research answers,
+  intelligent reviews and async audit exports to a new `caseops-ai-jobs` Cloud
+  Run job (woken on create, per-minute `caseops-ai-jobs-cadence` backstop,
+  600 s task timeout, 240 s claim window). Claims are compare-and-set on
+  every dialect, stale work settles by lease, and migration `20261126_0201`
+  persists the requester's no-paid marker for the worker to restore. A
+  structural test (`test_background_task_allowlist_20261126.py`) rejects any
+  new non-trivial `BackgroundTasks.add_task`. Status stays **Partially
+  implemented** until a release creates the job and a production answer is
+  measured completing in the job.
 
 ### EH-RA-02 - Model output cannot introduce an authority
 
@@ -6785,8 +6853,9 @@ reads are not available to the verifier.
 
 ## November 26 - Complete CI suite off main pushes (EH-CI-2026-11-26)
 
-- **Status:** Partially implemented. Landed in `.github/workflows/ci.yml`;
-  not yet proven on `main`.
+- **Status:** Implemented. Landed in `.github/workflows/ci.yml` (PR #673,
+  merge commit `daf095f7`) and proven on `main` by a push run and a nightly
+  run.
 - **Measured cost (7 days to 2026-11-26, runner time only):** about 88,000
   billable Actions minutes. CI on pull requests was 72% and CI re-run on the
   25 merges to `main` was 17% (about 15,100 minutes). The release tooling does
@@ -6808,6 +6877,70 @@ reads are not available to the verifier.
   it to the nightly or dispatched run before enabling staging deploys.
 - **Proof:** `apps/api/tests/test_ci_main_push_trim_20261126.py` fails on the
   previous workflow and passes on this one. The three aggregator condition
-  pins were updated. Still required for Implemented: the first push to `main`
-  after merge skips the heavy suites, and the first nightly run executes all of
-  them.
+  pins were updated.
+- **Push proof (CI run 45925688831, push of `daf095f7`, 2026-11-27):**
+  succeeded. Only API ruff and the web job ran. Every API pytest and
+  PostgreSQL shard, both aggregators, Windows web, both Playwright app suite
+  jobs and the staging deploy were skipped.
+- **Nightly proof (CI run 46099154141, schedule on `main` at `3eeaa069`, which
+  contains `daf095f7`, 2026-11-28):** succeeded with 53 jobs passing: all 13
+  API pytest shards, all 32 PostgreSQL shards, both aggregators, Windows web,
+  web, API ruff and both Playwright projects with their aggregate. Only the
+  staging deploy was skipped, since it runs only on a push. The run was
+  created at 02:39 UTC, about 6 hours after its 20:17 UTC cron time, because
+  GitHub delays scheduled runs under load, so treat the nightly time as
+  approximate.
+
+## November 27 - release worker admission after a failed drain (EH-DEPLOY-06)
+
+### EH-DEPLOY-06 - A release that stops between worker prepare and activate leaves worker admission off
+
+- **Status:** Missing. There is no supported restore command or runbook step.
+- **Gap found:** on 2026-11-27 the first `deploy-prod.sh` run for
+  `4232db62a` stopped at `scheduler_inventory.py quiesce` with "gcloud
+  control-plane deadline exceeded". The two `document_worker_release.py
+  prepare` calls before it had already set
+  `CASEOPS_DOCUMENT_WORKER_ADMISSION_ENABLED` and
+  `CASEOPS_COURT_SYNC_WORKER_ADMISSION_ENABLED` to false. Only `activate`,
+  near the end of the script, turns admission back on, and no exit path
+  restores it. `document_worker_release.py` offers only `preflight`,
+  `prepare`, `activate` and `quiesce-qa`. While the flags stayed off,
+  document processing and court sync admitted no new work, although API,
+  web, migration and schedulers were all unchanged.
+- **Recovery used:** both flags were set back with `gcloud run jobs update
+  <job> --update-env-vars <flag>=true` and read back true with the job image
+  unchanged. The retry then released normally. Evidence:
+  [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
+- **Proposed fix:** keep admission fail-closed whenever a migration may be
+  in flight. For a stop before the pre-migration backup, add a reviewed
+  restore driven by the state JSON that `prepare` already prints, and
+  document the manual recovery for a stop after it.
+- **Cause of this stop:** gcloud calls from the release workstation took
+  47-73 s each, 26-45 s of it CLI startup. The quiesce path still makes
+  gcloud CLI calls (token print, scheduler pause and scheduler describe),
+  each limited to `min(90, remaining)` seconds. Which call exceeded its
+  limit was not captured; the document-processing scheduler stayed
+  ENABLED, so the stop came before any pause took effect. No limit was
+  raised.
+
+## EH-UI-PARITY-01 — mutating API routes with no screen (2026-11-29)
+
+**Partially implemented.** The Uday workbook found Matter tags and claim
+amounts writable only through the API for six months while screens displayed
+and filtered on them. A static sweep of every mutating route found about 70
+user-facing routes without a web or mobile caller.
+
+- **Gate (Implemented in code):** `scripts/api_ui_caller_inventory.py --check`
+  via `apps/api/tests/test_api_ui_caller_inventory.py` fails on a new
+  uncalled route without a reviewed waiver, and on a stale waiver.
+- **Fixed in this change:** tag create/attach/remove/rename/delete, claim
+  edit, responsible lawyer, and the client and contract fields listed in the
+  Nov 29 bug ledger entry.
+- **Open:** every `user-facing-gap` entry in
+  `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json` (contract clause and
+  playbook-rule manual create, judgment alerts, court-order corrections, IP
+  operational deadlines and tasks, firm profile, MFA policy, inbound email
+  actions and others). Each needs a screen or a product decision that it is
+  API-only. Bulk import and bulk update lack claim and tag columns.
+
+Recorded by Sanjeev Kumar.

@@ -15,7 +15,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     if (session.status === "anonymous") {
       const current =
         typeof window !== "undefined"
-          ? window.location.pathname + window.location.search
+          ? // The hash keeps a deep link such as /app/guide#research after sign-in.
+            window.location.pathname + window.location.search + window.location.hash
           : "/app";
       router.replace(`/sign-in?next=${encodeURIComponent(current)}`);
     }

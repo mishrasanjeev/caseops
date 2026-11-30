@@ -1200,7 +1200,7 @@
     {
       "id": "user-guide",
       "label": "User guide",
-      "href": "/guide",
+      "href": "/app/guide",
       "icon": "BookOpenText",
       "group": "admin",
       "summary": "Open the complete CaseOps product guide.",

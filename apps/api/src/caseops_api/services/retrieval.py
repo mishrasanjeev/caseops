@@ -56,6 +56,11 @@ class RetrievalCandidate:
     attachment_name: str
     content: str
     quality_text: str | None = None
+    # Text the snippet is chosen from. ``content`` may join catalogue
+    # metadata (titles, party/judge/section JSON) for lexical scoring; a
+    # snippet drawn from one of those lines is not an excerpt of the source.
+    # ``None`` keeps the snippet on ``content``.
+    snippet_text: str | None = None
     # Optional per-chunk embedding. When present, and when the caller passes
     # a query vector, the hybrid scorer blends cosine similarity with the
     # existing lexical score.
@@ -191,7 +196,7 @@ def rank_candidates(
                 attachment_name=candidate.candidate.attachment_name,
                 content=candidate.candidate.content,
                 snippet=_best_snippet(
-                    candidate.candidate.content,
+                    candidate.candidate.snippet_text or candidate.candidate.content,
                     query_tokens=query_tokens,
                     semantic_terms=semantic_hits,
                 ),

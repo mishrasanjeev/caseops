@@ -1,3 +1,200 @@
+## November 28 - workbooks "CaseOps_Bugs(ll) (1)" (Ram, test-legal, 4 rows) and "Caseops Bugs (4)" (nova-legal, 10 rows), 27 Nov
+
+Branch `fix/bugs7-20261127` (seven fix lanes, an independent review of the
+integrated diff, five review follow-up lanes). Production specs sign in only as
+the test-legal tester (owner decision 2026-11-27). Every row stays
+Inconclusive until its `nov27-*-prod-*` project passes on the deployed release.
+
+Triage and fixes:
+
+- Ram BUG-001 OCR fails for JPG/JPEG/PNG with page_missing - valid bug. Images
+  were uploaded to Sarvam as `page-1.<ext>`; the archive's primary JSON
+  `page-1.<ext>/page-1.json` matched the per-page regex, was not page-shaped,
+  and was dropped. Images now use the `pages-<first>-<last>` naming that the
+  2026-11-26 live PDF run proved, per-page files are read only from
+  `metadata/`, and a non-page-shaped match falls back to primary parsing.
+  `test_document_renditions_image_ocr_20261127.py` (25 of 27 failed on old
+  code), emulator journey `ram-2026-11-27-ocr-images.spec.ts` (3/3 failed on
+  old code). Production automation can only assert the no-paid block; a
+  signed-in owner OCR of the reported JPG is required before closure.
+- Ram BUG-002 13 OCR source languages - valid; owned by PR #676 (not in this
+  branch). Provider research: Sarvam OCR supports all 13; Google
+  translation-llm lacks Assamese and has Odia only as experimental.
+- Ram BUG-003 KYC accepts only document names - valid bug. New
+  `client_kyc_documents` (20261127_0001): typed files through the Matter upload
+  checks, ClamAV, quota and a never-indexed `client-kyc` namespace. Submit,
+  matter verification PATCH and portal submit require PAN plus an
+  identity/address proof; approval must name every current file, refuses a
+  changed pack, and (review follow-up) refuses files this reviewer has not
+  opened since upload (audit-backed, every path). UNDER_REVIEW also needs the
+  pack. Full Aadhaar refused in KYC text and rejection reasons, masked in
+  PAN/GSTIN, legacy JSON and file names. The PDF preview had never rendered
+  (app CSP blocked the iframe; the e2e only asserted visibility); it now uses
+  the shared pdf.js viewer and the e2e asserts the rendered canvas and text.
+  Siblings: create/PATCH can no longer set workflow statuses; the portal can
+  no longer reset a verified client.
+- Ram ENH-001 professional, verifiable invoices and receipts - valid
+  enhancement. One `render_billing_document` layout for matter invoices,
+  receipts, outside-counsel invoices and the CaseOps invoice/statement:
+  letterhead, status watermark, authorised signatory, QR to `/verify/<token>`
+  (20261127_0002; token SHA-256 and PDF SHA-256 only). Review follow-up: draft
+  and review copies verify as "Not an issued document" (one issued-status
+  set shared with the watermark and signature); counsel GSTIN/PAN validated;
+  unprintable text refused at save; first branding save race-safe. Fixed-fee
+  lines print type and amount; SaaS money prints as currency.
+- nova row 1 bench alias picker empty - valid bug. No bench row existed in any
+  environment. 20261127_0006 seeds every seat of each migrated High Court from
+  the eCourts bench list (single-seat courts as one Principal Seat) and fails
+  on a missing parent court; picker and validator share
+  `curatable_bench_predicate`; a searched court with no catalogued seat is
+  named with the next step. Allahabad, Calcutta, Gauhati court rows: owner
+  decision (no migration creates them).
+- nova row 2 Notice Received accepts incomplete details, row 3 Notice Sent
+  accepts invalid inputs - valid bugs. `services/notice_rules.py` is the one
+  rule set for all four notice writers (matter upload, matter PATCH, register
+  create, register PATCH); typed invalid dates are refused (browsers complete
+  "023020" to year 0020). Duplicates: same bytes 409; same details 409 with an
+  audited override, on create and on both PATCH paths, across both stores,
+  serialized on PostgreSQL. Allow-list and size cap come from one API policy.
+  Siblings: reversed date ranges refused on invoice, contract, billing-rate,
+  outside-counsel invoice and OC spend create.
+- nova row 4 disabled Act gives no reason - valid UX defect (repeat of the
+  Nov 26 data gap): the picker now says why an Act is disabled, and a verified
+  provision still attaches; recommendations use the verified-section rule.
+- nova row 5 court badge not clickable - valid enhancement. 20261127_0007 adds
+  official website URLs (https on .gov.in/.nic.in only) from catalogue
+  identity, never display text; one `CourtName` component everywhere.
+- nova row 6 bookmark search misses unloaded pages - valid bug. Server-side
+  q/limit/cursor search, wall-aware Matter code.
+- nova row 7 Start Session fails on missing affidavit run - valid bug. Read-only
+  `/mock-hearing-readiness` uses the start path's checks; Start is disabled
+  until ready; review follow-up: a run predating readable or changed text is
+  offered as a re-run instead of a dead-end "upload".
+- nova row 8 Microsoft 365 setup lacks Tenant ID and Redirect URI details -
+  valid bug, Partially fixed: server-computed Redirect URI equal to the
+  Outlook flow's, GUID/domain validation, truthful copy. No Microsoft 365
+  OAuth flow consumes this configuration (owner decision).
+- nova row 9 sidebar scrolls with the page - valid bug. Fixed to the viewport
+  with its own scroll; geometry proven at four sizes and three zoom levels.
+- nova row 10 delete bookmark icon has no tooltip - valid bug. Shared
+  `Tooltip`/`IconButton`, 90 icon-only sites swept, and
+  `lib/icon-only-controls.test.ts` fails on any new unlabeled icon control (it
+  caught two KYC buttons during integration).
+
+PR CI app suite (first push, 16 failures, unread until 2026-11-29; fixed in
+421b8b172). Four were product defects found through the same audit:
+
+- KYC preview re-downloaded on every client refresh - adjacent defect, own
+  regression. The inline file query sat under the `["clients"]` key prefix,
+  so submit, contact and matter-link refreshes downloaded (and audited) the
+  open file again, and one fetch cancelled another (`net::ERR_ABORTED`). The
+  preview has its own key; `ClientKycPanel.test.tsx` counts one download (old
+  code: three).
+- Draft Save revision off a phone screen - adjacent defect, pre-existing. The
+  draft page grid had no column template below lg; its implicit track grew to
+  1,900 px at 393 px. `overflow-x-hidden` hid the button from the user while
+  Playwright could still scroll the hidden box; the shell's `overflow-x-clip`
+  (row 9) exposed it. One bounded column below lg.
+- Matter Code printed twice on Matter-linked bookmarks - own regression (row
+  6). Shown once; unit test fails on the old row.
+- Register notice journeys on the old contract - own regression (rows 2/3).
+  Rows 2/3 changed four server writers; the matter-page journeys moved, the
+  register dialog, API helpers and `ram-2026-07-15-prod.spec.ts` did not.
+
+Test integrity: six case-tracking route mocks matched the bare path and
+silently stopped applying once the list request carried query parameters;
+court-link locators matched the new official-website links; the bench row 1
+check assumed no other local journey adds Delhi benches; the notice-date
+checks depended on how a platform's date control completes typed digits; the
+sidebar row 3 count ran before render; two statute-vector PostgreSQL tests
+assumed an empty statute table (Docker seeds 5,578 sections). Workstation
+only: the statute source-data journey fails on an IST host (naive UTC
+timestamps from SQLite read as local time).
+
+Production-only sweep (independent, all `*-prod` specs against these contract
+changes): `ram-2026-08-05-prod` assumed every bookmark renders on one page;
+now that the list pages by 50 it opens the list searched for the release-smoke
+case. Production precondition: `ram-2026-11-27-case-tracking` needs a
+Matter-linked bookmark in test-legal and fails closed with that instruction
+otherwise. Pre-existing, not fixed here: `DataTable` rows that open on click
+(`tr role="button"`) contain links (Next hearing, now Court), which axe reports
+as nested interactive content; clicks do not reach the row (propagation is
+stopped), so it is an accessibility-pattern gap in the shared primitive.
+
+CI round on 04ac7ed05 (2026-11-29), adjacent defect, pre-existing on main and
+made reachable by ENH-001: a verification link printed as gibberish. Any line
+whose first fragment uses a fallback font (here an invoice signatory
+designation in Devanagari) made fpdf2 select the main font inside that line's
+`q ... Q`. `Q` restored the earlier font, and the next line in the main font
+(the verification link) was drawn in the earlier bold face using the regular
+face's glyph ids: wrong characters on paper and when copied. The same path
+serves drafts, matter summaries, cause lists and renditions, and fpdf2 2.9.0
+has the same code. The shared `UnicodePDF` now selects the main font again
+after any line that used a fallback font. `test_pdf_font_integrity_20261104`
+proves this for Helvetica, Times and Courier with `cell` and `multi_cell`
+(6 failed on old code). The Indic ENH-001 journey now checks that the printed
+link matches the QR code and verifies; it failed on old code. The CI symptom was
+an intermittent contrast failure: overlapping wrong-face glyphs around the
+random token measured 1.0 to 3.99, in 2 of 15 local PDFs. After the fix all
+25 local PDFs measured at least 7.28.
+The contrast helper had a second, independent weakness, found in parallel and
+fixed in PR #690: a thin glyph's one-pixel background ring could fall on a
+neighbouring glyph (a Latin invoice token, shard 11 on 897463bbb). #678 carries
+#690's `tests/pdf_legibility.py` and `tests/test_pdf_semantic_text_20261104.py`
+byte-for-byte (e525d745d), so main has one version whichever lands first.
+CodeQL notes on the batch PR (#692), same audit. Function-level import cycles
+between `clients`, `client_kyc_documents` and `portal_matters`, and an
+"unused" `AFFIDAVIT_DOCUMENT_TYPES`. Suggested fixes committed from GitHub
+were reverted: they broke `mock_hearing`'s import, left an undefined name and a
+syntax error, and replaced the portal KYC client-grant check with a
+firm-membership check. Nothing in the tests would have caught that last one.
+Now:
+- The KYC portal routes have authorization tests for an outside-counsel
+  grant, a revoked grant, an expired grant and another tenant's portal user.
+  Dropping the role, ignoring revocation and expiry, and the reverted
+  suggestion each fail them.
+- The client lookup and writer lock moved verbatim to `client_access`, and
+  the grant check to `portal_grants`, so the three services no longer import
+  each other.
+- `AFFIDAVIT_DOCUMENT_TYPES` is exported in `__all__`; `mock_hearing` uses it.
+Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
+collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
+future-date cases. The server's notice day is now pinned to the test's.
+
+Open owner decisions: global alias writes via `court_sync:run` for any
+tenant's staff; portal users not bound to one client (co-client KYC); KYC files
+not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court
+rows; Microsoft 365 OAuth flow; GSTIN checksum; KYC required-document set.
+
+Verdicts (recorded after production verification): pending.
+
+## November 26 - BUG-001 research answer layout (Ram, Medium)
+
+Report: /app/research/answers/<id> shows the content on the left with
+excessive space on the right, and spacing between headings, paragraphs and
+sections is inconsistent. Valid bug, reproduced in code: the app shell `<main>`
+has no width cap and each answer block set its own (`max-w-prose` = 65ch of
+16px, 14px or 12px text, `max-w-3xl` on the timeline, none on authority cards
+and actions), with mixed `mt-*` margins. The same view nested cards inside the
+question card on /app/research.
+
+Fix (J05/M04): one shared `components/ui/ReadingColumn.tsx` (centred, 70ch of
+the 16px body face) holds the page header, document and actions; no block sets
+its own width; spacing is gap-8 between parts, gap-4 between blocks, gap-2
+inside a block; part headings 20px, numbered sub-sections 16px, authority
+titles 14px. On /app/research the answer renders below the question card. The
+pending state (BUG-003 frontend) shows the step, an mm:ss counter from
+`created_at` and "usually take one to two minutes". Sweep: other inventory
+items were acceptable or uncapped-line issues (not changed). The Matter File
+Q&A width change was reverted after independent review: removing its cap made
+lines unbounded at wide viewports, and that page was not reported.
+
+Tests: vitest layout/pending contracts (7 failed on the old code) and
+`tests/e2e/research-answer-layout-2026-11-26.spec.ts` (geometry at
+1280/1440/1920, 1440 at 80-150% zoom, 375 phone), registered in the App and
+research-answer production configs. Verdict: Inconclusive until that spec
+passes on the deployed release as the test-legal tester.
+
 ## November 26 - workbook "Caseops Bugs (2)" (25 Nov, three rows, nova-legal)
 
 Triage (all three reproduce on production release 1ed725ce2 and on main):
@@ -75,6 +272,9 @@ in 45920226662. Production held the expected link (version 5, retired).
 Suspected cause: after Retire the page refetches the registry list, and the
 reopen goes to the same URL, so its listener can catch the older read.
 Inconclusive. Proposed test fix: load `about:blank` before the reopen.
+Resolved on November 28 by #677: the cause was confirmed at `:404:36`, and
+the spec now waits for the post-retire read instead (see November 28 —
+BUG-012 production reopen race).
 
 Adjacent defect, found while compiling the Income-tax Act, 1961 for row 1:
 retained repealed-law editions (CrPC 1973, IPC, Evidence Act, and the
@@ -88,6 +288,118 @@ CrPC s.482 and current Article 21. Both tests failed on the old code (no
 `legal_status` in drafting references, no strategy status note). Research
 answers are being reworked in a parallel branch and adopt the same caution
 there.
+
+Nov 26 row 1 follow-up (Income-tax Act, 1961): the owner chose the Income Tax
+Department consolidation "as amended by Finance Act, 2026" (India Code holds
+only the OCR-garbled as-enacted Gazette) and pinned it as release asset
+`statute-evidence-income-tax-1961-fa2026` (sha256 73d264fd...). It is compiled
+as a retained repealed-law edition (Income-tax Act, 2025 from 2026-04-01, with
+savings; no blanket end date, since endnotes record amendments effective from
+1-4-2026 and saved law governs earlier years): 820 sections attachable of 966
+identities, 133 retired, 13 quarantined with reasons (multi-column tables in
+sections 40, 40A, 80-ID, 115BAC, 115VG, 115WJ, 139, 206C, 211 and the
+Thirteenth and Fourteenth Schedules; stacked fraction formulas in 44DB; 282B
+prints only "[***]"). Review fixes: 80VV (followed on its page by an omitted
+chapter's heading) and 281A (a "[Repealed by" notice) had been admitted as
+verified text; both are now retired, 80VVA is retired from its chapter note,
+chapter headings outside a provision preamble fail closed unless declared, the
+loader refuses any verified row that is only an omission or repeal notice, the
+Act row and the Section 186 placeholder are repealed, and "Income-tax Act,
+2025" no longer resolves to the 1961 Act. Section 139 therefore stays withheld; the
+row 1 journey attaches Section 80C on desktop and phone. Section 186 is not in
+the edition and remains a placeholder. Adjacent, not changed here: drafting,
+strategy and research prompts quote any attachable repealed edition (IPC, CrPC,
+IEA and now this Act) without its repeal status, and the attached-reference row
+and Act option do not show it either; only the Section option and the section
+page do. Verdict: Inconclusive until `nov25-prod-*` passes on a deployed release
+carrying this bundle.
+
+Row 1 closure (2026-11-29). Release 7744d2214 (main, merge of PR #670; it also
+carries #672) is served by API `caseops-api-00542-8zw` and web
+`caseops-web-00518-bkv`, and `/api/build` reports that SHA. Workflow-dispatch
+prod-verify 46183867174 on that SHA: 15 jobs succeeded and 1 was skipped
+(scheduled read-only statute verification). Projection executions `-27mwd` and
+`-jg6dz`, then the guarded cadence resume, passed. prod-verify does not run the
+`nov25-prod-*` projects,
+so they were run separately against production as the nova-legal tester, with
+the spec and `playwright.prod-ram.config.ts` byte-identical to 7744d2214. The
+row 1 journeys passed 4/4: Constitution Article 21 and Income-tax Act, 1961
+Section 80C, each picked in the Add Reference dialog on desktop (1365 px) and
+phone (Pixel 5, 393 px). The API oracle stored `income-tax-1961` / `Section
+80C` / `cited`, and the section detail returned the edition text beginning
+"80C. (1) In computing the total income". Rows 2 and 3 were rerun on the same
+release and passed 4/4.
+
+- Row 1: **Properly fixed.**
+- Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
+  strategy. Research answers adopt it in PR #674, not yet released.
+- Repeal status on the Add reference Act option and the attached-reference row
+  (2026-11-29): fixed in code, not yet released. The Act list and matter
+  reference responses now carry `legal_status`; a repealed Act's option reads
+  "— repealed", selecting it shows a repealed-edition caution, and a repealed
+  attached provision shows a "Repealed" badge and a repeal-and-savings caution.
+  Current law shows neither. Guards that fail on the previous code:
+  `tests/test_statute_repeal_status_surfaces_20261129.py` and the new case in
+  the matter statutes `page.test.tsx`; the row 1 journeys in
+  `nova-2026-11-25-statutes.spec.ts` now assert the option text, both cautions
+  and the API status. Verdict: Inconclusive until a release carrying it passes
+  the `nov25-prod-*` row 1 journeys. The same change labels the bare-acts
+  browser: a repealed Act's tile shows a "Repealed" badge and its Act page the
+  repealed-edition caution (shared text in `apps/web/lib/statute-status.ts`);
+  both statutes `page.test.tsx` guards fail on the previous pages, and the row 1
+  journeys now also check the tile, the Act page and tile overflow at phone width.
+
+Adjacent defect of PR #672, found on 2026-11-29 (PR #680): two more prompts quoted
+statute text with no repeal status. Research answers sent each statute
+source's verbatim excerpt, and recommendations quoted the matter's linked
+provisions in its context. A question on Section 482 CrPC, or a matter with
+CrPC s.482 linked, reached the model with nothing saying the Code is
+repealed. The parallel research branch did not adopt the caution: PR #674 at
+56b00a47 does not carry it, and its fixtures mark CrPC s.482 and IPC s.420
+as enacted. Fix: both prompts now carry the #672 caution beside each repealed
+provision's text, and only there. Research answers add it as a `status`
+field just before that source's excerpt. Recommendations put it after the
+provision's name and before its note and text, outside the line's
+700-character limit, so a long note cannot cut it off. Four services quote
+`section_text` to a model: drafting, litigation strategy, research answers
+and recommendations. Six read it without one: judgment alerts, legal
+updates, statute enrichment, statute selection, source governance and
+statute vectors. `test_every_service_reading_statute_text_is_accounted_for`
+fails when a new service reads statute text without being listed. Three of
+the four new tests failed on 3eeaa069. The fourth is the current NI Act
+s.138 control, and it passes before and after. Verdict: Inconclusive. The
+fix is not released, and the tests prove only the prompt each model call
+receives, not that the production model then says the law is repealed.
+The caution also covers the Income-tax Act, 1961 edition compiled in #670,
+whose sections are repealed.
+The workspace assistant's linked-section listing had the same gap. It names
+each linked provision with its relevance and whether verified text exists,
+but never its repeal status. That listing is both the model's Matter
+evidence and the no-model answer to a question naming an Act ("Explain the
+relevant sections of the Code of Criminal Procedure, 1973"), so the reader
+also saw CrPC s.482 listed as an ordinary linked section. Fix: a repealed
+provision's entry now reads "repealed law, retained historical edition"
+before its text-availability note; current provisions are unchanged.
+Saved answers are pinned by record version, not rendered text, so the new
+wording does not hide existing answers. Both new tests fail on the code
+before this fix.
+Research source cards told only the model. A lawyer reading an answer
+grounded on CrPC s.482 saw an ordinary "Statute" card. Fix: each research
+source carries `repealed`, recorded in the answer's source manifest. An
+answer saved before this change reads it from the catalogue. A repealed
+card shows a "Repealed law" chip and a Status row, and Copy text and
+Download HTML carry the same Status line. Recommendation citations need no
+label. They can be only retrieved judgment-corpus authorities (judgments,
+orders, practice directions, notices). A model citation of a linked statute
+section matches no source and is dropped as `unknown_source`. The strategy
+payload has no statute field.
+`test_recommendation_citations_never_carry_a_linked_statute` pins this, so a
+change that makes statutes citable must carry the repeal status first. The
+new API tests fail with `KeyError:
+'repealed'` on the code before this fix. The new repealed-card web test
+also fails there, while the current-provision control passes before and
+after.
+Recorded by Sanjeev Kumar.
 
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 
@@ -136,6 +448,47 @@ the nova-legal tester and rows 4-6 as the test-legal tester):
 Adjacent defect found by the exact-release prod-verify (run 45772687035): the
 row 3 sidebar markup broke `ram-2026-08-16-prod.spec.ts` (heading-parent
 lookup now lands on the group toggle button). Test-only; fixed in PR #667.
+
+## A22 - clickable DataTable rows were buttons around their links (adjacent defect, Nov 27 production sweep)
+
+Found by the production-only sweep of PR #678 and left out of it as a shared,
+pre-existing defect. Valid bug (accessibility pattern, shared primitive).
+
+- Mechanism: `DataTable` with `onRowClick` rendered `<tr role="button"
+  tabIndex=0>`. The Matters list rows hold a Next hearing link, a status
+  select and a lifecycle button (and, with #678, a Court website link), so axe
+  reports `nested-interactive` (serious): a screen reader announces the row as
+  one button and the controls inside it are hidden or confusing. The existing
+  `a11y.spec.ts` gate checked `/app/matters` only on an empty tenant, so no
+  row was ever analysed. A second defect of the same mechanism: on the old
+  primitive any inner control without its own `stopPropagation` also opened
+  the row, and so did a click inside a dialog portalled from a cell (6 stray
+  navigations in the unit regression with `onRowClick`).
+- Fix (primitive, every caller): `onRowClick` is removed and no longer
+  compiles; `rowHref` renders the first cell as a real link marked
+  `data-row-primary`, the row's only keyboard stop for opening it. Rows keep
+  their table role. `lib/row-activation.ts` forwards a click anywhere else in
+  the row to that link, keeping Ctrl/Cmd/Shift, and ignores clicks on other
+  row controls, clicks that end a text selection and clicks from portalled
+  content.
+- Caller inventory: `DataTable` callers are Matters (row navigation, now
+  `rowHref`), Contracts and Outside counsel (no row navigation, unchanged).
+  The only other clickable row, Matters import history, had no keyboard path
+  at all; it now uses the same helper with a button in its first cell.
+  Case tracking does not use `DataTable`; its bookmark entries are a button
+  beside separate controls, not nested, and axe now checks that page too.
+- Tests: `components/ui/DataTable.row-navigation.test.tsx` (role structure,
+  click-through, modifiers, inner link/select/button/portal isolation, text
+  selection, tab order and Enter). Against origin/main 88604f75 it fails 5 of 8
+  with `rowHref` and 6 of 8 with the old `onRowClick`. `a11y.spec.ts` adds a
+  Matters journey with real rows at 393 and 1280 px (no `nested-interactive`,
+  click-through, Enter on the link, dialog isolation) and axe on Case
+  tracking; `hari-2026-06-27` and `ram-2026-09-04` no longer pin
+  `tr[role="button"]`.
+
+Verdict: Properly fixed locally; Inconclusive on production until the release
+that ships it passes `a11y.spec.ts` and a reviewer confirms with a screen
+reader. Recorded by Sanjeev Kumar.
 
 ## November24 — issue #513 public lead failure observability
 
@@ -7894,9 +8247,149 @@ acceptance remains pending. Existing Android version 3 went live November
 unpublished changes. Managed publishing remains on for future updates. Historical private-only status
 entries describe earlier dates. See [contract, evidence and remaining gates](mobile/NATIVE_LOGIN_SIMPLIFICATION_2026-11-22.md).
 
+## November 26 - BUG-003 research answers stall after the 202
+
+**Inconclusive** (fix on a branch, not released). J05/M04. Production logs (2026-11-26) show `POST
+/api/research/answers` queued its job in API BackgroundTasks under
+request-based billing: polls spread over 4 instances, answer efea077b ran 9
+minutes and crashed after polling stopped, and only the 10-minute settle-on-read
+recovered it. Intelligent reviews and async audit exports shared the defect.
+Branch `fix/bugs6-jobs-20261126` runs all three in the `caseops-ai-jobs` Cloud
+Run job (wake on create, per-minute scheduler backstop), with compare-and-set
+claims, lease recovery, the requester's persisted no-paid marker (migration
+`20261126_0201`) and idempotent research submission (an identical in-flight
+question returns the same answer). Regressions:
+`apps/api/tests/test_ai_jobs_20261126.py` and
+`apps/api/tests/test_background_task_allowlist_20261126.py`, each shown failing
+on `e492d6472`. Closure needs a release that creates the job and a production
+answer measured completing in it.
+
+
+## November 26 - BUG-002 Section 138 research drifts to Section 482 and cites unrelated judgments (Ram, Critical)
+
+**Inconclusive** until the production journey passes on the deployed release
+and a signed-in human repeats Ram's questions (the paid model's prose cannot be
+proven by the offline-model automation). J05/M04, US-067..069.
+
+Evidence read from Ram's own production history (20 answers, 26 Nov):
+`a26e66ed` "explain the section 138?" named no Act, so every section the
+retrieved judgments cited was admitted: CrPC s.482 was statutory source [1]
+and four of five judgments were Section 482 applications. Four "Rs 5 lakh ...
+Section 138" runs cited NI Act **Section 5** (the deployed section pattern read
+"Rs 5" as "S 5"; main already had the word boundary). Judgments were titled
+"AT HYDERABAD", "931.WP.96.17.doc", "Court No. - 25" and a bare URL. The
+automated acceptance passed on all of this because it asserted structure only.
+
+Fix (branch `fix/bugs6-research-20261126`, PR #674): the answer is scoped to
+the question's focus (provisions named, implied by stated facts, or recorded
+on the matter); each section binds to its own Act (following Act, else a
+single unclaimed preceding Act, else placed by the facts or the judgments);
+money is never a section; sub-sections reduce to their section; provisions an
+Act does not have are dropped. Statute sources stay in the focus Acts;
+judgments that neither cite nor name the focus are not offered (the best three
+are kept and labelled context only when none does); judgments citing more of
+the focus rank first, binding authority reorders the chosen set, unnamed
+judgments are shown by verified party names or "Case name not recorded"; a
+short answer that never reaches the focus is redrafted; uncited judgments with
+no verified passage are not listed; each judgment shows whether it cites the
+provision researched. Independent adversarial review ran four rounds; every
+finding (wrong Act binding, matter override, slash lists, two-Act questions,
+Evidence Act s.139) is a regression in
+`apps/api/tests/test_research_answers_20261126.py`, each shown failing on the
+code before it. Production proof: `tests/e2e/research-answer-2026-11-26.spec.ts`
+and the strengthened `research-answer-2026-11-24.spec.ts` (Section 138 leads,
+every judgment cites or names it, identifiable titles).
+
+2026-11-28, adjacent defect found by Docker acceptance on 4d359eadd: the
+browser journey asked Ram's "explain the section 138?" on PostgreSQL and it
+abstained with `no_sources` (answer 7b3cb024, `focus_origin=none`, 0 judgments
+in 20 ms). The contextual planner appends a capitalised "Section 138"; the
+PostgreSQL-only exact-name prefilter took "Section" for a party name and,
+with no usable query vector, its one non-qualifying title became the whole
+candidate set. SQLite skips that prefilter, so the pytest and the CI journey
+passed. With vectors in production the same token force-included judgments
+titled with "Section" (a likely contributor to the Section 482 drift above).
+Fix: provision designators (Section, Article, Rule, Order, Schedule, Chapter,
+Clause, Regulation, Code, Sanhita, Adhiniyam and plurals) are never case-name
+tokens. Regressions: `test_research_answer_bare_section_20261128_postgres.py`
+(Ram's question on PostgreSQL without vectors) and
+`test_provision_words_are_never_party_name_tokens`; both fail on the old
+prefilter. Open: Act names and place names the planner adds ("Negotiable",
+"Delhi") still act as name tokens; the production retrieval probe
+(`caseops-eval-hnsw-recall`) has not been run for this change. Recorded by
+Sanjeev Kumar.
+
+## November 26 - BUG-003 research answers slow, and failing (Ram, High)
+
+**Inconclusive** until the release creates `caseops-ai-jobs` and a production
+answer is measured inside the promised bound. Two defects besides the
+CPU-starved BackgroundTasks entry above: every verification retry crashed with
+"The caller transaction contains writes and cannot be released" for every
+subscribed tenant (11 of Ram's 20 runs failed), because `generate_structured`
+debited credits into the released session without committing and no test
+tenant had a subscription; and one unverifiable detail paragraph cost a full
+second generation. Fixed: a released LLM call commits its own debit; retries
+only for headline problems or a material share of dropped paragraphs; a
+running answer is judged by claim time (11-minute lease) and settling is a
+compare-and-set; duplicate submissions never cross the no-paid boundary.
+Docker acceptance then caught the new worker rejecting the Cloud Run string
+"1" for its admission protocol (every scheduled run would have crashed);
+fixed and regressed in `test_ai_jobs_20261126.py`.
+Retrieval also held a transaction open while it embedded and reranked, so
+PostgreSQL's 60 s idle-in-transaction limit could kill the connection
+(prod-verify 45856740774 on e492d6472; PR #675 fixes it on main). In the worker
+path the claim's reads have already opened a transaction, where SQLAlchemy
+ignores an autocommit request with only a warning (checked on pg17); `_run`
+commits, then reads on an autocommit connection, then commits before any
+write. `test_research_answer_idle_transaction_20261126_postgres.py` (from #675)
+fails on the branch before the port with the production `internal_error` and
+passes after it. Adjacent, not changed: drafting, strategy, recommendations,
+authorities and matters also rerank inside request transactions; no timeout
+has been observed there (request CPU is not throttled).
+
+## November 26 - BUG-004 "Explain about this matter/case" dead-ends (Ram, High)
+
+**Inconclusive** until the production journey passes on the deployed release.
+`7429a1af` (matter "Sh. Satish Kumar Mehani Vs Punjab National Bank", statutes
+BNSS 8 and 66) abstained with "no indexed statute section or judgment" because
+retrieval used only the question text; `90354019` "what is act and section
+under this matter" crashed (BUG-003). Fixed: a vague question takes the
+matter's recorded statutes (only same-numbered ones when it names a bare
+section), else provisions its title or description names or implies, and the
+matter facts steer retrieval; an unplaceable question abstains with
+`needs_detail` guidance; suggestions are deterministic, name only provisions
+with citable text, never repeat one that just had no sources, and never carry
+the matter title. The worker rechecks matter access before using matter facts.
+
+## November 26 - BUG-005 OCR & Translate: few languages, Translate To disabled, scanned pages unread (Ram, High)
+
+Missed in the first triage pass (the workbook dump crashed on this row; see
+the bug-fixing skill, item 11) and triaged on 27 Nov. Three claims:
+
+1. **Translate To disabled; scanned pages may stay unread.** Valid at report
+   time and operational: both providers answered `cost_not_verified` ("paused
+   until its pricing is verified") until the owner recorded the provider cost
+   profiles later on 26 Nov. Read live as Ram on 27 Nov (read-only readiness,
+   matter 40ca1c24, courtorder.pdf): OCR provider available, translation
+   available, English -> Hindi/Marathi and Hindi/Marathi -> English offered.
+   **Inconclusive** until a scanned document is run end to end as Ram on the
+   deployed release (paid; recorded with its result).
+2. **Source languages limited.** Valid enhancement, not a defect: the shipped
+   scope is English, Hindi and Marathi (PRD MOD-TS-002/003, US-066; "other
+   pairs" is an open PRD item). The dialog now states the supported set and the
+   translation pairs, built only from the server's readiness payload
+   (`supportedLanguagesSummary`, three regressions in
+   `OcrTranslateDialog.test.tsx`, shown failing on the old dialog). Adding
+   further Indian languages needs pinned fonts per script, provider language
+   verification, per-script digit normalisation and a paid live run per
+   language; owner chose (27 Nov) to ship it as the next PR. **Partially
+   fixed** until then.
+3. **Original must stay unchanged.** Already true (renditions are new files;
+   the dialog says so); no change.
+
 ## November 28 — BUG-012 production reopen race (test harness)
 
-**Inconclusive until an exact-release prod-verify passes.** J08/M08, BUG-012.
+**Properly fixed.** J08/M08, BUG-012.
 Exact-release prod-verify 46051558103 for 4232db62a failed batch4 BUG-012 on
 both attempts, and 45856740774 (e492d6472) failed it the same way. All three
 retained error locations are `tests/e2e/ram-2026-10-31-registry.spec.ts:404:36`,
@@ -7907,6 +8400,113 @@ post-retire workspace read was still in flight, so it caught that read and lost
 its body to the deep-link navigation. The product path is not implicated. The
 spec now waits for that post-retire read and asserts it shows the identity
 retired at version 5 before reopening; any other read fails the assertion.
+PR #677 merged as 48ba32355, and its exact-release prod-verify 46089627420
+passed the committed BUG-012 desktop and mobile cases, with all four batch4
+invocations complete. Release evidence:
+[release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
+Recorded by Sanjeev Kumar.
+
+## November 29 — Uday workbook (5 rows) and API-only sweep
+
+**Inconclusive until the exact release passes production Playwright.** J03/M02,
+J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
+
+- Row 1 (User guide leaves the workspace): valid. The catalog command pointed
+  to public `/guide`. Fixed with `/app/guide` rendering the shared guide body;
+  public `/guide` unchanged. The production sidebar spec had pinned the bug.
+- Row 2 (Promote on Rejected intake): valid, web only. The server refused
+  rejected and completed requests; the row checked only the linked matter.
+  Records now carry `promotable` from the endpoint's own rule.
+- Row 3 (empty Tag filter): valid missing feature. Tags were API-only since
+  LW-S1. Tags can now be created, attached, removed, renamed and deleted, and
+  the list filters by any of several tags.
+- Row 4 (no claim field): valid missing feature. Claim was API-only since
+  LW-S1. New Matter and Edit Matter take amount, currency and notes.
+- Row 5 (location SEO): valid enhancement. One High Court directory resource
+  and a generated keyword map; demand and competition were not measured.
+- Adjacent (same mechanism): responsible lawyer, client PAN/GSTIN, contract
+  value/status, contract playbook dropdown, tag rename/delete were displayed
+  but not writable; tag-list filter validation returned 500; claim amounts
+  above 2^53 paise overflowed instead of 422. Remaining API-only routes are
+  waived with reasons in `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json`.
+- Independent review (same day) found nine more defects; fixed: member tag
+  visibility, filter by tag id (rename/delete safe), create-then-attach error,
+  Kolhapur circuit bench, staff-list error label, masked PAN/GSTIN audit, and
+  a ratchet that passed on the old code. Open (Partially fixed): contract value
+  above Rs 2.15 crore refused with 422 pending a BigInteger migration; the
+  responsible-lawyer picker now lists only members the save accepts (server
+  endpoint `responsible-lawyer-candidates`, tested in both directions).
+- Production residue exception (owner instruction 2026-11-29 to verify these
+  fixes end to end in test-legal): record types the product cannot retire are
+  not created per run. Production reuses fixed-identity QA records, each
+  created through the UI only on the first run: one intake request "QA Uday
+  intake promote gate (retained)" (left Rejected, never promoted) and three
+  contracts UDAY-QA-CONTRACT-VALUE, -PLAYBOOK and -PHONE. Per-run records are
+  retired by the run: clients archived, playbooks archived, tags removed;
+  matters UDAY-QA-TAG-A/B/C and UDAY-QA-CLAIM are persistent fixtures. Total
+  unretirable residue: 4 records, once. Cleanup owner: Sanjeev Kumar.
+- Evidence scope: production runs as the test-legal tester (Ram), a
+  representative account, because the reporting testers' uday-legal and
+  nova-legal credentials are not stored as release secrets. Rows reported in
+  those tenants stay labelled representative-account evidence.
+
+Recorded by Sanjeev Kumar.
+
+## November 29 — authority snippets drawn from catalogue metadata
+
+**Inconclusive until released.** J05/M04 (US-010, US-067..US-069), J07, and
+the authority consumers in drafting, briefing, litigation strategy and
+recommendations. `search_authority_catalog` scores each candidate on content
+that joins the title, case reference, citation, court, bench, `parties_json`,
+`judges_json` and `sections_cited_json` with the summary and chunk text, and
+`rank_candidates` picked the snippet from the best-matching line of that joined
+content. A query that repeats provisions chose the metadata line. On PR #674
+plus draft PR #681 the research-answer planner query ("section 138 cheque
+dishonour Section 138, Negotiable Instruments Act, 1881 ...") made the snippet
+of "Meters and Instruments Private Limited v. Kanchan Mehta" the JSON line
+`["Section 138 NI Act", "Section 143 NI Act"]`. The shared unreadable filter
+(`_filter_unreadable_authority_results`) read its brackets and quotes as dirty
+OCR tokens and dropped the judgment, retrieved with score 799, from the answer.
+The same joining worked the other way: a clean summary or metadata line stood
+in for a judgment whose own text is OCR-damaged, and that judgment reached the
+prompts.
+
+Fix (branch `fix/authority-snippet-from-text-20261129`, draft PR into main):
+`RetrievalCandidate.snippet_text` names the text the snippet is chosen from.
+Authority chunk candidates pass the chunk text and summary-only candidates the
+summary (or title). Lexical scoring still reads the joined content, and the
+unreadable filter is unchanged: it now judges the judgment's own words. Other
+`rank_candidates` callers (briefing, contract review, matter review, matter
+file Q&A, statute vectors) do not set it and are unchanged.
+
+Callers audited. Route `search_authorities` (filter, contextual relevance
+reason, reranker text); research answers `_retrieve_judgments` (filter; the
+excerpt reads chunks and only falls back to the snippet); drafting seed packs
+and IP draft, briefing, litigation strategy and recommendations (catalogue
+default `suppress_unreadable=True`; strategy and recommendations quote title,
+summary and snippet in the prompt, now judgment text instead of JSON);
+`eval_citations` (snippet term overlap warning). The contextual relevance
+reason no longer cites a section from `sections_cited_json` alone.
+
+Tests: `apps/api/tests/test_authority_snippet_metadata_20261129.py` (SQLite)
+and `..._postgres.py` (PostgreSQL, no embeddings). On the old code 5 of 7
+SQLite tests failed: the readable judgment was dropped by the route (both
+modes), by the prompt-consumer catalogue search (both queries) and as a
+summary-only record, and the OCR-damaged judgment with a clean summary was
+kept. With the fix all 7 pass, and 965 tests pass (36 PostgreSQL-only skips, 1
+opt-in native reranker skip) across the authority, retrieval, research-answer,
+recommendation, drafting, briefing, strategy and matter Q&A SQLite files. On
+PostgreSQL (own pgvector/pg17 container) the new test passes; on main 3cd7da02
+without the fix it fails the same way (the readable judgment is dropped and the
+damaged one kept). On PR #674 (56b00a47) with #681's rebase patches,
+`test_authority_name_query_20261129_postgres.py::test_research_answer_offers_every_section_138_judgment`
+fails without this fix (`['meters']` missing, status "answered") and the whole
+module plus the research-answer idle-transaction test pass with it (7 of 7, 0
+skipped). After rebasing #681, the new tests' direct
+`research_answers._retrieve_judgments` calls need `name_query=`.
+
+Not verified: production retrieval quality (`caseops-eval-hnsw-recall` needs
+the owner's approval for paid calls), and the rebased #674 + #681 release.
 Recorded by Sanjeev Kumar.
 
 ## November 29 — planner Act and place words read as party names (PostgreSQL retrieval)

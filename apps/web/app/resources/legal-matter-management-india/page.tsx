@@ -130,6 +130,12 @@ export default async function LegalMatterManagementIndiaPage() {
                   on it. Software organizes the evidence; it does not replace source verification
                   or professional judgment.
                 </p>
+                <p className="mt-4 leading-relaxed">
+                  Buyers also call it legal case management software or law-firm practice
+                  management software. There is no single best legal software in India for every
+                  team: a litigation firm, a solo advocate and an in-house legal department weigh
+                  the checks below differently, so test the workflows your team runs most often.
+                </p>
               </section>
 
               <section id="checklist" className="scroll-mt-24">
@@ -172,6 +178,12 @@ export default async function LegalMatterManagementIndiaPage() {
                 </p>
                 <p className="mt-4 leading-relaxed">
                   The official <a className="font-medium underline underline-offset-4" href="https://services.ecourts.gov.in/ecourtindia_v6/">eCourts Services portal</a> is a useful place to verify a supported case record independently. Source access and terms still govern any automated integration.
+                </p>
+                <p className="mt-4 leading-relaxed">
+                  For the seats, benches and court-sync status of each High Court, see the{" "}
+                  <a className="font-medium underline underline-offset-4" href="/resources/legal-software-indian-high-courts">
+                    High Court directory
+                  </a>.
                 </p>
               </section>
 

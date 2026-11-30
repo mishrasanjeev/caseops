@@ -1220,6 +1220,11 @@ def search_authority_catalog(
                             if part
                         ),
                         quality_text=chunk.content,
+                        # The excerpt is the judgment's own text. Metadata
+                        # lines still score, but a sections_cited_json line
+                        # as the preview reads as dirty OCR and drops a
+                        # readable judgment (2026-11-29).
+                        snippet_text=chunk.content,
                         embedding=_decode_embedding(chunk.embedding_json),
                     )
                 )
@@ -1247,6 +1252,7 @@ def search_authority_catalog(
                     if part
                 ),
                 quality_text=document.summary,
+                snippet_text=document.summary or document.title,
             )
         )
         candidate_to_document[candidate_id] = document
@@ -1833,6 +1839,15 @@ _CASE_NAME_STOPWORDS = frozenset({
     "Pvt", "Corporation", "Committee", "Council", "Authority", "Board",
     "Government", "Gov", "Govt", "High", "Supreme", "Dist", "District",
     "Civil", "Criminal", "Crime", "Police", "Station",
+    # Provision designators are never party names. The contextual planner
+    # appends a capitalised "Section 138" to every section question, so
+    # "Section" became a name token and, on PostgreSQL without a usable query
+    # vector, narrowed the candidates to judgments whose titles contain
+    # "section" (Ram BUG-002 "explain the section 138?", Docker acceptance
+    # 2026-11-28). With vectors it promoted those titles ahead of the rest.
+    "Section", "Sections", "Article", "Articles", "Rule", "Rules", "Order",
+    "Orders", "Schedule", "Chapter", "Clause", "Regulation", "Regulations",
+    "Code", "Sanhita", "Adhiniyam",
 })
 
 

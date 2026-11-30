@@ -4,7 +4,9 @@
 The API and web images are built from different Docker contexts, so neither can
 read ``docs/`` in production. This gate compiles the reviewed catalog into both
 contexts and rejects drift, invented routes or capabilities, duplicate IDs, and
-an index that no longer matches the existing ``/guide`` section owner.
+an index that no longer matches the existing ``/guide`` section owner. The guide
+body has one owner component, rendered by the public ``/guide`` page and by the
+signed-in ``/app/guide`` page; neither page may carry its own copy.
 """
 
 from __future__ import annotations
@@ -28,7 +30,11 @@ API_PROJECTION_PATH = (
     / "catalog.generated.json"
 )
 WEB_PROJECTION_PATH = REPO_ROOT / "apps" / "web" / "lib" / "product-guide.generated.json"
-GUIDE_PAGE_PATH = REPO_ROOT / "apps" / "web" / "app" / "guide" / "page.tsx"
+GUIDE_CONTENT_PATH = REPO_ROOT / "apps" / "web" / "components" / "guide" / "GuideContent.tsx"
+GUIDE_ROUTE_PATHS = (
+    REPO_ROOT / "apps" / "web" / "app" / "guide" / "page.tsx",
+    REPO_ROOT / "apps" / "web" / "app" / "app" / "guide" / "page.tsx",
+)
 SIDEBAR_PATH = REPO_ROOT / "apps" / "web" / "components" / "app" / "Sidebar.tsx"
 CAPABILITY_CATALOG_PATH = (
     REPO_ROOT
@@ -199,12 +205,18 @@ def validate_document(document: dict[str, Any]) -> list[str]:
     if duplicate_hrefs:
         errors.append(f"duplicate command hrefs: {duplicate_hrefs}")
 
-    guide_source = GUIDE_PAGE_PATH.read_text(encoding="utf-8")
+    guide_source = GUIDE_CONTENT_PATH.read_text(encoding="utf-8")
     rendered = re.findall(r'<Section\s+id="([a-z0-9-]+)"', guide_source)
     if rendered != section_ids:
         errors.append("catalog section order does not exactly match /guide rendered sections")
     if "const sections:" in guide_source:
         errors.append("/guide reintroduced a second manually maintained section index")
+    for route_path in GUIDE_ROUTE_PATHS:
+        route_source = route_path.read_text(encoding="utf-8") if route_path.is_file() else ""
+        if "<GuideContent" not in route_source or "<Section" in route_source:
+            errors.append(
+                f"{_display_path(route_path)} must render the shared GuideContent body only"
+            )
 
     sidebar_source = SIDEBAR_PATH.read_text(encoding="utf-8")
     if "const NAV:" in sidebar_source:

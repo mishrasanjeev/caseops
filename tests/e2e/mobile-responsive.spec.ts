@@ -108,7 +108,7 @@ test.describe("Mobile / responsive proofs [mobile]", () => {
     // the real mobile drawer. This catches regrouping defects that a single
     // desktop link cannot: an item below the fold must remain reachable, fit
     // horizontally, navigate, and close the drawer. User guide is last in the
-    // navigation order, so leaving the authenticated shell happens last.
+    // navigation order and opens /app/guide inside the authenticated shell.
     const destinations = await drawer.locator("nav ul a[href]").evaluateAll((links) =>
       links.map((link) => ({
         label: link.getAttribute("aria-label") ?? link.textContent?.trim() ?? "",

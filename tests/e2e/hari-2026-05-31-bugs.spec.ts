@@ -84,7 +84,7 @@ test.describe("Hari 2026-05-31 case tracking + statutes silent-failure regressio
         body: JSON.stringify(configuredStatus),
       }),
     );
-    await page.route("**/api/case-tracking/bookmarks", (route) =>
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -126,7 +126,7 @@ test.describe("Hari 2026-05-31 case tracking + statutes silent-failure regressio
         body: JSON.stringify(configuredStatus),
       }),
     );
-    await page.route("**/api/case-tracking/bookmarks", (route) =>
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",

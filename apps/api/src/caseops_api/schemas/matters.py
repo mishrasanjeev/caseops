@@ -97,6 +97,13 @@ MatterTimelineEventTypeLiteral = Literal[
     "ip_event",
 ]
 _CLAIM_CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
+# Claim amounts are stored in minor units (paise) and read by browsers as
+# JavaScript numbers, so the ceiling is the largest exactly representable
+# integer (about Rs 90 lakh crore). Larger values are refused as 422 instead of
+# overflowing the column or being silently rounded on screen.
+MAX_CLAIM_AMOUNT_MINOR = 9_007_199_254_740_991
+# The Matters list may filter by several tags at once (any of them).
+MAX_MATTER_LIST_TAGS = 20
 MATTER_CODE_PATTERN = re.compile(r"^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])$")
 MATTER_CODE_ERROR = (
     "Matter code may use letters, numbers, and hyphens only. "
@@ -182,7 +189,7 @@ class MatterCreateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     next_hearing_on: date | None = None
     next_hearing_manual_lock: bool = False
-    claim_amount_minor: int | None = Field(default=None, ge=0)
+    claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
     claim_currency: str = Field(default="INR", min_length=3, max_length=3)
     claim_amount_notes: str | None = Field(default=None, max_length=2000)
     assignee_membership_id: str | None = Field(default=None, max_length=36)
@@ -287,7 +294,7 @@ class MatterUpdateRequest(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     next_hearing_on: date | None = None
     next_hearing_manual_lock: bool | None = None
-    claim_amount_minor: int | None = Field(default=None, ge=0)
+    claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
     claim_currency: str | None = Field(default=None, min_length=3, max_length=3)
     claim_amount_notes: str | None = Field(default=None, max_length=2000)
     # Optimistic-concurrency token from MatterRecord.updated_at. Empty PATCH
@@ -442,6 +449,9 @@ class MatterRecord(BaseModel):
     forum_level: MatterForumLevelLiteral
     court_id: str | None = None
     court_name: str | None
+    # Official website of the matter's court, resolved from its catalogue
+    # identity on the server; null renders the court as plain text.
+    court_website_url: str | None = None
     court_forum_number: str | None = None
     forum_catalog_entry_id: str | None = None
     forum_state: str | None = None
@@ -612,14 +622,24 @@ class MatterListFilters(BaseModel):
     next_hearing_from: date | None = None
     next_hearing_to: date | None = None
     tag: str | None = Field(default=None, max_length=120)
+    # Comma-separated tag slugs or ids; a Matter matches when it carries any
+    # of them. Tag slugs never contain commas (see services.matter_tags).
+    tags: str | None = Field(default=None, max_length=2600)
     has_stay: bool | None = None
-    min_claim_amount_minor: int | None = Field(default=None, ge=0)
-    max_claim_amount_minor: int | None = Field(default=None, ge=0)
+    min_claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
+    max_claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
 
     @field_validator("status", mode="before")
     @classmethod
     def normalize_status(cls, value: object) -> object:
         return normalize_matter_status(value)
+
+
+class MatterResponsibleLawyerCandidatesResponse(BaseModel):
+    """Members the Matter save accepts as responsible lawyer right now."""
+
+    matter_id: str
+    membership_ids: list[str]
 
 
 class MatterWorkspaceMembership(BaseModel):
@@ -1184,6 +1204,9 @@ class MatterAttachmentMetadataUpdateRequest(BaseModel):
     sequence_index: int | None = Field(default=None, ge=0)
     linked_court_order_id: str | None = Field(default=None, max_length=36)
     hearing_id: str | None = Field(default=None, max_length=36)
+    # Keep an edit whose new notice details match another notice on this
+    # matter, as on upload; the override is audited. Never overrides same file.
+    allow_duplicate: bool = False
 
 
 class MatterWorkspaceResponse(BaseModel):
