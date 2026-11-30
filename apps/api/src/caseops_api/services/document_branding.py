@@ -55,8 +55,10 @@ from caseops_api.services.document_storage import (
     resolve_storage_path,
 )
 from caseops_api.services.file_security import verify_upload
-from caseops_api.services.identity import get_session_context
-from caseops_api.services.session_context import SessionContext
+from caseops_api.services.session_context import (
+    SessionContext,
+    token_precedes_membership_cutoff,
+)
 from caseops_api.services.upload_session import require_read_only_upload_session
 from caseops_api.services.virus_scan import reject_if_infected
 
@@ -112,19 +114,25 @@ def _lock_branding_admin(session: Session, context: SessionContext) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Document branding requires workspace admin access.",
         )
+    # Checks the fenced Membership and User are active and hold the capability.
     require_locked_membership_capability(session, actor, "workspace:admin")
     # The route already loaded the Company in this transaction; read it again
     # so a workspace deactivated since then is seen.
-    session.refresh(context.company)
-    current = get_session_context(session, actor_id, token_issued_at=context.token_issued_at)
-    if current.company.id != company_id or current.user.id != user_id:
+    company = actor.company
+    session.refresh(company)
+    if not company.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Document branding requires workspace admin access.",
+            detail="The current session is no longer active.",
         )
-    context.company, context.membership, context.user = (
-        current.company, current.membership, current.user,
-    )
+    if context.token_issued_at is not None and token_precedes_membership_cutoff(
+        actor, token_issued_at=context.token_issued_at
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This session has been revoked. Please sign in again.",
+        )
+    context.company, context.membership, context.user = company, actor, actor.user
     _admin_required(context)
 
 
@@ -496,13 +504,13 @@ def _delete_if_unreferenced(
         except Exception:  # noqa: BLE001
             logger.debug("Rollback after the branding read failed", exc_info=True)
         logger.warning(
-            "Branding %s upload commit outcome is unknown; keeping %s", kind, storage_key,
+            "Branding upload commit outcome is unknown; keeping %s", storage_key,
             exc_info=True,
         )
         return
     if referenced:
         logger.warning(
-            "Branding %s upload commit raised after it was saved; keeping %s", kind, storage_key
+            "Branding upload commit raised after it was saved; keeping %s", storage_key
         )
         return
     _delete_quietly(storage_key)

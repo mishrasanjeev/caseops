@@ -29,6 +29,9 @@ from caseops_api.services.employee_deactivation import (
     tombstone_membership_calendar_syncs_before_deactivation,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.session_context import (
+    token_precedes_membership_cutoff as _token_precedes_membership_cutoff,
+)
 
 
 def _raise_conflict(message: str) -> None:
@@ -67,20 +70,6 @@ def _build_auth_response(session: Session, context: SessionContext) -> AuthSessi
         user=context.user,
         membership=context.membership,
         capabilities=_resolved_capabilities(session, context),
-    )
-
-
-def _token_precedes_membership_cutoff(
-    membership: CompanyMembership,
-    *,
-    token_issued_at: float,
-) -> bool:
-    cutoffs = (membership.sessions_valid_after, membership.user.sessions_valid_after)
-    return any(
-        token_issued_at
-        < (cutoff.replace(tzinfo=UTC) if cutoff.tzinfo is None else cutoff).timestamp()
-        for cutoff in cutoffs
-        if cutoff is not None
     )
 
 

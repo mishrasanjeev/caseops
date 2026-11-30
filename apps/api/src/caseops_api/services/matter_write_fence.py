@@ -8,6 +8,12 @@ from caseops_api.services.upload_session import (
     require_read_only_upload_session as require_read_only_upload_session,
 )
 
+__all__ = [
+    "lock_document_private_provenance",
+    "lock_matter_private_authority",
+    "require_read_only_upload_session",
+]
+
 
 def lock_matter_private_authority(session: Session, *, company_id: str) -> None:
     """Enter before actor/source locks and flushes, after external provider I/O.
