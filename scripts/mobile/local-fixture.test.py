@@ -3190,6 +3190,100 @@ class WdaLocaleContractTests(unittest.TestCase):
                 bootstrap_module.verified_wda_locale(ref, self.udid)
             self.assertEqual(caught.exception.__notes__, ["Separate WDA locale evidence cleanup failure: AssertionError"])
 
+    def test_wda_body_control_flow_wins_while_all_three_owned_descriptors_close(self):
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        with tempfile.TemporaryDirectory() as directory:
+            ref, _value = self.files(Path(directory))
+            names = ("locale.json", "runner.json", "cold-boundary.json")
+            family = {name: (Path(directory) / name).read_bytes() for name in names}
+            for error_type in (ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+                with self.subTest(error=error_type):
+                    primary = error_type("public body")
+                    real_loads, real_open, real_close = json.loads, os.open, os.close
+                    real_equal = bootstrap_module.private_metadata_equal
+                    opened, closed = [], []
+                    state = {"loads": 0, "body_failed": False, "metadata_failed": False}
+                    def loads(*args, **kwargs):
+                        state["loads"] += 1
+                        if state["loads"] == 3:
+                            state["body_failed"] = True
+                            raise primary
+                        return real_loads(*args, **kwargs)
+                    def open_file(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+                    def close_file(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if len(closed) == 1: raise SystemExit(17)
+                        if len(closed) == 2: raise OSError("public close")
+                    def equal(*args):
+                        if state["body_failed"] and not state["metadata_failed"]:
+                            state["metadata_failed"] = True
+                            raise KeyboardInterrupt("public metadata")
+                        return real_equal(*args)
+                    with patch.object(bootstrap_module.json, "loads", side_effect=loads), \
+                         patch.object(bootstrap_module.os, "open", side_effect=open_file), \
+                         patch.object(bootstrap_module.os, "close", side_effect=close_file), \
+                         patch.object(bootstrap_module, "private_metadata_equal", side_effect=equal), \
+                         self.assertRaises(error_type) as caught:
+                        bootstrap_module.verified_wda_locale(ref, self.udid)
+                    self.assertIs(caught.exception, primary)
+                    self.assertEqual(len(opened), 3)
+                    self.assertEqual(set(opened), set(closed))
+                    self.assertEqual(len(closed), 3)
+                    self.assertEqual(primary.__notes__, [
+                        "Separate WDA locale read-close failure: SystemExit",
+                        "Separate WDA locale evidence cleanup failure: KeyboardInterrupt",
+                        "Separate WDA locale evidence cleanup failure: OSError"])
+                    for fd in opened:
+                        with self.assertRaises(OSError): os.fstat(fd)
+                    self.assertEqual({name: (Path(directory) / name).read_bytes() for name in names}, family)
+            for name in names:
+                (Path(directory) / name).unlink()
+
+    def test_wda_first_cleanup_object_propagates_after_every_metadata_and_close_attempt(self):
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        with tempfile.TemporaryDirectory() as directory:
+            ref, _value = self.files(Path(directory))
+            names = ("locale.json", "runner.json", "cold-boundary.json")
+            family = {name: (Path(directory) / name).read_bytes() for name in names}
+            for error_type in (ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+                with self.subTest(error=error_type):
+                    first = error_type("public final metadata")
+                    real_equal, real_open, real_close = bootstrap_module.private_metadata_equal, os.open, os.close
+                    checks, opened, closed = [], [], []
+                    def equal(*args):
+                        checks.append(1)
+                        if len(checks) == 10: raise first
+                        return real_equal(*args)
+                    def open_file(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+                    def close_file(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if len(closed) == 1: raise KeyboardInterrupt("public close")
+                    with patch.object(bootstrap_module, "private_metadata_equal", side_effect=equal), \
+                         patch.object(bootstrap_module.os, "open", side_effect=open_file), \
+                         patch.object(bootstrap_module.os, "close", side_effect=close_file), \
+                         self.assertRaises(error_type) as caught:
+                        bootstrap_module.verified_wda_locale(ref, self.udid)
+                    self.assertIs(caught.exception, first)
+                    self.assertEqual(len(checks), 14)
+                    self.assertEqual(opened, closed)
+                    self.assertEqual(len(closed), 3)
+                    self.assertEqual(first.__notes__, ["Separate WDA locale evidence cleanup failure: KeyboardInterrupt"])
+                    for fd in opened:
+                        with self.assertRaises(OSError): os.fstat(fd)
+                    self.assertEqual({name: (Path(directory) / name).read_bytes() for name in names}, family)
+            for name in names:
+                (Path(directory) / name).unlink()
+
     def test_malformed_json_closes_descriptor_once(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "locale.json"; target.write_text("{"); target.chmod(0o600)

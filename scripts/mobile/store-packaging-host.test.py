@@ -1,5 +1,6 @@
 """Offline transport/FD controls. Protocol doubles are not process/signing proof."""
 import base64
+from contextlib import ExitStack
 import hashlib
 import importlib.util
 import io
@@ -12,7 +13,39 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+
+def finish_public_process_transition(process, group, cleanup_end, primary, label):
+    """Finish only the two public Mac fixtures, retaining every close outcome."""
+    cleanup = None
+    errors = []
+    def retain(_type, error, _traceback):
+        if error is not None:
+            errors.append(error)
+        return error is not None
+    if group is not None:
+        with ExitStack() as finish_attempt:
+            finish_attempt.push(retain)
+            cleanup = group.finish(cleanup_end)
+    else:
+        with ExitStack() as stdin_attempt:
+            stdin_attempt.push(retain)
+            process.stdin.close()
+        with ExitStack() as wait_attempt:
+            wait_attempt.push(retain)
+            process.wait(timeout=max(.001, cleanup_end-time.monotonic()))
+    for stream in (process.stdin, process.stdout, process.stderr):
+        with ExitStack() as close_attempt:
+            close_attempt.push(retain)
+            stream.close()
+    selected = primary if primary is not None else errors[0] if errors else None
+    if selected is not None:
+        if errors or cleanup is not None and not cleanup['complete']:
+            selected.add_note('Separate public '+label+' cleanup incomplete: '+','.join(type(error).__name__ for error in errors))
+        raise selected
+    return cleanup, []
+
 
 SPEC = importlib.util.spec_from_file_location("store_host", Path(__file__).with_name("store-packaging-host.py"))
 M = importlib.util.module_from_spec(SPEC)
@@ -495,7 +528,7 @@ class ProcessOwnerMacControls(unittest.TestCase):
                     result.extend(part)
                     self.assertLessEqual(len(result),32)
                     if result.endswith(b'\n'):return bytes(result)
-                self.fail('PUBLIC_BASH_ACK_BOUND')
+                raise AssertionError('PUBLIC_BASH_ACK_BOUND')
             try:
                 os.set_blocking(process.stdout.fileno(),False)
                 ready = line()
@@ -522,17 +555,7 @@ class ProcessOwnerMacControls(unittest.TestCase):
                 primary = error
                 raise
             finally:
-                try:
-                    if group is not None:cleanup = group.finish(cleanup_end)
-                    else:
-                        process.stdin.close()
-                        process.wait(timeout=max(.001,cleanup_end-time.monotonic()))
-                except BaseException as error:close_errors.append(type(error).__name__)
-                for stream in (process.stdin,process.stdout,process.stderr):
-                    try:stream.close()
-                    except BaseException as error:close_errors.append(type(error).__name__)
-                if primary is not None and (close_errors or cleanup is not None and not cleanup['complete']):
-                    primary.add_note('Separate public Bash cleanup incomplete: '+','.join(close_errors))
+                cleanup, close_errors = finish_public_process_transition(process, group, cleanup_end, primary, 'Bash')
             self.assertEqual(close_errors,[])
             self.assertTrue(cleanup['complete'])
             self.assertTrue(cleanup['rootReaped'])
@@ -573,7 +596,7 @@ class ProcessOwnerMacControls(unittest.TestCase):
                     result.extend(part)
                     self.assertLessEqual(len(result),1024)
                     if result.endswith(b'\n'):return bytes(result)
-                self.fail('PUBLIC_EXEC_ACK_BOUND')
+                raise AssertionError('PUBLIC_EXEC_ACK_BOUND')
             try:
                 os.set_blocking(process.stdout.fileno(),False)
                 ready = line()
@@ -611,17 +634,7 @@ class ProcessOwnerMacControls(unittest.TestCase):
                 primary = error
                 raise
             finally:
-                try:
-                    if group is not None:cleanup = group.finish(cleanup_end)
-                    else:
-                        process.stdin.close()
-                        process.wait(timeout=max(.001,cleanup_end-time.monotonic()))
-                except BaseException as error:close_errors.append(type(error).__name__)
-                for stream in (process.stdin,process.stdout,process.stderr):
-                    try:stream.close()
-                    except BaseException as error:close_errors.append(type(error).__name__)
-                if primary is not None and (close_errors or cleanup is not None and not cleanup['complete']):
-                    primary.add_note('Separate public exec cleanup incomplete: '+','.join(close_errors))
+                cleanup, close_errors = finish_public_process_transition(process, group, cleanup_end, primary, 'exec')
             self.assertEqual(close_errors,[])
             self.assertTrue(cleanup['complete'])
             self.assertTrue(cleanup['rootReaped'])
@@ -631,6 +644,169 @@ class ProcessOwnerMacControls(unittest.TestCase):
                 'before':owner['public_identity'](before),'after':owner['public_identity'](after),
                 'nodeVersion':ack['nodeVersion'],'newMonitorAccepted':True,'naturalExit':process.returncode,
                 'cleanup':cleanup},separators=(',',':')))
+
+
+class CleanupControlFlowTests(unittest.TestCase):
+    def test_public_transition_cleanup_keeps_primary_and_attempts_all_streams(self):
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        for primary_type in (None, ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+            for admitted in (False, True):
+                with self.subTest(primary=primary_type, admitted=admitted):
+                    primary = None if primary_type is None else primary_type('public body')
+                    errors = [ValueError('public finish'), KeyboardInterrupt('public stdin'),
+                              SystemExit(17), FalsyError('public stderr')]
+                    calls = []
+                    class Stream:
+                        def __init__(self, name, error):
+                            self.name, self.error = name, error
+                            self.file = tempfile.TemporaryFile()
+                        def close(self):
+                            calls.append(self.name)
+                            self.file.close()
+                            error, self.error = self.error, None
+                            if error is not None: raise error
+                    streams = [Stream(name, error) for name, error in zip(('stdin','stdout','stderr'), errors[1:])]
+                    def wait(**_kwargs):
+                        calls.append('wait')
+                        raise errors[0]
+                    def finish(_end):
+                        calls.append('finish')
+                        raise errors[0]
+                    process = SimpleNamespace(stdin=streams[0], stdout=streams[1], stderr=streams[2], wait=wait)
+                    group = SimpleNamespace(finish=finish) if admitted else None
+                    expected = primary if primary is not None else errors[0] if admitted else errors[1]
+                    try:
+                        with self.assertRaises(type(expected)) as caught:
+                            finish_public_process_transition(process, group, time.monotonic()+1, primary, 'Bash')
+                        self.assertIs(caught.exception, expected)
+                        self.assertEqual(calls, ['finish','stdin','stdout','stderr'] if admitted else ['stdin','wait','stdin','stdout','stderr'])
+                        self.assertTrue(all(stream.file.closed for stream in streams))
+                        self.assertIn('ValueError', caught.exception.__notes__[0])
+                        self.assertIn('KeyboardInterrupt', caught.exception.__notes__[0])
+                        self.assertIn('SystemExit', caught.exception.__notes__[0])
+                        self.assertIn('FalsyError', caught.exception.__notes__[0])
+                    finally:
+                        for stream in streams:stream.file.close()
+
+    def test_sdk_owner_reports_before_ack_and_rethrows_the_exact_pending_object(self):
+        spec = importlib.util.spec_from_file_location('public_sdk_owner_control', Path(__file__).with_name('android-maintained-sdk-owner.py'))
+        source_path = Path(spec.origin)
+        source_fd = os.open(source_path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(source_fd, 'rb') as source_file:
+            initial = os.fstat(source_fd)
+            self.assertTrue(M.stat.S_ISREG(initial.st_mode))
+            self.assertEqual(initial.st_nlink, 1)
+            self.assertEqual(initial.st_uid, os.getuid())
+            self.assertGreater(initial.st_size, 0)
+            self.assertLessEqual(initial.st_size, 32768)
+            before = tuple(getattr(initial, key) for key in M.FIELDS)
+            self.assertEqual(before, tuple(getattr(source_path.lstat(), key) for key in M.FIELDS))
+            raw = source_file.read(32769)
+            self.assertEqual(len(raw), initial.st_size)
+            self.assertEqual(raw.decode('utf-8', 'strict').encode('utf-8'), raw)
+            self.assertEqual(before, tuple(getattr(os.fstat(source_fd), key) for key in M.FIELDS))
+            self.assertEqual(before, tuple(getattr(source_path.lstat(), key) for key in M.FIELDS))
+        owner = importlib.util.module_from_spec(spec)
+        exec(compile(raw, str(source_path), 'exec'), owner.__dict__)
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        for primary_type in (None, ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+            for cleanup_type in (None, OSError, KeyboardInterrupt, SystemExit):
+                for ack in ('accepted','missing','malformed','rejected'):
+                    with self.subTest(primary=primary_type, cleanup=cleanup_type, ack=ack), tempfile.TemporaryDirectory() as directory:
+                        root = str(Path(directory).resolve())
+                        primary = None if primary_type is None else primary_type('public body')
+                        cleanup_error = None if cleanup_type is None else cleanup_type('public finish')
+                        ack_error = EOFError('public missing ACK')
+                        events, messages, deadlines = [], [], []
+                        end = time.monotonic_ns()+1_000_000_000
+                        def source(name, raw):
+                            return {'ref': {'path': str(Path(root)/'scripts/mobile'/name), 'sha256': hashlib.sha256(raw).hexdigest(), 'sizeBytes': len(raw)},
+                                    'base64': base64.b64encode(raw).decode('ascii')}
+                        config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                                  'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
+                                  'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
+                                  'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
+                        inputs = [config, {'kind':'clock'}, {'kind':'go','generationId':'public-generation'}]
+                        process = SimpleNamespace(pid=424242, poll=lambda:0)
+                        class Group:
+                            def __init__(self, actual, argv, cwd, **_kwargs):
+                                self_actual = actual
+                                if self_actual is not process: raise AssertionError('PUBLIC_PROCESS_IDENTITY')
+                                events.append('admit')
+                            def wait(self, _end):
+                                events.append('wait')
+                                if primary is not None: raise primary
+                                return {'exitCode':0,'timedOut':False}
+                            def finish(self, _end):
+                                events.append('finish')
+                                if cleanup_error is not None: raise cleanup_error
+                                return {'complete':True,'rootReaped':True}
+                        def receive(deadline):
+                            deadlines.append(deadline)
+                            if inputs:return inputs.pop(0)
+                            events.append('ack')
+                            self.assertEqual(messages[-1]['kind'],'caseops-maintained-owner-result-v1')
+                            if ack == 'missing':raise ack_error
+                            if ack == 'malformed':return {'kind':'foreign','passed':True}
+                            return {'kind':'release','passed':ack == 'accepted'}
+                        def emit(value):
+                            messages.append(value)
+                            events.append(value['kind'])
+                        def spawn(argv, **kwargs):
+                            self.assertEqual(argv[:2],['/bin/bash','-c'])
+                            self.assertEqual(kwargs['pass_fds'],(3,))
+                            self.assertTrue(kwargs['start_new_session'])
+                            events.append('spawn')
+                            return process
+                        def execute(_code, scope):
+                            scope.update(OwnedGroup=Group, OwnershipError=owner.OwnerRefusal)
+                        bindings = {'SOURCE_ROOT':root, 'receive':receive, 'emit':emit, 'exec':execute,
+                                    'sys':SimpleNamespace(version_info=(3,13,18), flags=SimpleNamespace(isolated=1,no_site=1), dont_write_bytecode=True),
+                                    'os':SimpleNamespace(fstat=lambda _fd:SimpleNamespace(st_mode=0o100600,st_uid=os.getuid(),st_nlink=1),
+                                                         getuid=os.getuid,getpid=os.getpid),
+                                    'subprocess':SimpleNamespace(Popen=spawn,DEVNULL=subprocess.DEVNULL)}
+                        expected = primary if primary is not None else cleanup_error if cleanup_error is not None else ack_error if ack == 'missing' else None
+                        with patch.dict(owner.__dict__,bindings):
+                            if expected is not None:
+                                with self.assertRaises(type(expected)) as caught:owner.main()
+                                self.assertIs(caught.exception,expected)
+                            elif ack == 'malformed':
+                                with self.assertRaisesRegex(owner.OwnerRefusal,'OWNER_FINAL_LEASE_ACK'):owner.main()
+                            else:
+                                result = owner.main()
+                                self.assertEqual(result,0 if ack == 'accepted' else 1)
+                        self.assertEqual(len(messages),3)
+                        self.assertEqual(events[-1],'ack')
+                        self.assertLess(events.index('finish'),events.index('caseops-maintained-owner-result-v1'))
+                        self.assertLess(events.index('caseops-maintained-owner-result-v1'),events.index('ack'))
+                        self.assertEqual(deadlines[-1],int(messages[-1]['cleanupEndNs']))
+                        self.assertLessEqual(int(messages[-1]['cleanupEndNs']),end+30_000_000_000)
+                        self.assertEqual(messages[-1]['primary'] is None,primary is None)
+                        if cleanup_error is not None:self.assertFalse(messages[-1]['cleanup']['complete'])
+                        if expected is not None and (primary is not None and cleanup_error is not None or ack in ('missing','malformed') and (primary is not None or cleanup_error is not None)):
+                            self.assertTrue(expected.__notes__)
+        import ast
+        tree = ast.parse(raw, filename=str(source_path))
+        self.assertIsInstance(tree.body[-1], ast.If)
+        self.assertEqual(ast.unparse(tree.body[-1].test), "__name__ == '__main__'")
+        boundary = compile(ast.Module(body=[tree.body[-1]], type_ignores=[]), str(source_path), 'exec')
+        for outcome, expected_status, expected_type in ((0,0,None), (1,1,None),
+                (ValueError('PUBLIC_SECRET_SENTINEL'),1,'ValueError'),
+                (FalsyError('PUBLIC_SECRET_SENTINEL'),1,'FalsyError'),
+                (KeyboardInterrupt('PUBLIC_SECRET_SENTINEL'),130,'KeyboardInterrupt'),
+                (SystemExit('PUBLIC_SECRET_SENTINEL'),1,'SystemExit')):
+            with self.subTest(cli=expected_type, status=expected_status):
+                writes = []
+                def invoke():
+                    if type(outcome) is int:return outcome
+                    raise outcome
+                scope = {'__name__':'__main__','main':invoke,
+                         'os':SimpleNamespace(write=lambda fd, raw:writes.append((fd,raw)))}
+                with self.assertRaises(SystemExit) as caught:exec(boundary, scope)
+                self.assertEqual(caught.exception.code, expected_status)
+                self.assertEqual(writes, [] if expected_type is None else [(2,(expected_type+':ANDROID_MAINTAINED_OWNER_REFUSED\n').encode('ascii'))])
 
 
 FAST_SPEC = importlib.util.spec_from_file_location("ios_git_readonly", Path(__file__).with_name("ios-git-readonly.py"))

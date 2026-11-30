@@ -1,6 +1,7 @@
 """Provision only this task's real Docker fixture; never start Metro or deploy."""
 
 import argparse
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 import hashlib
 import http.client
@@ -217,20 +218,23 @@ def verified_wda_locale(reference, udid):
         raise
     finally:
         errors = []
+        def retain_cleanup(_type, error, _traceback):
+            if error is not None:
+                errors.append(error)
+            return error is not None
         for fd, path, initial in held:
-            try:
+            with ExitStack() as metadata_attempt:
+                metadata_attempt.push(retain_cleanup)
                 assert private_metadata_equal(initial, os.fstat(fd)) and private_metadata_equal(initial, path.lstat()), "WDA locale final identity changed"
-            except BaseException as error:
-                errors.append(error)
-            try:
+            with ExitStack() as close_attempt:
+                close_attempt.push(retain_cleanup)
                 os.close(fd)
-            except BaseException as error:
-                errors.append(error)
         if errors:
-            if primary is None:
-                raise errors[0]
+            selected = primary if primary is not None else errors[0]
             for error in errors:
-                primary.add_note("Separate WDA locale evidence cleanup failure: " + type(error).__name__)
+                if error is not selected:
+                    selected.add_note("Separate WDA locale evidence cleanup failure: " + type(error).__name__)
+            raise selected
 
 
 def observe_device_locale(platform, udid, *, android_transport_mode=None, ios_wda_evidence=None):

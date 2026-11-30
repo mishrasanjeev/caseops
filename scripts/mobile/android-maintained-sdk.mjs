@@ -476,6 +476,18 @@ function fixedChannel(child, endNs) {
   }
   return { next, send, facts: () => ({ receivedBytes: received, failureClass: failure === null ? null : errorKind(failure) }) };
 }
+function supervisorStartupRole(role) {
+  const code = 'ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE';
+  assert.ok(role && typeof role === 'object' && !Array.isArray(role), code);
+  const verifyStartup = role.verifyStartup, python = role.python, flags = role.flags;
+  assert.ok(typeof verifyStartup === 'function' && python && typeof python === 'object' && !Array.isArray(python)
+    && JSON.stringify(Object.keys(python).sort()) === JSON.stringify(['path', 'sha256', 'sizeBytes'])
+    && canonical(python.path) && typeof python.sha256 === 'string' && HASH.test(python.sha256)
+    && Number.isSafeInteger(python.sizeBytes) && python.sizeBytes > 0
+    && Array.isArray(flags) && flags.length >= 3 && flags[0] === '-I' && flags[1] === '-B' && flags[2] === '-S'
+    && flags.every(flag => typeof flag === 'string' && flag.length > 0 && !/[\0\r\n]/.test(flag)), code);
+  return Object.freeze({ role, verifyStartup, pythonPath: python.path, flags: Object.freeze([...flags]) });
+}
 function preflightOwnerControl(m) {
   // Responses, config reads and inherited-FD reads are separate input extents.
   m.use(3 * 1048576 + 131072 + ANDROID_SDK_LEASE_SCOPE.lockBytes, 16);
@@ -486,10 +498,10 @@ async function runCanonicalMaintainedCompile(generationId, definition, planRefer
   const context = { admissionEnd: start + 20000, finalEnd: start + 1830000,
     charge: options.charge, receiptLedger: options.receiptLedger };
   const m = leaseMeter(context); context.m = m;
-  let startup, child, original, hasOriginal = false, supervisorExitObserved = false, supervisorReceipt = null, leaseEntered = false;
+  let startup, child, hasOriginal = false, supervisorExitObserved = false, supervisorReceipt = null, leaseEntered = false;
   try {
-    assert.ok(typeof SUPERVISOR_ROLE.verifyStartup === 'function', 'ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE');
-    startup = await SUPERVISOR_ROLE.verifyStartup({ workEndNs, hardEndNs });
+    const supervisor = supervisorStartupRole(SUPERVISOR_ROLE);
+    startup = await supervisor.verifyStartup.call(supervisor.role, { workEndNs, hardEndNs });
     assert.ok(startup && typeof startup.reconcile === 'function' && typeof startup.close === 'function', 'ANDROID_SDK_SUPERVISOR_STARTUP_LEASE');
     const plan = jsonReference(planReference, m, 131072);
     exact(plan, ['kind', 'generationId', 'hostPolicyReference', 'sourceSha', 'sourceFingerprint', 'sourceFiles']);
@@ -529,13 +541,13 @@ async function runCanonicalMaintainedCompile(generationId, definition, planRefer
       const row = m.retainFd(inherited, scope.lock.file, 'handoff');
       m.use(0, 1); row.frame = fs.fstatSync(inherited, { bigint: true });
       assert.ok(same(row.frame, scope.lock.frame) && same(row.frame, state(row.file, m)), 'ANDROID_SDK_READONLY_HANDOFF_IDENTITY');
-      assert.deepEqual(SUPERVISOR_ROLE.flags.slice(0, 3), ['-I', '-B', '-S'], 'ANDROID_SDK_SUPERVISOR_ISOLATION');
+      assert.deepEqual(supervisor.flags.slice(0, 3), ['-I', '-B', '-S'], 'ANDROID_SDK_SUPERVISOR_ISOLATION');
       const env = host.neutralAndroidGradleEnvironment(process.env, policy.nodeEnvironment);
       env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION = generationId;
       env.CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF = JSON.stringify(scope.lock.reference);
       const pythonEnv = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: policy.privateJavaHome, LANG: 'C', LC_ALL: 'C', TZ: 'UTC' };
       m.use();
-      child = spawn(SUPERVISOR_ROLE.python.path, [...SUPERVISOR_ROLE.flags, '-c', source.toString('utf8')],
+      child = spawn(supervisor.pythonPath, [...supervisor.flags, '-c', source.toString('utf8')],
         { cwd: SOURCE_ROOT, env: pythonEnv, stdio: ['pipe', 'pipe', 'inherit', inherited] }); source.fill(0);
       const exit = new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => resolve({ code, signal })); });
       const channel = fixedChannel(child, hardEndNs);
@@ -577,7 +589,7 @@ async function runCanonicalMaintainedCompile(generationId, definition, planRefer
       // withLease reconciles before its return; S stays alive outside B group.
       return { supervisor: supervisorReceipt, channel: channel.facts() };
     }, 'execution');
-  } catch (error) { original = error; hasOriginal = true; throw error; }
+  } catch (error) { hasOriginal = true; throw error; }
   finally {
     if (!leaseEntered) {
       m.finalPhase(); const closeErrors = []; const closed = closeLease(m, null, false, closeErrors);

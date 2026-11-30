@@ -322,7 +322,7 @@ test('SDK lease explicit maintained selection never falls back to the official w
 
 // Execute exact private function text in a fixture-only scope. This neither
 // edits the production registry nor exports a production execution capability.
-function actualBridgeHelpers(fixtureFs, role) {
+function actualBridgeHelpers(fixtureFs, role, fixtureSpawn = () => assert.fail('UNEXPECTED_PUBLIC_FIXTURE_SPAWN')) {
   const text = fs.readFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), 'utf8');
   const between = (start, end) => { const at = text.indexOf(start), stop = text.indexOf(end, at + start.length);
     assert.ok(at >= 0 && stop > at && text.indexOf(start, at + start.length) < 0); return text.slice(at, stop); };
@@ -333,11 +333,11 @@ function actualBridgeHelpers(fixtureFs, role) {
     between('function owned(', 'function parents('), between('function readFile(', '/** Bounded real-filesystem verifier.'),
     between('function leaseMeter(', 'function retainDirectory('), between('function errorKind(', 'function closeLease('),
     between('function closeLease(', 'async function withLease('), between('function jsonReference(', 'function compileBodyError('),
-    between('function preflightOwnerControl(', 'async function runCanonicalMaintainedCompile('),
+    between('function supervisorStartupRole(', 'async function runCanonicalMaintainedCompile('),
     between('async function runCanonicalMaintainedCompile(', '/** Fixed finite public-API init;')].join('\n');
-  return compileFunction(selected + '\nreturn {leaseMeter,preflightOwnerControl,runCanonicalMaintainedCompile};',
-    ['fs','assert','path','createHash','performance','ANDROID_SDK_LEASE_SCOPE','SUPERVISOR_ROLE','SOURCE_ROOT','process'])(
-    fixtureFs, assert, path, createHash, performance, ANDROID_SDK_LEASE_SCOPE, role, '/PUBLIC_FIXTURE_SOURCE_NEVER_DISPATCHED', process);
+  return compileFunction(selected + '\nreturn {leaseMeter,preflightOwnerControl,supervisorStartupRole,runCanonicalMaintainedCompile};',
+    ['fs','assert','path','createHash','performance','ANDROID_SDK_LEASE_SCOPE','SUPERVISOR_ROLE','SOURCE_ROOT','process','spawn'])(
+    fixtureFs, assert, path, createHash, performance, ANDROID_SDK_LEASE_SCOPE, role, '/PUBLIC_FIXTURE_SOURCE_NEVER_DISPATCHED', process, fixtureSpawn);
 }
 test('SDK owner channel pre-admits config and responses within the original input ledger', () => {
   const helpers = actualBridgeHelpers(fs, null), expected = 3 * 1048576 + 131072 + 16384;
@@ -356,7 +356,8 @@ test('SDK canonical bridge retains falsy primary values through remaining startu
     let reads = 0, closes = 0;
     const fixtureFs = { ...fs, readSync(...args) { reads++; return fs.readSync(...args); },
       closeSync(fd) { closes++; fs.closeSync(fd); throw closeFailure; } };
-    const role = { async verifyStartup() { return { async reconcile() { events.push('reconcile'); throw falsyStartup ? false : startupFailure; },
+    const role = { python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 },
+      flags: ['-I', '-B', '-S'], async verifyStartup() { return { async reconcile() { events.push('reconcile'); throw falsyStartup ? false : startupFailure; },
       async close() { events.push('startup-close'); if (falsyStartup) throw new Error('PUBLIC_SECOND_STARTUP_CLOSE'); } }; } };
     const helpers = actualBridgeHelpers(fixtureFs, role), receipts = [], startupErrors = []; let caught = false;
     try { await helpers.runCanonicalMaintainedCompile('public-unadmitted-fixture', {}, { path: source, sha256: sha(bytes), sizeBytes: bytes.length },
@@ -382,4 +383,45 @@ test('SDK legacy inspector preserves a falsy read failure when its descriptor cl
       assert.deepEqual(errors, [{ phase: 'input-descriptor', code: 'ANDROID_SDK_CLOSE_FAILURE' }]);
     } finally { fs.openSync = nativeOpen; fs.closeSync = nativeClose; }
   });
+});
+
+test('SDK canonical bridge refuses unbound and malformed supervisor roles before startup or input access', async () => {
+  let startupCalls = 0, dispatches = 0; const ioCalls = [];
+  const valid = () => ({ python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 },
+    flags: ['-I', '-B', '-S'], verifyStartup() { startupCalls++; throw new Error('UNEXPECTED_PUBLIC_STARTUP'); } });
+  const cases = [null, undefined, false, [], {}, { ...valid(), verifyStartup: null }, { ...valid(), python: null },
+    { ...valid(), python: { path: 'relative', sha256: 'a'.repeat(64), sizeBytes: 1 } },
+    { ...valid(), python: { path: '/public/fixture/python3.13', sha256: 'not-a-digest', sizeBytes: 1 } },
+    { ...valid(), python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 0 } },
+    { ...valid(), python: { ...valid().python, extra: true } }, { ...valid(), flags: null },
+    { ...valid(), flags: '-I -B -S' }, { ...valid(), flags: ['-I', '-B'] },
+    { ...valid(), flags: ['-I', '-B', '-s'] }, { ...valid(), flags: ['-I', '-B', '-S', 1] },
+    { ...valid(), flags: ['-I', '-B', '-S', 'bad\0flag'] }];
+  const fixtureFs = { ...fs };
+  for (const name of ['openSync', 'readSync', 'readFileSync', 'lstatSync', 'fstatSync', 'realpathSync', 'closeSync'])
+    fixtureFs[name] = () => { ioCalls.push(name); throw new Error('UNEXPECTED_PUBLIC_INPUT_IO'); };
+  for (const role of cases) {
+    const receipts = [], helpers = actualBridgeHelpers(fixtureFs, role, () => { dispatches++; throw new Error('UNEXPECTED_PUBLIC_DISPATCH'); });
+    const pending = helpers.runCanonicalMaintainedCompile('public-unadmitted-fixture', {},
+      { path: '/public/fixture/plan.json', sha256: 'a'.repeat(64), sizeBytes: 1 }, { receiptLedger: receipts });
+    await assert.rejects(pending, error => error.code === 'ERR_ASSERTION'
+      && error.message.includes('ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE'));
+    assert.equal(receipts.length, 1); assert.equal(receipts[0].completed, false);
+    assert.equal(receipts[0].executionAuthority, false); assert.equal(receipts[0].readBytes, 0);
+    assert.equal(receipts[0].observations, 0); assert.equal(receipts[0].closeAttempts, 0); assert.deepEqual(receipts[0].errors, []);
+  }
+  assert.equal(startupCalls, 0); assert.equal(dispatches, 0); assert.deepEqual(ioCalls, []);
+});
+test('SDK supervisor snapshot retains source-owned flags and the original startup receiver', () => {
+  const startup = Promise.resolve({}), expected = ['-I', '-B', '-S', '-X', 'pycache_prefix=/public/fixture/cache'];
+  let received, receiver;
+  const role = { python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 }, flags: [...expected],
+    verifyStartup(input) { receiver = this; received = input; return startup; } };
+  const helpers = actualBridgeHelpers(fs, role), captured = helpers.supervisorStartupRole(role);
+  role.python.path = '/public/fixture/replaced'; role.flags[0] = 'replaced'; role.flags.push('extra');
+  role.verifyStartup = () => assert.fail('REPLACED_PUBLIC_STARTUP');
+  const input = { workEndNs: 1n, hardEndNs: 2n }, returned = captured.verifyStartup.call(captured.role, input);
+  assert.equal(returned, startup); assert.equal(receiver, role); assert.equal(received, input);
+  assert.equal(captured.pythonPath, '/public/fixture/python3.13'); assert.deepEqual(captured.flags, expected);
+  assert.equal(Object.isFrozen(captured), true); assert.equal(Object.isFrozen(captured.flags), true);
 });

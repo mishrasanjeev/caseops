@@ -5,6 +5,7 @@ program buffer. There is no CLI for an arbitrary executable or SDK pathname.
 The target group is Bash B, never the live Node/Python supervisors N/S.
 """
 import base64
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -134,61 +135,99 @@ def main():
     cancelled = False
     cleanup_started = None
     cleanup_end = None
+    separate = []
+    def retain_primary(_type, error, _traceback):
+        nonlocal primary
+        primary = error
+        return error is not None
+    def retain_separate(_type, error, _traceback):
+        if error is not None:
+            separate.append(error)
+        return error is not None
     try:
-        emit({'kind': 'caseops-maintained-owner-ready-v1', 'pid': os.getpid()})
-        clock = receive(end)
-        if clock == {'kind': 'release', 'passed': False}:
-            cancelled = True
-            raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
-        need(clock == {'kind': 'clock'}, 'OWNER_SINGLE_CLOCK_BRACKET')
-        emit({'kind': 'caseops-maintained-owner-clock-v1', 'monotonicNs': str(time.monotonic_ns())})
-        go = receive(end)
-        if go == {'kind': 'release', 'passed': False}:
-            cancelled = True
-            raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
-        need(go == {'kind': 'go', 'generationId': q['generationId']}, 'OWNER_EXACT_SINGLE_GO')
-        need(time.monotonic_ns() < end, 'OWNER_ORIGINAL_BODY_DEADLINE')
-        process = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=2, stderr=2, pass_fds=(3,), start_new_session=True)
-        # B is admitted from its real Popen and complete ancestry. The live
-        # supervisors are not targets; no census rows are filtered or ignored.
-        owner = scope['OwnedGroup'](process, argv, str(root), deadline=end / 1e9)
-        body = owner.wait(end / 1e9)
-    except BaseException as original:
-        primary = original
+        # Delay an outcome only through this owner's cleanup and lease ACK.
+        # The exact exception object is re-raised below, including interrupts.
+        with ExitStack() as outcome:
+            outcome.push(retain_primary)
+            emit({'kind': 'caseops-maintained-owner-ready-v1', 'pid': os.getpid()})
+            clock = receive(end)
+            if clock == {'kind': 'release', 'passed': False}:
+                cancelled = True
+                raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
+            need(clock == {'kind': 'clock'}, 'OWNER_SINGLE_CLOCK_BRACKET')
+            emit({'kind': 'caseops-maintained-owner-clock-v1', 'monotonicNs': str(time.monotonic_ns())})
+            go = receive(end)
+            if go == {'kind': 'release', 'passed': False}:
+                cancelled = True
+                raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
+            need(go == {'kind': 'go', 'generationId': q['generationId']}, 'OWNER_EXACT_SINGLE_GO')
+            need(time.monotonic_ns() < end, 'OWNER_ORIGINAL_BODY_DEADLINE')
+            process = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                       stdout=2, stderr=2, pass_fds=(3,), start_new_session=True)
+            # B is admitted from its real Popen and complete ancestry. The live
+            # supervisors are not targets; no census rows are filtered or ignored.
+            owner = scope['OwnedGroup'](process, argv, str(root), deadline=end / 1e9)
+            body = owner.wait(end / 1e9)
     finally:
         cleanup_started = time.monotonic_ns()
         cleanup_end = min(HARD_END, cleanup_started + 30_000_000_000)
         if owner is not None:
-            try:
+            with ExitStack() as cleanup_attempt:
+                cleanup_attempt.push(retain_separate)
                 cleanup = owner.finish((cleanup_end // 1000) / 1e6)
-            except BaseException as separate:
-                cleanup = {'complete': False, 'cleanupError': type(separate).__name__,
-                           'rootPid': process.pid, 'rootReaped': process.poll() is not None}
+            if separate:
+                reaped = False
+                with ExitStack() as poll_attempt:
+                    poll_attempt.push(retain_separate)
+                    reaped = process.poll() is not None
+                cleanup = {'complete': False, 'cleanupError': type(separate[0]).__name__,
+                           'rootPid': process.pid, 'rootReaped': reaped}
         elif process is not None:
             # Failure to admit the created process never authorizes a blind
             # signal/adoption or another cleanup window.
+            reaped = False
+            with ExitStack() as poll_attempt:
+                poll_attempt.push(retain_separate)
+                reaped = process.poll() is not None
             cleanup = {'complete': False, 'cleanupError': 'OWNED_TARGET_ADMISSION_UNVERIFIED',
-                       'rootPid': process.pid, 'rootReaped': process.poll() is not None}
-    emit({'kind': 'caseops-maintained-owner-result-v1', 'targetPid': None if process is None else process.pid,
-          'targetPgid': None if process is None else process.pid, 'body': body,
-          'primary': public_error(primary, scope['OwnershipError']), 'cleanup': cleanup,
-          'supervisorPid': os.getpid(), 'supervisorIsTarget': False,
-          'cleanupStartedNs': str(cleanup_started), 'cleanupEndNs': str(cleanup_end)})
+                       'rootPid': process.pid, 'rootReaped': reaped}
+    reported = False
+    with ExitStack() as report_attempt:
+        report_attempt.push(retain_separate)
+        emit({'kind': 'caseops-maintained-owner-result-v1', 'targetPid': None if process is None else process.pid,
+              'targetPgid': None if process is None else process.pid, 'body': body,
+              'primary': public_error(primary, scope['OwnershipError']), 'cleanup': cleanup,
+              'supervisorPid': os.getpid(), 'supervisorIsTarget': False,
+              'cleanupStartedNs': str(cleanup_started), 'cleanupEndNs': str(cleanup_end)})
+        reported = True
+    release = None
+    if not cancelled and reported:
+        with ExitStack() as ack_attempt:
+            ack_attempt.push(retain_separate)
+            release = receive(cleanup_end)
+            need(type(release) is dict and set(release) == {'kind', 'passed'} and release['kind'] == 'release'
+                 and type(release['passed']) is bool, 'OWNER_FINAL_LEASE_ACK')
+    selected = primary if primary is not None else separate[0] if separate else None
+    if selected is not None:
+        for error in separate:
+            if error is not selected:
+                selected.add_note('Separate maintained owner failure: ' + type(error).__name__)
+        raise selected
     if cancelled:
         return 1
-    release = receive(cleanup_end)
-    need(type(release) is dict and set(release) == {'kind', 'passed'} and release['kind'] == 'release'
-         and type(release['passed']) is bool, 'OWNER_FINAL_LEASE_ACK')
     success = primary is None and body is not None and body['exitCode'] == 0 and not body['timedOut']
     success = success and cleanup is not None and cleanup['complete'] is True and cleanup['rootReaped'] is True
-    return 0 if success and release['passed'] else 1
+    return 0 if success and release is not None and release['passed'] else 1
 
 
 if __name__ == '__main__':
     try:
-        raise SystemExit(main())
+        status = main()
+    except (KeyboardInterrupt, SystemExit) as error:
+        os.write(2, (type(error).__name__ + ':ANDROID_MAINTAINED_OWNER_REFUSED\n').encode('ascii'))
+        status = 130 if isinstance(error, KeyboardInterrupt) else 1
     except Exception as error:
         # No body/source/environment text is published on the control channel.
         os.write(2, (type(error).__name__ + ':ANDROID_MAINTAINED_OWNER_REFUSED\n').encode('ascii'))
-        raise SystemExit(1)
+        status = 1
+    raise SystemExit(status)

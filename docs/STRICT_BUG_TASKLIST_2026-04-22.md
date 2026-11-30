@@ -8319,6 +8319,24 @@ prefilter. Open: Act names and place names the planner adds ("Negotiable",
 (`caseops-eval-hnsw-recall`) has not been run for this change. Recorded by
 Sanjeev Kumar.
 
+2026-11-30, reopen found by prod-verify 46432026007 on 8a8f5932d (first
+production run of the spec): the bare leg failed at
+`research-answer-2026-11-26.spec.ts:150`. Answer d49258aa ("explain the
+section 138? (B6 20261130-155156-5)") had `question_focus: []` and six
+insurance, MACT and Telangana judgments, none citing a Section 138. A no-paid
+repeat without the stamp (e73348eb) also had no focus, with six matrimonial
+appeals. Cause, deterministic: automated runs have no query vector, so the
+catalog ranks only its newest 96 of 828,210 judgments, and the bare-section
+vote had nothing to count. The 2026-11-28 PostgreSQL regression passed on a
+five-judgment corpus, a proxy for the production condition. Fix (PR #697):
+when the question's own judgments leave a bare section unplaced, vote over
+the indexed `act_section` metadata search (no provider call; 471 ms in
+production). A tie places nothing, and a question naming any enactment is
+never moved into another Act. Regressions crowd the corpus with 110 newer
+off-topic judgments and fail on 8a8f5932d. Status for this leg: **Not fixed**
+in production until #697 is released and prod-verify passes the bare leg; the
+human path with vectors was not re-run (paid). Recorded by Sanjeev Kumar.
+
 ## November 26 - BUG-003 research answers slow, and failing (Ram, High)
 
 **Inconclusive** until the release creates `caseops-ai-jobs` and a production
@@ -8542,3 +8560,22 @@ attempts, are recorded in
 This does not close the user-visible app: final Android/iOS builds and 83-case
 native runs, actual maintained-SDK/Gradle consumption, distribution signing
 and store submission remain unverified. Release verdict stays **NO-GO**.
+
+## December 1 — native supervisor startup and cleanup gates
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. Fix the CodeQL
+supervisor null-access/unused-assignment and Python cleanup/mixed-return
+findings while retaining the disabled SDK boundary, exact startup receiver
+and promise, source-owned flags, every owned close and original body/control
+exception. Complete local replacement: Python 40 passed; Node 1,984 passed
+and the same three declared Windows-only skips across all 45 requested
+modules/50 files. The separate complete fixture suite passes 144/144 and
+the scoped SDK public controls pass 13/13, with complete final source,
+dependency/runtime, descriptor and process closure under unchanged budgets.
+The original setup, launch and four-subtest fixture failures remain retained;
+only the mistaken fault-injection phase/count changed in that one new test.
+Exact scope and immutable evidence are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--supervisor-startup-and-cleanup-replacement-gates).
+Fresh CI and its independent CodeQL alert verdict, actual SDK/Gradle execution,
+same-source native builds and full Android/iOS 83-case/device acceptance,
+distribution signing and store submission remain open. **NO-GO** remains.
