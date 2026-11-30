@@ -478,10 +478,8 @@ function fixedChannel(child, endNs) {
 }
 function supervisorStartupRole(role) {
   const code = 'ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE';
-  if (role == null)
-    throw new assert.AssertionError({ message: code, actual: role, expected: true, operator: '==' });
   assert.ok(role && typeof role === 'object' && !Array.isArray(role), code);
-  const verifyStartup = role.verifyStartup, python = role.python, flags = role.flags;
+  const verifyStartup = role?.verifyStartup, python = role?.python, flags = role?.flags;
   assert.ok(typeof verifyStartup === 'function' && python && typeof python === 'object' && !Array.isArray(python)
     && JSON.stringify(Object.keys(python).sort()) === JSON.stringify(['path', 'sha256', 'sizeBytes'])
     && canonical(python.path) && typeof python.sha256 === 'string' && HASH.test(python.sha256)
