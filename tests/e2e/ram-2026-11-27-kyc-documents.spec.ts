@@ -212,8 +212,8 @@ async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: R
     // No response.finished() here: it waits on Chromium's loadingFinished
     // event with no time limit, and CI run 46361426289 lost that event while
     // the page already held the whole file (the preview rendered and the
-    // Reviewed box enabled). The requestfailed listener and the attempt count
-    // below catch an aborted or repeated download.
+    // Reviewed box enabled). The attempt count below and, locally, the
+    // server's audit trail prove one open is one download.
     expect(response.headers()["content-type"]).toContain(expected.mediaType);
     expect(response.headers()["content-disposition"]).toMatch(/^inline/);
     expect(response.headers()["x-content-type-options"]).toBe("nosniff");
@@ -224,6 +224,20 @@ async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: R
     // response.body() then throws "Network.getResponseBody: No data found"
     // although the status and headers above passed (CI run 46331723177). The
     // rendered page, text and image below prove what the reviewer saw.
+    if (rt.local) {
+      // Server oracle, read before the explicit re-read below (which audits its
+      // own view): this open wrote exactly one view row for this file. Local
+      // only: audit:export is owner-only and the production tester's role is
+      // not required to hold it; production relies on the attempt count.
+      const exported = await request.get(`${rt.api.origin}/api/admin/audit/export`, {
+        headers: rt.headers, params: { action: "client.kyc_document_viewed", format: "jsonl" },
+      });
+      expect(exported.status(), "Read the KYC view audit").toBe(200);
+      const views = (await exported.text()).split(/\r?\n/).filter(Boolean)
+        .map((line) => JSON.parse(line) as { metadata?: { document_id?: string } | null })
+        .filter((event) => event.metadata?.document_id === doc.id);
+      expect(views, `Opening ${expected.label} is audited as exactly one view`).toHaveLength(1);
+    }
     const served = await request.get(
       `${rt.api.origin}/api/clients/${clientId}/kyc/documents/${doc.id}/download?inline=true`,
       { headers: rt.headers });
@@ -246,8 +260,16 @@ async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: R
       await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width * el.height)).toBeGreaterThan(0);
       if (expected.text) await expect(pdf.locator(".textLayer, .react-pdf__Page__textContent").first()).toContainText(expected.text);
     }
-    expect(failures, `The ${expected.label} preview download was not aborted`).toEqual([]);
-    expect(attempts.length, `Opening ${expected.label} downloads it exactly once`).toBe(1);
+    // Chromium can report a request the page fully read as net::ERR_ABORTED
+    // (CI run 46378712541), so a failure event alone is diagnostic, not proof:
+    // a real abort either repeats the download (the count) or leaves no
+    // preview (the render checks above).
+    if (failures.length > 0) {
+      test.info().annotations.push({ type: "kyc-inline-request-failed",
+        description: `${expected.label}: ${failures.join(", ")} (${attempts.length} request(s))` });
+    }
+    expect({ attempts: attempts.length, failures }, `Opening ${expected.label} downloads it exactly once`)
+      .toMatchObject({ attempts: 1 });
     const box = panel.getByRole("checkbox", { name: `Reviewed ${expected.label}`, exact: true });
     await expect(box).toBeEnabled();
     await box.check();
