@@ -160,6 +160,11 @@ def verified_wda_locale(reference, udid):
     """Consume the explicit public WDA producer contract, never a CLI fallback."""
     held = []
     primary = None
+    errors = []
+    def retain_cleanup(_type, error, _traceback):
+        if error is not None:
+            errors.append(error)
+        return error is not None
     def read(ref):
         assert type(ref) is dict and set(ref) == {"path", "sha256"}, "Exact immutable WDA locale reference required"
         path = Path(ref["path"])
@@ -217,11 +222,6 @@ def verified_wda_locale(reference, udid):
         primary = error
         raise
     finally:
-        errors = []
-        def retain_cleanup(_type, error, _traceback):
-            if error is not None:
-                errors.append(error)
-            return error is not None
         for fd, path, initial in held:
             with ExitStack() as metadata_attempt:
                 metadata_attempt.push(retain_cleanup)

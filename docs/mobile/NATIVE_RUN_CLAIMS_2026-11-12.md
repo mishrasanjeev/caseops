@@ -208,3 +208,47 @@ actual maintained SDK and 57 Gradle views, final-source Android/iOS binaries
 and 83-case suites, signing and store submissions remain required. Neither
 platform has a qualified final-source 83-case app run; no new store update
 is established by these tooling results.
+
+## December 1 — explicit CodeQL guards and complete tooling replay
+
+**PARTIAL FIX; app release remains NO-GO.** The separate CodeQL verdict on
+acc1fe8d reported seven findings: three null-property accesses in supervisor
+startup, one unreachable cancellation return, two cancellation assignments
+and one nested cleanup callback return lexically inside a finally block.
+The follow-up adds an explicit nullish AssertionError with the same payload,
+uses each cancellation decision immediately while retaining final-ACK skip,
+removes only the unreachable return, and moves the identical cleanup callback
+before the try/finally. Startup getters are still read once with their original
+receiver; primary/control exceptions and every cleanup attempt are preserved.
+
+Replacement verification for the five frozen tooling files passed: focused
+30 Node and 40 Python cases; the complete 144-case fixture module; then the
+complete tooling gate with mandatory Python 40 followed by all 45 requested
+Node modules and five transitive files. Its 1,987 exact Node identities contain
+1,984 passes and the same three declared Windows-only skips, with zero failures,
+cancellations or todos. All three physical dependency graphs, source/runtime,
+cache, descriptor and process finals passed under unchanged limits. CI keeps
+its original command, concurrency and timeout. Earlier failed runs remain.
+
+Immutable evidence under native-release-20261111-ZzEIol4V/:
+
+- appium-sharp-native-repair-20261130-01/evidence/B-codeql-native-harness45-component-actual-01/proof.json,
+  SHA-256 563e1e2593903f22f446c5950b5955ed6a2b903884979546054520d8579c461b.
+- release-review-20261129-01/root-B-codeql-complete-tooling-gate-actual-acceptance-01.json,
+  SHA-256 223738d63183eb259c5ed706c45c56c54c3782a3882a1b561fc6e58a08ebfa5a.
+- final-ios-native-preparation-20261130-01/B-codeql-full144-actual-01/proof.json,
+  SHA-256 7320eccfa137735d21821c55cff50e977b4b0d91f4066ae56dbf14e568c4202b.
+- release-review-20261129-01/root-B-codeql-complete144-actual-acceptance-01.json,
+  SHA-256 e10559c29190aeb22e93fa3d512b5058a5031e74ce7db9cb0e6f038c85d91bba.
+
+These two evidence-ledger appends follow the measured code gate. Fresh CI and
+all three CodeQL analyses plus their separate alert verdict remain required on
+the pushed follow-up; local tests do not establish a clean scanner verdict.
+The Android generation registry remains empty. Actual SDK assembly attempt12
+failed before distribution seals; its compile/fixture components do not qualify
+the SDK or any app. iOS source acquisition attempt1 stopped before worker/Git
+creation on a schema mismatch; its failed accounting evidence is retained.
+Final-source Android/iOS binaries and full 83-case suites, physical hardware
+checks, signing and store submission remain open. No new APK, AAB, archive or
+store update is established here. Apple membership purchase awaits Support
+case103029233878; no account-country cause has been verified.

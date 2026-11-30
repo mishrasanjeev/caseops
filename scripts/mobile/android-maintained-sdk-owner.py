@@ -151,14 +151,14 @@ def main():
             outcome.push(retain_primary)
             emit({'kind': 'caseops-maintained-owner-ready-v1', 'pid': os.getpid()})
             clock = receive(end)
-            if clock == {'kind': 'release', 'passed': False}:
-                cancelled = True
+            cancelled = clock == {'kind': 'release', 'passed': False}
+            if cancelled:
                 raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
             need(clock == {'kind': 'clock'}, 'OWNER_SINGLE_CLOCK_BRACKET')
             emit({'kind': 'caseops-maintained-owner-clock-v1', 'monotonicNs': str(time.monotonic_ns())})
             go = receive(end)
-            if go == {'kind': 'release', 'passed': False}:
-                cancelled = True
+            cancelled = go == {'kind': 'release', 'passed': False}
+            if cancelled:
                 raise OwnerRefusal('OWNER_CANCELLED_BEFORE_TARGET')
             need(go == {'kind': 'go', 'generationId': q['generationId']}, 'OWNER_EXACT_SINGLE_GO')
             need(time.monotonic_ns() < end, 'OWNER_ORIGINAL_BODY_DEADLINE')
@@ -213,8 +213,6 @@ def main():
             if error is not selected:
                 selected.add_note('Separate maintained owner failure: ' + type(error).__name__)
         raise selected
-    if cancelled:
-        return 1
     success = primary is None and body is not None and body['exitCode'] == 0 and not body['timedOut']
     success = success and cleanup is not None and cleanup['complete'] is True and cleanup['rootReaped'] is True
     return 0 if success and release is not None and release['passed'] else 1

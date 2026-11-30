@@ -8579,3 +8579,25 @@ Exact scope and immutable evidence are in
 Fresh CI and its independent CodeQL alert verdict, actual SDK/Gradle execution,
 same-source native builds and full Android/iOS 83-case/device acceptance,
 distribution signing and store submission remain open. **NO-GO** remains.
+
+## December 1 — seven CodeQL findings on native preparation
+
+**Partially fixed; fresh scanner verdict pending.** J20/M22, US-MOB-01 through
+US-MOB-08. Make the supervisor nullish failure explicit without changing its
+AssertionError payload/getter/receiver contract; preserve live cancellation
+decisions and final-ACK skip while removing the dead return; relocate only the
+identical cleanup callback outside the lexical finally. Add malformed-role,
+getter and pre-target cancellation vectors to the existing 30/40 cases.
+
+The replacement focused 30 and 40, complete 144-fixture replay, and complete
+40-Python/1,987-Node tooling gate all pass; Node has the same three declared
+Windows-only skips and zero failures/cancellations/todos. Exact 45 requested
+modules/50 files, all three physical dependency graphs and source/runtime/FD/
+process finals reconcile under original budgets. No source or test assertion
+was waived to obtain green. Evidence and the post-gate ledger boundary are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--explicit-codeql-guards-and-complete-tooling-replay).
+
+The seven-alert verdict on acc1fe8d is retained; fresh CI, three analyses and
+the independent alert verdict must pass before closure. SDK assembly, native
+83-case acceptance on each platform, signing and store submission remain open.
+No new store artifact or production update is claimed. Release stays **NO-GO**.

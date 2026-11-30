@@ -389,7 +389,7 @@ test('SDK canonical bridge refuses unbound and malformed supervisor roles before
   let startupCalls = 0, dispatches = 0; const ioCalls = [];
   const valid = () => ({ python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 },
     flags: ['-I', '-B', '-S'], verifyStartup() { startupCalls++; throw new Error('UNEXPECTED_PUBLIC_STARTUP'); } });
-  const cases = [null, undefined, false, [], {}, { ...valid(), verifyStartup: null }, { ...valid(), python: null },
+  const cases = [null, undefined, false, 0, '', [], {}, { ...valid(), verifyStartup: null }, { ...valid(), python: null },
     { ...valid(), python: { path: 'relative', sha256: 'a'.repeat(64), sizeBytes: 1 } },
     { ...valid(), python: { path: '/public/fixture/python3.13', sha256: 'not-a-digest', sizeBytes: 1 } },
     { ...valid(), python: { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 0 } },
@@ -404,8 +404,15 @@ test('SDK canonical bridge refuses unbound and malformed supervisor roles before
     const receipts = [], helpers = actualBridgeHelpers(fixtureFs, role, () => { dispatches++; throw new Error('UNEXPECTED_PUBLIC_DISPATCH'); });
     const pending = helpers.runCanonicalMaintainedCompile('public-unadmitted-fixture', {},
       { path: '/public/fixture/plan.json', sha256: 'a'.repeat(64), sizeBytes: 1 }, { receiptLedger: receipts });
-    await assert.rejects(pending, error => error.code === 'ERR_ASSERTION'
-      && error.message.includes('ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE'));
+    await assert.rejects(pending, error => {
+      assert.ok(error instanceof assert.AssertionError);
+      assert.equal(error.code, 'ERR_ASSERTION');
+      assert.equal(error.message, 'ANDROID_SDK_EXACT_SUPERVISOR_STARTUP_ROLE');
+      if (role === null || role === undefined) {
+        assert.equal(error.actual, role); assert.equal(error.expected, true); assert.equal(error.operator, '==');
+      }
+      return true;
+    });
     assert.equal(receipts.length, 1); assert.equal(receipts[0].completed, false);
     assert.equal(receipts[0].executionAuthority, false); assert.equal(receipts[0].readBytes, 0);
     assert.equal(receipts[0].observations, 0); assert.equal(receipts[0].closeAttempts, 0); assert.deepEqual(receipts[0].errors, []);
@@ -424,4 +431,18 @@ test('SDK supervisor snapshot retains source-owned flags and the original startu
   assert.equal(returned, startup); assert.equal(receiver, role); assert.equal(received, input);
   assert.equal(captured.pythonPath, '/public/fixture/python3.13'); assert.deepEqual(captured.flags, expected);
   assert.equal(Object.isFrozen(captured), true); assert.equal(Object.isFrozen(captured.flags), true);
+  const reads = { verifyStartup: 0, python: 0, flags: 0 }; let getterReceiver, getterInput;
+  const python = { path: '/public/fixture/python3.13', sha256: 'a'.repeat(64), sizeBytes: 1 };
+  const originalStartup = function(value) { getterReceiver = this; getterInput = value; return startup; };
+  const getterRole = {
+    get verifyStartup() { reads.verifyStartup++; return originalStartup; },
+    get python() { reads.python++; return python; },
+    get flags() { reads.flags++; return expected; },
+  };
+  const getterSnapshot = helpers.supervisorStartupRole(getterRole);
+  assert.deepEqual(reads, { verifyStartup: 1, python: 1, flags: 1 });
+  assert.equal(getterSnapshot.verifyStartup, originalStartup);
+  assert.equal(getterSnapshot.verifyStartup.call(getterSnapshot.role, input), startup);
+  assert.equal(getterReceiver, getterRole); assert.equal(getterInput, input);
+  assert.deepEqual(reads, { verifyStartup: 1, python: 1, flags: 1 });
 });

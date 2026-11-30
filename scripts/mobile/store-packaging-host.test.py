@@ -787,6 +787,36 @@ class CleanupControlFlowTests(unittest.TestCase):
                         if cleanup_error is not None:self.assertFalse(messages[-1]['cleanup']['complete'])
                         if expected is not None and (primary is not None and cleanup_error is not None or ack in ('missing','malformed') and (primary is not None or cleanup_error is not None)):
                             self.assertTrue(expected.__notes__)
+        for cancellation in ('clock', 'go'):
+            with self.subTest(cancellation=cancellation), tempfile.TemporaryDirectory() as directory:
+                root = str(Path(directory).resolve())
+                events, messages, deadlines = [], [], []
+                primary = cleanup_error = None
+                end = time.monotonic_ns()+1_000_000_000
+                config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                          'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
+                          'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
+                          'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
+                release = {'kind':'release','passed':False}
+                inputs = [config, release] if cancellation == 'clock' else [config, {'kind':'clock'}, release]
+                with patch.dict(owner.__dict__, {**bindings, 'SOURCE_ROOT':root}):
+                    with self.assertRaises(owner.OwnerRefusal) as caught:
+                        owner.main()
+                self.assertEqual(caught.exception.args, ('OWNER_CANCELLED_BEFORE_TARGET',))
+                expected_kinds = ['caseops-maintained-owner-ready-v1']
+                if cancellation == 'go': expected_kinds.append('caseops-maintained-owner-clock-v1')
+                expected_kinds.append('caseops-maintained-owner-result-v1')
+                self.assertEqual([message['kind'] for message in messages], expected_kinds)
+                self.assertEqual(events, expected_kinds)
+                self.assertEqual(inputs, [])
+                self.assertEqual(len(deadlines), 2 if cancellation == 'clock' else 3)
+                self.assertEqual(deadlines[-1], end)
+                self.assertIsNone(messages[-1]['targetPid'])
+                self.assertIsNone(messages[-1]['targetPgid'])
+                self.assertIsNone(messages[-1]['body'])
+                self.assertIsNone(messages[-1]['cleanup'])
+                self.assertFalse(messages[-1]['supervisorIsTarget'])
+                self.assertLessEqual(int(messages[-1]['cleanupEndNs']), end+30_000_000_000)
         import ast
         tree = ast.parse(raw, filename=str(source_path))
         self.assertIsInstance(tree.body[-1], ast.If)
