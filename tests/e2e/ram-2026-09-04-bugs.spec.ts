@@ -314,24 +314,37 @@ test.describe.serial("Ram 2026-09-04 automatic next-hearing sync", () => {
     for (const width of [393, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${BASE_URL}/app/matters`);
-    await page.locator("#matter-filter-q").fill(matterCode);
-    await page.getByRole("button", { name: /Apply/i }).click();
     const matterRow = page.locator("tbody tr").filter({ hasText: matterCode });
-    await expect(matterRow).toHaveCount(1);
+    const hearingCell = matterRow.getByText(formattedDate, { exact: true });
+    // Apply keeps the previous rows on screen ("Loading…") until the filtered
+    // response arrives, and each list render replaces the row's cell nodes.
+    // Act on the hearing cell only after the filtered result has settled.
+    const searchByCode = async (label: string) => {
+      await page.locator("#matter-filter-q").fill(matterCode);
+      const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname.replace(/\/$/, "") === "/api/matters" &&
+          url.searchParams.get("q") === matterCode &&
+          response.request().method() === "GET";
+      });
+      await page.getByRole("button", { name: /Apply/i }).click();
+      await expectStatus(await filtered, 200, label);
+      await expect(page.getByTestId("data-table-range")).toHaveText("1-1 of 1");
+      await expect(matterRow).toHaveCount(1);
+      await expect(hearingCell).toBeVisible();
+      await expect(async () => {
+        await hearingCell.scrollIntoViewIfNeeded({ timeout: 1_000 });
+      }).toPass();
+    };
+    await searchByCode(`filtered matters list at ${width}px`);
     // The row opens through the link in its first cell, not a button role (A22).
     await expect(matterRow).not.toHaveAttribute("role", "button");
     await expect(matterRow.getByRole("link", { name: matterCode, exact: true })).toHaveAttribute(
       "href",
       `/app/matters/${original.id}`,
     );
-    const hearingCell = matterRow.getByText(formattedDate, { exact: true });
-    await hearingCell.scrollIntoViewIfNeeded();
-    await expect(hearingCell).toBeVisible();
     await page.reload();
-    await page.locator("#matter-filter-q").fill(matterCode);
-    await page.getByRole("button", { name: /Apply/i }).click();
-    await hearingCell.scrollIntoViewIfNeeded();
-    await expect(hearingCell).toBeVisible();
+    await searchByCode(`filtered matters list after reload at ${width}px`);
     await page.screenshot({ path: test.info().outputPath(`hearing-${identityMode}-${width}.png`), fullPage: true });
     }
 

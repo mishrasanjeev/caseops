@@ -194,6 +194,11 @@ _REPORTER_RE = re.compile(
     r"|\b\d{4}\s*INSC\s*\d+",
 )
 _QUOTE_RE = re.compile(r"[\"“]([^\"”]{40,})[\"”]")
+# A question that names any enactment, even one CaseOps cannot resolve
+# ("Section 139 of the Imaginary Cheques Act"), is never placed in another Act.
+_NAMES_AN_ENACTMENT_RE = re.compile(
+    r"\b(act|code|sanhita|adhiniyam|ordinance|rules|regulations?)\b", re.I
+)
 _PARAGRAPH_RE = re.compile(r"(?m)^[ \t]*\(?(\d{1,3})[.)][ \t]+\S")
 _PROHIBITED: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("judge_favorability", re.compile(r"\bjudge\b.{0,45}\b(favou?r|bias|friendly|hostile)", re.I)),
@@ -355,7 +360,11 @@ def _judgment_excerpt(
 
 
 def _retrieve_judgments(
-    session: Session, query: str, *, name_query: str
+    session: Session,
+    query: str,
+    *,
+    name_query: str,
+    search_mode: str = "contextual",
 ) -> list[AuthoritySearchResult]:
     """Readable, de-duplicated judgment candidates for ``query``, best first.
 
@@ -363,6 +372,9 @@ def _retrieve_judgments(
     party. The contextual plan of ``query`` adds Act and jurisdiction words
     ("Negotiable Instruments Act", "Delhi") that must never narrow the
     candidates to judgments whose titles happen to contain them.
+
+    ``act_section`` matches the judgments' recorded citations and titles
+    instead of the question's wording; it needs no query vector.
     """
     from caseops_api.services.authorities import (
         _build_contextual_query_plan,
@@ -371,12 +383,15 @@ def _retrieve_judgments(
         search_authority_catalog,
     )
 
-    plan = _build_contextual_query_plan(query)
     raw = search_authority_catalog(
         session,
-        query=plan.planned_query,
+        query=(
+            _build_contextual_query_plan(query).planned_query
+            if search_mode == "contextual"
+            else query
+        ),
         limit=JUDGMENT_CANDIDATES,
-        search_mode="contextual",
+        search_mode=search_mode,
         suppress_unreadable=False,
         name_query=name_query,
     )
@@ -864,6 +879,27 @@ def _select_judgments(
     pool = _candidates(session, retrieved, focus)
     if focus.pending:
         inferred = _infer_bare_section_focus(session, query, pool, numbers=focus.pending)
+        if inferred is None and not _NAMES_AN_ENACTMENT_RE.search(query):
+            # None of the judgments the question's words found applies the
+            # section, e.g. without a query vector the catalog ranks only its
+            # newest judgments (prod-verify 2026-11-30, answer d49258aa). Ask
+            # the judgments whose recorded citations name the section instead.
+            seen = {item.result.authority_document_id for item in pool}
+            citing: list[AuthoritySearchResult] = []
+            for number in focus.pending:
+                # A section number names no party.
+                for row in _retrieve_judgments(
+                    session, number, name_query="", search_mode="act_section"
+                ):
+                    if row.authority_document_id not in seen:
+                        seen.add(row.authority_document_id)
+                        citing.append(row)
+            cited_pool = _candidates(session, citing, focus, offset=len(pool))
+            inferred = _infer_bare_section_focus(
+                session, query, cited_pool, numbers=focus.pending
+            )
+            if inferred is not None:
+                pool.extend(cited_pool)
         if inferred is not None:
             refs = tuple(dict.fromkeys(focus.refs + inferred.refs))
             focus = _Focus(

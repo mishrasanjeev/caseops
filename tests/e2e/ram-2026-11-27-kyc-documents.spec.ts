@@ -28,7 +28,9 @@
  * clients:kyc_review; missing setup or capability fails, nothing skips.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page, type Response } from "@playwright/test";
+import {
+  expect, test, type APIRequestContext, type Page, type Request as PlaywrightRequest, type Response,
+} from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./support/cost-controls";
 import { e2eEnv } from "./support/env";
@@ -183,40 +185,98 @@ async function expectApprovalRefusedUnopened(request: APIRequestContext, rt: Run
 }
 
 /** Reviewer opens one document inline, sees the exact uploaded bytes, marks it reviewed. */
-async function openAndMarkReviewed(page: Page, clientId: string, doc: KycDocument, expected: {
+async function openAndMarkReviewed(page: Page, request: APIRequestContext, rt: Runtime, clientId: string,
+  doc: KycDocument, expected: {
   label: string; bytes: Buffer; mediaType: string; image: boolean; text?: string;
 }) {
   const panel = page.getByTestId("kyc-panel");
-  const opened = page.waitForResponse((r) => r.request().method() === "GET"
+  const isInlineOpen = (r: PlaywrightRequest) => r.method() === "GET"
     && new URL(r.url()).pathname === `/api/clients/${clientId}/kyc/documents/${doc.id}/download`
-    && new URL(r.url()).searchParams.get("inline") === "true");
-  await panel.getByRole("button", { name: `Open ${expected.label}`, exact: true }).click();
-  const response = await opened;
-  expect(response.status(), `Open ${expected.label}`).toBe(200);
-  expect(response.headers()["content-type"]).toContain(expected.mediaType);
-  expect(response.headers()["content-disposition"]).toMatch(/^inline/);
-  expect(response.headers()["x-content-type-options"]).toBe("nosniff");
-  expect(response.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'; sandbox");
-  expect(Buffer.compare(await response.body(), expected.bytes), "The reviewer sees the uploaded bytes").toBe(0);
-  const preview = panel.locator(`[data-testid="kyc-document-preview"][data-document-id="${doc.id}"]`);
-  if (expected.image) {
-    const image = preview.getByTestId("kyc-document-preview-image");
-    await expect(image).toBeVisible();
-    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
-  } else {
-    // The PDF renders through the shared pdf.js viewer: a painted page canvas
-    // and the page's text. (A blob: iframe was blocked by the app CSP while
-    // still "visible", so element visibility alone proved nothing.)
-    const pdf = preview.getByTestId("kyc-document-preview-pdf");
-    await expect(pdf.locator("iframe")).toHaveCount(0);
-    const canvas = pdf.locator("canvas").first();
-    await expect(canvas).toBeVisible();
-    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width * el.height)).toBeGreaterThan(0);
-    if (expected.text) await expect(pdf.locator(".textLayer, .react-pdf__Page__textContent").first()).toContainText(expected.text);
+    && new URL(r.url()).searchParams.get("inline") === "true";
+  // One open is one audited download. A preview that unmounts mid-download
+  // aborts it and downloads (and audits) the file again; count every attempt
+  // so a re-read below can never hide that.
+  const attempts: PlaywrightRequest[] = [];
+  const failures: string[] = [];
+  const onRequest = (r: PlaywrightRequest) => { if (isInlineOpen(r)) attempts.push(r); };
+  const onFailed = (r: PlaywrightRequest) => {
+    if (isInlineOpen(r)) failures.push(r.failure()?.errorText ?? "unknown failure");
+  };
+  page.on("request", onRequest);
+  page.on("requestfailed", onFailed);
+  try {
+    const opened = page.waitForResponse((r) => isInlineOpen(r.request()));
+    await panel.getByRole("button", { name: `Open ${expected.label}`, exact: true }).click();
+    const response = await opened;
+    expect(response.status(), `Open ${expected.label}`).toBe(200);
+    // No response.finished() here: it waits on Chromium's loadingFinished
+    // event with no time limit, and CI run 46361426289 lost that event while
+    // the page already held the whole file (the preview rendered and the
+    // Reviewed box enabled). The attempt count below and, locally, the
+    // server's audit trail prove one open is one download.
+    expect(response.headers()["content-type"]).toContain(expected.mediaType);
+    expect(response.headers()["content-disposition"]).toMatch(/^inline/);
+    expect(response.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'; sandbox");
+    // Byte proof through an explicit authenticated read of the same inline
+    // download. The body the browser captured is not durable evidence: Chromium
+    // can discard it after the page has consumed the response, and
+    // response.body() then throws "Network.getResponseBody: No data found"
+    // although the status and headers above passed (CI run 46331723177). The
+    // rendered page, text and image below prove what the reviewer saw.
+    if (rt.local) {
+      // Server oracle, read before the explicit re-read below (which audits its
+      // own view): this open wrote exactly one view row for this file. Local
+      // only: audit:export is owner-only and the production tester's role is
+      // not required to hold it; production relies on the attempt count.
+      const exported = await request.get(`${rt.api.origin}/api/admin/audit/export`, {
+        headers: rt.headers, params: { action: "client.kyc_document_viewed", format: "jsonl" },
+      });
+      expect(exported.status(), "Read the KYC view audit").toBe(200);
+      const views = (await exported.text()).split(/\r?\n/).filter(Boolean)
+        .map((line) => JSON.parse(line) as { metadata?: { document_id?: string } | null })
+        .filter((event) => event.metadata?.document_id === doc.id);
+      expect(views, `Opening ${expected.label} is audited as exactly one view`).toHaveLength(1);
+    }
+    const served = await request.get(
+      `${rt.api.origin}/api/clients/${clientId}/kyc/documents/${doc.id}/download?inline=true`,
+      { headers: rt.headers });
+    expect(served.status(), `Read ${expected.label} back`).toBe(200);
+    expect(served.headers()["content-type"]).toContain(expected.mediaType);
+    expect(Buffer.compare(await served.body(), expected.bytes), "The reviewer sees the uploaded bytes").toBe(0);
+    const preview = panel.locator(`[data-testid="kyc-document-preview"][data-document-id="${doc.id}"]`);
+    if (expected.image) {
+      const image = preview.getByTestId("kyc-document-preview-image");
+      await expect(image).toBeVisible();
+      await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
+    } else {
+      // The PDF renders through the shared pdf.js viewer: a painted page canvas
+      // and the page's text. (A blob: iframe was blocked by the app CSP while
+      // still "visible", so element visibility alone proved nothing.)
+      const pdf = preview.getByTestId("kyc-document-preview-pdf");
+      await expect(pdf.locator("iframe")).toHaveCount(0);
+      const canvas = pdf.locator("canvas").first();
+      await expect(canvas).toBeVisible();
+      await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width * el.height)).toBeGreaterThan(0);
+      if (expected.text) await expect(pdf.locator(".textLayer, .react-pdf__Page__textContent").first()).toContainText(expected.text);
+    }
+    // Chromium can report a request the page fully read as net::ERR_ABORTED
+    // (CI run 46378712541), so a failure event alone is diagnostic, not proof:
+    // a real abort either repeats the download (the count) or leaves no
+    // preview (the render checks above).
+    if (failures.length > 0) {
+      test.info().annotations.push({ type: "kyc-inline-request-failed",
+        description: `${expected.label}: ${failures.join(", ")} (${attempts.length} request(s))` });
+    }
+    expect({ attempts: attempts.length, failures }, `Opening ${expected.label} downloads it exactly once`)
+      .toMatchObject({ attempts: 1 });
+    const box = panel.getByRole("checkbox", { name: `Reviewed ${expected.label}`, exact: true });
+    await expect(box).toBeEnabled();
+    await box.check();
+  } finally {
+    page.off("request", onRequest);
+    page.off("requestfailed", onFailed);
   }
-  const box = panel.getByRole("checkbox", { name: `Reviewed ${expected.label}`, exact: true });
-  await expect(box).toBeEnabled();
-  await box.check();
 }
 
 test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and approve", async ({
@@ -259,7 +319,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
 
     // Reviewer rejects after opening the Aadhaar: the tester's starting state.
     await expect(panel.getByTestId("kyc-verify")).toBeDisabled();
-    await openAndMarkReviewed(page, clientId, firstAadhaar, {
+    await openAndMarkReviewed(page, request, rt, clientId, firstAadhaar, {
       label: "Aadhaar (masked)", bytes: syntheticPdf("Synthetic QA masked Aadhaar XXXX XXXX 0000"),
       mediaType: "application/pdf", image: false, text: "Synthetic QA masked Aadhaar XXXX XXXX 0000",
     });
@@ -295,7 +355,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
     const panName = "PAN card (pan-synthetic.pdf)";
     const aadhaarName = "Aadhaar (masked) (aadhaar-masked.png)";
     await expectApprovalRefusedUnopened(request, rt, clientId, [pan.id, aadhaar.id], [panName, aadhaarName], []);
-    await openAndMarkReviewed(page, clientId, pan, {
+    await openAndMarkReviewed(page, request, rt, clientId, pan, {
       label: "PAN card", bytes: panPdf, mediaType: "application/pdf", image: false,
       text: `Synthetic QA PAN ${clientName}`,
     });
@@ -308,7 +368,7 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
       .toBeLessThanOrEqual(0);
     await page.setViewportSize(DESKTOP);
     await expectApprovalRefusedUnopened(request, rt, clientId, [pan.id, aadhaar.id], [aadhaarName], [panName]);
-    await openAndMarkReviewed(page, clientId, aadhaar, {
+    await openAndMarkReviewed(page, request, rt, clientId, aadhaar, {
       label: "Aadhaar (masked)", bytes: MASKED_AADHAAR_PNG, mediaType: "image/png", image: true,
     });
     await expect(approve).toBeEnabled();
