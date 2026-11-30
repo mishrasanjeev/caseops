@@ -117,6 +117,28 @@ and Act option do not show it either; only the Section option and the section
 page do. Verdict: Inconclusive until `nov25-prod-*` passes on a deployed release
 carrying this bundle.
 
+Row 1 closure (2026-11-29). Release 7744d2214 (main, merge of PR #670; it also
+carries #672) is served by API `caseops-api-00542-8zw` and web
+`caseops-web-00518-bkv`, and `/api/build` reports that SHA. Workflow-dispatch
+prod-verify 46183867174 on that SHA: 15 jobs succeeded and 1 was skipped
+(scheduled read-only statute verification). Projection executions `-27mwd` and
+`-jg6dz`, then the guarded cadence resume, passed. prod-verify does not run the
+`nov25-prod-*` projects,
+so they were run separately against production as the nova-legal tester, with
+the spec and `playwright.prod-ram.config.ts` byte-identical to 7744d2214. The
+row 1 journeys passed 4/4: Constitution Article 21 and Income-tax Act, 1961
+Section 80C, each picked in the Add Reference dialog on desktop (1365 px) and
+phone (Pixel 5, 393 px). The API oracle stored `income-tax-1961` / `Section
+80C` / `cited`, and the section detail returned the edition text beginning
+"80C. (1) In computing the total income". Rows 2 and 3 were rerun on the same
+release and passed 4/4.
+
+- Row 1: **Properly fixed.**
+- Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
+  strategy. Research answers adopt it in PR #674, not yet released. The
+  attached-reference row and the Act option still do not show repeal status;
+  that remains open.
+
 ## November 25 - workbook "Caseops Bugs (1)" (24 Nov, six rows)
 
 Triage (all six reproduce against `origin/main` a430c593c):
