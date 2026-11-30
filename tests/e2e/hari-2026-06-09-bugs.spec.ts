@@ -199,7 +199,7 @@ test.describe("Hari 2026-06-09 bugs", () => {
         }),
       }),
     );
-    await page.route("**/api/case-tracking/bookmarks", (route) =>
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",

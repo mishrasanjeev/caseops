@@ -233,7 +233,11 @@ export class NoticeAcceptance {
 
   async createLinkedNotice(subject: string, matter: Matter, body: string): Promise<Notice> {
     const created = await this.ownerApi.post(`${this.apiUrl}/api/notices/`, {
-      data: { subject, direction: "received", matter_ids: [matter.id], owner_membership_id: this.owner.membership.id },
+      // A received notice needs its type and date of receipt (Nov 27 row 2).
+      data: {
+        subject, direction: "received", type: "Legal notice", received_on: new Date().toISOString().slice(0, 10),
+        matter_ids: [matter.id], owner_membership_id: this.owner.membership.id,
+      },
     });
     await status(created, 201, "create linked notice");
     const notice = await created.json() as Notice;

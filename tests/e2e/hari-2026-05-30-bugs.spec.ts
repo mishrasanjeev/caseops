@@ -129,7 +129,7 @@ test.describe("Hari 2026-05-30 case tracking and research regressions", () => {
         }),
       }),
     );
-    await page.route("**/api/case-tracking/bookmarks", (route) =>
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -188,7 +188,7 @@ test.describe("Hari 2026-05-30 case tracking and research regressions", () => {
         body: JSON.stringify({ provider: "ecourtsindia", results: [searchResult] }),
       });
     });
-    await page.route("**/api/case-tracking/bookmarks", async (route: Route) => {
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, async (route: Route) => {
       if (route.request().method() === "POST") {
         storedBookmarks = [bookmark];
         return route.fulfill({

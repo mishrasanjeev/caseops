@@ -117,7 +117,7 @@ test.describe("Ram 2026-08-02 provider health and replay foundation", () => {
     await page.route("**/api/case-tracking/support-matrix", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: '{"rows":[]}' }),
     );
-    await page.route("**/api/case-tracking/bookmarks", (route) =>
+    await page.route(/\/api\/case-tracking\/bookmarks(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",

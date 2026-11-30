@@ -386,6 +386,36 @@ describe("NewMatterDialog", () => {
     ]);
   });
 
+  it("Uday 2026-11-29: records a claim amount and currency at creation", async () => {
+    const user = userEvent.setup();
+    createMatterMock.mockResolvedValue({
+      id: "m-1",
+      matter_code: "BLR-001",
+      title: "Spine matter",
+      created_at: "2026-11-29T10:00:00Z",
+      status: "active",
+    });
+    const { view } = renderDialog();
+    const { element, dialog } = await openDialog(user, view);
+    await waitFor(() =>
+      expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
+    );
+    await fillRequiredMatterFields(user, dialog);
+    await enterText(user, dialog.getByTestId("new-matter-claim-amount"), "12.345");
+    await user.click(createButton(dialog));
+    expect(await dialog.findByText(/at most two decimals/)).toBeInTheDocument();
+    expect(createMatterMock).not.toHaveBeenCalled();
+
+    await user.clear(dialog.getByTestId("new-matter-claim-amount"));
+    await enterText(user, dialog.getByTestId("new-matter-claim-amount"), "2,50,000");
+    await user.selectOptions(dialog.getByTestId("new-matter-claim-currency"), "USD");
+    await user.click(createButton(dialog));
+    await expectCreatedAndClosed(element);
+    expect(createMatterMock.mock.calls[0]).toStrictEqual([
+      matterPayload({ claim_amount_minor: 25_000_000, claim_currency: "USD" }),
+    ]);
+  });
+
   it("rejects matter codes with spaces, slashes, or other special characters before submit", async () => {
     const user = userEvent.setup();
     const { view } = renderDialog();

@@ -127,7 +127,7 @@ test("Matter court link shows the user-selected case without provider spend in l
   await page.locator('button[type="submit"]').click();
   await page.waitForURL(/\/app(?:[/?]|$)/);
   await page.goto(`${web}/app/matters/${matterId}`);
-  const court = page.getByRole("link", { name: "Delhi High Court" });
+  const court = page.getByRole("link", { name: "Delhi High Court", exact: true });
   await expect(court).toBeVisible();
   const href = await court.getAttribute("href");
   expect(href).toContain(`/app/case-tracking?matterId=${matterId}`);

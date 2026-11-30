@@ -19,6 +19,21 @@ describe("public guide current-product content", () => {
     );
   });
 
+  it("keeps the public shell and signed-out calls to action that /app/guide omits", () => {
+    render(<GuidePage />);
+    expect(document.querySelectorAll("main")).toHaveLength(1);
+    expect(document.querySelector("main > header h1")).toHaveTextContent(
+      "How to run your practice on CaseOps.",
+    );
+    const hrefs = Array.from(document.querySelectorAll("main a[href]")).map(
+      (link) => link.getAttribute("href"),
+    );
+    expect(hrefs).toContain("/sign-in");
+    expect(hrefs).toContain("/account/forgot-password");
+    expect(hrefs.filter((href) => href === "/demo/guide")).toHaveLength(2);
+    expect(screen.getByText(/Email contact is not a saved demo request/)).toBeInTheDocument();
+  });
+
   it("documents teams, IP availability, retirement, court sync, redlines, the assistant and mobile status", () => {
     render(<GuidePage />);
     expect(section("getting-started")).toHaveTextContent("not yet in the App Store or Google Play");

@@ -1,14 +1,16 @@
 "use client";
 
-import { ArrowLeft, Banknote, Briefcase, ExternalLink, Gavel, Scale, User } from "lucide-react";
+import { ArrowLeft, Banknote, Briefcase, Gavel, Scale, User } from "lucide-react";
 import Link from "next/link";
 
 import { MatterTeamPicker } from "@/components/app/MatterTeamPicker";
+import { CourtName } from "@/components/matters/CourtName";
 import { Badge } from "@/components/ui/Badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
+import { formatClaimAmount } from "@/lib/matter-claim";
 
 const FORUM_LABEL: Record<string, string> = {
   lower_court: "Lower court",
@@ -16,7 +18,6 @@ const FORUM_LABEL: Record<string, string> = {
   supreme_court: "Supreme Court",
   tribunal: "Tribunal",
 };
-const CLAIM_CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
 function formatDate(value: string | null | undefined): string {
   // next_hearing_on is a SQL Date — parse local to avoid the off-by-
@@ -28,25 +29,6 @@ function formatDate(value: string | null | undefined): string {
   });
 }
 
-function formatClaimAmount(matter: WorkspaceMatter): string {
-  if (matter.claim_amount_minor == null) return "—";
-  const currency =
-    matter.claim_currency && CLAIM_CURRENCY_PATTERN.test(matter.claim_currency)
-      ? matter.claim_currency
-      : "INR";
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(matter.claim_amount_minor / 100);
-  } catch {
-    return `INR ${(matter.claim_amount_minor / 100).toLocaleString("en-IN", {
-      maximumFractionDigits: 0,
-    })}`;
-  }
-}
-
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
   const forumLabel = matter.forum_level ? FORUM_LABEL[matter.forum_level] ?? matter.forum_level : null;
   const facts: { icon: typeof Briefcase; label: string; value: string }[] = [
@@ -54,7 +36,11 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
     { icon: Scale, label: "Forum", value: forumLabel ?? "—" },
     { icon: Gavel, label: "Next hearing", value: formatDate(matter.next_hearing_on) },
     { icon: User, label: "Client", value: matter.client_name ?? "—" },
-    { icon: Banknote, label: "Claim", value: formatClaimAmount(matter) },
+    {
+      icon: Banknote,
+      label: "Claim",
+      value: formatClaimAmount(matter.claim_amount_minor, matter.claim_currency),
+    },
   ];
 
   return (
@@ -91,10 +77,14 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
           ) : null}
         </div>
         <div className="flex flex-col items-stretch gap-2 md:items-end">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs text-[var(--color-mute)]">
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-            {matter.court_name ?? "No court"}
-          </div>
+          <CourtName
+            name={matter.court_name}
+            websiteUrl={matter.court_website_url}
+            fallback="No court"
+            variant="badge"
+            className="self-start md:self-end"
+            testId="matter-court-badge"
+          />
           <MatterTeamPicker
             matterId={matter.id}
             currentTeamId={matter.team_id}

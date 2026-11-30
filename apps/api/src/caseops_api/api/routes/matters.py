@@ -140,6 +140,7 @@ from caseops_api.schemas.matters import (
     MatterNoteRecord,
     MatterPortfolioHealthResponse,
     MatterRecord,
+    MatterResponsibleLawyerCandidatesResponse,
     MatterTaskCreateRequest,
     MatterTaskListResponse,
     MatterTaskRecord,
@@ -150,6 +151,7 @@ from caseops_api.schemas.matters import (
 )
 from caseops_api.schemas.mock_hearing import (
     MockHearingListResponse,
+    MockHearingReadinessResponse,
     MockHearingResponseCreateRequest,
     MockHearingSessionRecord,
     MockHearingStartRequest,
@@ -306,6 +308,7 @@ from caseops_api.services.matters import (
     list_matter_hearing_portfolio,
     list_matter_tasks,
     list_matters,
+    list_responsible_lawyer_candidates,
     matter_code_available,
     request_matter_attachment_processing,
     transition_matter_lifecycle_status,
@@ -1072,6 +1075,24 @@ def delete_current_company_matter_tag(
 
 
 @router.get(
+    "/{matter_id}/responsible-lawyer-candidates",
+    response_model=MatterResponsibleLawyerCandidatesResponse,
+    summary="Members this Matter can name as responsible lawyer",
+)
+def get_current_company_matter_responsible_lawyer_candidates(
+    matter_id: str,
+    context: MatterEditor,
+    session: DbSession,
+) -> MatterResponsibleLawyerCandidatesResponse:
+    return MatterResponsibleLawyerCandidatesResponse(
+        matter_id=matter_id,
+        membership_ids=list_responsible_lawyer_candidates(
+            session, context=context, matter_id=matter_id
+        ),
+    )
+
+
+@router.get(
     "/{matter_id}/tag-suggestions",
     response_model=MatterTagSuggestionsResponse,
     summary="Return deterministic tenant-scoped tag suggestions",
@@ -1311,6 +1332,21 @@ def post_current_company_matter_attachment_affidavit_intelligence_analyze(
         matter_id=matter_id,
         attachment_id=attachment_id,
     )
+
+
+@router.get(
+    "/{matter_id}/mock-hearing-readiness",
+    response_model=MockHearingReadinessResponse,
+    summary="What starting a mock hearing needs, and the next action to take",
+)
+def get_current_company_matter_mock_hearing_readiness(
+    matter_id: str,
+    context: CurrentContext,
+    session: DbSession,
+) -> MockHearingReadinessResponse:
+    from caseops_api.services.mock_hearing import mock_hearing_readiness
+
+    return mock_hearing_readiness(session, context=context, matter_id=matter_id)
 
 
 @router.post(
@@ -2854,6 +2890,7 @@ def post_current_company_matter_attachment(
     sequence_index: Annotated[int | None, Form(ge=0)] = None,
     linked_court_order_id: Annotated[str | None, Form(max_length=36)] = None,
     hearing_id: Annotated[str | None, Form(max_length=36)] = None,
+    allow_duplicate: Annotated[bool, Form()] = False,
 ) -> MatterAttachmentRecord:
     attachment, job_id = create_matter_attachment(
         session,
@@ -2896,6 +2933,7 @@ def post_current_company_matter_attachment(
         sequence_index=sequence_index,
         linked_court_order_id=linked_court_order_id,
         hearing_id=hearing_id,
+        allow_duplicate=allow_duplicate,
     )
     dispatch_document_processing_job(
         session=session, background_tasks=background_tasks, job_id=job_id

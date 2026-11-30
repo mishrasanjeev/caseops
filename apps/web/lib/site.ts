@@ -47,6 +47,7 @@ export const siteConfig = {
         { label: "User guide", href: "/guide" },
         { label: "Matter management checklist", href: "/resources/legal-matter-management-india" },
         { label: "Recommendation review", href: "/resources/source-grounded-legal-recommendations" },
+        { label: "High Court directory", href: "/resources/legal-software-indian-high-courts" },
         { label: "Request a conversation", href: "/demo/guide" },
       ],
       Trust: [

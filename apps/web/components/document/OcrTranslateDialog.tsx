@@ -26,7 +26,9 @@ import {
 import {
   RENDITION_LANGUAGES,
   languageLabel,
+  ocrOnlyLanguagesPhrase,
   providerReasonLabel,
+  supportedLanguagesSummary,
   translationTargets,
 } from "@/lib/renditions";
 
@@ -95,6 +97,7 @@ function OcrTranslateForm({
   const providers = readiness.data?.providers;
   const targets = translationTargets(providers, source);
   const translationAvailable = providers?.translation_available ?? false;
+  const ocrOnly = ocrOnlyLanguagesPhrase(providers);
 
   const startMutation = useMutation({
     mutationFn: (input: { sourceLanguage: RenditionLanguage; targetLanguage: RenditionLanguage | null }) =>
@@ -149,6 +152,7 @@ function OcrTranslateForm({
       ? (target as RenditionLanguage)
       : null;
   const canSubmit = source !== "" && !startMutation.isPending;
+  const supported = supportedLanguagesSummary(providers);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -169,6 +173,7 @@ function OcrTranslateForm({
           value={source}
           required
           aria-required="true"
+          aria-describedby={supported ? "ocr-supported-languages" : undefined}
           onChange={(event) => {
             const next = event.target.value as RenditionLanguage | "";
             setSource(next);
@@ -187,6 +192,16 @@ function OcrTranslateForm({
             </option>
           ))}
         </select>
+        {supported ? (
+          <p
+            id="ocr-supported-languages"
+            className="mt-1.5 text-xs text-[var(--color-mute)]"
+            data-testid="ocr-supported-languages"
+          >
+            {supported.ocr}
+            {supported.translation ? ` ${supported.translation}` : null}
+          </p>
+        ) : null}
       </div>
       <div>
         <Label htmlFor="ocr-target-language">Translate to</Label>
@@ -219,7 +234,9 @@ function OcrTranslateForm({
               ? "Choose the source language to see translation options."
               : targets.length === 0
                 ? `No translation is offered from ${languageLabel(source)}.`
-                : "Machine translation is a draft for review, not a certified translation."}
+                : `Machine translation is a draft for review, not a certified translation.${
+                    ocrOnly ? ` ${ocrOnly} text can be read but not translated.` : ""
+                  }`}
         </p>
       </div>
       {providers && !providers.ocr_provider_available ? (

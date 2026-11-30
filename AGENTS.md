@@ -1806,6 +1806,42 @@ requirements when using the fallback.
 
 ## Permanent regression learnings
 
+- A feature is not implemented until a user can create the state the screen
+  displays or filters on. Matter tags and claim amounts were marked
+  "Implemented in LW-S1" in May 2026 with working APIs, list columns and
+  filters, yet no screen could create a tag or enter a claim, so every tenant
+  saw an empty Tag dropdown and a Claim column of dashes until the Uday
+  workbook of 2026-11-29. Tests seeded tags and claims through the API, so they
+  could never notice. For every displayed or filterable field, name the form
+  that writes it and drive that form in the regression; seeding through the
+  API proves only the read path. `scripts/api_ui_caller_inventory.py --check`
+  (pytest `test_api_ui_caller_inventory.py`) now fails on any new mutating
+  route without a web or mobile caller unless a reviewed waiver names why.
+- A screen that offers an action must ask the server whether the action is
+  possible, not re-derive part of the rule. The intake queue showed Promote for
+  rejected and completed requests because it checked only the linked matter;
+  the server already refused both. Publish the decision on the record (for
+  example `promotable`) from the same function the endpoint enforces, and test
+  every status in both directions: shown exactly when the endpoint accepts.
+- A test that pins today's href or option list can freeze the bug it should
+  catch. The production sidebar test asserted that "User guide" pointed to the
+  public /guide, which is the reported defect. Before re-pinning such a test,
+  write down the user-visible contract (stay inside the workspace) and assert
+  that, not the current value.
+- An empty dropdown is a defect report, not a passing state. Assert that a
+  filter shown to users has options in a realistic tenant, or that it says why
+  it has none and how to add them. "The Tag filter is within the viewport"
+  passed for six months while the filter could never contain an option.
+- A new guard is evidence only after it fails on the pre-fix commit. The first
+  version of the route-caller ratchet passed on the old code for three of the
+  four routes it was written for: it borrowed a `method:` from the next
+  function and counted method-less GET literals as POST callers. An
+  independent review found it. Run every new guard against the commit that had
+  the bug, record which cases it catches, and say plainly what it cannot see.
+- A validation error raised inside a FastAPI `Depends()` query model surfaces
+  as a 500, not a 422. Validate list-filter values in the service (or as typed
+  query parameters) and assert the 422 in a test.
+
 - Native authorization can require fresh browser-session MFA even when ordinary
   tenant login policy is optional. Exercise that exact combination through the
   real system browser; a working server refusal without an inline verification
@@ -3325,6 +3361,53 @@ requirements when using the fallback.
   with its pytest mirror, and `test_batch5_release_wiring.py`. Prove the
   checker against the real `--list` inventory, with the previous checker as
   the failing control.
+- Read production logs for the reported record IDs before triage. Ram's Nov 26
+  research rows ("slow", "sometimes fails") hid two defects no tester could
+  name: a verification-retry crash ("caller transaction contains writes") and
+  a 9-minute CPU-starved job. Request logs (poll spans per ID, instance IDs)
+  and the app's exception lines turn "slow/flaky" into a mechanism.
+- AI-path tests must run as a production-shaped tenant: one with a billing
+  subscription. `debit_ai_credits` returns early without one, so every
+  released-session test passed while every real tenant crashed on the second
+  model call. A released LLM call (`release_session_before_provider`) must
+  leave the session as clean as it found it; it commits its own debit.
+- Never run heavy work in FastAPI `BackgroundTasks` on the request-billed API.
+  Cloud Run throttles CPU once the response is sent, so the job only runs while
+  other requests hit the same instance. Durable jobs go through the Cloud Run
+  job wake plus scheduler backstop, with an atomic claim, a lease and the
+  persisted no-paid marker. The structural guard test lists the only allowed
+  background tasks.
+- A retrieval-grounded answer must be scoped to the question's focus (the
+  provisions named, implied by the stated facts, or recorded on the matter).
+  Statute sources come only from the focus Acts. A judgment that neither cites
+  nor names a focus provision is never offered to the model. Binding on-point
+  authority leads, and other provisions a judgment mainly concerns are
+  labelled. Regress with a mixed corpus that contains the distractor the tester
+  saw (a Section 482 quashing judgment beside Section 138 authority); a corpus
+  of only on-topic sources cannot fail.
+- An abstention is a product state, not an error. Distinguish "could not tell
+  what law this is about" (ask for the Act, section or issue, or use the
+  matter) from "no verified source for an identified provision", and give
+  answerable, deterministic rephrasings. "Found nothing" with no way forward
+  reads as a failure to the tester.
+- A new setting is proven by building `Settings()` from the exact environment
+  strings the deploy sets, not from Python values in a unit test. The AI job
+  worker's admission protocol accepted `1` in tests and crashed on Cloud Run's
+  `"1"`; only Docker acceptance's offline worker-start gate caught it.
+- A free-text legal parser change ships with an adversarial phrase matrix:
+  slash shorthand (`u/s 406/420`), lists, sub-sections, money, two Acts in one
+  question, an Act mentioned in passing, a bare section from a matter. Four
+  independent review rounds on the Nov 26 fix each found a new wrong-Act
+  binding; every one is now a parametrized regression.
+- Automated production research runs use the deterministic offline model, so
+  they prove retrieval, focus, verification, timing and UI, never the paid
+  model's prose. An accuracy verdict on paid-model output also needs a run by a
+  signed-in human on the deployed release, recorded with the exact question.
+- Triage starts by proving the whole report was read: count the source rows,
+  then confirm every ID is in the triage list. On Nov 26 the workbook dump
+  crashed on zero-width spaces in BUG-005, the traceback was buried below
+  BUG-004, and BUG-005 went untriaged until the summary step. A reader that
+  fails mid-file is a stop, never a partial input.
 - An official source too large to commit (the 179 MB Income-tax Act, 1961
   edition) is still pinned evidence: publish the unmodified bytes as a release
   asset, record size and SHA-256 in the source manifest, have CI download,
@@ -3341,6 +3424,56 @@ requirements when using the fallback.
   autocommit or commit first. Judge such a job from production logs (instance
   of the job vs instances of the polls, and the error line), not by rerunning
   until green.
+- A retrieval path that exists only on PostgreSQL (the exact-name prefilter,
+  pgvector) is invisible to SQLite tests and to CI journeys. Ram's own
+  "explain the section 138?" passed both and abstained on PostgreSQL: the
+  planner's capitalised "Section" was read as a party name and, with no
+  usable query vector, became the whole candidate set. Ask the tester's exact
+  question on PostgreSQL, with and without vectors, before calling a research
+  fix done; Docker acceptance is the gate that runs it.
+- A browser journey cannot prove an "only while it runs" rule (an identical
+  request joins the answer in flight). Locally the scripted answer settled in
+  42 ms, before the journey's repeat arrived 21 ms later, so Docker acceptance
+  failed after nine hours on a correct server. Pin such rules in pytest with
+  the run held open (stub the dispatch, set the state), prove the test fails
+  with the rule disabled, and let the journey assert only what timing cannot
+  break: a repeat that starts anew follows a settled first answer.
+- A rule added by a fix must hold on every writer of that state, through the
+  API, not only on the form the tester used. The Nov 27 batch shipped seven
+  fixes whose new tests all failed on old code, and an independent review still
+  found the same gap six times: "open each KYC file before approving" lived in
+  the panel only; the duplicate-notice rule ran on create but not on either
+  PATCH or across the two notice stores; due-before-issue skipped the
+  outside-counsel invoice; one status transition skipped the KYC pack check; a
+  draft verified as "Genuine" because "issued" was defined twice; a readiness
+  gate offered "run" only when never analysed. List every create, update,
+  bulk/import, portal and service writer, and every reader that decides on the
+  rule, before calling a row fixed; keep status sets in one constant; and run an
+  independent review of the integrated diff before release.
+- Prove rendered content, not element presence. The KYC PDF preview e2e
+  asserted the iframe was visible while the app Content-Security-Policy blocked
+  it, so reviewers saw a blocked icon. Assert canvas, text or pixels.
+- A seed migration must fail on a missing parent row, and its test must assert
+  the exact expected rows. Bench seeding skipped absent courts and the test
+  built its expected set from whatever courts existed, so Allahabad was
+  silently never seeded and no test could fail.
+- A browser date control can complete a half-typed year to an absurd one
+  (0020) or roll an impossible day forward, and how it does so differs between
+  platforms; a typed invalid date reaches the form as empty or as a valid but
+  absurd year, so tests set the absurd value instead of typing digits. Validate a plausible date window on the
+  API and read the control's invalid-input flag on submit.
+- A test double shaped from our own reading of a provider cannot catch a naming
+  bug the provider's real output triggers. Route new inputs through the archive
+  path a real provider run has already proved, and keep the verdict
+  Inconclusive until a signed-in run on the reported file succeeds.
+- A branch is green only when every job of its last CI run is green. The
+  Playwright evidence wrapper redacts error text, so locate each failure from
+  `progress.jsonl` (file and line) and reproduce it locally. When a change
+  narrows what a writer accepts, move every test caller of that writer to the
+  new contract in the same change, including `*-prod.spec.ts` files that never
+  run in PR CI; when a request gains query parameters, update every
+  `page.route` glob that matched the bare path, or the mock silently stops
+  applying. (Nov 28 workbook, #678: 16 app-suite failures went unread.)
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

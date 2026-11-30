@@ -134,6 +134,8 @@ class StatuteListItem(BaseModel):
     enacted_year: int | None
     jurisdiction: str
     source_url: str | None
+    # "repealed" marks a retained historical edition, never current law.
+    legal_status: str
     section_count: int
     catalog_section_count: int
     coverage_label: str
@@ -467,6 +469,7 @@ def list_statutes(
                 enacted_year=statute.enacted_year,
                 jurisdiction=statute.jurisdiction,
                 source_url=statute.source_url,
+                legal_status=statute.legal_status,
                 section_count=count,
                 catalog_section_count=catalog_count,
                 coverage_label=f"{count} verified of {catalog_count} catalogued sections",
@@ -1095,6 +1098,8 @@ class MatterStatuteReferenceRecord(BaseModel):
     section_number: str
     section_label: str | None
     section_url: str | None
+    # The attached provision's own status; "repealed" is never current law.
+    legal_status: str
     relevance: str  # 'cited' | 'opposing' | 'context'
     notes: str | None
     created_at: str
@@ -1125,6 +1130,7 @@ def _serialise_matter_ref(
         section_number=section.section_number,
         section_label=section.section_label,
         section_url=section.section_url,
+        legal_status=section.legal_status,
         relevance=ref.relevance,
         notes=ref.notes,
         created_at=ref.created_at.isoformat(),

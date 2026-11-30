@@ -1,6 +1,7 @@
 "use client";
 
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
+import { Check } from "lucide-react";
 import { forwardRef } from "react";
 import type { ComponentPropsWithoutRef, ElementRef } from "react";
 
@@ -71,5 +72,31 @@ export const DropdownMenuSeparator = forwardRef<
       className={cn("-mx-1 my-1 h-px bg-[var(--color-line)]", className)}
       {...props}
     />
+  );
+});
+
+export const DropdownMenuCheckboxItem = forwardRef<
+  ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>,
+  ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem>
+>(function DropdownMenuCheckboxItem({ className, children, ...props }, ref) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      ref={ref}
+      className={cn(
+        "relative flex cursor-pointer select-none items-center gap-2 rounded-md py-2 pl-8 pr-2.5 text-sm text-[var(--color-ink-2)] outline-none transition-colors focus:bg-[var(--color-bg-2)] focus:text-[var(--color-ink)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden
+        className="absolute left-2.5 flex h-4 w-4 items-center justify-center rounded border border-[var(--color-line-2)] bg-white"
+      >
+        <DropdownMenuPrimitive.ItemIndicator>
+          <Check className="h-3 w-3 text-[var(--color-brand-700)]" />
+        </DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.CheckboxItem>
   );
 });

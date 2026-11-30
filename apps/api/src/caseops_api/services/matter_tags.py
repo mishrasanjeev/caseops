@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.db.models import (
@@ -58,13 +58,23 @@ def _visible_tags_query(session: Session, *, context: SessionContext):
     stmt = select(MatterTag).where(MatterTag.company_id == context.company.id)
     if _can_see_all_tags(context):
         return stmt.order_by(MatterTag.name.asc(), MatterTag.id.asc())
-    return (
-        stmt.join(MatterTagAssignment, MatterTagAssignment.tag_id == MatterTag.id)
+    # Members see a tag that is on at least one Matter they can see, or that is
+    # on no Matter yet (a freshly created tag names no Matter, so it reveals
+    # nothing). A tag used only on Matters hidden from them stays hidden: its
+    # name may mirror a restricted or walled client.
+    on_visible_matter = (
+        select(MatterTagAssignment.id)
         .join(Matter, Matter.id == MatterTagAssignment.matter_id)
+        .where(MatterTagAssignment.tag_id == MatterTag.id)
         .where(MatterTagAssignment.company_id == context.company.id)
         .where(Matter.company_id == context.company.id)
         .where(visible_matters_filter(session, context=context))
-        .order_by(MatterTag.name.asc(), MatterTag.id.asc())
+    )
+    on_any_matter = select(MatterTagAssignment.id).where(
+        MatterTagAssignment.tag_id == MatterTag.id
+    )
+    return stmt.where(or_(on_visible_matter.exists(), ~on_any_matter.exists())).order_by(
+        MatterTag.name.asc(), MatterTag.id.asc()
     )
 
 

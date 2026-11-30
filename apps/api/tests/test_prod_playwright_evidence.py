@@ -557,6 +557,8 @@ def test_mandatory_titles_survive_both_redactors_unchanged():
     """
     cases = [(row[1], row[2]) for row in evidence.BATCH3_MANDATORY_CASES.values()]
     cases += [case for _, rows in evidence.BATCH4_MANDATORY_CASES.values() for case in rows]
+    cases += [case for _, rows in evidence.UDAY_NOV29_MANDATORY_CASES.values() for case in rows]
+    cases += [case for _, rows in evidence.NOV27_MANDATORY_CASES.values() for case in rows]
     browser_redacted = re.compile(
         r"https?://|\S*\?\S+|\bBearer\s|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
         r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
@@ -655,8 +657,9 @@ def _restat_capture(state):
     state.junit_count = sum(len(suite["specs"]) for suite in state.runtime["suites"])
 
 
-def _batch4_capture(state, invocation):
-    project, cases = evidence.BATCH4_MANDATORY_CASES[invocation]
+def _batch4_capture(state, invocation, table=None):
+    table = evidence.BATCH4_MANDATORY_CASES if table is None else table
+    project, cases = table[invocation]
     config = state.root / "playwright.prod-ram.config.ts"
     config.write_text("// synthetic offline Batch4 evidence contract\n", encoding="utf-8")
     state.args[:2] = [f"--config={config.name}", f"--project={project}"]
@@ -680,12 +683,13 @@ def _batch4_capture(state, invocation):
     return state
 
 
-def _foreign_batch4_case(invocation):
-    other = next(key for key in evidence.BATCH4_MANDATORY_CASES if key != invocation)
-    return evidence.BATCH4_MANDATORY_CASES[other][1][0]
+def _foreign_batch4_case(invocation, table=None):
+    table = table or evidence.BATCH4_MANDATORY_CASES
+    other = next(key for key in table if key != invocation)
+    return table[other][1][0]
 
 
-def _damage_batch4_capture(state, invocation, damage):
+def _damage_batch4_capture(state, invocation, damage, table=None):
     if damage in {"skipped", "expected_failure"}:
         test = state.runtime["suites"][-1]["specs"][-1]["tests"][0]
         status = "skipped" if damage == "skipped" else "failed"
@@ -701,7 +705,7 @@ def _damage_batch4_capture(state, invocation, damage):
         state.args[2] = "--workers=2"
     elif damage == "missing_retry_flag":
         state.args.remove("--retries=0")
-    foreign_file, foreign_title = _foreign_batch4_case(invocation)
+    foreign_file, foreign_title = _foreign_batch4_case(invocation, table)
     (state.root / foreign_file).touch(exist_ok=True)
     for document in (state.discovery, state.runtime):
         suite = document["suites"][-1]
@@ -827,6 +831,291 @@ def test_batch4_validation_rejects_a_missing_required_role(capture):
         evidence.validate(state.root, ["batch4-desktop", "batch4-mobile"], BASE)
 
 
+UDAY_NOV29_ROLES = {
+    "uday-nov29-desktop": "uday-nov29-prod-chromium",
+    "uday-nov29-mobile": "uday-nov29-prod-mobile",
+}
+UDAY_NOV29_FILES = {
+    "uday-2026-11-29-api-only-fields.spec.ts",
+    "uday-2026-11-29-bugs.spec.ts",
+    "uday-2026-11-29-guide.spec.ts",
+}
+
+
+def _uday_nov29_source_cases():
+    """Derive every production Uday Nov29 case per role from the spec sources."""
+    roles = {invocation: Counter() for invocation in UDAY_NOV29_ROLES}
+    # The same files the prod-ram UDAY_NOV29_SPECS pattern selects.
+    paths = sorted((ROOT / "tests/e2e").glob("uday-2026-11-29-*.spec.ts"))
+    assert {path.name for path in paths} == UDAY_NOV29_FILES
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        # Top-level tests only: a describe() title would change the evidence title path.
+        assert "test(`" not in source and "test.describe(" not in source, path.name
+        titles = re.findall(r'(?<![.\w])test\(\s*"((?:[^"\\]|\\.)*)"', source)
+        assert titles, path.name
+        for title in titles:
+            assert "[local-only]" not in title, (path.name, title)
+            role = "uday-nov29-mobile" if "[mobile]" in title else "uday-nov29-desktop"
+            roles[role][(path.name, title)] += 1
+    return roles
+
+
+def test_uday_nov29_mandatory_inventory_is_every_production_case_in_the_specs():
+    derived = _uday_nov29_source_cases()
+    assert set(evidence.UDAY_NOV29_MANDATORY_CASES) == set(UDAY_NOV29_ROLES)
+    for invocation, (project, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items():
+        assert project == UDAY_NOV29_ROLES[invocation]
+        assert Counter(cases) == derived[invocation], invocation
+        assert len(set(cases)) == len(cases)
+        assert all(("[mobile]" in title) is invocation.endswith("-mobile") for _, title in cases)
+        assert {file for file, _ in cases} == UDAY_NOV29_FILES
+    assert {key: len(cases) for key, (_, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items()} == {
+        "uday-nov29-desktop": 8, "uday-nov29-mobile": 3,
+    }
+    # The same journeys are pinned for the App CI projects.
+    app = {(project, file, titles[-1]) for project, file, titles in evidence.APP_REQUIRED_CASES}
+    for invocation, (_, cases) in evidence.UDAY_NOV29_MANDATORY_CASES.items():
+        project = "app-mobile" if invocation.endswith("-mobile") else "app-chromium"
+        assert all((project, file, title) in app for file, title in cases)
+
+
+@pytest.mark.parametrize("invocation", list(UDAY_NOV29_ROLES))
+def test_uday_nov29_full_envelope_requires_every_owned_case_to_actually_pass(capture, invocation):
+    table = evidence.UDAY_NOV29_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    project, cases = table[invocation]
+    assert state.run() == 0
+    evidence.validate(state.root, [invocation], BASE)
+    completion = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))
+    assert completion["completed"] is True and completion["test_count"] == len(cases)
+    assert not list(ET.parse(state.path / "results.xml").iter("skipped"))
+    rows = json.loads((state.path / "results.json").read_text(encoding="utf-8"))["tests"]
+    assert Counter((row["file"], row["title_path"][-1]) for row in rows) == Counter(cases)
+    assert all(
+        row["project_name"] == project and row["status"] == "expected"
+        and [result["status"] for result in row["results"]] == ["passed"]
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invocation", list(UDAY_NOV29_ROLES))
+@pytest.mark.parametrize("damage", [
+    "expected_failure", "skipped", "missing_case", "duplicate", "extra_case", "substitution",
+    "wrong_title", "wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag",
+])
+@pytest.mark.parametrize("phase", ["run", "validate"])
+def test_uday_nov29_full_envelope_rejects_nonpositive_partial_or_substituted_evidence(
+    capture, monkeypatch, invocation, damage, phase,
+):
+    table = evidence.UDAY_NOV29_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    if damage in {"expected_failure", "skipped"}:
+        reason = "mandatory_uday_nov29_case_not_passed"
+    elif damage in {"wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag"}:
+        reason = "uday_nov29_role_binding_mismatch"
+    else:
+        reason = "mandatory_uday_nov29_case_inventory_mismatch"
+    _damage_batch4_capture(state, invocation, damage, table)
+    if phase == "run":
+        assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["completed"] is False
+        assert exit_marker["incomplete_reason"] == reason
+        if damage not in {"expected_failure", "skipped"}:
+            assert all("--list" in command for command, _ in state.calls)
+        return
+    # An older producer accepting a malformed but internally consistent envelope
+    # must still be refused by the independent final validation.
+    with monkeypatch.context() as producer:
+        producer.setattr(evidence, "_check_uday_nov29_evidence", lambda *a, **kw: None)
+        assert state.run() == 0
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.validate(state.root, [invocation], BASE)
+
+
+def test_uday_nov29_validation_rejects_a_missing_required_role(capture):
+    state = _batch4_capture(capture, "uday-nov29-desktop", evidence.UDAY_NOV29_MANDATORY_CASES)
+    assert state.run() == 0
+    evidence.validate(state.root, ["uday-nov29-desktop"], BASE)
+    with pytest.raises(evidence.EvidenceError, match="^missing_or_oversized_report$"):
+        evidence.validate(state.root, ["uday-nov29-desktop", "uday-nov29-mobile"], BASE)
+
+
+@pytest.mark.parametrize("invocation,role", [
+    ("uday-nov29-tablet", "uday-nov29-desktop"),
+    ("legacy", "uday-nov29-desktop"),
+    ("legacy", "uday-nov29-mobile"),
+])
+def test_uday_nov29_reserved_roles_refuse_unreviewed_invocations(capture, invocation, role):
+    # A generic or unknown invocation bound to a reserved Uday project is never accepted.
+    state = _batch4_capture(capture, role, evidence.UDAY_NOV29_MANDATORY_CASES)
+    state.path = state.root / evidence.EVIDENCE / invocation
+    assert evidence.run(
+        state.root, invocation, state.args, env=state.env, launch=state.launch,
+    ) == 1
+    exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+    assert exit_marker["incomplete_reason"] == "unreviewed_uday_nov29_invocation"
+    assert all("--list" in command for command, _ in state.calls)
+
+
+# Reviewed against `npx playwright test --list --config playwright.prod-ram.config.ts`
+# for each Nov27 project on 2026-11-28 (26 production cases in all).
+NOV27_REVIEWED_ROLES = {
+    "nov27-tracking": ("nov27-tracking-prod-chromium", "ram-2026-11-27-case-tracking.spec.ts", 2),
+    "nov27-ocr": ("nov27-ocr-prod-chromium", "ram-2026-11-27-ocr-images.spec.ts", 3),
+    "nov27-statutes-desktop": (
+        "nov27-statutes-prod-chromium", "bugs7-2026-11-27-bench-statutes.spec.ts", 2,
+    ),
+    "nov27-statutes-mobile": (
+        "nov27-statutes-prod-mobile", "bugs7-2026-11-27-bench-statutes.spec.ts", 2,
+    ),
+    "nov27-notices": ("nov27-notices-prod-chromium", "notice-validation-2026-11-27.spec.ts", 2),
+    "nov27-invoice-desktop": (
+        "nov27-invoice-prod-chromium", "ram-2026-11-27-invoice-branding.spec.ts", 1,
+    ),
+    "nov27-invoice-mobile": (
+        "nov27-invoice-prod-mobile", "ram-2026-11-27-invoice-branding.spec.ts", 1,
+    ),
+    "nov27-matter-desktop": ("nov27-matter-prod-chromium", "nova-2026-11-27-matter.spec.ts", 11),
+    "nov27-matter-mobile": ("nov27-matter-prod-mobile", "nova-2026-11-27-matter.spec.ts", 1),
+    "nov27-kyc": ("nov27-kyc-prod-chromium", "ram-2026-11-27-kyc-documents.spec.ts", 1),
+}
+
+
+def test_nov27_roles_are_exactly_the_reviewed_production_cases():
+    assert evidence.NOV27_CONTRACT_VERSION == 1
+    assert list(evidence.NOV27_MANDATORY_CASES) == list(NOV27_REVIEWED_ROLES)
+    assert evidence.NOV27_PARTITIONS == {
+        "nov27-a": ("nov27-tracking", "nov27-ocr"),
+        "nov27-b": (
+            "nov27-statutes-desktop", "nov27-statutes-mobile", "nov27-notices",
+            "nov27-invoice-desktop", "nov27-invoice-mobile", "nov27-matter-desktop",
+            "nov27-matter-mobile", "nov27-kyc",
+        ),
+    }
+    config = (ROOT / "playwright.prod-ram.config.ts").read_text(encoding="utf-8")
+    for invocation, (project, file, count) in NOV27_REVIEWED_ROLES.items():
+        owned, cases = evidence.NOV27_MANDATORY_CASES[invocation]
+        assert owned == project and config.count(f'name: "{project}"') == 1
+        assert len(cases) == count and len(set(cases)) == count
+        assert {name for name, _ in cases} == {file}
+        assert all(("[mobile]" in title) is invocation.endswith("-mobile") for _, title in cases)
+        assert not any("[local-only]" in title for _, title in cases)
+        source = (ROOT / "tests/e2e" / file).read_text(encoding="utf-8")
+        for _, title in cases:
+            # Looped titles share their literal stem with the source template.
+            assert title.removeprefix("[mobile] ")[:30] in source, (file, title)
+    assert sum(count for _, _, count in NOV27_REVIEWED_ROLES.values()) == 26
+    assert evidence.nov27_contract(ROOT)["roles"] == {
+        role: {"project": project, "cases": count}
+        for role, (project, _, count) in NOV27_REVIEWED_ROLES.items()
+    }
+
+
+@pytest.mark.parametrize("invocation", list(NOV27_REVIEWED_ROLES))
+def test_nov27_full_envelope_requires_every_owned_case_to_actually_pass(capture, invocation):
+    state = _batch4_capture(capture, invocation, evidence.NOV27_MANDATORY_CASES)
+    project, cases = evidence.NOV27_MANDATORY_CASES[invocation]
+    assert state.run() == 0
+    evidence.validate(state.root, [invocation], BASE)
+    rows = json.loads((state.path / "results.json").read_text(encoding="utf-8"))["tests"]
+    assert Counter((row["file"], row["title_path"][-1]) for row in rows) == Counter(cases)
+    assert all(
+        row["project_name"] == project and row["status"] == "expected"
+        and [result["status"] for result in row["results"]] == ["passed"]
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invocation", ["nov27-tracking", "nov27-statutes-mobile",
+                                        "nov27-matter-desktop"])
+@pytest.mark.parametrize("damage", [
+    "expected_failure", "skipped", "missing_case", "duplicate", "extra_case", "substitution",
+    "wrong_title", "wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag",
+])
+@pytest.mark.parametrize("phase", ["run", "validate"])
+def test_nov27_full_envelope_rejects_nonpositive_partial_or_substituted_evidence(
+    capture, monkeypatch, invocation, damage, phase,
+):
+    state = _batch4_capture(capture, invocation, evidence.NOV27_MANDATORY_CASES)
+    if damage in {"expected_failure", "skipped"}:
+        reason = "mandatory_nov27_case_not_passed"
+    elif damage in {"wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag"}:
+        reason = "nov27_role_binding_mismatch"
+    else:
+        reason = "mandatory_nov27_case_inventory_mismatch"
+    _damage_batch4_capture(state, invocation, damage)
+    if phase == "run":
+        assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["completed"] is False
+        assert exit_marker["incomplete_reason"] == reason
+        return
+    # A producer that skipped the role check is still refused by final validation.
+    with monkeypatch.context() as producer:
+        producer.setattr(evidence, "_check_nov27_evidence", lambda *a, **kw: None)
+        assert state.run() == 0
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.validate(state.root, [invocation], BASE)
+
+
+@pytest.mark.parametrize(("invocation", "project"), [
+    ("nov27-a", "nov27-ocr-prod-chromium"),
+    ("nov27-extra", "offline-project"),
+    ("legacy", "nov27-kyc-prod-chromium"),
+])
+def test_nov27_unreviewed_invocation_or_project_is_refused(invocation, project):
+    binding = {"invocation": invocation, "project": project}
+    with pytest.raises(evidence.EvidenceError, match="^unreviewed_nov27_invocation$"):
+        evidence._check_nov27_evidence(binding, {"tests": []})
+
+
+def _nov27_checkout(root):
+    for _, file, _ in NOV27_REVIEWED_ROLES.values():
+        (root / "tests/e2e").mkdir(parents=True, exist_ok=True)
+        (root / "tests/e2e" / file).touch()
+    (root / "playwright.prod-ram.config.ts").write_text("".join(
+        f'name: "{project}",\n' for project, _, _ in NOV27_REVIEWED_ROLES.values()
+    ), encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("damage", [None, "missing_spec", "linked_spec", "missing_project",
+                                    "duplicate_project", "missing_config"])
+def test_nov27_contract_requires_every_owned_source_and_project(tmp_path, damage):
+    root = _nov27_checkout(tmp_path)
+    spec = root / "tests/e2e/ram-2026-11-27-kyc-documents.spec.ts"
+    config = root / "playwright.prod-ram.config.ts"
+    if damage == "missing_spec":
+        spec.unlink()
+    elif damage == "linked_spec":
+        spec.unlink()
+        try:
+            spec.symlink_to(root / "tests/e2e/ram-2026-11-27-ocr-images.spec.ts")
+        except OSError:
+            pytest.skip("Symbolic links are unavailable to this account.")
+    elif damage == "missing_project":
+        config.write_text(config.read_text().replace('name: "nov27-kyc-prod-chromium",\n', ""))
+    elif damage == "duplicate_project":
+        config.write_text(config.read_text() + 'name: "nov27-ocr-prod-chromium",\n')
+    elif damage == "missing_config":
+        config.unlink()
+    if damage is None:
+        receipt = evidence.nov27_contract(root)
+        assert receipt["nov27_contract"] == 1
+        assert {role: row["cases"] for role, row in receipt["roles"].items()} == {
+            role: count for role, (_, _, count) in NOV27_REVIEWED_ROLES.items()
+        }
+        return
+    reason = ("unreviewed_nov27_role" if damage.endswith("_project")
+              else "missing_or_linked_nov27_source")
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.nov27_contract(root)
+
+
 def _damage_stored_mandatory_rows(document, damage):
     """Per-row and execution damage that leaves the role binding untouched."""
     row = document["tests"][-1]
@@ -855,7 +1144,9 @@ def _damage_stored_mandatory_rows(document, damage):
         document["global_error_count"] = 1
 
 
-@pytest.mark.parametrize("invocation", [*BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES])
+@pytest.mark.parametrize("invocation", [
+    *BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES, *evidence.UDAY_NOV29_MANDATORY_CASES,
+])
 @pytest.mark.parametrize(("damage", "kind"), [
     ("row_project", "inventory"), ("row_retries", "inventory"), ("row_repeat", "inventory"),
     ("flaky", "not_passed"), ("retried_pass", "not_passed"), ("result_retry", "not_passed"),
@@ -867,8 +1158,12 @@ def test_mandatory_case_checker_pins_row_and_execution_rules_of_stored_evidence(
 ):
     # The generic producer rejects these today; the mandatory policy must reject
     # them on its own, against the stored (validate-phase) receipt.
-    batch = "batch3" if invocation.startswith("batch3-") else "batch4"
-    state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
+    batch = ("batch3" if invocation.startswith("batch3-")
+             else "uday_nov29" if invocation.startswith("uday-nov29-") else "batch4")
+    if batch == "uday_nov29":
+        state = _batch4_capture(capture, invocation, evidence.UDAY_NOV29_MANDATORY_CASES)
+    else:
+        state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
     assert state.run() == 0
     binding = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))["binding"]
     document = json.loads((state.path / "results.json").read_text(encoding="utf-8"))
@@ -1942,7 +2237,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 793, "app-mobile": 71}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 831, "app-mobile": 80}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -2617,7 +2912,7 @@ def _assert_native_manifest(workflow):
         "prod-playwright-shards", "prod-tester-index",
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "scheduled-statute-verification",
+        "prod-uday-nov29-tester", "prod-nov27-tester", "scheduled-statute-verification",
     ):
         job = workflow["jobs"][job_name]
         steps = {step.get("name"): step for step in job["steps"]}
@@ -2685,6 +2980,9 @@ def test_all_production_invocations_have_native_capture_and_success_artifacts():
         "batch4-governance-mobile",
         "batch5-desktop",
         "batch5-mobile",
+        "uday-nov29-desktop",
+        "uday-nov29-mobile",
+        *NOV27_REVIEWED_ROLES,
         "legacy",
         "test-legal-readonly",
         "ip-a0",
@@ -3083,7 +3381,7 @@ def test_non_oct13_generic_binding_stays_unpartitioned(capture, invocation, conf
 
 
 APP_ROLES = {"ci-app-chromium": "app-chromium", "ci-app-mobile": "app-mobile"}
-APP_COUNTS = {"app-chromium": 776, "app-mobile": 61}
+APP_COUNTS = {"app-chromium": 814, "app-mobile": 70}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3132,6 +3430,21 @@ NOV24_FILE = "ram-2026-11-24-bugs.spec.ts"
 NOV25_STATUTES_FILE = "nova-2026-11-25-statutes.spec.ts"
 NOV25_CLIENTS_FILE = "nova-2026-11-25-client-links.spec.ts"
 NOV25_ASSISTANT_FILE = "nova-2026-11-25-ask-workspace.spec.ts"
+UDAY_FIELDS_FILE = "uday-2026-11-29-api-only-fields.spec.ts"
+UDAY_BUGS_FILE = "uday-2026-11-29-bugs.spec.ts"
+UDAY_GUIDE_FILE = "uday-2026-11-29-guide.spec.ts"
+NOV26_LAYOUT_FILE = "research-answer-layout-2026-11-26.spec.ts"
+NOV26_RESEARCH_FILE = "research-answer-2026-11-26.spec.ts"
+NOV27_OCR_FILE = "ram-2026-11-27-ocr-images.spec.ts"
+NOV27_BENCH_STATUTES_FILE = "bugs7-2026-11-27-bench-statutes.spec.ts"
+# November 27 workbook Case Tracking rows 6 and 10 (read-only as test-legal).
+NOV27_TRACKING_FILE = "ram-2026-11-27-case-tracking.spec.ts"
+NOV27_NOTICE_FILE = "notice-validation-2026-11-27.spec.ts"
+# November 27 workbook ENH-001 (branded, verifiable billing PDFs).
+NOV27_INVOICE_FILE = "ram-2026-11-27-invoice-branding.spec.ts"
+NOV27_MATTER_FILE = "nova-2026-11-27-matter.spec.ts"
+# November 27 workbook BUG-003 (test-legal): KYC documents are uploaded files.
+NOV27_KYC_FILE = "ram-2026-11-27-kyc-documents.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -3343,6 +3656,195 @@ APP_REQUIRED_NATIVE_CASES = (
     )),
     ("app-mobile", NOV25_CLIENTS_FILE, (
         NOV25_CLIENTS_FILE, "[mobile] row 2 links a client from the matter overview on a phone",
+    )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE, "client PAN and GSTIN set at create and edit survive a reload",
+    )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE,
+        "contract value and status edited on the detail page show in the contracts list",
+    )),
+    ("app-chromium", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE,
+        "tenant playbook dropdown explains an empty list, and a playbook created in the UI "
+        "appears",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 2: a Rejected intake does not offer Promote to matter, other statuses keep it",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 3: tags are created on a matter and filter the Matters list by one or more tags",
+    )),
+    ("app-chromium", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE,
+        "row 4: a claim is added in Edit Matter and shows in the portfolio, header, overview "
+        "and claim filters",
+    )),
+    ("app-chromium", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE, "sidebar User guide opens the guide inside the workspace on a desktop",
+    )),
+    ("app-chromium", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE,
+        "signed out, /app/guide asks for sign-in and the public /guide keeps its marketing shell",
+    )),
+    ("app-mobile", UDAY_FIELDS_FILE, (
+        UDAY_FIELDS_FILE, "[mobile] identity and commercial editors fit a phone",
+    )),
+    ("app-mobile", UDAY_BUGS_FILE, (
+        UDAY_BUGS_FILE, "[mobile] row 4: the claim and tag controls fit a phone screen",
+    )),
+    ("app-mobile", UDAY_GUIDE_FILE, (
+        UDAY_GUIDE_FILE,
+        "[mobile] drawer User guide opens the guide inside the workspace on a phone",
+    )),
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "High Court directory lists all 25 courts with structured data and no overflow at "
+        "1440px and 390px",
+    )),
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "/resources/legal-software-indian-high-courts has no dead internal links or fragments",
+    )),
+    ("app-chromium", NOV26_LAYOUT_FILE, (
+        NOV26_LAYOUT_FILE,
+        "BUG-001 research answer column is centred with shared edges and even spacing at "
+        "1280-1920px and 80-150% zoom",
+    )),
+    ("app-mobile", NOV26_LAYOUT_FILE, (
+        NOV26_LAYOUT_FILE,
+        "[mobile] BUG-001 research answer fills a 375px phone with shared edges, a stacked "
+        "timeline and no sideways scroll",
+    )),
+    ("app-chromium", NOV26_RESEARCH_FILE, (
+        NOV26_RESEARCH_FILE,
+        "BUG-002/003 an unnamed-Act cheque question is researched on Section 138 only, once, "
+        "inside the promised time",
+    )),
+    ("app-mobile", NOV26_RESEARCH_FILE, (
+        NOV26_RESEARCH_FILE,
+        "[mobile] BUG-002/003 an unnamed-Act cheque question is researched on Section 138 only, "
+        "once, inside the promised time",
+    )),
+    ("app-chromium", NOV26_RESEARCH_FILE, (
+        NOV26_RESEARCH_FILE,
+        "BUG-004 a vague question asks for detail without a matter and is researched from the "
+        "matter record",
+    )),
+    ("app-chromium", NOV27_OCR_FILE, (
+        NOV27_OCR_FILE, "BUG-001 OCR reads an uploaded JPG image instead of page_missing",
+    )),
+    ("app-chromium", NOV27_OCR_FILE, (
+        NOV27_OCR_FILE, "BUG-001 OCR reads an uploaded JPEG image instead of page_missing",
+    )),
+    ("app-chromium", NOV27_OCR_FILE, (
+        NOV27_OCR_FILE, "BUG-001 OCR reads an uploaded PNG image instead of page_missing",
+    )),
+    ("app-chromium", NOV27_BENCH_STATUTES_FILE, (
+        NOV27_BENCH_STATUTES_FILE,
+        "row 1 the Canonical bench picker offers the searched court's benches",
+    )),
+    ("app-chromium", NOV27_BENCH_STATUTES_FILE, (
+        NOV27_BENCH_STATUTES_FILE,
+        "row 4 a disabled Act says why, and a verified provision still attaches",
+    )),
+    ("app-mobile", NOV27_BENCH_STATUTES_FILE, (
+        NOV27_BENCH_STATUTES_FILE,
+        "[mobile] row 1 the Canonical bench picker offers the searched court's benches",
+    )),
+    ("app-mobile", NOV27_BENCH_STATUTES_FILE, (
+        NOV27_BENCH_STATUTES_FILE,
+        "[mobile] row 4 a disabled Act says why, and a verified provision still attaches",
+    )),
+    ("app-chromium", NOV27_TRACKING_FILE, (
+        NOV27_TRACKING_FILE, "row 6 bookmark search finds a Matter Code on an unloaded page",
+    )),
+    ("app-chromium", NOV27_TRACKING_FILE, (
+        NOV27_TRACKING_FILE,
+        "row 10 delete bookmark icon shows its tooltip on hover and keyboard focus",
+    )),
+    ("app-chromium", NOV27_TRACKING_FILE, (
+        NOV27_TRACKING_FILE, "[local-only] row 10 delete bookmark still deletes the bookmark",
+    )),
+    ("app-chromium", NOV27_NOTICE_FILE, (
+        NOV27_NOTICE_FILE,
+        "row 2 Notice Received refuses incomplete details and creates nothing",
+    )),
+    ("app-chromium", NOV27_NOTICE_FILE, (
+        NOV27_NOTICE_FILE,
+        "row 3 Notice Sent refuses invalid details and files, and handles duplicates",
+    )),
+    ("app-chromium", NOV27_INVOICE_FILE, (
+        NOV27_INVOICE_FILE,
+        "ENH-001 [local-only] admin uploads a logo and signature and the issued invoice carries "
+        "both with a verifiable QR code",
+    )),
+    ("app-chromium", NOV27_INVOICE_FILE, (
+        NOV27_INVOICE_FILE,
+        "ENH-001 draft invoice PDF carries the letterhead, DRAFT watermark and a QR code that "
+        "verifies until voided",
+    )),
+    ("app-mobile", NOV27_INVOICE_FILE, (
+        NOV27_INVOICE_FILE,
+        "ENH-001 [mobile] draft invoice QR code verifies and the verification page fits a phone",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 5 court badge opens the official court website in a new tab",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 5 a court without a verified website is plain text, not a dead link",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 7 mock hearing shows its prerequisites, runs affidavit intelligence, then starts",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 8 Microsoft 365 setup shows the redirect URI the flow uses and tenant ID guidance",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 8 [local-only] saving valid values and Test reports a complete setup",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1366x768",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1280x720",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1920x1080",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1366 at 80%",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1366 at 125%",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 sidebar stays fixed and scrolls independently at 1366 at 150%",
+    )),
+    ("app-chromium", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "row 9 full-height pages keep the sidebar fixed without horizontal overflow",
+    )),
+    ("app-mobile", NOV27_MATTER_FILE, (
+        NOV27_MATTER_FILE,
+        "[mobile] row 9 the phone navigation drawer still opens and scrolls to its last item",
+    )),
+    ("app-chromium", NOV27_KYC_FILE, (
+        NOV27_KYC_FILE,
+        "BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and approve",
     )),
 )
 
@@ -3645,13 +4147,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all837_native_json_xml_progress_and_preserved21_skips(
+def test_app_capture_and_union_bind_all884_native_json_xml_progress_and_preserved21_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 837
+    assert sum(APP_COUNTS.values()) == 884
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 21
     assert [(r["invocation"], r["project"], r["test_count"]) for r in receipt["roles"]] == [

@@ -121,6 +121,120 @@ describe("OcrTranslateDialog", () => {
     expect(target).toHaveValue("none");
   });
 
+  // Ram BUG-005 (2026-11-26): a three-item list read as a broken dropdown. The
+  // dialog states the supported set, taken from the server's readiness payload.
+  it("states the supported OCR languages and translation pairs from the server", async () => {
+    renderDialog();
+    const source = await screen.findByLabelText("Source language");
+    const supported = screen.getByTestId("ocr-supported-languages");
+    expect(supported).toHaveTextContent(
+      "OCR reads documents in English, Hindi and Marathi. Translation: Hindi ↔ English, Marathi ↔ English.",
+    );
+    expect(source).toHaveAccessibleDescription(supported.textContent ?? "");
+  });
+
+  it("names only what the server reports, and drops translation when it is off", async () => {
+    listMock.mockResolvedValue({
+      attachment_id: "a1",
+      providers: providers({
+        ocr_languages: ["en", "hi"],
+        translation_available: false,
+        translation_unavailable_reason: "cost_not_verified",
+        translation_pairs: [{ source: "hi", target: "en" }],
+      }),
+      renditions: [],
+    });
+    renderDialog();
+    await screen.findByLabelText("Source language");
+    const supported = screen.getByTestId("ocr-supported-languages");
+    expect(supported).toHaveTextContent(/^OCR reads documents in English and Hindi\.$/);
+    expect(supported).not.toHaveTextContent("Marathi");
+    expect(supported).not.toHaveTextContent("Translation:");
+  });
+
+  it("marks a one-way pair with a single arrow", async () => {
+    listMock.mockResolvedValue({
+      attachment_id: "a1",
+      providers: providers({ translation_pairs: [{ source: "mr", target: "en" }] }),
+      renditions: [],
+    });
+    renderDialog();
+    await screen.findByLabelText("Source language");
+    expect(screen.getByTestId("ocr-supported-languages")).toHaveTextContent(
+      "Translation: Marathi → English.",
+    );
+  });
+
+  // Ram BUG-005 (2026-11-26): only three source languages were offered.
+  it("offers every language the server reads, by name, and only English pairs", async () => {
+    const all = ["en", "hi", "mr", "gu", "ta", "te", "kn", "bn", "ml", "pa", "od", "ur", "as"];
+    const translatable = ["hi", "mr", "gu", "ta", "te", "kn", "bn", "ml", "pa"];
+    listMock.mockResolvedValue({
+      attachment_id: "a1",
+      providers: providers({
+        ocr_languages: all,
+        // The API sends pairs sorted by code, as sorted() returns them.
+        translation_pairs: translatable
+          .flatMap((code) => [
+            { source: code, target: "en" },
+            { source: "en", target: code },
+          ])
+          .sort((a, b) => `${a.source}${a.target}`.localeCompare(`${b.source}${b.target}`)),
+      }),
+      renditions: [],
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    const source = await screen.findByLabelText("Source language");
+    const target = screen.getByLabelText("Translate to");
+    expect(optionLabels(source)).toEqual([
+      "Choose the language of the document",
+      "English",
+      "Hindi",
+      "Marathi",
+      "Gujarati",
+      "Tamil",
+      "Telugu",
+      "Kannada",
+      "Bengali",
+      "Malayalam",
+      "Punjabi",
+      "Odia",
+      "Urdu",
+      "Assamese",
+    ]);
+    await user.selectOptions(source, "ta");
+    expect(optionLabels(target)).toEqual(["No translation — OCR only", "English"]);
+    await user.selectOptions(source, "en");
+    expect(optionLabels(target)).toEqual([
+      "No translation — OCR only",
+      "Hindi",
+      "Marathi",
+      "Gujarati",
+      "Tamil",
+      "Telugu",
+      "Kannada",
+      "Bengali",
+      "Malayalam",
+      "Punjabi",
+    ]);
+    // Ram BUG-002 (2026-11-27): a language that cannot be a target is named, not dropped.
+    expect(screen.getByTestId("ocr-target-language-hint")).toHaveTextContent(
+      "Odia, Urdu and Assamese text can be read but not translated.",
+    );
+    for (const [code, name] of [
+      ["od", "Odia"],
+      ["ur", "Urdu"],
+      ["as", "Assamese"],
+    ]) {
+      await user.selectOptions(source, code);
+      expect(optionLabels(target)).toEqual(["No translation — OCR only"]);
+      expect(screen.getByTestId("ocr-target-language-hint")).toHaveTextContent(
+        `No translation is offered from ${name}.`,
+      );
+    }
+  });
+
   it("disables translation with the plain reason when it is unavailable", async () => {
     listMock.mockResolvedValue({
       attachment_id: "a1",
