@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from time import monotonic, sleep
 
@@ -158,7 +159,39 @@ def tracked_tree(repo: Path, head: str, target: Path) -> list[dict]:
     return entries
 
 
-def scanner_receipt(output: bytes, *, history: bool) -> dict:
+ZERO_BYTES_PROOF = "git log --numstat (scanner walk and remerge diffs) adds no line"
+NUMSTAT_ROW = re.compile(r"(\d+|-)\t(\d+|-)\t.+")
+
+
+def history_adds_nothing(repo: Path, selection: str) -> bool:
+    """Git's own proof that the selected history adds no line for Gitleaks.
+
+    Gitleaks reads only added lines, so a range that only deletes, renames or
+    cleanly merges honestly scans 0 bytes. Any added line, binary change ('-')
+    or unparsable row is not proof.
+    """
+    rows = git(
+        repo,
+        "log",
+        "--full-history",
+        "--diff-merges=remerge",
+        "--root",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--numstat",
+        "--format=",
+        *selection.split(),
+    ).decode("utf-8", errors="replace")
+    for row in filter(None, rows.splitlines()):
+        match = NUMSTAT_ROW.fullmatch(row)
+        if match is None or match.group(1) != "0":
+            return False
+    return True
+
+
+def scanner_receipt(
+    output: bytes, *, history: bool, adds_nothing: Callable[[], bool] | None = None
+) -> dict:
     text = output.decode("utf-8", errors="replace")
     if re.search(r"\b(?:ERR|FTL)\b|partial scan", text):
         raise ScanError("Scanner reported an error or partial scan")
@@ -168,14 +201,29 @@ def scanner_receipt(output: bytes, *, history: bool) -> dict:
         r"scanned ~(\d+) bytes \((?:0|[\d.]+ (?:bytes|KB|MB|GB))\)", text
     )
     commits = re.findall(r"(?:^|\s)(\d+) commits scanned\.", text)
-    if len(bytes_found) != 1 or int(bytes_found[0]) <= 0:
+    commits_attested = len(commits) == 1 and int(commits[0]) > 0
+    if len(bytes_found) != 1:
         raise ScanError("Scanner did not attest nonzero scanned bytes")
-    if history and (len(commits) != 1 or int(commits[0]) <= 0):
+    # Zero bytes is success only for a history walk that scanned commits and
+    # that Git proves adds nothing. A tree scan always has bytes to read.
+    zero_proven = (
+        int(bytes_found[0]) <= 0
+        and history
+        and commits_attested
+        and adds_nothing is not None
+        and adds_nothing()
+    )
+    if int(bytes_found[0]) <= 0 and not zero_proven:
+        raise ScanError("Scanner did not attest nonzero scanned bytes")
+    if history and not commits_attested:
         raise ScanError("Scanner did not attest nonzero scanned commits")
-    return {
+    receipt = {
         "scanned_bytes": int(bytes_found[0]),
         "scanned_commits": int(commits[0]) if history else None,
     }
+    if zero_proven:
+        receipt["zero_bytes_proof"] = ZERO_BYTES_PROOF
+    return receipt
 
 
 def policy_provenance(
@@ -651,7 +699,11 @@ def scan_boundary(
     if report_findings(report):
         raise ScanError("Scanner SARIF is not a clean completed report")
     receipt.update(
-        scanner_receipt(result.stdout + result.stderr, history=kind == "history")
+        scanner_receipt(
+            result.stdout + result.stderr,
+            history=kind == "history",
+            adds_nothing=lambda: history_adds_nothing(repo, selection),
+        )
     )
     (output / (kind + "-receipt.json")).write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt
