@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import re
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from urllib import error, parse, request
@@ -13,6 +16,56 @@ METRIC = "run.googleapis.com/container/instance_count"
 MAX_RESPONSE_BYTES = 262_144
 RETENTION = timedelta(weeks=6)
 MAX_REVISIONS = 1000
+# Only these Monitoring outcomes are retried. Every other status, an invalid
+# body and any sample shape defect fails closed on the first occurrence.
+TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
+TRANSIENT_BACKOFF_SECONDS = (2, 4, 8, 16, 30)
+MAX_TRANSIENT_ATTEMPTS = 8
+# The error body is read with a bound larger than the excerpt plus the longest
+# admitted bearer, so redaction always sees a whole token before truncation.
+MAX_ERROR_BODY_BYTES = 16_384
+MAX_ERROR_EXCERPT = 240
+_SECRET_TEXT = re.compile(r"(?i)bearer\s+\S+|ya29\.[0-9A-Za-z._~+/=-]+")
+
+
+class TransientMonitoringError(inventory.InventoryError):
+    """A retryable Monitoring transport failure; never evidence of a stop."""
+
+
+def _redacted_excerpt(raw: bytes, token: str) -> str:
+    text = raw.decode("utf-8", "replace")
+    if token:
+        text = text.replace(token, "[redacted]")
+    text = _SECRET_TEXT.sub("[redacted]", text)
+    text = "".join(char if 32 <= ord(char) < 127 else " " for char in text)
+    return " ".join(text.split())[:MAX_ERROR_EXCERPT]
+
+
+def _is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, error.HTTPError):
+        return exc.code in TRANSIENT_HTTP_STATUSES
+    if isinstance(exc, error.URLError):
+        exc = exc.reason
+    # RemoteDisconnected is a ConnectionResetError; socket.timeout is TimeoutError.
+    return isinstance(exc, (TimeoutError, ConnectionResetError))
+
+
+def _failure_cause(exc: BaseException, token: str) -> str:
+    if isinstance(exc, error.HTTPError):
+        try:
+            raw = exc.read(MAX_ERROR_BODY_BYTES) if exc.fp is not None else b""
+        except (OSError, ValueError, http.client.HTTPException):
+            raw = b""
+        finally:
+            exc.close()
+        return f"HTTPError status={exc.code} body={_redacted_excerpt(raw, token)!r}"
+    if isinstance(exc, error.URLError):
+        reason = exc.reason
+        return (
+            f"URLError reason={type(reason).__name__} "
+            f"detail={_redacted_excerpt(str(reason).encode(), token)!r}"
+        )
+    return f"{type(exc).__name__} detail={_redacted_excerpt(str(exc).encode(), token)!r}"
 
 
 class _NoRedirect(request.HTTPRedirectHandler):
@@ -119,16 +172,29 @@ def fetch_counts(
         f"https://monitoring.googleapis.com/v3/projects/{project}/timeSeries?{query}",
         headers={"Authorization": f"Bearer {token}"},
     )
+    opener = request.build_opener(request.ProxyHandler({}), _NoRedirect())
     try:
-        opener = request.build_opener(request.ProxyHandler({}), _NoRedirect())
         with opener.open(req, timeout=timeout) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(body) > MAX_RESPONSE_BYTES:
-            raise inventory.InventoryError("instance-count response exceeded its bound")
-        payload = json.loads(body)
-    except (error.URLError, TimeoutError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        # URLError, HTTPError, TimeoutError and ConnectionResetError are all
+        # OSError. The cause names the failure; it never carries the bearer.
+        cause = _failure_cause(exc, token)
+        if _is_transient(exc):
+            raise TransientMonitoringError(
+                f"instance-count API evidence is unavailable (transient): {cause}"
+            ) from exc
         raise inventory.InventoryError(
-            "instance-count API evidence is unavailable"
+            f"instance-count API evidence is unavailable: {cause}"
+        ) from exc
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise inventory.InventoryError("instance-count response exceeded its bound")
+    try:
+        payload = json.loads(body)
+    except ValueError as exc:
+        raise inventory.InventoryError(
+            "instance-count API evidence is unavailable: invalid JSON "
+            f"({type(exc).__name__}, {len(body)} bytes)"
         ) from exc
     if not isinstance(payload, dict):
         raise inventory.InventoryError(
@@ -176,12 +242,19 @@ def prove_stopped(
     pending = dict(revisions)
     proved = {}
     next_queries = {}
+    transient_failures: dict[str, int] = {}
+    last_transient = ""
     while pending:
         for revision, retired in list(pending.items()):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                detail = (
+                    f"; last transient Monitoring failure: {last_transient}"
+                    if last_transient else ""
+                )
                 raise inventory.InventoryError(
                     "legacy worker stop proof timed out; admission remains disabled"
+                    + detail
                 )
             if time.monotonic() < next_queries.get(revision, 0):
                 continue
@@ -191,13 +264,37 @@ def prove_stopped(
             # A just-retired revision has no queryable mature interval yet.
             if mature_at <= retired_at:
                 continue
-            # Transport/auth/envelope failures are not evidence that a
-            # running process will become quiescent on the next poll.
-            payload = fetch_counts(
-                project=project, region=region, revision=revision,
-                retired_at=retired_at, mature_at=mature_at, token=token,
-                timeout=min(20, remaining),
-            )
+            # Auth, client, body and envelope failures are not evidence that a
+            # running process will become quiescent on the next poll, so they
+            # abort. Only a transient transport failure is retried, with
+            # backoff and a bounded attempt count, inside the same deadline.
+            try:
+                payload = fetch_counts(
+                    project=project, region=region, revision=revision,
+                    retired_at=retired_at, mature_at=mature_at, token=token,
+                    timeout=min(20, remaining),
+                )
+            except TransientMonitoringError as exc:
+                attempts = transient_failures.get(revision, 0) + 1
+                transient_failures[revision] = attempts
+                last_transient = str(exc)
+                if attempts >= MAX_TRANSIENT_ATTEMPTS:
+                    raise inventory.InventoryError(
+                        f"instance-count API stayed unavailable after {attempts} "
+                        f"transient failures; admission remains disabled: {exc}"
+                    ) from exc
+                backoff = TRANSIENT_BACKOFF_SECONDS[
+                    min(attempts, len(TRANSIENT_BACKOFF_SECONDS)) - 1
+                ]
+                next_queries[revision] = time.monotonic() + backoff
+                print(
+                    f"[worker-stop] {revision}: transient Monitoring failure "
+                    f"{attempts}/{MAX_TRANSIENT_ATTEMPTS}, retrying in at least "
+                    f"{backoff}s: {exc}",
+                    file=sys.stderr,
+                )
+                continue
+            transient_failures.pop(revision, None)
             try:
                 samples = positive_zero_samples(
                     payload,
