@@ -6601,10 +6601,21 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
-  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '72962668060d885aeba31c1bc4ec6b7335ff4e950accc39b8562f595347de829');
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '55e38f4a475c699671f007ade319dc3240f73f77b5b3537c1615073f35313a3e');
+  // The lock with cross-spawn patched but ws before GHSA-37g9-w4hg-h9qr must be refused.
+  const ws7 = { version: '7.5.13', resolved: 'https://registry.npmjs.org/ws/-/ws-7.5.13.tgz',
+    integrity: 'sha512-rsKI6xDBFVf4r/x8XyChGK04QR/XHroxs/jUcoWvtEZM8TPU/X/uIY9B1CsSzYws9ZJb/6bbBu7dPhFW00CAoA==' };
+  const preWs = JSON.parse(bytes);
+  Object.assign(preWs.packages['node_modules/ws'], ws7);
+  Object.assign(preWs.packages['node_modules/expo/node_modules/@react-native/dev-middleware/node_modules/ws'], ws7);
+  Object.assign(preWs.packages['node_modules/expo/node_modules/ws'], { version: '8.22.0', resolved: 'https://registry.npmjs.org/ws/-/ws-8.22.0.tgz',
+    integrity: 'sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==' });
+  const preWsBytes = Buffer.from(JSON.stringify(preWs, null, 2) + '\n');
+  assert.equal(preWsBytes.length, bytes.length);
+  assert.equal(createHash('sha256').update(preWsBytes).digest('hex'), '34bd5abcec88ac7c6ba6a511715d447c567a7b75149470266554628cdc78d8ef');
   // The exact pre-GHSA-ghv9-86vm-4v8m lock (cross-spawn 7.0.6) must be refused,
   // and every earlier witness below is derived from it so its bytes stay pinned.
-  const preCrossSpawn = JSON.parse(bytes);
+  const preCrossSpawn = structuredClone(preWs);
   Object.assign(preCrossSpawn.packages['node_modules/cross-spawn'], { version: '7.0.6',
     resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz',
     integrity: 'sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==' });
@@ -6681,7 +6692,7 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
   for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_HASH_CHANGED/],
-    [preCrossSpawnBytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+    [preCrossSpawnBytes, /IOS_HOST_HASH_CHANGED/], [preWsBytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };
