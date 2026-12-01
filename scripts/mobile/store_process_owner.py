@@ -115,7 +115,7 @@ class MacBackend:
     def signal_group(self, group, sig):
         os.killpg(group, sig)
 
-_STABLE=('pid','pgid','uid','createdUtc','cwd','executable','argv')
+_STABLE=('pid','pgid','uid','createdUtc')
 def same_process(before, after):
     return all(before[k] == after[k] for k in _STABLE)
 

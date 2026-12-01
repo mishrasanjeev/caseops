@@ -37,6 +37,14 @@ export async function probe(raw, transportOnly = false) {
   if (target.protocol !== 'https:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.pathname !== '/' || raw.includes('?') || raw.includes('#')) throw new Error('HOST_TLS_FIXTURE_LOOPBACK_ONLY');
   const policyRef = { path: process.env[HOST_NODE_TRUST_ENV.file], sha256: process.env[HOST_NODE_TRUST_ENV.sha256] };
   const report = transportOnly ? { contractOnly: true, selectedSyntheticStoreTransport: true } : assertHostNodeTrust({ policyRef, role: process.env.CASEOPS_TEST_FIXTURE_CA ? 'native-qa' : 'base', expectedFixtureCA: process.env.CASEOPS_TEST_FIXTURE_CA ? JSON.parse(process.env.CASEOPS_TEST_FIXTURE_CA) : null });
+  if (process.env.CASEOPS_TEST_FIXTURE_ADDON) {
+    if (!process.env.NODE_OPTIONS?.endsWith(' --no-addons')) throw new Error('HOST_TLS_FIXTURE_ADDON_POLICY_REQUIRED');
+    const require = createRequire(import.meta.url);
+    let code;
+    try { require(process.env.CASEOPS_TEST_FIXTURE_ADDON); } catch (error) { code = error.code; }
+    if (code !== 'ERR_DLOPEN_DISABLED') throw new Error('HOST_TLS_FIXTURE_ADDONS_NOT_DISABLED');
+    report.addonsDisabled = true;
+  }
   const output = [], signal = AbortSignal.timeout(5000), headers = { 'X-CaseOps-Automated-Test': 'no-paid-providers' };
   const body = async response => { let result = '', count = 0; for await (const chunk of response) { count += Buffer.byteLength(chunk); if (count > 4096) throw new Error('HOST_TLS_FIXTURE_BODY_BOUND'); result += Buffer.from(chunk).toString('utf8'); } return result; };
   try { const response = await fetch(target, { signal, headers }); output.push(await body(response.body)); }

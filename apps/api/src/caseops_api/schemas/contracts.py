@@ -59,12 +59,15 @@ ContractAttachmentRoleLiteral = Literal[
 ]
 
 
-# ``contracts.total_value_minor`` is a 32-bit INTEGER column, so a larger
-# value fails on PostgreSQL. The list and detail screens format the value with
-# ``Intl.NumberFormat``, which throws on anything but a 3-letter currency code.
+# ``contracts.total_value_minor`` is a BIGINT, but the screens hold it as a
+# JavaScript number, so the ceiling is the largest exactly representable
+# integer (about Rs 90 lakh crore), the same bound as Matter claim amounts.
+# Larger values are refused as 422 instead of being silently rounded on screen.
+# The list and detail screens format the value with ``Intl.NumberFormat``,
+# which throws on anything but a 3-letter currency code.
 # apps/web/lib/contract-commercial.ts mirrors both bounds. Surrounding
 # whitespace is tolerated (the service strips and upper-cases the code).
-MAX_CONTRACT_VALUE_MINOR = 2_147_483_647
+MAX_CONTRACT_VALUE_MINOR = 9_007_199_254_740_991
 CONTRACT_CURRENCY_PATTERN = r"^\s*[A-Za-z]{3}\s*$"
 
 

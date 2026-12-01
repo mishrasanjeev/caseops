@@ -727,16 +727,42 @@ test('ordinary registry transport accepts only default or explicit verified TLS 
 const appiumTooling = await import('./appium-tooling.mjs');
 const { sourceSnapshot } = await import('./source-snapshot.mjs');
 const sri = b => 'sha512-' + createHash('sha512').update(b).digest('base64');
+test('Appium locks the repaired Sharp native family in every root and bundled copy', () => {
+  const project = new URL('./appium-tooling/', import.meta.url);
+  const manifest = JSON.parse(fs.readFileSync(new URL('package.json', project), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(new URL('package-lock.json', project), 'utf8'));
+  assert.equal(manifest.dependencies.sharp, '0.35.6');
+  let sharpCopies = 0, nativeCopies = 0;
+  for (const [key, entry] of Object.entries(lock.packages)) {
+    const name = entry.name ?? key.split('node_modules/').pop();
+    if (name === 'sharp') {
+      assert.equal(entry.version, '0.35.6', key);
+      assert.equal(entry.dependencies.semver, '^7.8.6', key);
+      assert.equal(lock.packages[key + '/node_modules/semver']?.version, '7.8.6', key);
+      sharpCopies++;
+    }
+    if (name.startsWith('@img/sharp-')) {
+      assert.equal(entry.version, name.startsWith('@img/sharp-libvips-') ? '1.3.5' : '0.35.6', key);
+      nativeCopies++;
+    }
+  }
+  assert.ok(sharpCopies >= 3 && nativeCopies >= 26, 'all bundled and portable native identities remain inventoried');
+  for (const driver of appiumTooling.DRIVER_REBUNDLES)
+    assert.deepEqual(driver.replacements.filter(item => item.name === 'sharp').map(({ into, replaces, version }) =>
+      ({ into, replaces, version })), [{ into: 'node_modules/sharp', replaces: '0.35.5', version: '0.35.6' }]);
+});
 function packageArchive(files) {
   return gzipSync(appiumTooling.deterministicTar(Object.entries(files).map(([name, body]) =>
     ({ path: 'package/' + name, mode: 0o644, bytes: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) }))));
 }
 function driverFixture() {
   const archives = {
-    'appium-uiautomator2-driver': packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: ['build/lib'] },
+    'appium-uiautomator2-driver': packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: ['build/lib'], optionalDependencies: { sharp: '0.35.5', unrelated: '1.0.0' } },
       'LICENSE': 'Apache', 'build/lib/driver.js': 'driver', 'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/glob/old.js': 'old',
       'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
       'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
+      'node_modules/sharp/package.json': { name: 'sharp', version: '0.35.5' }, 'node_modules/sharp/old.js': 'old-sharp',
+      'node_modules/semver/package.json': { name: 'semver', version: '7.8.5' }, 'node_modules/semver/index.js': 'preserved-unrelated-semver',
       'node_modules/@appium/support/package.json': { name: '@appium/support', version: '7.2.9', dependencies: { glob: '13.0.6', semver: '7.7.2' } },
       'node_modules/readdir-glob/package.json': { name: 'readdir-glob', version: '3.0.0', dependencies: { minimatch: '^10.2.2' } },
       'node_modules/parse-listing/.Makefile.un~': 'undo' }),
@@ -745,6 +771,8 @@ function driverFixture() {
     '@isaacs/nonrecursive-glob-match': packageArchive({ 'package.json': { name: '@isaacs/nonrecursive-glob-match', version: '1.1.0' }, 'LICENSE.md': 'BlueOak' }),
     'brace-expansion': packageArchive({ 'package.json': { name: 'brace-expansion', version: '5.0.13' }, 'LICENSE': 'MIT' }),
     'path-scurry': packageArchive({ 'package.json': { name: 'path-scurry', version: '3.0.0' }, 'LICENSE.md': 'BlueOak' }),
+    sharp: packageArchive({ 'package.json': { name: 'sharp', version: '0.35.6', license: 'Apache-2.0', dependencies: { semver: '^7.8.6' }, optionalDependencies: { '@img/sharp-libvips-darwin-arm64': '1.3.5' } }, 'LICENSE': 'Apache', 'dist/index.mjs': 'new-sharp' }),
+    semver: packageArchive({ 'package.json': { name: 'semver', version: '7.8.6', license: 'ISC' }, 'LICENSE': 'ISC', 'index.js': 'new-sharp-local-semver' }),
   };
   const spec = { ...appiumTooling.UIA2_REBUNDLE, tarSha256: null,
     upstream: { ...appiumTooling.UIA2_REBUNDLE.upstream, integrity: sri(archives['appium-uiautomator2-driver']) },
@@ -753,16 +781,21 @@ function driverFixture() {
 }
 const memberMap = tgz => new Map(appiumTooling.packageTarMembers(tgz).map(r => [r.path, r]));
 
-test('appium driver rebundle replaces only advisory glob/minimatch copies and records every change', () => {
+test('appium driver rebundle replaces only selected dependency copies and records every change', () => {
   const { archives, spec } = driverFixture(), first = appiumTooling.rebundleDriver(archives, spec);
   assert.ok(first.tgz.equals(appiumTooling.rebundleDriver(archives, spec).tgz)); assert.equal(first.tgz[9], 3);
   const rows = memberMap(first.tgz), json = name => JSON.parse(rows.get('package/' + name).bytes.toString('utf8'));
-  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.3', files: ['build/lib', 'CASEOPS-REBUNDLE.json'] });
+  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.5', files: ['build/lib', 'CASEOPS-REBUNDLE.json'], optionalDependencies: { sharp: '0.35.6', unrelated: '1.0.0' } });
   assert.equal(json('node_modules/glob/package.json').version, '14.0.6-caseops.2'); assert.ok(!rows.has('package/node_modules/glob/old.js'));
   assert.equal(json('node_modules/minimatch/package.json').version, '11.0.8');
   assert.equal(json('node_modules/brace-expansion/package.json').version, '5.0.13');
   assert.equal(json('node_modules/glob/node_modules/path-scurry/package.json').version, '3.0.0');
   assert.equal(json('node_modules/@isaacs/nonrecursive-glob-match/package.json').version, '1.1.0');
+  assert.equal(json('node_modules/sharp/package.json').version, '0.35.6'); assert.ok(!rows.has('package/node_modules/sharp/old.js'));
+  assert.equal(rows.get('package/node_modules/sharp/dist/index.mjs').bytes.toString(), 'new-sharp');
+  assert.equal(json('node_modules/sharp/node_modules/semver/package.json').version, '7.8.6');
+  assert.equal(json('node_modules/semver/package.json').version, '7.8.5');
+  assert.equal(rows.get('package/node_modules/semver/index.js').bytes.toString(), 'preserved-unrelated-semver');
   assert.deepEqual(json('node_modules/@appium/support/package.json').dependencies, { glob: '14.0.6-caseops.2', semver: '7.7.2' });
   assert.deepEqual(json('node_modules/readdir-glob/package.json').dependencies, { minimatch: '11.0.8' });
   assert.equal(rows.get('package/build/lib/driver.js').bytes.toString(), 'driver'); assert.ok(rows.has('package/node_modules/parse-listing/.Makefile.un~'));
@@ -770,8 +803,9 @@ test('appium driver rebundle replaces only advisory glob/minimatch copies and re
   assert.deepEqual(provenance.dependentSpecs.map(r => [r.package, r.name, r.from, r.to]),
     [['@appium/support@7.2.9', 'glob', '13.0.6', '14.0.6-caseops.2'], ['readdir-glob@3.0.0', 'minimatch', '^10.2.2', '11.0.8']]);
   assert.deepEqual(provenance.replacements.map(r => [r.directory, r.from, r.to]), [['node_modules/glob', '13.0.6', '14.0.6-caseops.2'],
-    ['node_modules/minimatch', '10.2.6', '11.0.8'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.0'], ['node_modules/brace-expansion', '5.0.12', '5.0.13'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0']]);
-  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh']);
+    ['node_modules/minimatch', '10.2.6', '11.0.8'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.0'], ['node_modules/brace-expansion', '5.0.12', '5.0.13'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0'], ['node_modules/sharp', '0.35.5', '0.35.6'], ['node_modules/sharp/node_modules/semver', null, '7.8.6']]);
+  assert.deepEqual(provenance.rootSpecs, [{ field: 'optionalDependencies', name: 'sharp', from: '0.35.5', to: '0.35.6' }]);
+  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'CVE-2026-115506', 'CVE-2026-134703']);
   assert.throws(() => appiumTooling.rebundleDriver(archives, { ...spec, tarSha256: '0'.repeat(64) }), /APPIUM_TOOLING_REBUNDLE_DIGEST/);
 });
 
@@ -783,9 +817,10 @@ test('appium driver rebundle refuses unpinned inputs, unexpected prior versions 
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': swapped }, spec), /APPIUM_TOOLING_UPSTREAM_INTEGRITY/);
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': swapped },
     { ...spec, upstream: { ...spec.upstream, integrity: sri(swapped) } }), /APPIUM_TOOLING_REPLACED_IDENTITY/);
-  const nested = packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [] }, 'LICENSE': 'Apache',
+  const nested = packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [], optionalDependencies: { sharp: '0.35.5' } }, 'LICENSE': 'Apache',
     'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
     'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
+    'node_modules/sharp/package.json': { name: 'sharp', version: '0.35.5' },
     'node_modules/archiver/node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' } });
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': nested },
     { ...spec, upstream: { ...spec.upstream, integrity: sri(nested) } }), /APPIUM_TOOLING_SINGLE_FIXED_COPY/);
@@ -811,10 +846,41 @@ test('appium driver rebundle records each shipped licence and refuses a pinned r
   const { archives, spec } = driverFixture(), provenance = appiumTooling.rebundleDriver(archives, spec).provenance;
   assert.deepEqual(provenance.driverLicence.licenseFile.path, 'LICENSE');
   assert.deepEqual(provenance.replacements.map(r => r.licenseFile.path), ['node_modules/glob/LICENSE.md', 'node_modules/minimatch/LICENSE.md',
-    'node_modules/@isaacs/nonrecursive-glob-match/LICENSE.md', 'node_modules/brace-expansion/LICENSE', 'node_modules/glob/node_modules/path-scurry/LICENSE.md']);
+    'node_modules/@isaacs/nonrecursive-glob-match/LICENSE.md', 'node_modules/brace-expansion/LICENSE', 'node_modules/glob/node_modules/path-scurry/LICENSE.md', 'node_modules/sharp/LICENSE', 'node_modules/sharp/node_modules/semver/LICENSE']);
   const bare = packageArchive({ 'package.json': { name: 'minimatch', version: '11.0.8' } });
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, minimatch: bare },
     { ...spec, replacements: spec.replacements.map(r => r.name === 'minimatch' ? { ...r, integrity: sri(bare) } : r) }), /APPIUM_TOOLING_LICENCE_REQUIRED/);
+});
+
+test('appium Sharp rebundle refuses root spec drift and hidden older bundled copies', () => {
+  const { archives, spec } = driverFixture();
+  assert.throws(() => appiumTooling.rebundleDriver(archives, { ...spec, replacements: spec.replacements.filter(item => item.name !== 'semver') }), /APPIUM_TOOLING_SHARP_SEMVER_PLAN_REQUIRED/);
+  for (const action of ['wrong-root-spec', 'missing-root-spec', 'hidden-old-sharp']) {
+    const files = Object.fromEntries(appiumTooling.packageTarMembers(archives[spec.upstream.name])
+      .map(row => [row.path.slice('package/'.length), row.bytes.toString('utf8')]));
+    const root = JSON.parse(files['package.json']);
+    if (action === 'wrong-root-spec') root.optionalDependencies.sharp = '^0.35.5';
+    if (action === 'missing-root-spec') delete root.optionalDependencies.sharp;
+    if (action === 'hidden-old-sharp') files['node_modules/other/node_modules/sharp/package.json'] = JSON.stringify({ name: 'sharp', version: '0.35.5' });
+    files['package.json'] = JSON.stringify(root);
+    const changed = packageArchive(files);
+    assert.throws(() => appiumTooling.rebundleDriver({ ...archives, [spec.upstream.name]: changed },
+      { ...spec, upstream: { ...spec.upstream, integrity: sri(changed) } }),
+    action === 'hidden-old-sharp' ? /APPIUM_TOOLING_SINGLE_FIXED_COPY/ : /APPIUM_TOOLING_ROOT_SHARP_PREIMAGE/);
+  }
+});
+
+test('appium rebundler preserves an explicitly synthetic legacy policy without Sharp replacement', () => {
+  const { archives, spec } = driverFixture();
+  const legacy = { ...spec, replacements: spec.replacements.filter(item => item.name !== 'sharp' && !item.into.startsWith('node_modules/sharp/')) };
+  const result = appiumTooling.rebundleDriver(archives, legacy), rows = memberMap(result.tgz);
+  const root = JSON.parse(rows.get('package/package.json').bytes);
+  assert.equal(root.optionalDependencies.sharp, '0.35.5');
+  assert.equal(rows.get('package/node_modules/sharp/old.js').bytes.toString(), 'old-sharp');
+  assert.equal(JSON.parse(rows.get('package/node_modules/sharp/package.json').bytes).version, '0.35.5');
+  assert.deepEqual(result.provenance.rootSpecs, []);
+  assert.ok(!result.provenance.replacements.some(item => item.name === 'sharp'));
+  assert.ok(!result.provenance.advisories.some(item => item.startsWith('CVE-2026-')));
 });
 
 // A small root-present install with its lockfile and npm hidden lock.
@@ -1001,9 +1067,12 @@ test('appium downloader additional TLS refusal is checked at each entry without 
 
 function driverListFixture(t, action = 'process.stdout.write(JSON.stringify(drivers));') {
   const root = fixture(t), appium = path.join(root, 'node_modules/appium'); fs.mkdirSync(appium, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(appium, 'synthetic-addon.node'), 'PUBLIC SYNTHETIC NONEXECUTABLE ADDON', { mode: 0o600 });
   const drivers = Object.fromEntries(appiumTooling.DRIVER_REBUNDLES.map(spec => [spec.driver, { installed: true, version: spec.localVersion }]));
   fs.writeFileSync(path.join(appium, 'index.js'), `const assert = require('node:assert/strict'), fs = require('node:fs');
 assert.deepEqual(process.argv.slice(2), ['driver', 'list', '--installed', '--json']);
+assert.equal(process.execArgv.filter(value => value === '--no-addons').length, 1);
+assert.throws(() => require('./synthetic-addon.node'), error => error.code === 'ERR_DLOPEN_DISABLED');
 assert.equal(process.env.APPIUM_HOME, process.cwd());
 const drivers = ${JSON.stringify(drivers)};
 ${action}\n`, { mode: 0o600 });

@@ -19,6 +19,7 @@ from caseops_api.services.case_tracking_providers import (
     case_tracking_transport_budget,
     download_provider_source,
 )
+from tests.provider_deadline_diagnostics import ProviderDeadlineDiagnostics
 
 
 @pytest.mark.parametrize("phase", ["headers", "body", "retry"])
@@ -178,9 +179,14 @@ def test_source_download_does_not_follow_redirects_or_retry_unknown_outcomes():
 
 
 @pytest.mark.parametrize("phase", ["headers", "body"])
-def test_real_loopback_transport_cancels_stalled_response_without_starvation(phase):
+def test_real_loopback_transport_cancels_stalled_response_without_starvation(
+    phase, request, monkeypatch,
+):
     entered, release = Event(), Event()
     paths = []
+    markers = []
+    diagnostics = ProviderDeadlineDiagnostics()
+    diagnostics.stage("fixture_ready")
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -190,12 +196,14 @@ def test_real_loopback_transport_cancels_stalled_response_without_starvation(pha
 
         def do_GET(self):
             paths.append(self.path)
+            markers.append(self.headers.get("X-CaseOps-Automated-Test"))
             if self.path == "/health":
                 self.send_response(200)
                 self.send_header("Content-Length", "2")
                 self.end_headers()
                 self.wfile.write(b"ok")
                 return
+            diagnostics.stage("server_provider_entry")
             entered.set()
             if phase == "headers":
                 release.wait(3)
@@ -223,6 +231,12 @@ def test_real_loopback_transport_cancels_stalled_response_without_starvation(pha
     transport_closed = Event()
 
     class OwnedTransport(httpx.AsyncHTTPTransport):
+        # Keep the original coroutine; an async observer would add an await
+        # boundary to the race this fixture is trying to measure.
+        def handle_async_request(self, request):
+            diagnostics.stage("transport_dispatch")
+            return super().handle_async_request(request)
+
         async def __aexit__(self, exc_type, exc_value, traceback):
             await super().__aexit__(exc_type, exc_value, traceback)
             transport_closed.set()
@@ -234,20 +248,59 @@ def test_real_loopback_transport_cancels_stalled_response_without_starvation(pha
     transport = None
     try:
         transport = OwnedTransport(trust_env=False)
+        backend = transport._pool._network_backend
+        monkeypatch.setattr(
+            backend, "_init_backend",
+            diagnostics.observe("backend_dispatch", backend._init_backend),
+        )
         provider = EcourtsIndiaApiProvider(
             base_url=base,
             token="loopback-only",
             transport=transport,
             request_budget_seconds=0.25,
         )
-        with httpx.Client(timeout=1, trust_env=False) as client:
+        original_client = provider._client
+        original_async_init = httpx.AsyncClient.__init__
+
+        def marked_async_init(self, *args, **kwargs):
+            headers = httpx.Headers(kwargs.get("headers"))
+            headers["X-CaseOps-Automated-Test"] = "no-paid-providers"
+            kwargs["headers"] = headers
+            original_async_init(self, *args, **kwargs)
+
+        monkeypatch.setattr(httpx.AsyncClient, "__init__", marked_async_init)
+
+        def observed_client():
+            diagnostics.stage("client_enter")
+            try:
+                return original_client()
+            finally:
+                diagnostics.stage("client_exit")
+
+        monkeypatch.setattr(provider, "_client", observed_client)
+
+        def observed_provider():
+            diagnostics.stage("provider_enter")
+            try:
+                return provider.get_case_by_cnr(cnr="DLHC010012342026")
+            finally:
+                diagnostics.stage("provider_exit")
+
+        with httpx.Client(
+            timeout=1, trust_env=False,
+            headers={"X-CaseOps-Automated-Test": "no-paid-providers"},
+        ) as client:
             setup_started = time.monotonic()
             assert client.get(base + "/health").text == "ok"
             assert time.monotonic() - setup_started < 2
             with ThreadPoolExecutor(max_workers=1) as pool:
                 started = time.monotonic()
-                pending = pool.submit(provider.get_case_by_cnr, cnr="DLHC010012342026")
-                assert entered.wait(2), "the real TCP request never reached the fixture"
+                pending = pool.submit(observed_provider)
+                try:
+                    assert entered.wait(2), "the real TCP request never reached the fixture"
+                except AssertionError:
+                    diagnostics.retain(request.node, pending, entered, transport_closed)
+                    raise
                 assert client.get(base + "/health").text == "ok"
                 with pytest.raises(CaseTrackingProviderError) as error:
                     pending.result(timeout=2)
@@ -256,6 +309,7 @@ def test_real_loopback_transport_cancels_stalled_response_without_starvation(pha
                 assert time.monotonic() - started < 2
                 assert client.get(base + "/health").text == "ok"
             assert len([path for path in paths if path != "/health"]) == 1
+            assert markers and all(marker == "no-paid-providers" for marker in markers)
     finally:
         # Pool exit has settled its worker before fallback closure. AsyncClient
         # normally closes this transport on that worker's own event loop. Only

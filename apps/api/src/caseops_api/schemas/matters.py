@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -133,6 +134,110 @@ def _normalize_claim_currency(value: object) -> str:
     if not _CLAIM_CURRENCY_PATTERN.fullmatch(normalized):
         raise ValueError("claim_currency must be a 3-letter currency code")
     return normalized
+
+
+# Typed claim text in major units, with the same rules as the web forms'
+# parseClaimAmountInput (apps/web/lib/matter-claim.ts): commas and spaces are
+# digit grouping ("12,50,000.50"), at most two decimals, never negative. The
+# character classes are JavaScript's: ``\d`` is ASCII only and ``\s`` is the
+# ECMAScript whitespace set, which differs from Python's. tests/fixtures/
+# matter_claim_amount_parity_cases.json pins both parsers to one table.
+_CLAIM_AMOUNT_GROUPING = re.compile(
+    r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff,]"
+)
+_CLAIM_AMOUNT_TEXT_PATTERN = re.compile(r"([0-9]+)(?:\.([0-9]{0,2}))?")
+CLAIM_AMOUNT_TEXT_ERROR = "Enter digits only, with at most two decimals (for example 2,50,000.50)."
+CLAIM_AMOUNT_NEGATIVE_ERROR = "Enter a claim of zero or more."
+CLAIM_AMOUNT_TOO_LARGE_ERROR = "That claim is larger than CaseOps can store."
+
+
+def parse_claim_amount_text(text: str) -> int | None:
+    """Major-unit claim text to minor units; blank is ``None`` (no claim)."""
+
+    compact = _CLAIM_AMOUNT_GROUPING.sub("", text)
+    if not compact:
+        return None
+    match = _CLAIM_AMOUNT_TEXT_PATTERN.fullmatch(compact)
+    if match is None:
+        raise ValueError(
+            CLAIM_AMOUNT_NEGATIVE_ERROR if compact.startswith("-") else CLAIM_AMOUNT_TEXT_ERROR
+        )
+    whole = match.group(1).lstrip("0") or "0"
+    # Bound the digits before int(): Python refuses very long digit strings
+    # with its own message, and nothing that long can fit anyway.
+    if len(whole) + 2 > len(str(MAX_CLAIM_AMOUNT_MINOR)):
+        raise ValueError(CLAIM_AMOUNT_TOO_LARGE_ERROR)
+    minor = int(whole + (match.group(2) or "").ljust(2, "0"))
+    if minor > MAX_CLAIM_AMOUNT_MINOR:
+        raise ValueError(CLAIM_AMOUNT_TOO_LARGE_ERROR)
+    return minor
+
+
+# A numeric spreadsheet cell is written out in plain digits only while its
+# exponent stays within this many places; beyond it the cell keeps its own
+# text, which the parser refuses like any other non-digit input.
+_CLAIM_CELL_MAX_PLACES = 64
+
+
+def _claim_decimal_text(value: Decimal, original: str) -> str:
+    if not value.is_finite():
+        return original
+    sign, digits, raw_exponent = value.as_tuple()
+    exponent = int(raw_exponent)
+    sign_text = "-" if sign else ""
+    if not any(digits):
+        return f"{sign_text}0"
+    places = list(digits)
+    while exponent < 0 and places[-1] == 0:
+        places.pop()
+        exponent += 1
+    if abs(exponent) > _CLAIM_CELL_MAX_PLACES or len(places) > _CLAIM_CELL_MAX_PLACES:
+        return original
+    text = "".join(str(digit) for digit in places)
+    if exponent >= 0:
+        return f"{sign_text}{text}{'0' * exponent}"
+    text = text.rjust(1 - exponent, "0")
+    return f"{sign_text}{text[:exponent]}.{text[exponent:]}"
+
+
+def claim_amount_cell_text(value: object) -> str:
+    """The text a spreadsheet cell gives ``parse_claim_amount_text``.
+
+    Text is passed through untouched: the parser removes only the whitespace
+    a browser form ignores, so Python's wider ``str.strip`` must not run
+    first. A number is written out exactly in plain digits ("1.5E+3" is
+    "1500"); XLSX import reads it from the cell text as a Decimal. Booleans,
+    dates, times and error values are not amounts and come back as text the
+    parser refuses.
+    """
+
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return str(value)
+    if isinstance(value, int):
+        return _claim_decimal_text(Decimal(value), str(value))
+    if isinstance(value, float):
+        # openpyxl has already read the cell as a float; repr() is the shortest
+        # text that round-trips, which is the text Excel wrote.
+        return _claim_decimal_text(Decimal(repr(value)), repr(value))
+    if isinstance(value, Decimal):
+        return _claim_decimal_text(value, str(value))
+    return str(value)
+
+
+def claim_amount_number_text(text: str) -> str:
+    """Plain digits for the text of a numeric XLSX cell (``<v>1.5E+3</v>``)."""
+
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        return text
+    return _claim_decimal_text(number, text)
 
 
 def _clean_judge_names(value: list[str] | None) -> list[str] | None:

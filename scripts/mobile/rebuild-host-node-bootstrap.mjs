@@ -53,11 +53,12 @@ export function rebuildHostNodeBootstrap(bytes) {
   const before = JSON.stringify(normalized(acorn.parse(source, options))), after = JSON.stringify(normalized(acorn.parse(result, options)));
   need(before === after && performance.now() < end, 'BOOTSTRAP_GENERATOR_AST_CHANGED');
   const output = Buffer.from(result), optionBytes = Buffer.byteLength('--use-openssl-ca --import=data:text/javascript;base64,' + output.toString('base64') + ' --enable-source-maps');
-  need(optionBytes <= 8191, 'BOOTSTRAP_GENERATOR_WINDOWS_ENV_BOUND');
+  const optionWithNoAddonsBytes = optionBytes + Buffer.byteLength(' --no-addons');
+  need(optionWithNoAddonsBytes <= 8191, 'BOOTSTRAP_GENERATOR_WINDOWS_ENV_BOUND');
   return { bytes: output, provenance: { schemaVersion: 1, kind: 'caseops-host-node-bootstrap-token-compaction', compilerNodeVersions: [process.versions.node],
     parser: { nativeId: PARSER, version: acorn.version, sha256: parser.sha256 }, inputSha256: sha(bytes), inputBytes: bytes.length,
     outputSha256: sha(output), outputBytes: output.length, normalizedAstSha256: sha(before), exactAstEqual: true,
-    optionWithSourceMapsBytes: optionBytes, optionByteLimit: 8191,
+    optionWithSourceMapsBytes: optionBytes, optionWithSourceMapsAndNoAddonsBytes: optionWithNoAddonsBytes, optionByteLimit: 8191,
     transformation: 'Exact original token spans; only separating whitespace/comments and two retained literal anchors. No identifier, literal or AST rewriting.' } };
 }
 export function readBootstrapGeneratorInput(file) {

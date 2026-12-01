@@ -298,6 +298,42 @@ describe("MatterNoticesPage", () => {
     expect(screen.getAllByTestId("matter-notice-row")).toHaveLength(1);
   });
 
+  it("shows notice amounts to the exact paisa near the top of the safe-integer range", async () => {
+    useCapabilityMock.mockImplementation(() => false);
+    const base = {
+      mime_type: "application/pdf", size_bytes: 2048, processing_status: "indexed",
+      document_type: "notice", notice_document_role: "notice", notice_status: "Open",
+      notice_currency: "INR", created_at: "2026-07-01T10:00:00Z",
+    };
+    workspaceData.current = {
+      ...(workspaceData.current as object),
+      attachments: [
+        {
+          ...base, id: "notice-large", original_filename: "Large demand.pdf",
+          filename: "large-demand.pdf", notice_direction: "received",
+          notice_subject: "Large demand", notice_amount_minor: 9_007_199_254_740_991,
+        },
+        {
+          ...base, id: "notice-sent", original_filename: "Sent demand.pdf",
+          filename: "sent-demand.pdf", notice_direction: "sent", notice_subject: "Sent demand",
+          notice_dispute_amount_minor: 8_000_000_000_000_001,
+          notice_recovered_amount_minor: 7_036_874_417_766_401,
+        },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(withClient(<MatterNoticesPage />));
+
+    expect(screen.getByTestId("matter-notice-row")).toHaveTextContent(
+      "Amount: ₹9,00,71,99,25,47,409.91",
+    );
+    await user.click(screen.getByTestId("notice-sent-tab"));
+    const sent = screen.getByTestId("matter-notice-row");
+    expect(sent).toHaveTextContent("Amount: ₹8,00,00,00,00,00,000.01");
+    expect(sent).toHaveTextContent("Recovered: ₹7,03,68,74,41,77,664.01");
+  });
+
   it("uploads a received notice with structured metadata", async () => {
     useCapabilityMock.mockImplementation((capability: string) =>
       ["documents:upload", "documents:manage"].includes(capability),

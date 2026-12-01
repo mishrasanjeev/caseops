@@ -7,8 +7,10 @@ Indian formats on write (create, and PATCH only for the fields sent), so a
 legacy stored value survives an unrelated edit.
 
 Contract value / status / currency: the contracts list renders them through
-``Intl.NumberFormat``, which throws on a non-ISO currency, and the column is a
-32-bit integer, so the server bounds the value and requires a 3-letter code.
+``Intl.NumberFormat``, which throws on a non-ISO currency, so the server
+requires a 3-letter code. The value column is a BIGINT (it was a 32-bit
+integer, which capped a contract at about Rs 2.1 crore); the server bounds it
+at the largest integer a browser holds exactly, like Matter claim amounts.
 Every write path is checked through the HTTP API with a tenant fence.
 """
 from __future__ import annotations
@@ -24,6 +26,8 @@ from caseops_api.db.session import get_session_factory
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 INT32_MAX = 2_147_483_647
+MAX_SAFE_INTEGER = 9_007_199_254_740_991
+RS_5000_CRORE_MINOR = 5_000_000_000_000
 
 
 @pytest.fixture(params=[
@@ -182,7 +186,7 @@ def test_contract_create_records_value_and_currency(http: TestClient) -> None:
 
 
 @pytest.mark.parametrize("fields", [
-    {"total_value_minor": INT32_MAX + 1},
+    {"total_value_minor": MAX_SAFE_INTEGER + 1},
     {"total_value_minor": -1},
     {"currency": "RUPEES"},
     {"currency": "IN1"},
@@ -227,7 +231,7 @@ def test_contract_patch_writes_commercial_fields_with_version_and_tenant_fences(
 
     current = saved.json()["updated_at"]
     for bad in (
-        {"total_value_minor": INT32_MAX + 1}, {"currency": "RUPEES"},
+        {"total_value_minor": MAX_SAFE_INTEGER + 1}, {"currency": "RUPEES"},
         {"status": None}, {"currency": None},
     ):
         refused = http.patch(f"/api/contracts/{cid}", headers=auth_headers(token),
@@ -249,6 +253,55 @@ def test_contract_patch_writes_commercial_fields_with_version_and_tenant_fences(
         row = session.get(Contract, cid)
         assert row is not None
         assert (row.status, row.currency, row.total_value_minor) == ("executed", "EUR", None)
+
+
+@pytest.mark.parametrize("value", [INT32_MAX + 1, RS_5000_CRORE_MINOR + 99, MAX_SAFE_INTEGER])
+def test_contract_value_above_32_bits_round_trips_on_create_patch_list_and_row(
+    http: TestClient, value: int,
+) -> None:
+    token = str(bootstrap_company(http)["access_token"])
+    created = _create_contract(http, token, "UDAY-BIG1", total_value_minor=value)
+    assert created.status_code == 200, created.text
+    contract = created.json()
+    assert contract["total_value_minor"] == value
+    cid = contract["id"]
+    detail = http.get(f"/api/contracts/{cid}", headers=auth_headers(token))
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["total_value_minor"] == value
+
+    patched_value = RS_5000_CRORE_MINOR if value != RS_5000_CRORE_MINOR else value - 1
+    saved = http.patch(f"/api/contracts/{cid}", headers=auth_headers(token), json={
+        "expected_updated_at": contract["updated_at"], "total_value_minor": patched_value,
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["total_value_minor"] == patched_value
+    listed = http.get("/api/contracts/", headers=auth_headers(token)).json()["contracts"]
+    assert [c["total_value_minor"] for c in listed] == [patched_value]
+    with get_session_factory()() as session:
+        row = session.get(Contract, cid)
+        assert row is not None
+        assert row.total_value_minor == patched_value
+
+
+def test_contract_value_one_above_the_exact_integer_bound_is_refused_on_both_writers(
+    http: TestClient,
+) -> None:
+    token = str(bootstrap_company(http)["access_token"])
+    refused = _create_contract(http, token, "UDAY-BIG2", total_value_minor=MAX_SAFE_INTEGER + 1)
+    assert refused.status_code == 422, refused.text
+    assert http.get("/api/contracts/", headers=auth_headers(token)).json()["contracts"] == []
+
+    contract = _create_contract(
+        http, token, "UDAY-BIG3", total_value_minor=RS_5000_CRORE_MINOR,
+    ).json()
+    patch = http.patch(f"/api/contracts/{contract['id']}", headers=auth_headers(token), json={
+        "expected_updated_at": contract["updated_at"], "total_value_minor": MAX_SAFE_INTEGER + 1,
+    })
+    assert patch.status_code == 422, patch.text
+    with get_session_factory()() as session:
+        row = session.get(Contract, contract["id"])
+        assert row is not None
+        assert row.total_value_minor == RS_5000_CRORE_MINOR
 
 
 def test_contract_legacy_currency_survives_unrelated_edit(http: TestClient) -> None:

@@ -106,7 +106,13 @@ Swift/package resolution or the complete installed Ruby/native dependency tree.
 `CASEOPS_IOS_SIMULATOR_BUILD_GO=EXPLICIT_REVIEWED_LOCAL_SIMULATOR_BUILD`.
 The retained body preserves Release/ad-hoc signing assertions, four Xcode jobs,
 raw private build logs and final binary receipt. One exclusive claim precedes
-its single owned local-QA Python host. Its body is at most1800 seconds plus the
+its single owned local-QA Python host. The host starts in the policy's admitted
+private temporary directory, where the verified anonymous source FD is staged.
+On macOS, creating and unlinking that temporary file changes its parent directory
+timestamps. Keeping it outside the repository preserves the complete source
+directory metadata audit; the shell still changes to the explicit source
+root's `apps/mobile` directory before running any app build command. Its body is
+at most1800 seconds plus the
 existing30-second owner cleanup inside the policy deadline. This distinct typed
 `public-local-qa-only` protocol admits the persistent cleanup parent before
 dispatch, naturally waits through Git/Xcode exec/cwd churn without claiming a

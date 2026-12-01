@@ -248,7 +248,7 @@ export function prepareAndroidHostLauncher({ directory, nodePolicyReference, gra
   const nodePolicy = readJson(nodePolicyReference, { end, limit: 32768 });
   sourceEnvironment(environment, end); const source = cleanSource(), sourceFiles = {};
   const privateMavenRepository = captureAndroidEmptyMavenRepository(environment.HOME, environment, end);
-  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) sourceFiles[name] = reference(path.join(ROOT, relative), end);
+  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) sourceFiles[name] = reference(path.join(ROOT, relative), end);
   assert.equal(nodePolicy.runtimeSource.helper.path, path.join(ROOT, 'scripts/mobile/host-node-trust.mjs'), 'ANDROID_HOST_NODE_SOURCE_ROOT');
   assert.equal(nodePolicy.runtimeSource.bootstrap.path, path.join(ROOT, 'scripts/mobile/host-node-trust-start.mjs'), 'ANDROID_HOST_NODE_SOURCE_ROOT');
   const bootstrap = readAndroidHostInput(nodePolicy.runtimeSource.bootstrap, { end, limit: 16384 });
@@ -278,8 +278,8 @@ export function readAndroidHostPolicy(policyReference) {
   assert.ok(value.schemaVersion === 1 && value.kind === 'caseops-android-host-role-v1' && value.sourceRoot === ROOT && value.pythonExecutable === PYTHON && value.nodeExecutable === NODE && process.execPath === NODE, 'ANDROID_HOST_POLICY');
   sourceEnvironment(process.env, end);
   assert.deepEqual(value.limits, { compileSeconds: 1800, cleanupSeconds: 30, pipeBytes: 67108864 }); assert.deepEqual(value.source, cleanSource(), 'ANDROID_HOST_SOURCE_CHANGED');
-  keys(value.sourceFiles, ['helper', 'marker', 'platform', 'javaFixture']);
-  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) {
+  keys(value.sourceFiles, ['helper', 'marker', 'maintainedSdk', 'platform', 'javaFixture']);
+  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) {
     assert.equal(value.sourceFiles[name].path, path.join(ROOT, relative), 'ANDROID_HOST_SOURCE_PATH'); readAndroidHostInput(value.sourceFiles[name], { end }).fill(0);
   }
   assert.equal(value.nodeShim.path, path.join(path.dirname(policyReference.path), 'node'), 'ANDROID_HOST_NODE_SHIM_PATH');
@@ -320,7 +320,7 @@ export async function prepareAndroidGradleEnvironment(policyReference) {
   const policy = readAndroidHostPolicy(policyReference), end = performance.now() + 60000;
   return { environment: await gradleEnvironment(policy, path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), end, policyReference), policy };
 }
-export async function runAndroidGradle(policyReference, args) {
+export async function prepareAndroidGradleDispatch(policyReference, args) {
   const policy = readAndroidHostPolicy(policyReference), cwd = path.join(ROOT, 'apps/mobile/android'); assert.equal(fs.realpathSync(process.cwd()), cwd, 'ANDROID_HOST_GENERATED_PROJECT_REQUIRED');
   assert.deepEqual(args, androidGradleArguments(process.env.JAVA_HOME, process.env.CASEOPS_ANDROID_JDK17_HOME), 'ANDROID_HOST_CANONICAL_GRADLE_ARGV');
   assert.equal(process.env.CASEOPS_ANDROID_COMPILE_READY_GO, policy.source.sourceSha, 'ANDROID_HOST_COMPILE_NOT_ARMED');
@@ -328,7 +328,17 @@ export async function runAndroidGradle(policyReference, args) {
   const executionArgs = androidGradleExecutionArguments(args, policy, env, end);
   env.CASEOPS_ANDROID_MARKED_SOURCE_ROOT = ROOT;
   const initDirectory = path.join(env.GRADLE_USER_HOME, 'init.d'); privateDirectory(env.GRADLE_USER_HOME, end); fs.mkdirSync(initDirectory, { mode: 0o700 });
-  const marker = readAndroidHostInput(policy.sourceFiles.marker, { end }); try { writeAndroidHostOutput(path.join(initDirectory, 'caseops-no-paid.gradle'), marker, end); } finally { marker.fill(0); }
+  const maintainedSdk = readAndroidHostInput(policy.sourceFiles.maintainedSdk, { end, limit: 32768 });
+  try { writeAndroidHostOutput(path.join(env.GRADLE_USER_HOME, 'caseops-sdk.gradle'), maintainedSdk, end); } finally { maintainedSdk.fill(0); }
+  const marker = readAndroidHostInput(policy.sourceFiles.marker, { end, limit: 32768 }); try { writeAndroidHostOutput(path.join(initDirectory, 'caseops-no-paid.gradle'), marker, end); } finally { marker.fill(0); }
+  return { policy, cwd, env, executionArgs, end };
+}
+export async function runAndroidGradle(policyReference, args) {
+  if (['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', 'CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', 'CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN'].some(key => Object.hasOwn(process.env, key))) {
+    const sdk = await import('./android-maintained-sdk.mjs');
+    return sdk.runAndroidMaintainedGradleChild(policyReference, args);
+  }
+  const { cwd, env, executionArgs } = await prepareAndroidGradleDispatch(policyReference, args);
   return await new Promise((resolve, reject) => { const child = spawn(executionArgs[0], executionArgs.slice(1), { cwd, env, stdio: 'inherit' }); child.on('error', reject); child.on('close', (code, signal) => signal === null && Number.isInteger(code) ? resolve(code) : reject(new Error('ANDROID_GRADLE_OUTCOME_UNKNOWN'))); });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
