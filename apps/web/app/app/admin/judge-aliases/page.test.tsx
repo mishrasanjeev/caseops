@@ -475,5 +475,103 @@ describe("JudgeAliasesAdminPage", () => {
       await user.click(within(form).getByRole("button", { name: "Retry" }));
       await waitFor(() => expect(status).toHaveTextContent("5 of 5 canonical benches shown."));
     });
+
+    // Production run 46432026007: after picking Nagpur and typing the alias, a
+    // search that no longer lists Nagpur left "Add bench alias" enabled, and
+    // it would have saved the alias to the hidden Nagpur bench.
+    it("never adds an alias to a bench the current search no longer lists", async () => {
+      const user = userEvent.setup();
+      mocks.listCuratorBenches.mockImplementation(async (params: { q?: string }) => {
+        const rows =
+          params.q === "Bombay" ? BOMBAY_BENCHES : params.q === "Delhi" ? [DELHI_PRINCIPAL_SEAT] : [];
+        return { benches: rows, returned_count: rows.length, total_count: rows.length, limit: 200, has_more: false };
+      });
+      mocks.createBenchAlias.mockResolvedValue({});
+      const form = await openAliasesTab(user);
+      const search = within(form).getByLabelText("Search benches");
+      const select = within(form).getByLabelText("Canonical bench");
+      const add = within(form).getByRole("button", { name: /add bench alias/i });
+
+      await user.type(search, "Bombay");
+      await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(6));
+      await user.selectOptions(select, "bench-2");
+      await user.type(within(form).getByLabelText("Alias"), "Nagpur Bench");
+      await user.type(
+        within(form).getByLabelText("Official source URL"),
+        "https://bombayhighcourt.gov.in/bhc/",
+      );
+      expect(add).toBeEnabled();
+
+      await user.clear(search);
+      await user.type(search, "Nowhere");
+      await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(1));
+      expect(select).toHaveValue("");
+      expect(add).toBeDisabled();
+
+      await user.clear(search);
+      await user.type(search, "Delhi");
+      await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(2));
+      expect(select).toHaveDisplayValue("Select");
+      expect(add).toBeDisabled();
+      await user.click(add);
+      expect(mocks.createBenchAlias).not.toHaveBeenCalled();
+
+      await user.selectOptions(select, "bench-delhi");
+      expect(add).toBeEnabled();
+      await user.click(add);
+      await waitFor(() =>
+        expect(mocks.createBenchAlias).toHaveBeenCalledWith("bench-delhi", {
+          alias_text: "Nagpur Bench",
+          source: "manual_curator",
+          source_url: "https://bombayhighcourt.gov.in/bhc/",
+        }),
+      );
+      expect(mocks.createBenchAlias).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("never adds a judge alias to a judge the current search no longer lists", async () => {
+    const user = userEvent.setup();
+    mocks.canCurate = true;
+    mocks.listJudgeAliases.mockResolvedValue({ aliases: [], judge_count: 0, alias_count: 0 });
+    mocks.listCuratorBenches.mockResolvedValue({
+      benches: [], returned_count: 0, total_count: 0, limit: 200, has_more: false,
+    });
+    mocks.listCuratorJudges.mockImplementation(async (params: { q?: string }) => {
+      const judges = params.q === "Rao"
+        ? [{
+            id: "judge-1", court_id: "court-1", full_name: "Justice A. Rao",
+            source_name: "official_court", source_url: "https://delhihighcourt.nic.in/web/Judges",
+            source_reference: null, identity_version: 1, record_version: 2,
+            merged_into_judge_id: null, is_active: true,
+          }]
+        : [];
+      return { judges, returned_count: judges.length, total_count: judges.length, limit: 200, has_more: false };
+    });
+    mocks.createJudgeAlias.mockResolvedValue({});
+    render(withClient(<JudgeAliasesAdminPage />));
+    await user.click(await screen.findByRole("tab", { name: "Aliases" }));
+    const form = screen.getByRole("heading", { name: "Judge alias" }).closest("form")!;
+    const search = within(form).getByLabelText("Search judges");
+    const select = within(form).getByLabelText("Canonical judge");
+    const add = within(form).getByRole("button", { name: /add judge alias/i });
+
+    await user.type(search, "Rao");
+    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(2));
+    await user.selectOptions(select, "judge-1");
+    await user.type(within(form).getByLabelText("Alias"), "A. Rao J.");
+    await user.type(
+      within(form).getByLabelText("Official source URL"),
+      "https://delhihighcourt.nic.in/web/Judges",
+    );
+    expect(add).toBeEnabled();
+
+    await user.clear(search);
+    await user.type(search, "Nobody");
+    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(1));
+    expect(select).toHaveValue("");
+    expect(add).toBeDisabled();
+    await user.click(add);
+    expect(mocks.createJudgeAlias).not.toHaveBeenCalled();
   });
 });

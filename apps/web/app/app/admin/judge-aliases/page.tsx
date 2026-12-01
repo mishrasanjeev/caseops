@@ -396,9 +396,13 @@ function AliasForms({
   const [benchId, setBenchId] = useState("");
   const [benchAlias, setBenchAlias] = useState("");
   const [benchSourceUrl, setBenchSourceUrl] = useState("");
+  // A pick counts only while the current search still lists it. The dropdown
+  // cannot show a judge or bench the search dropped, so Add must not save to it.
+  const selectedJudgeId = judges.some((judge) => judge.id === judgeId) ? judgeId : "";
+  const selectedBenchId = benches.some((bench) => bench.id === benchId) ? benchId : "";
   const judgeMutation = useMutation({
     mutationFn: () =>
-      createJudgeAlias(judgeId, {
+      createJudgeAlias(selectedJudgeId, {
         alias_text: judgeAlias,
         source: "manual_curator",
         source_url: judgeSourceUrl || null,
@@ -414,7 +418,7 @@ function AliasForms({
   });
   const benchMutation = useMutation({
     mutationFn: () =>
-      createBenchAlias(benchId, {
+      createBenchAlias(selectedBenchId, {
         alias_text: benchAlias,
         source: "manual_curator",
         source_url: benchSourceUrl || null,
@@ -448,7 +452,7 @@ function AliasForms({
         </label>
         <CatalogSelect
           label="Canonical judge"
-          value={judgeId}
+          value={selectedJudgeId}
           onChange={setJudgeId}
           options={judges.map((judge) => ({ id: judge.id, label: judgeLabel(judge) }))}
           status={judgeStatus}
@@ -478,7 +482,7 @@ function AliasForms({
           <Button
             type="submit"
             disabled={
-              !judgeId ||
+              !selectedJudgeId ||
               judgeAlias.trim().length < 2 ||
               !judgeSourceUrl.trim() ||
               judgeMutation.isPending
@@ -508,7 +512,7 @@ function AliasForms({
         </label>
         <CatalogSelect
           label="Canonical bench"
-          value={benchId}
+          value={selectedBenchId}
           onChange={setBenchId}
           options={benches.map((bench) => ({
             id: bench.id,
@@ -541,7 +545,7 @@ function AliasForms({
           <Button
             type="submit"
             disabled={
-              !benchId ||
+              !selectedBenchId ||
               benchAlias.trim().length < 2 ||
               !benchSourceUrl.trim() ||
               benchMutation.isPending
