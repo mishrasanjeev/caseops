@@ -8417,6 +8417,43 @@ the bug-fixing skill, item 11) and triaged on 27 Nov. Three claims:
 3. **Original must stay unchanged.** Already true (renditions are new files;
    the dialog says so); no change.
 
+## December 1 - workbook "CaseOps_Bugs (6)" release closure (BUG-001..005)
+
+Release f43742e8e (main, includes #692, #697 and #698): API
+caseops-api-00544-n87 and web caseops-web-00520-n28, each at 100% traffic.
+Exact-release prod-verify 46531760492 (workflow_dispatch) passed all 17
+suites as the test-legal tester; research-answer 7/7 passed (none skipped),
+answers settled in 28-60 s against the 120 s bound. The scheduled run
+46552386589 on the same SHA skipped every Playwright suite and is not
+evidence. The automation runs without paid providers (no query vector,
+scripted model), so the paid path Ram uses is not proven by it.
+
+- BUG-001 layout: **Properly fixed.** The geometry spec passed on the
+  deployed release at desktop widths and on a 375 px phone.
+- BUG-002 Section 138 focus: **Inconclusive.** The bare leg that reopened on
+  8a8f5932d now passes. Ram's question on this release (answer e6aa93f1,
+  read as the tester) is focused on Section 138 NI Act, cites NI Act sections
+  only and settled in 26 s. The paid path with Voyage vectors and the
+  production model has not been re-run (owner-only, paid).
+- BUG-003 slow and failing answers: **Inconclusive.** `caseops-ai-jobs`
+  exists and its last 199 scheduled executions succeeded (one in progress).
+  Every no-paid answer on this release settled inside the bound. The paid
+  path (credit debit on a released LLM call, real model latency) still needs
+  one measured production answer.
+- BUG-004 vague matter question: **Properly fixed.** The production journey
+  passed: with no matter it asks for detail, and with the Mehani matter it
+  researches the recorded statutes (answer 1d4348db answered).
+- BUG-005 OCR & Translate: claims 1 and 2 **Properly fixed** for the
+  dialog. Read live as the tester on matter 40ca1c24 (courtorder.pdf, dialog
+  closed without starting): OCR and translation are both available, Source
+  language lists 13 languages, and choosing Tamil offers English under
+  Translate To. The scanned-page OCR and translation run end to end is
+  **Inconclusive** until a signed-in paid run is recorded.
+
+Owner-only checks still open (paid): Ram's "explain the section 138?" and
+the Rs 5 lakh question with vectors; one research answer timed on the paid
+path; one scanned-document OCR plus translation. Recorded by Sanjeev Kumar.
+
 ## November 28 — BUG-012 production reopen race (test harness)
 
 **Properly fixed.** J08/M08, BUG-012.
