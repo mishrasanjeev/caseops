@@ -6500,10 +6500,24 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   assert.equal(accepted.expectedSha256, '49334bfec7c0c87913499c1694e5e00d78fe87e8f18d0497fcfffe24cc5fe4e8');
   assert.equal(createHash('sha256').update(accepted.bytes).digest('hex'), accepted.expectedSha256); accepted.bytes.fill(0);
   const lock = path.join(root, 'apps/mobile/package-lock.json'), bytes = fs.readFileSync(lock), open = fs.openSync; let archiveOpens = 0;
-  const old = JSON.parse(bytes);
-  Object.assign(old.packages['node_modules/node-forge'], { version: '1.4.1',
+  const revertForge = lockObject => Object.assign(lockObject.packages['node_modules/node-forge'], { version: '1.4.1',
     resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.1.tgz',
     integrity: 'sha512-w5/MfWaeMrpR/5ba6fZyAUTLSuE6aYz7H/3cYrqwZEmf5eQS3IaaLgJt4MBv7HglGFWmV22K8h4U18RJQmw/ow==' });
+  // The current lock with only node-forge reverted is an independent negative.
+  const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
+  const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
+  assert.equal(currentStaleForgeBytes.length, bytes.length);
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '72962668060d885aeba31c1bc4ec6b7335ff4e950accc39b8562f595347de829');
+  // The exact pre-GHSA-ghv9-86vm-4v8m lock (cross-spawn 7.0.6) must be refused,
+  // and every earlier witness below is derived from it so its bytes stay pinned.
+  const preCrossSpawn = JSON.parse(bytes);
+  Object.assign(preCrossSpawn.packages['node_modules/cross-spawn'], { version: '7.0.6',
+    resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz',
+    integrity: 'sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==' });
+  const preCrossSpawnBytes = Buffer.from(JSON.stringify(preCrossSpawn, null, 2) + '\n');
+  assert.equal(preCrossSpawnBytes.length, bytes.length);
+  assert.equal(createHash('sha256').update(preCrossSpawnBytes).digest('hex'), 'e898a9964a9601733acb2284171d103520cd881aa91281d9b6bd04f92defc814');
+  const old = structuredClone(preCrossSpawn); revertForge(old);
   const staleForgeBytes = Buffer.from(JSON.stringify(old, null, 2) + '\n');
   assert.equal(staleForgeBytes.length, bytes.length);
   assert.equal(createHash('sha256').update(staleForgeBytes).digest('hex'), '4657b8329dcc46699fde9e659c14b3a8c376540e94d29ea15384da70636e6d2d');
@@ -6572,7 +6586,8 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const oldBytes = Buffer.from(JSON.stringify(historicalOld, null, 2) + '\n');
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
-  for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+  for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_HASH_CHANGED/],
+    [preCrossSpawnBytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };
