@@ -229,3 +229,79 @@ Local results:
 - Earlier, a UiAutomator2 session on the 16 KiB API 36 emulator located the real `sign-in` control.
 
 These results show tooling health only, not native acceptance. No iOS Simulator session has used the rebuilt XCUITest yet.
+
+## November 30: Sharp repair and native-addon fence
+
+The earlier dated results above remain historical. The current isolated tooling
+repair keeps Appium 3.9.0, WebdriverIO 10.1.0 and upstream UiAutomator2 8.7.3 /
+XCUITest 12.22.2. Its honest private driver versions are 8.7.3-caseops.5 and
+12.22.2-caseops.5. Each bundled Sharp 0.35.5 tree is replaced by the complete
+pinned official Sharp 0.35.6 package; each receives its required private
+semver 7.8.6. Unrelated semver copies remain unchanged. Root optional Sharp
+manifests and every affected lock edge are regenerated from real package
+archives. The lock contains 906 package rows; the complete physical Darwin
+inventory contains 904 rows plus two separately audited upstream-driver aliases.
+
+Both driver archives reproduce across two independent assemblies using the same
+verified official input buffers. This proves archive assembly reproducibility,
+not a second acquisition or a complete independent producer build. Untargeted
+member bytes/modes and every existing notice remain unchanged. Sharp's
+Apache-2.0 `LICENSE` and semver's ISC `LICENSE` are preserved inside all three
+installed Sharp trees and both driver archives, including the new private
+semver tree. Their exact payload SHA-256s are respectively
+`73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68` and
+`4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b`.
+`CASEOPS-REBUNDLE.json` records original and replacement dependencies, selected
+manifest changes and complete license members. These are workstation test
+packages; this repair adds no application dependency or mobile bundle payload.
+The existing app/store notice-copy and upload inventories remain unchanged.
+
+Actual isolated installation used the canonical pinned npm CI/prune implementation
+with lifecycle scripts disabled and fully offline native npm transport. Each of
+its two real transport logs recorded zero requests and zero received bytes.
+Two required official native archives were acquired separately with the no-paid
+marker and verified default TLS. The lock, physical graph and upstream aliases
+passed three fresh strict advisory requests. A zero npm result does not clear
+native dependencies outside the npm database.
+
+The installed official Darwin-arm64 Sharp 0.35.6 addon selects libvips 1.3.5 /
+8.18.8. Complete static Mach-O and packaged provenance inventories were retained;
+all 28 declared component identities agree with the official v1.3.5 producer
+recipe. Expat 2.11.0 replaces 2.8.5. The separate conditional
+CVE-2026-137951 feature conjunction remains unmeasured: this binary exposes no
+public `XML_GetFeatureList` symbol. No getter or private-symbol fallback was run,
+and no broad native-library security clearance follows from version metadata.
+
+The selected 83-case Appium role does not call Sharp image, SVG, text or font
+routes. It additionally uses Node's built-in `--no-addons` fence, inherited by
+Worker and spawned Node processes. The host trust policy accepts only its exact
+base, base plus source maps, base plus no-addons, or base plus source maps plus
+no-addons forms. Re-enabling/malformed addon CLI overrides remain refused;
+CA roots, verified default TLS and every existing trust override guard are
+preserved. The canonical driver-registry command also supplies `--no-addons`
+directly. This selected-role fence does not authorize generic Sharp usage or
+claim that Python-level audit events exhaustively observe native initializers.
+
+Actual canonical registry/list consumption passed in 1.343 seconds with both
+caseops.5 drivers. The exact installed Sharp addon returned
+`ERR_DLOPEN_DISABLED` in the main, Worker and spawned Node contexts. The actual
+registry child's 1,141-script V8 trace included no Sharp or Sharp-WASM scripts.
+All three complete Sharp/private-semver trees matched their official archive
+payloads (101 regular files per tree), including the exact owned npm semver bin
+link and its regular target. Physical package identities were unchanged; the
+separately retained inventory work counters increased by four observations and
+32 bytes for permitted Appium metadata. The original FD tombstone and fresh
+canonical output were reconciled independently. All descriptors and the owned
+process group closed cleanly. Earlier consumption failures remain failed.
+
+The complete tooling replay collected the same 540 identities as its baseline:
+539 passed and the same Windows-only case was skipped. Failed intermediate
+reports remain retained. Final source fingerprint and native artifacts are
+recorded separately from these source tests, installation, static inventories
+and runtime-consumption results. Native test
+cases, APK/AAB and Simulator archives must bind that final fingerprint themselves;
+540 tooling cases are not 83 native application cases. Earlier failed tooling
+reports and RSS-limited Android SDK attempts remain failed evidence.
+
+No case in either complete native83 suite is qualified by this tooling work.
+This updated Android application has not been submitted by this repair.

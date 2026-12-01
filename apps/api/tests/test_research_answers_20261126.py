@@ -176,7 +176,10 @@ def _section(statute_id: str, short: str, long: str, number: str, text: str) -> 
         return row.id
 
 
-def _judgment(key: str, *, title: str, court: str, forum, text: str, cited: list[str]) -> str:
+def _judgment(
+    key: str, *, title: str, court: str, forum, text: str, cited: list[str],
+    decided: date = date(2026, 3, 1),
+) -> str:
     with get_session_factory()() as session:
         document = AuthorityDocument(
             source="test_research_answer_source",
@@ -187,7 +190,7 @@ def _judgment(key: str, *, title: str, court: str, forum, text: str, cited: list
             title=title,
             case_reference=f"REF/{key}/2026",
             neutral_citation=f"2026:{key}",
-            decision_date=date(2026, 3, 1),
+            decision_date=decided,
             canonical_key=f"test-research-answer-{key}",
             source_reference=f"https://official.example.test/{key}.pdf",
             summary=text[:200],
@@ -669,6 +672,89 @@ def test_a_bare_section_number_is_researched_in_the_act_the_judgments_apply(
     # Every judgment offered deals with Section 138 (the quashing petition does,
     # and is labelled); none is about another provision only.
     assert judgments and judgments <= {ids["sc_138"], ids["quash_138"], ids["hc_138"]}
+
+
+def _crowd_recent_judgments(count: int = 110) -> None:
+    """Newer judgments on other provisions, more than a provider-free search reads.
+
+    Without a query vector the catalog reads its most recent judgments and ranks
+    those. Production has 828,210; the Section 138 judgments are not among the
+    newest, so the question's own search returns none of them.
+    """
+    for number in range(count):
+        _judgment(
+            f"MAT{number}",
+            title=f"Wife {number} v. Husband {number}",
+            court="High Court of Delhi",
+            forum=MatterForumLevel.HIGH_COURT,
+            text=(
+                f"{number}. The appeal concerns maintenance and custody; the Family Court "
+                "examined the parties and their witnesses before passing the decree."
+            ),
+            cited=["Section 13 Hindu Marriage Act", "Section 125 CrPC"],
+            decided=date(2026, 6, 1),
+        )
+
+
+def test_a_bare_section_is_placed_by_the_judgments_citing_it_when_the_question_finds_none(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Production prod-verify 46432026007 (2026-11-30), answer d49258aa: with no
+    # query vector "explain the section 138?" retrieved six insurance and
+    # matrimonial judgments, none citing any Section 138. No Act was chosen and
+    # the answer showed no "Researched as" line.
+    ids = _seed_mixed_corpus()
+    _crowd_recent_judgments()
+    token = bootstrap_company(client)["access_token"]
+    provider = _Scripted(_answer())
+    monkeypatch.setattr(service, "build_provider", lambda **_: provider)
+    on_138 = {ids["sc_138"], ids["quash_138"], ids["hc_138"]}
+    with get_session_factory()() as session:
+        retrieved = {
+            row.authority_document_id
+            for row in service._retrieve_judgments(session, "explain the section 138?")
+        }
+    assert retrieved and not retrieved & on_138
+
+    record = _ask(client, token, query="explain the section 138?")
+
+    assert record["status"] == "answered", (record["error_code"], record["message"])
+    assert record["answer"]["question_focus"] == [FOCUS_138]
+    assert any(
+        "without an Act" in item and FOCUS_138 in item for item in record["answer"]["assumptions"]
+    )
+    with get_session_factory()() as session:
+        manifest = json.loads(session.get(ResearchAnswer, record["id"]).source_manifest_json)
+    assert manifest[0]["title"].startswith("Section 138, Negotiable Instruments Act")
+    judgments = {item["id"] for item in manifest if item["kind"] == "judgment"}
+    assert judgments and judgments <= on_138
+
+
+def test_a_bare_section_two_acts_cite_equally_is_not_guessed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The citing judgments decide only when one Act clearly leads; a tie leaves
+    # the question without a focus rather than picking an Act.
+    _seed_sources()
+    _section(
+        "iea-1872", "IEA", "Indian Evidence Act, 1872", "Section 138",
+        "Witnesses shall be first examined-in-chief, then cross-examined, then re-examined.",
+    )
+    _judgment(
+        "IEA138",
+        title="Ramesh v. State of Rajasthan",
+        court="High Court of Rajasthan",
+        forum=MatterForumLevel.HIGH_COURT,
+        text="4. The order of examination of witnesses under the Evidence Act was not followed.",
+        cited=["Section 138 Evidence Act"],
+    )
+    _crowd_recent_judgments()
+    token = bootstrap_company(client)["access_token"]
+    monkeypatch.setattr(service, "build_provider", lambda **_: _Scripted(_answer()))
+
+    record = _ask(client, token, query="explain the section 138?")
+
+    assert record["answer"] is None or record["answer"]["question_focus"] == []
 
 
 def test_rams_matter_question_is_researched_on_the_matter_statutes(

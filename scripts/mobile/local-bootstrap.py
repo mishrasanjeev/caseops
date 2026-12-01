@@ -1,6 +1,7 @@
 """Provision only this task's real Docker fixture; never start Metro or deploy."""
 
 import argparse
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 import hashlib
 import http.client
@@ -22,6 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_CACHE = Path.home() / ".cache/caseops-mobile/local-docker-20261025"
 PLATFORMS = ("android", "ios")
 DEVICE_OUTPUT_LIMIT = 65536
+WDA_LOCALE_CONSUMER_BUDGET = {"readBytes": 49152, "metadataObservations": 128, "files": 3, "readAttemptsPerFile": 16}
 MARKER = {"X-CaseOps-Automated-Test": "no-paid-providers"}
 CORE_SCREEN_READS = frozenset({"GET /api/auth/native/sessions", "GET /api/account/deletion-requests",
                                "GET /api/matter-work-queue", "GET /api/account/workspace-conduct"})
@@ -154,7 +156,88 @@ def device_output(command):
     return value
 
 
-def observe_device_locale(platform, udid, *, android_transport_mode=None):
+def verified_wda_locale(reference, udid):
+    """Consume the explicit public WDA producer contract, never a CLI fallback."""
+    held = []
+    primary = None
+    errors = []
+    def retain_cleanup(_type, error, _traceback):
+        if error is not None:
+            errors.append(error)
+        return error is not None
+    def read(ref):
+        assert type(ref) is dict and set(ref) == {"path", "sha256"}, "Exact immutable WDA locale reference required"
+        path = Path(ref["path"])
+        assert path.is_absolute() and re.fullmatch(r"[a-f0-9]{64}", ref["sha256"]), "Immutable WDA locale reference required"
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            initial = os.fstat(fd)
+            assert stat.S_ISREG(initial.st_mode) and initial.st_uid == os.getuid() and initial.st_nlink == 1 and 0 < initial.st_size <= 16384, "Bounded owned WDA locale evidence required"
+            assert private_metadata_equal(initial, path.lstat()), "WDA locale evidence replaced"
+            body = bytearray()
+            attempts = 0
+            while len(body) < initial.st_size:
+                assert attempts < WDA_LOCALE_CONSUMER_BUDGET["readAttemptsPerFile"], "WDA locale read-attempt bound"
+                attempts += 1
+                chunk = os.read(fd, min(4096, initial.st_size - len(body)))
+                assert chunk, "WDA locale evidence truncated"
+                body.extend(chunk)
+            assert hashlib.sha256(body).hexdigest() == ref["sha256"] and private_metadata_equal(initial, os.fstat(fd)) and private_metadata_equal(initial, path.lstat()), "WDA locale evidence changed"
+            def reject_constant(_value):
+                raise ValueError("Non-standard WDA JSON constant")
+            decoded = json.loads(body.decode("utf-8", "strict"), parse_constant=reject_constant)
+            held.append((fd, path, initial))
+            return decoded
+        except BaseException as error:
+            try:
+                os.close(fd)
+            except BaseException as close_error:
+                error.add_note("Separate WDA locale read-close failure: " + type(close_error).__name__)
+            raise
+    try:
+        value = read(reference)
+        assert type(value) is dict and set(value) == {"schemaVersion", "kind", "platform", "udid", "issuer", "observation", "transport", "observedAt"}, "Exact WDA locale receipt required"
+        assert type(value["schemaVersion"]) is int and value["schemaVersion"] == 1 and value["kind"] == "ios-wda-device-info-locale" and value["platform"] == "ios" and value["udid"] == udid, "WDA locale context mismatch"
+        observation = value["observation"]
+        assert type(observation) is dict and set(observation) == {"currentLocale", "isSimulator"} and observation["isSimulator"] is True, "Public Simulator locale fields required"
+        normalized_locale(observation["currentLocale"])
+        transport = value["transport"]
+        assert type(transport) is dict and set(transport) == {"method", "route", "status", "noPaidMarker", "timeoutMs", "elapsedMs", "bodyBytes"}, "Exact WDA locale transport required"
+        assert transport["method"] == "GET" and transport["route"] == "http://127.0.0.1:8101/wda/device/info" and type(transport["status"]) is int and transport["status"] == 200 and transport["noPaidMarker"] == "no-paid-providers", "Marked successful public WDA route required"
+        assert type(transport["bodyBytes"]) is int and 0 < transport["bodyBytes"] <= DEVICE_OUTPUT_LIMIT, "WDA response bound"
+        assert type(transport["timeoutMs"]) in (int, float) and type(transport["elapsedMs"]) in (int, float) and 0 <= transport["elapsedMs"] <= transport["timeoutMs"] <= 5000 and transport["timeoutMs"] > 0, "Original five-second WDA response bound required"
+        assert isinstance(value["observedAt"], str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z", value["observedAt"]), "Canonical UTC WDA observation timestamp required"
+        observed = datetime.fromisoformat(value["observedAt"].replace("Z", "+00:00"))
+        assert observed.isoformat(timespec="milliseconds").replace("+00:00", "Z") == value["observedAt"], "Canonical UTC WDA observation timestamp required"
+        issuer = value["issuer"]
+        assert type(issuer) is dict and set(issuer) == {"runnerIdentity", "coldSessionBoundary", "sourceRevision", "nativeFingerprint", "runnerBinaryHash"}, "Exact immutable WDA issuer required"
+        for key in ("sourceRevision", "nativeFingerprint", "runnerBinaryHash"):
+            assert re.fullmatch(r"[a-f0-9]{40}" if key == "sourceRevision" else r"[a-f0-9]{64}", issuer[key]), "Exact WDA issuer identity required"
+        runner, cold = read(issuer["runnerIdentity"]), read(issuer["coldSessionBoundary"])
+        assert runner["passed"] is True and runner["udid"] == udid and runner["bundleId"] == "com.facebook.WebDriverAgentRunner.xctrunner" and runner["binaryHash"] == issuer["runnerBinaryHash"] and runner["matchingRunnerBundleIds"] == [runner["bundleId"]], "Qualified owned WDA runner required"
+        assert cold["acknowledged"] is True and cold["onePost"] is True and type(cold["transportRetries"]) is int and cold["transportRetries"] == 0 and cold["actualCapabilitiesMatched"] is True and cold["appAutoLaunched"] is False, "Actual cold session acknowledgement required"
+        assert cold["udid"] == udid and all(cold[key] == issuer[key] for key in ("runnerBinaryHash", "sourceRevision", "nativeFingerprint")), "Cold locale issuer mismatch"
+        return value
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        for fd, path, initial in held:
+            with ExitStack() as metadata_attempt:
+                metadata_attempt.push(retain_cleanup)
+                assert private_metadata_equal(initial, os.fstat(fd)) and private_metadata_equal(initial, path.lstat()), "WDA locale final identity changed"
+            with ExitStack() as close_attempt:
+                close_attempt.push(retain_cleanup)
+                os.close(fd)
+        if errors:
+            selected = primary if primary is not None else errors[0]
+            for error in errors:
+                if error is not selected:
+                    selected.add_note("Separate WDA locale evidence cleanup failure: " + type(error).__name__)
+            raise selected
+
+
+def observe_device_locale(platform, udid, *, android_transport_mode=None, ios_wda_evidence=None):
     assert platform in PLATFORMS, "Unsupported fixture platform"
     assert isinstance(udid, str), "Select one explicit device UDID"
     commands = []
@@ -180,12 +263,18 @@ def observe_device_locale(platform, udid, *, android_transport_mode=None):
         runtime, device = candidates[0]
         assert runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"), "Selected runtime must be iOS"
         assert device.get("state") == "Booted" and device.get("isAvailable") is True, "Selected Simulator must already be booted and available"
-        command = ["xcrun", "simctl", "spawn", udid, "defaults", "read", "NSGlobalDomain", "AppleLocale"]
-        commands.append(command)
-        raw_locale = device_output(command)
-        locale = normalized_locale(raw_locale)
-        observations = {"runtime": runtime, "device": device, "AppleLocale": raw_locale}
+        if ios_wda_evidence is None:
+            command = ["xcrun", "simctl", "spawn", udid, "defaults", "read", "NSGlobalDomain", "AppleLocale"]
+            commands.append(command)
+            raw_locale = device_output(command)
+            locale = normalized_locale(raw_locale)
+            observations = {"runtime": runtime, "device": device, "AppleLocale": raw_locale}
+        else:
+            wda = verified_wda_locale(ios_wda_evidence, udid)
+            locale = normalized_locale(wda["observation"]["currentLocale"])
+            observations = {"runtime": runtime, "device": device, "wda": wda}
     else:
+        assert ios_wda_evidence is None, "WDA locale evidence is iOS only"
         assert re.fullmatch(r"[a-zA-Z0-9_.:-]{1,100}", udid) and not udid.startswith("-"), "Explicit Android device UDID required"
         configured_sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
         if configured_sdk:
@@ -353,8 +442,14 @@ def bind_owner(cache, config, stamp):
 def extend_fixture(cache, config, args, stamp):
     config = validated_config(config, getattr(args, "platform", "android"))
     mode = _LOCAL_TRANSPORT['policy'](config)['mode']
-    observation = (observe_device_locale(config['CASEOPS_MOBILE_PLATFORM'], args.udid, android_transport_mode=mode)
-                   if mode == 'usb-reverse' else observe_device_locale(config['CASEOPS_MOBILE_PLATFORM'], args.udid))
+    wda_path, wda_sha = getattr(args, 'ios_wda_locale_evidence', None), getattr(args, 'ios_wda_locale_sha256', None)
+    assert (wda_path is None) == (wda_sha is None), "WDA locale evidence and hash must be supplied together"
+    if wda_path is not None:
+        assert config['CASEOPS_MOBILE_PLATFORM'] == 'ios', "WDA locale evidence is iOS only"
+        observation = observe_device_locale('ios', args.udid, ios_wda_evidence={'path': str(wda_path), 'sha256': wda_sha})
+    else:
+        observation = (observe_device_locale(config['CASEOPS_MOBILE_PLATFORM'], args.udid, android_transport_mode=mode)
+                       if mode == 'usb-reverse' else observe_device_locale(config['CASEOPS_MOBILE_PLATFORM'], args.udid))
     locale = observation["locale"]
     iteration = secrets.token_hex(6)
     base = json.loads((cache / "seed.json").read_text(encoding="utf-8"))
@@ -617,6 +712,9 @@ def finish(cache, config, source, args, suffix="", *, core_ledger=False):
 
 def main(args):
     cache = args.cache.resolve()
+    wda_path, wda_sha = getattr(args, "ios_wda_locale_evidence", None), getattr(args, "ios_wda_locale_sha256", None)
+    if wda_path is not None or wda_sha is not None:
+        assert args.action == "extend" and getattr(args, "platform", "android") == "ios" and isinstance(wda_path, Path) and wda_path.is_absolute() and isinstance(wda_sha, str) and re.fullmatch(r"[a-f0-9]{64}", wda_sha), "Explicit paired WDA locale evidence is iOS extend only"
     governed_args = {"CASEOPS_MOBILE_V1_GOVERNED_RUN_ID": getattr(args, "v1_governed_run_id", None),
                      "CASEOPS_MOBILE_V1_GOVERNED_COMPANY_SLUG": getattr(args, "v1_governed_company_slug", None),
                      "CASEOPS_MOBILE_V1_GOVERNED_EXPIRES_AT": getattr(args, "v1_governed_expires_at", None)}
@@ -641,9 +739,19 @@ def main(args):
                 assert re.fullmatch(r"[a-f0-9]{40}", config[key]), "Exact serving release required"
             prior = https_json(f"https://127.0.0.1:{config['CASEOPS_MOBILE_API_PORT']}/__caseops_e2e/status", cache)
             write_new(cache / f"gateway-prior-ledger-{stamp}.json", prior)
-            config["CASEOPS_MOBILE_GATEWAY_RUN_ID"] = config["CASEOPS_MOBILE_PROJECT"] + "-core-" + secrets.token_hex(4)
-            (cache / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
-            command, env = compose(cache, config)
+            governed = v1_governed_profile(config)
+            next_config = dict(config)
+            run_id = ("v1-" + secrets.token_hex(12) if governed else
+                      config["CASEOPS_MOBILE_PROJECT"] + "-core-" + secrets.token_hex(4))
+            assert run_id != config.get("CASEOPS_MOBILE_GATEWAY_RUN_ID"), "Distinct fresh Core gateway epoch required"
+            next_config["CASEOPS_MOBILE_GATEWAY_RUN_ID"] = run_id
+            if governed:
+                next_config["CASEOPS_MOBILE_V1_GOVERNED_RUN_ID"] = run_id
+            # Validate the complete candidate before replacing the active config.
+            # The governed slug, expiry and API rollout environment stay pinned.
+            command, env = compose(cache, next_config)
+            (cache / "config.json").write_text(json.dumps(next_config, indent=2), encoding="utf-8")
+            config = next_config
             run(command + ["up", "-d", "--no-build", "--no-deps", "--force-recreate", "gateway"],
                 env=env, log=cache / f"gateway-core-start-{stamp}.log")
             finish(cache, config, source, args, "-core-" + stamp, core_ledger=True)
@@ -774,6 +882,9 @@ def argument_parser():
     parser.add_argument("--v1-governed-expires-at")
     parser.add_argument("--mfa", action="store_true")
     parser.add_argument("--udid")
+    parser.add_argument("--ios-wda-locale-evidence", type=Path,
+                        help="Explicit immutable locale receipt produced after an acknowledged cold WDA session")
+    parser.add_argument("--ios-wda-locale-sha256", help="Exact SHA-256 of --ios-wda-locale-evidence; no CLI fallback")
     parser.add_argument("--platform", choices=PLATFORMS, default="android",
                         help="Fixture platform (default: android); must match the saved cache")
     parser.add_argument("--android-transport-mode", choices=("emulator", "usb-reverse"), default=None,

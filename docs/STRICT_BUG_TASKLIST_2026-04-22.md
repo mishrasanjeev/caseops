@@ -49,6 +49,21 @@ Triage and fixes:
   `curatable_bench_predicate`; a searched court with no catalogued seat is
   named with the next step. Allahabad, Calcutta, Gauhati court rows: owner
   decision (no migration creates them).
+  Production verification on 8a8f5932d (prod-verify 46432026007, test-legal):
+  `bugs7-2026-11-27-bench-statutes.spec.ts:120` failed at :172 on desktop and
+  mobile - own regression, product defect. The alias forms kept a judge or
+  bench picked before a new search dropped it from the list, so Add stayed
+  enabled and would save the alias to an entry the curator could no longer
+  see. Local runs saved the alias first (which clears it) and never reached
+  that state; production skips the write. A pick now counts only while the
+  current search lists it (value, Add and request, both alias forms; the merge
+  form already resolved picks against the list). Two vitest regressions fail
+  on 8a8f5932d; the spec refills the alias so the local path proves it too.
+  Released in f43742e8e (PR #698); prod-verify 46531760492 on f43742e8e
+  (test-legal) passed `bugs7-2026-11-27-bench-statutes.spec.ts:120` on
+  desktop and mobile, 0 skipped, 0 flaky.
+  Verdict: Properly fixed (bugs7-2026-11-27-bench-statutes.spec.ts:120
+  passed on f43742e8e, desktop and mobile).
 - nova row 2 Notice Received accepts incomplete details, row 3 Notice Sent
   accepts invalid inputs - valid bugs. `services/notice_rules.py` is the one
   rule set for all four notice writers (matter upload, matter PATCH, register
@@ -161,12 +176,57 @@ Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
 collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
 future-date cases. The server's notice day is now pinned to the test's.
 
+Release review of #692 (two P1 findings, same audit), fixed on
+`fix/branding-upload-fences-20261130` for the next release; e3615e032 ships
+without it, GO with caveat by owner decision:
+- The ENH-001 logo/signature upload checked admin access only before its
+  virus scan and storage I/O. An admin demoted, deactivated or signed out in
+  that window still published the image. The PATCH and DELETE writers had the
+  same gap between the route's check and their commit. All three now fence
+  the actor's Membership and User, read the workspace again, check
+  `workspace:admin` and the session cutoff again, and lock the branding row
+  before writing. The upload releases its read transaction before the I/O.
+- When the upload's commit raised, it deleted the image it had stored. A
+  commit that persisted before its acknowledgement was lost left the row
+  pointing at missing bytes, and every PDF silently dropped the image. Now a
+  failure before the commit deletes the object. After a commit attempt it
+  first waits on the actor's Membership lock, which the publishing
+  transaction held, then deletes the object only if the branding row does not
+  point at it; it keeps it if that read cannot run. Independent review found
+  that a read of the branding row alone cannot wait for a first upload's
+  uncommitted INSERT on PostgreSQL; the Membership wait closes that.
+- Proof: `tests/test_enh001_branding_writer_fences.py`, 19 tests; 17 fail on
+  e3615e032 (five access changes each on upload, remove and update; the
+  persisted commit; the unreadable outcome). Without the workspace re-read,
+  remove and update after a workspace deactivation fail. The PostgreSQL
+  replay and the in-doubt first-upload probe are in
+  `tests/test_enh001_branding_writer_fences_postgres.py`. Not covered here:
+  no actor fence in the repo re-checks a native device revoked mid-request.
+  Verdict: Inconclusive until it is released and the ENH-001 production
+  journey passes on that SHA.
+
 Open owner decisions: global alias writes via `court_sync:run` for any
 tenant's staff; portal users not bound to one client (co-client KYC); KYC files
 not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court
 rows; Microsoft 365 OAuth flow; GSTIN checksum; KYC required-document set.
 
-Verdicts (recorded after production verification): pending.
+Verdicts (recorded after production verification on f43742e8e, prod-verify
+46531760492, test-legal, every Nov 27 project passed with 0 skipped and 0
+flaky; API caseops-api-00544-n87, web caseops-web-00520-n28):
+- Properly fixed (10): BUG-003 (`ram-2026-11-27-kyc-documents.spec.ts:282`);
+  nova 1 and 4 (`bugs7-2026-11-27-bench-statutes.spec.ts:120` and `:257`,
+  desktop and mobile); nova 2 and 3 (`notice-validation-2026-11-27.spec.ts:209`
+  and `:294`); nova 5, 7 and 9 (`nova-2026-11-27-matter.spec.ts:129`, `:171`,
+  `:195`, `:338` at six viewport and zoom cases, `:391`, mobile `:410`); nova
+  6 and 10 (`ram-2026-11-27-case-tracking.spec.ts:193` and `:246`).
+- Partially fixed (2): ENH-001 (`ram-2026-11-27-invoice-branding.spec.ts:302`
+  and mobile `:309` passed; PR #694, which fences a stale admin before a
+  branding write publishes, is not yet released); nova 8 (`nova-2026-11-27-matter.spec.ts:258`
+  passed; a real Microsoft 365 tenant sign-in is not provable in automation).
+- Inconclusive (2): BUG-001 (`ram-2026-11-27-ocr-images.spec.ts:158` passed
+  for JPG, JPEG and PNG on the no-paid path only); BUG-002 (PR #676). Both
+  need a signed-in owner OCR run.
+Recorded by Sanjeev Kumar.
 
 ## November 26 - BUG-001 research answer layout (Ram, Medium)
 
@@ -332,22 +392,26 @@ release and passed 4/4.
 
 - Row 1: **Properly fixed.**
 - Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
-  strategy. Research answers adopt it in PR #674, not yet released.
+  strategy. Research answers adopt it via PR #674, released in f43742e8e
+  (batch PR #692).
 - Repeal status on the Add reference Act option and the attached-reference row
-  (2026-11-29): fixed in code, not yet released. The Act list and matter
-  reference responses now carry `legal_status`; a repealed Act's option reads
-  "— repealed", selecting it shows a repealed-edition caution, and a repealed
-  attached provision shows a "Repealed" badge and a repeal-and-savings caution.
-  Current law shows neither. Guards that fail on the previous code:
-  `tests/test_statute_repeal_status_surfaces_20261129.py` and the new case in
-  the matter statutes `page.test.tsx`; the row 1 journeys in
-  `nova-2026-11-25-statutes.spec.ts` now assert the option text, both cautions
-  and the API status. Verdict: Inconclusive until a release carrying it passes
-  the `nov25-prod-*` row 1 journeys. The same change labels the bare-acts
-  browser: a repealed Act's tile shows a "Repealed" badge and its Act page the
-  repealed-edition caution (shared text in `apps/web/lib/statute-status.ts`);
-  both statutes `page.test.tsx` guards fail on the previous pages, and the row 1
-  journeys now also check the tile, the Act page and tile overflow at phone width.
+  (2026-11-29, PR #687, shipped in batch PR #692): released in f43742e8e (API
+  caseops-api-00544-n87, web caseops-web-00520-n28; `/api/build` release_sha
+  checked). The Act list and matter reference responses carry `legal_status`; a
+  repealed Act's option reads "— repealed", selecting it shows a
+  repealed-edition caution, and a repealed attached provision shows a
+  "Repealed" badge and a repeal-and-savings caution. Current law shows neither.
+  The same change labels the bare-acts browser: a repealed Act's tile shows a
+  "Repealed" badge and its Act page the repealed-edition caution (shared text in
+  `apps/web/lib/statute-status.ts`). Guards that fail on the previous code:
+  `tests/test_statute_repeal_status_surfaces_20261129.py`, the new case in the
+  matter statutes `page.test.tsx` and both statutes `page.test.tsx` cases.
+  Production proof on 2026-12-01: `nov25-prod-*` 8/8 passed against f43742e8e
+  as the nova-legal tester (row 1 Article 21 and Income-tax s.80C on desktop and
+  phone, asserting the "— repealed" option text, both cautions, the row badge,
+  the API `legal_status`, the tile badge, the Act page caution and no tile
+  overflow at phone width; Article 21 asserted enacted with no cautions; rows 2
+  and 3 also passed). Verdict: **Properly fixed.**
 
 Adjacent defect of PR #672, found on 2026-11-29 (PR #680): two more prompts quoted
 statute text with no repeal status. Research answers sent each statute
@@ -8319,6 +8383,24 @@ prefilter. Open: Act names and place names the planner adds ("Negotiable",
 (`caseops-eval-hnsw-recall`) has not been run for this change. Recorded by
 Sanjeev Kumar.
 
+2026-11-30, reopen found by prod-verify 46432026007 on 8a8f5932d (first
+production run of the spec): the bare leg failed at
+`research-answer-2026-11-26.spec.ts:150`. Answer d49258aa ("explain the
+section 138? (B6 20261130-155156-5)") had `question_focus: []` and six
+insurance, MACT and Telangana judgments, none citing a Section 138. A no-paid
+repeat without the stamp (e73348eb) also had no focus, with six matrimonial
+appeals. Cause, deterministic: automated runs have no query vector, so the
+catalog ranks only its newest 96 of 828,210 judgments, and the bare-section
+vote had nothing to count. The 2026-11-28 PostgreSQL regression passed on a
+five-judgment corpus, a proxy for the production condition. Fix (PR #697):
+when the question's own judgments leave a bare section unplaced, vote over
+the indexed `act_section` metadata search (no provider call; 471 ms in
+production). A tie places nothing, and a question naming any enactment is
+never moved into another Act. Regressions crowd the corpus with 110 newer
+off-topic judgments and fail on 8a8f5932d. Status for this leg: **Not fixed**
+in production until #697 is released and prod-verify passes the bare leg; the
+human path with vectors was not re-run (paid). Recorded by Sanjeev Kumar.
+
 ## November 26 - BUG-003 research answers slow, and failing (Ram, High)
 
 **Inconclusive** until the release creates `caseops-ai-jobs` and a production
@@ -8406,9 +8488,25 @@ invocations complete. Release evidence:
 [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
 
+## November 29 — PR691 provider deadline CI entry failure
+
+**Inconclusive.** J03/J08/M02/M08, IPLF-056B. API shard10 of run46281163259
+failed the real-loopback headers fixture's unchanged two-second TCP-entry
+assertion before cancellation and starvation acceptance. Its future exception
+was not retained, so no network or event-loop root cause is proved. A local
+unchanged12-case replay passed; backend cold-import speculation remains
+unproved. The fixture now attaches bounded, secret-free stage and completed
+future exception-type diagnostics to the existing uploaded JUnit/journal on
+that original failure, preserving the assertion with a bare raise. No warmup,
+retry, production change or deadline relaxation is included. Complete original
+module plus six controls passes18/18 locally, including one expected-red child
+that proves actual failure-artifact retention and no secret sentinel leakage.
+Exact CI replacement, native and store acceptance remain pending. See
+[retained failure and verification](../ip-implementation/evidence/provider-deadline-ci-diagnostics-2026-11-29.md).
+
 ## November 29 — Uday workbook (5 rows) and API-only sweep
 
-**Inconclusive until the exact release passes production Playwright.** J03/M02,
+**Rows 1-4 Properly fixed; row 5 Inconclusive (see Production below).** J03/M02,
 J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
 
 - Row 1 (User guide leaves the workspace): valid. The catalog command pointed
@@ -8422,6 +8520,10 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   the list filters by any of several tags.
 - Row 4 (no claim field): valid missing feature. Claim was API-only since
   LW-S1. New Matter and Edit Matter take amount, currency and notes.
+- Adjacent (two-path parity): matter import and bulk update ignored the claim
+  amount, currency and notes the forms now write. Fixed in code, awaiting
+  release: both take Claim Amount/Currency/Notes with the forms' amount parser
+  and the API validators, pinned by one case table in pytest and vitest.
 - Row 5 (location SEO): valid enhancement. One High Court directory resource
   and a generated keyword map; demand and competition were not measured.
 - Adjacent (same mechanism): responsible lawyer, client PAN/GSTIN, contract
@@ -8436,6 +8538,12 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   above Rs 2.15 crore refused with 422 pending a BigInteger migration; the
   responsible-lawyer picker now lists only members the save accepts (server
   endpoint `responsible-lawyer-candidates`, tested in both directions).
+- Contract value cap (supersedes the Partially fixed note above): Fixed in
+  code, awaiting release. Migration `20261129_0001` widens
+  `contracts.total_value_minor` to BIGINT (values kept, restore-forward); the
+  create and PATCH API, New contract and the commercial editor accept up to
+  9,007,199,254,740,991 paise, the Matter claim bound, and refuse more with
+  422. The API-only-fields production spec now saves about Rs 5,000 crore.
 - Production residue exception (owner instruction 2026-11-29 to verify these
   fixes end to end in test-legal): record types the product cannot retire are
   not created per run. Production reuses fixed-identity QA records, each
@@ -8449,6 +8557,17 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   representative account, because the reporting testers' uday-legal and
   nova-legal credentials are not stored as release secrets. Rows reported in
   those tenants stay labelled representative-account evidence.
+- Production (2026-12-01): released in batch #692 and live as f43742e8e (API
+  `caseops-api-00544-n87`, web `caseops-web-00520-n28`). prod-verify
+  46531760492 passed every suite; job uday-nov29 ran desktop 8/8 and mobile
+  3/3 bound to f43742e8e (first proven on 8a8f5932d in run 46432026007, same
+  11/11). Rows 1-4: Properly fixed (representative account). Row 5: the
+  High Court resource is live and the public-pages suite passed 54/54, but
+  search visibility is Inconclusive until Search Console data exists. The
+  responsible-lawyer picker, client PAN/GSTIN, contract value/status, playbook
+  and tag-management adjacents shipped in the same release. Docker acceptance
+  did not reach the uday specs (shard 2 and mobile not run); full CI
+  46331723177 ran them 8/8 and production covers both viewports.
 
 Recorded by Sanjeev Kumar.
 
@@ -8508,3 +8627,70 @@ skipped). After rebasing #681, the new tests' direct
 Not verified: production retrieval quality (`caseops-eval-hnsw-recall` needs
 the owner's approval for paid calls), and the rebased #674 + #681 release.
 Recorded by Sanjeev Kumar.
+
+## November 30 — native tooling process lifetime and replacement gate
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. The local observer
+incorrectly treated an owned process's working directory, executable and
+arguments as immutable lifetime identity. Initial exact command admission and
+kernel identity/ancestry checks remain intact; lifetime comparison now uses
+PID, process group, UID and creation time. Actual Mac Bash directory and
+Bash-to-Node exec regressions prove the old rejection and corrected behavior.
+All 38 Python cases and the complete 45-module/50-file Node inventory pass
+(1,982 passed, three declared Windows-only skips), with complete source,
+installed dependency graphs, runtime, descriptor and process-group final
+reconciliation. Exact source and evidence, including all retained failed
+attempts, are recorded in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#november-30--complete-local-tooling-replacement).
+This does not close the user-visible app: final Android/iOS builds and 83-case
+native runs, actual maintained-SDK/Gradle consumption, distribution signing
+and store submission remain unverified. Release verdict stays **NO-GO**.
+
+## December 1 — native supervisor startup and cleanup gates
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. Fix the CodeQL
+supervisor null-access/unused-assignment and Python cleanup/mixed-return
+findings while retaining the disabled SDK boundary, exact startup receiver
+and promise, source-owned flags, every owned close and original body/control
+exception. Complete local replacement: Python 40 passed; Node 1,984 passed
+and the same three declared Windows-only skips across all 45 requested
+modules/50 files. The separate complete fixture suite passes 144/144 and
+the scoped SDK public controls pass 13/13, with complete final source,
+dependency/runtime, descriptor and process closure under unchanged budgets.
+The original setup, launch and four-subtest fixture failures remain retained;
+only the mistaken fault-injection phase/count changed in that one new test.
+Exact scope and immutable evidence are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--supervisor-startup-and-cleanup-replacement-gates).
+Fresh CI and its independent CodeQL alert verdict, actual SDK/Gradle execution,
+same-source native builds and full Android/iOS 83-case/device acceptance,
+distribution signing and store submission remain open. **NO-GO** remains.
+
+## December 1 — seven CodeQL findings on native preparation
+
+**Partially fixed; fresh scanner verdict pending.** J20/M22, US-MOB-01 through
+US-MOB-08. Make the supervisor nullish failure explicit without changing its
+AssertionError payload/getter/receiver contract; preserve live cancellation
+decisions and final-ACK skip while removing the dead return; relocate only the
+identical cleanup callback outside the lexical finally. Add malformed-role,
+getter and pre-target cancellation vectors to the existing 30/40 cases.
+
+The replacement focused 30 and 40, complete 144-fixture replay, and complete
+40-Python/1,987-Node tooling gate all pass; Node has the same three declared
+Windows-only skips and zero failures/cancellations/todos. Exact 45 requested
+modules/50 files, all three physical dependency graphs and source/runtime/FD/
+process finals reconcile under original budgets. No source or test assertion
+was waived to obtain green. Evidence and the post-gate ledger boundary are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--explicit-codeql-guards-and-complete-tooling-replay).
+
+The seven-alert verdict on acc1fe8d is retained; fresh CI, three analyses and
+the independent alert verdict must pass before closure. SDK assembly, native
+83-case acceptance on each platform, signing and store submission remain open.
+No new store artifact or production update is claimed. Release stays **NO-GO**.
+
+## December 1 — single nullish predicate follow-up (E)
+
+**Partially fixed; fresh E CI pending.** J20/M22, US-MOB-01 through US-MOB-08. D e6fa8a22 has three successful CodeQL analyses and a successful separate verdict with one retained js/unneeded-defensive-code note, not zero alerts. E changes only the SDK supervisor nullish predicate to `role == null` and adds a no-coercion getter assertion in the existing last test. The same 30 IDs pass with zero failures, cancellations, skips or todos; source/runtime, descriptors and natural process cleanup reconcile. D's full45/40/144 evidence retains only its exact scope. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--single-nullish-predicate-follow-up-e). Fresh E CI and its alert verdict remain unverified; latest-main parity is not claimed. Android and iOS remain 0/83 each, with no new store artifact or submission established. Release stays **NO-GO**.
+
+## December 1 — null-safe capture follow-up (F)
+
+**Partially fixed; fresh F CI pending.** J20/M22, US-MOB-01 through US-MOB-08. E's 30-case runtime pass and one CodeQL note remain retained. F restores the original supervisor assertion, removes only the explicit null-if/throw, and makes exactly three captured field reads optional; the unchanged 30-case file retains malformed-role, getter, receiver, promise and no-coercion assertions. Focused30 passes 30/30 with zero failures/cancellations/skips/todos, with source/runtime/FD finals and natural process cleanup. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--null-safe-capture-follow-up-f). Earlier D full45/40/144 gates retain only their exact scope; fresh F CI and a zero-alert verdict remain unverified. No latest-main parity, native Android/iOS 83-case acceptance, signing or store result is claimed. Both platforms remain 0/83; release stays **NO-GO**.

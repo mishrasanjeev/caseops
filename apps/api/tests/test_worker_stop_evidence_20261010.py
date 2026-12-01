@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import io
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -318,3 +319,208 @@ def test_monitoring_opener_disables_environment_proxies_and_redirects(evidence, 
     assert isinstance(captured[0], evidence.request.ProxyHandler) and captured[0].proxies == {}
     with pytest.raises(evidence.inventory.InventoryError, match="redirect is forbidden"):
         captured[1].redirect_request(None, None, 302, "", {}, "https://attacker.invalid")
+
+
+# 2026-11-30: two deploys of f43742e8e failed closed at the worker-drain stop
+# proof with a bare "instance-count API evidence is unavailable" while the same
+# query passed before and after. The cause must reach the deploy log, and only
+# a transient transport failure may be retried inside the original deadline.
+
+SECRET = "ya29.never-in-a-log-0123456789"
+REVISION = "caseops-api-00488-5sd"
+
+
+class FakeResponse:
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, limit):
+        return self.body[:limit]
+
+
+def http_error(evidence, status, body=b""):
+    return evidence.error.HTTPError(
+        "https://monitoring.googleapis.com/v3/projects/p/timeSeries", status,
+        "upstream", {}, io.BytesIO(body),
+    )
+
+
+def scripted_monitoring(evidence, monkeypatch, outcomes):
+    """Serve each outcome in turn through the real fetch_counts opener seam."""
+    calls = []
+
+    class Opener:
+        def open(self, req, timeout):
+            assert req.get_header("Authorization") == f"Bearer {SECRET}"
+            outcome = outcomes[min(len(calls), len(outcomes) - 1)]
+            calls.append(timeout)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return FakeResponse(outcome)
+
+    monkeypatch.setattr(evidence.request, "build_opener", lambda *_: Opener())
+    return calls
+
+
+def fetch(evidence, retired):
+    return evidence.fetch_counts(
+        project="perfect-period-305406", region="asia-south1", revision=REVISION,
+        retired_at=retired, mature_at=retired + timedelta(minutes=10),
+        token=SECRET, timeout=20,
+    )
+
+
+def run_stop_proof(evidence, monkeypatch, retired, wait_seconds=600):
+    elapsed = stop_clock(evidence, monkeypatch, retired + timedelta(minutes=10))
+    monkeypatch.setattr(evidence.inventory, "run_gcloud", lambda *_, **__: SECRET)
+    result = evidence.prove_stopped(
+        {REVISION: retired.isoformat()},
+        project="perfect-period-305406", region="asia-south1", wait_seconds=wait_seconds,
+    )
+    return result, elapsed
+
+
+def test_transient_503_then_valid_zero_samples_proves_the_stop(evidence, monkeypatch):
+    payload, retired = native_payload()
+    good = evidence.json.dumps(payload).encode()
+    calls = scripted_monitoring(evidence, monkeypatch, [
+        http_error(evidence, 503, b'{"error":{"code":503,"status":"UNAVAILABLE"}}'), good,
+    ])
+    result, elapsed = run_stop_proof(evidence, monkeypatch, retired)
+    assert len(calls) == 2 and 0 < elapsed[0] < 600
+    assert result[REVISION]["active"] == result[REVISION]["idle"] == 0
+    assert result[REVISION]["zero_samples"] == [
+        (retired + timedelta(minutes=i)).isoformat() for i in [2, 3]
+    ]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+def test_client_error_fails_closed_at_once_with_status_and_redacted_body(
+    evidence, monkeypatch, status,
+):
+    _, retired = native_payload()
+    body = (
+        f'{{"error":{{"code":{status},"message":"Permission monitoring.timeSeries.list '
+        f'denied for Bearer {SECRET} token {SECRET}","status":"PERMISSION_DENIED"}}}}'
+    ).encode()
+    calls = scripted_monitoring(evidence, monkeypatch, [http_error(evidence, status, body)])
+    elapsed = stop_clock(evidence, monkeypatch, retired + timedelta(minutes=10))
+    monkeypatch.setattr(evidence.inventory, "run_gcloud", lambda *_, **__: SECRET)
+    with pytest.raises(evidence.inventory.InventoryError) as raised:
+        evidence.prove_stopped(
+            {REVISION: retired.isoformat()},
+            project="perfect-period-305406", region="asia-south1",
+        )
+    message = str(raised.value)
+    assert not isinstance(raised.value, evidence.TransientMonitoringError)
+    assert f"API evidence is unavailable: HTTPError status={status}" in message
+    assert "monitoring.timeSeries.list" in message and "PERMISSION_DENIED" in message
+    assert SECRET not in message and "ya29." not in message
+    assert len(calls) == 1 and elapsed[0] == 0
+
+
+def test_deadline_reached_while_retrying_fails_closed_with_the_last_cause(
+    evidence, monkeypatch,
+):
+    _, retired = native_payload()
+    calls = scripted_monitoring(evidence, monkeypatch, [http_error(evidence, 503, b"busy")])
+    with pytest.raises(evidence.inventory.InventoryError) as raised:
+        run_stop_proof(evidence, monkeypatch, retired, wait_seconds=60)
+    message = str(raised.value)
+    assert message.startswith("legacy worker stop proof timed out; admission remains disabled")
+    assert "last transient Monitoring failure" in message and "status=503" in message
+    assert SECRET not in message
+    assert 1 < len(calls) < evidence.MAX_TRANSIENT_ATTEMPTS
+
+
+def test_transient_retries_are_bounded_even_inside_a_long_deadline(evidence, monkeypatch):
+    _, retired = native_payload()
+    calls = scripted_monitoring(evidence, monkeypatch, [http_error(evidence, 502)])
+    with pytest.raises(evidence.inventory.InventoryError, match="stayed unavailable after 8"):
+        run_stop_proof(evidence, monkeypatch, retired)
+    assert len(calls) == evidence.MAX_TRANSIENT_ATTEMPTS
+
+
+def test_transient_retry_never_turns_missing_samples_into_zero(evidence, monkeypatch):
+    _, retired = native_payload()
+    scripted_monitoring(evidence, monkeypatch, [
+        http_error(evidence, 504), evidence.json.dumps({}).encode(),
+    ])
+    with pytest.raises(evidence.inventory.InventoryError, match="stop proof timed out"):
+        run_stop_proof(evidence, monkeypatch, retired, wait_seconds=120)
+
+
+@pytest.mark.parametrize(
+    ("make_failure", "transient", "cause"),
+    [
+        (lambda ev: http_error(ev, 429), True, "HTTPError status=429"),
+        (lambda ev: http_error(ev, 500), True, "HTTPError status=500"),
+        (lambda ev: http_error(ev, 502), True, "HTTPError status=502"),
+        (lambda ev: http_error(ev, 503), True, "HTTPError status=503"),
+        (lambda ev: http_error(ev, 504), True, "HTTPError status=504"),
+        (lambda ev: TimeoutError("The read operation timed out"), True, "TimeoutError"),
+        (lambda ev: ev.error.URLError(TimeoutError("timed out")), True,
+         "URLError reason=TimeoutError"),
+        (lambda ev: ConnectionResetError(10054, "connection reset by peer"), True,
+         "ConnectionResetError"),
+        (lambda ev: ev.http.client.RemoteDisconnected("closed"), True, "RemoteDisconnected"),
+        (lambda ev: ev.error.URLError(ConnectionResetError("reset")), True,
+         "URLError reason=ConnectionResetError"),
+        (lambda ev: http_error(ev, 400), False, "HTTPError status=400"),
+        (lambda ev: http_error(ev, 401), False, "HTTPError status=401"),
+        (lambda ev: http_error(ev, 403), False, "HTTPError status=403"),
+        (lambda ev: http_error(ev, 501), False, "HTTPError status=501"),
+        (lambda ev: ev.error.URLError("getaddrinfo failed"), False, "URLError reason=str"),
+        (lambda ev: ev.http.client.IncompleteRead(b"partial"), False, "IncompleteRead"),
+    ],
+)
+def test_only_named_transport_failures_are_transient(
+    evidence, monkeypatch, make_failure, transient, cause,
+):
+    _, retired = native_payload()
+    scripted_monitoring(evidence, monkeypatch, [make_failure(evidence)])
+    with pytest.raises(evidence.inventory.InventoryError) as raised:
+        fetch(evidence, retired)
+    assert isinstance(raised.value, evidence.TransientMonitoringError) is transient
+    assert cause in str(raised.value) and SECRET not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        (b"<html>not json</html>", "invalid JSON"),
+        (b"\xff\xfe", "invalid JSON"),
+        (b"[]", "invalid envelope"),
+        (b"x" * 262_145, "exceeded its bound"),
+    ],
+    # Short explicit IDs: a body-derived ID enters PYTEST_CURRENT_TEST and can
+    # exceed the Windows environment bound before the test body runs.
+    ids=["html", "undecodable", "list_envelope", "oversized"],
+)
+def test_invalid_successful_bodies_fail_closed_without_retry(
+    evidence, monkeypatch, body, match,
+):
+    _, retired = native_payload()
+    calls = scripted_monitoring(evidence, monkeypatch, [body])
+    elapsed = stop_clock(evidence, monkeypatch, retired + timedelta(minutes=10))
+    monkeypatch.setattr(evidence.inventory, "run_gcloud", lambda *_, **__: SECRET)
+    with pytest.raises(evidence.inventory.InventoryError, match=match) as raised:
+        evidence.prove_stopped(
+            {REVISION: retired.isoformat()},
+            project="perfect-period-305406", region="asia-south1",
+        )
+    assert not isinstance(raised.value, evidence.TransientMonitoringError)
+    assert len(calls) == 1 and elapsed[0] == 0
+
+
+def test_redaction_precedes_truncation_for_a_late_long_bearer(evidence):
+    long_token = "t" * 4096
+    raw = (b"x" * 200) + b" token=" + long_token.encode() + b" tail"
+    excerpt = evidence._redacted_excerpt(raw, long_token)
+    assert "t" * 20 not in excerpt and len(excerpt) <= evidence.MAX_ERROR_EXCERPT

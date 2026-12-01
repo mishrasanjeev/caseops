@@ -94,6 +94,12 @@ NODE
     -Pandroid.ndkVersion=27.1.12297006 -Pandroid.cmakeVersion=3.30.5 -Pandroid.builder.sdkDownload=false
     "-Dorg.gradle.java.installations.paths=$CASEOPS_ANDROID_JDK17_HOME,$JAVA_HOME"
     -Dorg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 --console=plain)
+  if [[ -n "${CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION+x}" || -n "${CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF+x}" || -n "${CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN+x}" ]]; then
+    : "${CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION:?Supply the source-admitted generation}"
+    : "${CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF:?Supply its descriptor-held outer lease}"
+    : "${CASEOPS_ANDROID_HOST_POLICY_FILE:?Maintained mode requires the admitted host role}"
+    : "${CASEOPS_ANDROID_HOST_POLICY_SHA256:?Supply its exact host policy SHA256}"
+  fi
   if [[ -n "${CASEOPS_ANDROID_HOST_POLICY_FILE:-}" || -n "${CASEOPS_ANDROID_HOST_POLICY_SHA256:-}" ]]; then
     : "${CASEOPS_ANDROID_HOST_POLICY_FILE:?Supply the admitted Android role policy}"
     : "${CASEOPS_ANDROID_HOST_POLICY_SHA256:?Supply its exact SHA256}"

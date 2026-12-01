@@ -162,3 +162,9 @@ All authenticated API requests still require the client-supplied marker.
 One exact DELETE is admitted only from the real bounded native sessions
 response's sole current non-revoked ID, then consumed once. No wildcard is used.
 These tools do not reduce or mark passed any of the 22 native cases.
+
+For an explicit V1 governed fixture, Core ledger rotation assigns the same fresh
+`v1-…` epoch to both the gateway and governed profile. Its disposable company,
+original expiry, source identity and API rollout environment stay pinned. The
+complete candidate is validated before replacing the active configuration; a
+rotation never extends an expired profile or reuses the previous epoch.

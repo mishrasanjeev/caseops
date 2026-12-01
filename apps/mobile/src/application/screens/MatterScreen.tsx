@@ -94,6 +94,43 @@ export function MatterScreen({
               <>
                 <Fact label="Client" value={workspace.matter.client_name} />
                 <Fact
+                  label="Claim amount"
+                  testID="matter-claim-amount"
+                  value={
+                    workspace.matter.claim === null
+                      ? "Not available from this service"
+                      : workspace.matter.claim.amountMinor === null
+                        ? null
+                        : `${workspace.matter.claim.currency} ${workspace.matter.claim.amountMinor} minor units`
+                  }
+                />
+                <Fact
+                  label="Claim notes"
+                  testID="matter-claim-notes"
+                  value={
+                    workspace.matter.claim === null
+                      ? "Not available from this service"
+                      : workspace.matter.claim.notes
+                  }
+                />
+                <View
+                  testID="matter-tags"
+                  style={[styles.divider, { gap: 4, paddingVertical: 10 }]}
+                >
+                  <Text style={styles.label}>Tags</Text>
+                  {workspace.matter.tags === null ? (
+                    <Text style={styles.body}>Not available from this service</Text>
+                  ) : workspace.matter.tags.length === 0 ? (
+                    <Text style={styles.body}>No tags</Text>
+                  ) : (
+                    workspace.matter.tags.map((tag) => (
+                      <Text key={tag.id} selectable style={styles.body}>
+                        {tag.name}
+                      </Text>
+                    ))
+                  )}
+                </View>
+                <Fact
                   label="Next hearing"
                   value={
                     workspace.matter.next_hearing_on

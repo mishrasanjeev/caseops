@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 // Public reviewed source identity, not a policy-supplied code authority.
-const APPROVED_HELPER_SHA256 = 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623';
-const A_SHA = 'f6c20fbf20b9c3861852a7ee0c9eae22a8f090b89d294b19e3284115e5f944e4';
+const APPROVED_HELPER_SHA256 = 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f';
+const A_SHA = 'cb268fb1371fa8a4699a8f45ebb0a5233a858261b4edf0108e6b10d92c62df9c';
 const A_SIZE = 40728;
 const F = ['dev', 'ino', 'mode', 'uid', 'gid', 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
 const end = performance.now() + 20000;
