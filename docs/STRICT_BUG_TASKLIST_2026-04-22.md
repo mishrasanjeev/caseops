@@ -176,6 +176,35 @@ Test-only, same audit: `test_notice_validation_20261127` fixed its dates at
 collection, and a run spanning the UTC+14 day turn (10:00 UTC) failed 5
 future-date cases. The server's notice day is now pinned to the test's.
 
+Release review of #692 (two P1 findings, same audit), fixed on
+`fix/branding-upload-fences-20261130` for the next release; e3615e032 ships
+without it, GO with caveat by owner decision:
+- The ENH-001 logo/signature upload checked admin access only before its
+  virus scan and storage I/O. An admin demoted, deactivated or signed out in
+  that window still published the image. The PATCH and DELETE writers had the
+  same gap between the route's check and their commit. All three now fence
+  the actor's Membership and User, read the workspace again, check
+  `workspace:admin` and the session cutoff again, and lock the branding row
+  before writing. The upload releases its read transaction before the I/O.
+- When the upload's commit raised, it deleted the image it had stored. A
+  commit that persisted before its acknowledgement was lost left the row
+  pointing at missing bytes, and every PDF silently dropped the image. Now a
+  failure before the commit deletes the object. After a commit attempt it
+  first waits on the actor's Membership lock, which the publishing
+  transaction held, then deletes the object only if the branding row does not
+  point at it; it keeps it if that read cannot run. Independent review found
+  that a read of the branding row alone cannot wait for a first upload's
+  uncommitted INSERT on PostgreSQL; the Membership wait closes that.
+- Proof: `tests/test_enh001_branding_writer_fences.py`, 19 tests; 17 fail on
+  e3615e032 (five access changes each on upload, remove and update; the
+  persisted commit; the unreadable outcome). Without the workspace re-read,
+  remove and update after a workspace deactivation fail. The PostgreSQL
+  replay and the in-doubt first-upload probe are in
+  `tests/test_enh001_branding_writer_fences_postgres.py`. Not covered here:
+  no actor fence in the repo re-checks a native device revoked mid-request.
+  Verdict: Inconclusive until it is released and the ENH-001 production
+  journey passes on that SHA.
+
 Open owner decisions: global alias writes via `court_sync:run` for any
 tenant's staff; portal users not bound to one client (co-client KYC); KYC files
 not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court

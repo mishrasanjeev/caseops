@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from caseops_api.db.models import (
     Company,
     CompanyDocumentBranding,
+    CompanyMembership,
     MatterBillingProfile,
     MembershipRole,
 )
@@ -43,6 +44,10 @@ from caseops_api.schemas.document_branding import (
     DocumentBrandingUpdateRequest,
     DocumentLetterheadPreview,
 )
+from caseops_api.services.assignment_memberships import (
+    lock_company_memberships_for_assignment,
+    require_locked_membership_capability,
+)
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.document_storage import (
     delete_stored_document,
@@ -50,7 +55,11 @@ from caseops_api.services.document_storage import (
     resolve_storage_path,
 )
 from caseops_api.services.file_security import verify_upload
-from caseops_api.services.session_context import SessionContext
+from caseops_api.services.session_context import (
+    SessionContext,
+    token_precedes_membership_cutoff,
+)
+from caseops_api.services.upload_session import require_read_only_upload_session
 from caseops_api.services.virus_scan import reject_if_infected
 
 logger = logging.getLogger(__name__)
@@ -87,10 +96,57 @@ def _admin_required(context: SessionContext) -> None:
         )
 
 
-def _row(session: Session, company_id: str) -> CompanyDocumentBranding | None:
-    return session.scalar(
-        select(CompanyDocumentBranding).where(CompanyDocumentBranding.company_id == company_id)
+def _lock_branding_admin(session: Session, context: SessionContext) -> None:
+    """Fence the acting admin in this transaction and authorize the session again.
+
+    Every branding writer enters here before it touches the branding row, and
+    an upload enters again after its scan and storage I/O. A demotion,
+    deactivation or session revocation that committed first is seen here; one
+    that starts later waits for this write to finish.
+    """
+
+    company_id, actor_id, user_id = context.company.id, context.membership.id, context.user.id
+    actor = lock_company_memberships_for_assignment(
+        session, company_id=company_id, membership_ids={actor_id},
+    ).get(actor_id)
+    if actor is None or actor.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Document branding requires workspace admin access.",
+        )
+    # Checks the fenced Membership and User are active and hold the capability.
+    require_locked_membership_capability(session, actor, "workspace:admin")
+    # The route already loaded the Company in this transaction; read it again
+    # so a workspace deactivated since then is seen.
+    company = actor.company
+    session.refresh(company)
+    if not company.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The current session is no longer active.",
+        )
+    if context.token_issued_at is not None and token_precedes_membership_cutoff(
+        actor, token_issued_at=context.token_issued_at
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This session has been revoked. Please sign in again.",
+        )
+    context.company, context.membership, context.user = company, actor, actor.user
+    _admin_required(context)
+
+
+def _row(
+    session: Session, company_id: str, *, lock: bool = False
+) -> CompanyDocumentBranding | None:
+    query = select(CompanyDocumentBranding).where(
+        CompanyDocumentBranding.company_id == company_id
     )
+    if lock:
+        query = query.with_for_update(of=CompanyDocumentBranding).execution_options(
+            populate_existing=True
+        )
+    return session.scalar(query)
 
 
 def _default_profile(session: Session, company_id: str) -> MatterBillingProfile | None:
@@ -202,14 +258,14 @@ def get_document_branding(session: Session, *, context: SessionContext) -> Docum
 
 
 def _ensure_row(session: Session, context: SessionContext) -> CompanyDocumentBranding:
-    """The company's branding row, created on first use.
+    """The company's branding row, created on first use, locked for this write.
 
     Two first-time saves can both find no row; the loser's insert then hits the
     one-row-per-company constraint. The insert runs in a savepoint so only it
     is rolled back, and the winner's row is read and updated instead.
     """
 
-    row = _row(session, context.company.id)
+    row = _row(session, context.company.id, lock=True)
     if row is not None:
         return row
     row = CompanyDocumentBranding(company_id=context.company.id)
@@ -218,7 +274,7 @@ def _ensure_row(session: Session, context: SessionContext) -> CompanyDocumentBra
             session.add(row)
             session.flush()
     except IntegrityError:
-        existing = _row(session, context.company.id)
+        existing = _row(session, context.company.id, lock=True)
         if existing is None:
             raise
         return existing
@@ -238,6 +294,7 @@ def update_document_branding(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="watermark_enabled must be true or false.",
         )
+    _lock_branding_admin(session, context)
     row = _ensure_row(session, context)
     before = {field: getattr(row, field) for field in updates}
     for field, value in updates.items():
@@ -322,7 +379,14 @@ def upload_branding_image(
     content_type: str | None,
     stream: BinaryIO,
 ) -> DocumentBrandingRecord:
+    require_read_only_upload_session(
+        session, detail="Branding upload requires a read-only session before its I/O boundary.",
+    )
     _admin_required(context)
+    _lock_branding_admin(session, context)
+    company_id, actor_membership_id = context.company.id, context.membership.id
+    # Hold no locks or read snapshot across the scan and storage I/O below.
+    session.rollback()
     name = (filename or "").strip()
     extension = PurePath(name).suffix.lower()
     declared = (content_type or "").split(";", 1)[0].strip().lower()
@@ -342,7 +406,7 @@ def upload_branding_image(
     _scan_raw_upload(raw, name)
     png, width, height = sanitize_branding_image(raw, kind=kind)
     stored = persist_workspace_attachment(
-        company_id=context.company.id,
+        company_id=company_id,
         workspace_id="firm",
         attachment_id=str(uuid4()),
         filename=f"{kind}.png",
@@ -350,7 +414,11 @@ def upload_branding_image(
         namespace="branding",
         validate_temp_file=lambda path: reject_if_infected(path, filename=f"{kind}.png"),
     )
+    commit_attempted = False
     try:
+        # The actor may have lost admin access or been signed out while the
+        # image was scanned and stored: authorize again under the fences.
+        _lock_branding_admin(session, context)
         row = _ensure_row(session, context)
         previous_key = getattr(row, f"{kind}_storage_key")
         setattr(row, f"{kind}_storage_key", stored.storage_key)
@@ -374,10 +442,20 @@ def upload_branding_image(
                 "replaced": previous_key is not None,
             },
         )
+        commit_attempted = True
         session.commit()
     except Exception:
         session.rollback()
-        delete_stored_document(stored.storage_key)
+        if commit_attempted:
+            _delete_if_unreferenced(
+                session,
+                company_id=company_id,
+                actor_membership_id=actor_membership_id,
+                kind=kind,
+                storage_key=stored.storage_key,
+            )
+        else:
+            _delete_quietly(stored.storage_key)
         raise
     _delete_quietly(previous_key)
     return _record(session, context)
@@ -388,8 +466,54 @@ def _delete_quietly(storage_key: str | None) -> None:
         return
     try:
         delete_stored_document(storage_key)
-    except Exception:  # noqa: BLE001 - the new image is committed; an orphan is logged.
-        logger.exception("Could not delete replaced branding image %s", storage_key)
+    except Exception:  # noqa: BLE001 - no row points at it; an orphan is logged.
+        logger.exception("Could not delete unreferenced branding image %s", storage_key)
+
+
+def _delete_if_unreferenced(
+    session: Session,
+    *,
+    company_id: str,
+    actor_membership_id: str,
+    kind: BrandingImageKind,
+    storage_key: str,
+) -> None:
+    """After a commit that raised, delete the new image only if it was not published.
+
+    The commit may have persisted before its acknowledgement was lost. Deleting
+    the object then would leave the saved row pointing at missing bytes, and
+    every PDF would silently drop the image. The publishing transaction held
+    the actor's Membership row lock, so waiting on that lock first lets an
+    unresolved commit finish or abort; this also covers a first upload whose
+    new row a locking read of the branding table could not wait for. If the
+    read cannot run, the object is kept.
+    """
+
+    try:
+        session.execute(
+            select(CompanyMembership.id)
+            .where(CompanyMembership.id == actor_membership_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        row = _row(session, company_id, lock=True)
+        referenced = row is not None and getattr(row, f"{kind}_storage_key") == storage_key
+        session.rollback()
+    except Exception:  # noqa: BLE001 - an unknown outcome keeps the object.
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            logger.debug("Rollback after the branding read failed", exc_info=True)
+        logger.warning(
+            "Branding upload commit outcome is unknown; keeping %s", storage_key,
+            exc_info=True,
+        )
+        return
+    if referenced:
+        logger.warning(
+            "Branding upload commit raised after it was saved; keeping %s", storage_key
+        )
+        return
+    _delete_quietly(storage_key)
 
 
 def remove_branding_image(
@@ -399,7 +523,8 @@ def remove_branding_image(
     kind: BrandingImageKind,
 ) -> DocumentBrandingRecord:
     _admin_required(context)
-    row = _row(session, context.company.id)
+    _lock_branding_admin(session, context)
+    row = _row(session, context.company.id, lock=True)
     previous_key = getattr(row, f"{kind}_storage_key") if row is not None else None
     if row is None or previous_key is None:
         raise HTTPException(
