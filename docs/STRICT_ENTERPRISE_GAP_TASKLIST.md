@@ -1,3 +1,30 @@
+## December 1 - secret-scan gate failed every deletion-only change
+
+**Partially implemented** (landed in code on
+`fix/secret-scan-deletion-only-20261201`, not yet proven on hosted CI). The
+required "Secret scan (gitleaks)" check failed PR #693, a three-line import
+deletion, with `Scanner did not attest nonzero scanned bytes` (Security run
+46335570155). The tree scan was clean at 114.6 MB. Gitleaks reads only added
+lines, so the history walk honestly reported 1 commit and 0 bytes, and the gate
+rejected every 0-byte receipt. Any change that only deletes, renames or cleanly
+merges was blocked.
+
+`scripts/security_secret_scan.py` now accepts 0 history bytes only when all
+of these hold:
+- the scanner attests at least one commit;
+- `git log --numstat` over the same walk and remerge diffs shows no added line,
+  no binary change and no unparsable row.
+
+The receipt records the proof as `zero_bytes_proof`. A 0-byte tree scan, a
+0-commit history and a 0-byte walk that Git shows adding content all still fail
+closed, and the empty-commit canary is unchanged.
+
+Evidence: 10 new tests in `scripts/tests/test_secret_scan_gate.py`, including
+real-gitleaks deletion-only push and pull-request merge canaries. The new tests
+fail on the old code, and the suite passes 107/107 locally. The fixed script
+completes on the real #693 merge `2766761c`, where the old script fails. Close
+after the hosted Security run on the PR and on main passes.
+
 ## November28 - gaps found while fixing the Nov 27 workbooks
 
 Recorded from the `fix/bugs7-20261127` audit and its independent review. Code
