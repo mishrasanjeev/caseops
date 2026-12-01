@@ -8461,7 +8461,7 @@ Recorded by Sanjeev Kumar.
 
 ## November 29 — Uday workbook (5 rows) and API-only sweep
 
-**Inconclusive until the exact release passes production Playwright.** J03/M02,
+**Rows 1-4 Properly fixed; row 5 Inconclusive (see Production below).** J03/M02,
 J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
 
 - Row 1 (User guide leaves the workspace): valid. The catalog command pointed
@@ -8493,6 +8493,12 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   above Rs 2.15 crore refused with 422 pending a BigInteger migration; the
   responsible-lawyer picker now lists only members the save accepts (server
   endpoint `responsible-lawyer-candidates`, tested in both directions).
+- Contract value cap (supersedes the Partially fixed note above): Fixed in
+  code, awaiting release. Migration `20261129_0001` widens
+  `contracts.total_value_minor` to BIGINT (values kept, restore-forward); the
+  create and PATCH API, New contract and the commercial editor accept up to
+  9,007,199,254,740,991 paise, the Matter claim bound, and refuse more with
+  422. The API-only-fields production spec now saves about Rs 5,000 crore.
 - Production residue exception (owner instruction 2026-11-29 to verify these
   fixes end to end in test-legal): record types the product cannot retire are
   not created per run. Production reuses fixed-identity QA records, each
@@ -8506,6 +8512,17 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   representative account, because the reporting testers' uday-legal and
   nova-legal credentials are not stored as release secrets. Rows reported in
   those tenants stay labelled representative-account evidence.
+- Production (2026-12-01): released in batch #692 and live as f43742e8e (API
+  `caseops-api-00544-n87`, web `caseops-web-00520-n28`). prod-verify
+  46531760492 passed every suite; job uday-nov29 ran desktop 8/8 and mobile
+  3/3 bound to f43742e8e (first proven on 8a8f5932d in run 46432026007, same
+  11/11). Rows 1-4: Properly fixed (representative account). Row 5: the
+  High Court resource is live and the public-pages suite passed 54/54, but
+  search visibility is Inconclusive until Search Console data exists. The
+  responsible-lawyer picker, client PAN/GSTIN, contract value/status, playbook
+  and tag-management adjacents shipped in the same release. Docker acceptance
+  did not reach the uday specs (shard 2 and mobile not run); full CI
+  46331723177 ran them 8/8 and production covers both viewports.
 
 Recorded by Sanjeev Kumar.
 

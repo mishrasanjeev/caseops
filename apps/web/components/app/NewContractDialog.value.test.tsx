@@ -52,11 +52,20 @@ describe("NewContractDialog value and currency", { timeout: 15_000 }, () => {
     expect(createMock.mock.calls[0][0]).toMatchObject({ currency: "INR", totalValueMinor: null });
   });
 
+  it("sends a Rs 5,000 crore contract value exactly", async () => {
+    createMock.mockResolvedValue({ id: "c-3" });
+    const user = await open();
+    fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "50,00,00,00,000" } });
+    await user.click(screen.getByTestId("new-contract-submit"));
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(createMock.mock.calls[0][0]).toMatchObject({ currency: "INR", totalValueMinor: 5_000_000_000_000 });
+  });
+
   it("refuses a value above the server bound without calling the API", async () => {
     const user = await open();
-    fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "21474836.48" } });
+    fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "90071992547409.92" } });
     await user.click(screen.getByTestId("new-contract-submit"));
-    expect(await screen.findByText(/Enter a contract value of at most/)).toBeInTheDocument();
+    expect(await screen.findByText("That contract value is larger than CaseOps can store.")).toBeInTheDocument();
     expect(createMock).not.toHaveBeenCalled();
   });
 });
