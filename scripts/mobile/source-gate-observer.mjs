@@ -147,7 +147,7 @@ export function reviewCapturedBasePolicy(environment, context) {
     const h = descriptor.runtimeSource.helper, b = descriptor.runtimeSource.bootstrap;
     reference(h, MAX_SOURCE); reference(b, MAX_SOURCE);
     need(h.path === path.join(context.sourceRepo, 'scripts/mobile/host-node-trust.mjs')
-      && h.sha256 === 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623' && h.sizeBytes === 30213
+      && h.sha256 === 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f' && h.sizeBytes === 30374
       && b.path === path.join(context.sourceRepo, 'scripts/mobile/host-node-trust-start.mjs')
       && b.sha256 === sha(context.bootstrapBytes) && b.sizeBytes === context.bootstrapBytes.length, 'SOURCE_GATE_CHILD_SOURCE');
     helperBytes = held(h, MAX_SOURCE, end); bootstrapBytes = held(b, MAX_SOURCE, end);

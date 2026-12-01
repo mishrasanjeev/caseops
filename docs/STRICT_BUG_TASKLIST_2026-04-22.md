@@ -8488,6 +8488,22 @@ invocations complete. Release evidence:
 [release-signoff-2026-11-28-48ba323.md](runbooks/release-signoff-2026-11-28-48ba323.md).
 Recorded by Sanjeev Kumar.
 
+## November 29 — PR691 provider deadline CI entry failure
+
+**Inconclusive.** J03/J08/M02/M08, IPLF-056B. API shard10 of run46281163259
+failed the real-loopback headers fixture's unchanged two-second TCP-entry
+assertion before cancellation and starvation acceptance. Its future exception
+was not retained, so no network or event-loop root cause is proved. A local
+unchanged12-case replay passed; backend cold-import speculation remains
+unproved. The fixture now attaches bounded, secret-free stage and completed
+future exception-type diagnostics to the existing uploaded JUnit/journal on
+that original failure, preserving the assertion with a bare raise. No warmup,
+retry, production change or deadline relaxation is included. Complete original
+module plus six controls passes18/18 locally, including one expected-red child
+that proves actual failure-artifact retention and no secret sentinel leakage.
+Exact CI replacement, native and store acceptance remain pending. See
+[retained failure and verification](../ip-implementation/evidence/provider-deadline-ci-diagnostics-2026-11-29.md).
+
 ## November 29 — Uday workbook (5 rows) and API-only sweep
 
 **Rows 1-4 Properly fixed; row 5 Inconclusive (see Production below).** J03/M02,
@@ -8611,3 +8627,70 @@ skipped). After rebasing #681, the new tests' direct
 Not verified: production retrieval quality (`caseops-eval-hnsw-recall` needs
 the owner's approval for paid calls), and the rebased #674 + #681 release.
 Recorded by Sanjeev Kumar.
+
+## November 30 — native tooling process lifetime and replacement gate
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. The local observer
+incorrectly treated an owned process's working directory, executable and
+arguments as immutable lifetime identity. Initial exact command admission and
+kernel identity/ancestry checks remain intact; lifetime comparison now uses
+PID, process group, UID and creation time. Actual Mac Bash directory and
+Bash-to-Node exec regressions prove the old rejection and corrected behavior.
+All 38 Python cases and the complete 45-module/50-file Node inventory pass
+(1,982 passed, three declared Windows-only skips), with complete source,
+installed dependency graphs, runtime, descriptor and process-group final
+reconciliation. Exact source and evidence, including all retained failed
+attempts, are recorded in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#november-30--complete-local-tooling-replacement).
+This does not close the user-visible app: final Android/iOS builds and 83-case
+native runs, actual maintained-SDK/Gradle consumption, distribution signing
+and store submission remain unverified. Release verdict stays **NO-GO**.
+
+## December 1 — native supervisor startup and cleanup gates
+
+**Partially fixed.** J20/M22, US-MOB-01 through US-MOB-08. Fix the CodeQL
+supervisor null-access/unused-assignment and Python cleanup/mixed-return
+findings while retaining the disabled SDK boundary, exact startup receiver
+and promise, source-owned flags, every owned close and original body/control
+exception. Complete local replacement: Python 40 passed; Node 1,984 passed
+and the same three declared Windows-only skips across all 45 requested
+modules/50 files. The separate complete fixture suite passes 144/144 and
+the scoped SDK public controls pass 13/13, with complete final source,
+dependency/runtime, descriptor and process closure under unchanged budgets.
+The original setup, launch and four-subtest fixture failures remain retained;
+only the mistaken fault-injection phase/count changed in that one new test.
+Exact scope and immutable evidence are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--supervisor-startup-and-cleanup-replacement-gates).
+Fresh CI and its independent CodeQL alert verdict, actual SDK/Gradle execution,
+same-source native builds and full Android/iOS 83-case/device acceptance,
+distribution signing and store submission remain open. **NO-GO** remains.
+
+## December 1 — seven CodeQL findings on native preparation
+
+**Partially fixed; fresh scanner verdict pending.** J20/M22, US-MOB-01 through
+US-MOB-08. Make the supervisor nullish failure explicit without changing its
+AssertionError payload/getter/receiver contract; preserve live cancellation
+decisions and final-ACK skip while removing the dead return; relocate only the
+identical cleanup callback outside the lexical finally. Add malformed-role,
+getter and pre-target cancellation vectors to the existing 30/40 cases.
+
+The replacement focused 30 and 40, complete 144-fixture replay, and complete
+40-Python/1,987-Node tooling gate all pass; Node has the same three declared
+Windows-only skips and zero failures/cancellations/todos. Exact 45 requested
+modules/50 files, all three physical dependency graphs and source/runtime/FD/
+process finals reconcile under original budgets. No source or test assertion
+was waived to obtain green. Evidence and the post-gate ledger boundary are in
+[native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--explicit-codeql-guards-and-complete-tooling-replay).
+
+The seven-alert verdict on acc1fe8d is retained; fresh CI, three analyses and
+the independent alert verdict must pass before closure. SDK assembly, native
+83-case acceptance on each platform, signing and store submission remain open.
+No new store artifact or production update is claimed. Release stays **NO-GO**.
+
+## December 1 — single nullish predicate follow-up (E)
+
+**Partially fixed; fresh E CI pending.** J20/M22, US-MOB-01 through US-MOB-08. D e6fa8a22 has three successful CodeQL analyses and a successful separate verdict with one retained js/unneeded-defensive-code note, not zero alerts. E changes only the SDK supervisor nullish predicate to `role == null` and adds a no-coercion getter assertion in the existing last test. The same 30 IDs pass with zero failures, cancellations, skips or todos; source/runtime, descriptors and natural process cleanup reconcile. D's full45/40/144 evidence retains only its exact scope. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--single-nullish-predicate-follow-up-e). Fresh E CI and its alert verdict remain unverified; latest-main parity is not claimed. Android and iOS remain 0/83 each, with no new store artifact or submission established. Release stays **NO-GO**.
+
+## December 1 — null-safe capture follow-up (F)
+
+**Partially fixed; fresh F CI pending.** J20/M22, US-MOB-01 through US-MOB-08. E's 30-case runtime pass and one CodeQL note remain retained. F restores the original supervisor assertion, removes only the explicit null-if/throw, and makes exactly three captured field reads optional; the unchanged 30-case file retains malformed-role, getter, receiver, promise and no-coercion assertions. Focused30 passes 30/30 with zero failures/cancellations/skips/todos, with source/runtime/FD finals and natural process cleanup. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--null-safe-capture-follow-up-f). Earlier D full45/40/144 gates retain only their exact scope; fresh F CI and a zero-alert verdict remain unverified. No latest-main parity, native Android/iOS 83-case acceptance, signing or store result is claimed. Both platforms remain 0/83; release stays **NO-GO**.

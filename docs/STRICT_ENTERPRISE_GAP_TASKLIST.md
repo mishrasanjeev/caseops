@@ -76,6 +76,28 @@ fixes for the reported rows are in that branch; these remain open.
   (`schemas/billing.py:87`, `services/matters.py:7229`); owner decision on
   whether negative adjustments are allowed.
 
+## November30 — maintained Android SDK consumer source remains disabled
+
+**Partially implemented** at the canonical Mac consumer boundary (J20/M22,
+US-MOB-01/02/08); bug **Not fixed**, release **NO-GO**. A task-owned checkout
+adds a descriptor-held input lease through the existing strict target-group
+cleanup, final whole namespaces, finite own-Maven fencing and source/fixture
+inventories. Default wrapper, dual-JDK, private-empty-Maven, no-paid and TLS
+guards remain. The source-owned generation registry is EMPTY and the separate
+Python supervisor role is UNBOUND; unknown mode cannot fall back to upstream.
+No active iOS source or already-built iOS artifact is relabeled.
+
+The new lease has an explicit source-derived22000-observation/512MiB-read/
+864-descriptor scope conditional on745 installed nodes. The legacy20-second/
+5000 inspector and all producer limits remain unchanged. Public Node fixture
+success is not adapter, Groovy, Gradle or installed-layout acceptance.
+Complete producer attempt09 failed the unchanged RSS guard at67.283s; its
+numeric RSS/stage were unobserved. All six groups and descriptors closed, but
+successful final source/input/compiled/output checks were unreached. Failed
+outputs cannot be consumed. Fresh runtime qualification, complete SDK,
+installed manifest, exact57 resolution views, APK/native83 and store proofs
+remain open. See the [source boundary and controls](mobile/ANDROID_MAINTAINED_SDK_CONSUMPTION_2026-11-30.md).
+
 ## November26 - statute vector index is an operator-run, unscheduled job
 
 **Partially implemented** (J05/M04, MOD-TS-017, FT-117..FT-122, NFT-026,

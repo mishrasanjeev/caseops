@@ -205,6 +205,7 @@ test('mobile CI selects every tooling module and audits before either platform e
     'scripts/mobile/run-ios-files.test.mjs',
     'scripts/mobile/filesystem-security.test.mjs', 'apps/mobile/e2e/evidence.test.mjs',
     'scripts/mobile/build-android-local-acceptance.test.mjs',
+    'scripts/mobile/android-maintained-sdk.test.mjs',
     'scripts/mobile/android-native-proof.test.mjs', 'scripts/mobile/prepare-android-local-run.test.mjs',
     'scripts/mobile/android-files-privacy.test.mjs', 'scripts/mobile/run-android-files.test.mjs',
     'scripts/mobile/store-packaging.test.mjs', 'scripts/mobile/store-artifact-postflight.test.mjs', 'scripts/mobile/store-packaging-execution.test.mjs', 'scripts/mobile/forge-security.test.mjs', 'scripts/mobile/deepmerge-security.test.mjs', 'scripts/mobile/deepmerge-installed.test.mjs', 'scripts/mobile/npm-tooling.test.mjs', 'scripts/mobile/picomatch-security.test.mjs', 'scripts/mobile/picomatch-installed.test.mjs', 'scripts/mobile/vite-security.test.mjs', 'scripts/mobile/privacy-policy.test.mjs',
@@ -241,8 +242,8 @@ test('mobile CI selects every tooling module and audits before either platform e
     ts.forEachChild(node, toolingCase);
   }
   toolingCase(toolingTree);
-  assert.deepEqual({literalCases, parameterCases, total:toolingTitles.length}, {literalCases:431, parameterCases:46, total:477});
-  assert.equal(new Set(toolingTitles).size, 477, 'UNIQUE_COMPLETE_TOOLING_CASE_INVENTORY_REQUIRED');
+  assert.deepEqual({literalCases, parameterCases, total:toolingTitles.length}, {literalCases:433, parameterCases:46, total:479});
+  assert.equal(new Set(toolingTitles).size, 479, 'UNIQUE_COMPLETE_TOOLING_CASE_INVENTORY_REQUIRED');
   const harness = steps.find(step => step.name === 'Verify the native evidence harness');
   assert.equal(harness.run, `node --test ${expected.join(' ')}`);
   const fixturePreparation = steps.find(step => step.name === 'Verify isolated fixture preparation and gateway');
@@ -1147,8 +1148,13 @@ test('missing marker, partial source identity and bundling bypass flags are reje
   }
 });
 
+test('Android acceptance rejects embedded URL credentials', () => {
+  const origin = 'https://user:password@10.0.2.2:8443';
+  assert.throws(() => plugin.localOrigin(origin, 'android'), /LOCAL_HTTPS_ORIGIN_REQUIRED/);
+});
+
 for (const origin of ['http://10.0.2.2:8443', 'https://caseops.ai:8443', 'https://10.0.2.2.evil.test:8443',
-  'https://user:password@10.0.2.2:8443', 'https://10.0.2.2:8443/path', 'https://10.0.2.2:8443?x=1',
+  'https://10.0.2.2:8443/path', 'https://10.0.2.2:8443?x=1',
   'https://10.0.2.2:8443#fragment', 'https://10.0.2.2', 'https://10.0.2.2:8443/', 'https://192.168.1.2:8443']) {
   test(`Android acceptance rejects noncanonical or nonlocal origin: ${origin}`, () => {
     assert.throws(() => plugin.localOrigin(origin, 'android'), /LOCAL_HTTPS_ORIGIN_REQUIRED/);
