@@ -82,7 +82,9 @@ def test_a_bare_section_is_placed_by_citing_judgments_on_postgresql_without_vect
     with get_session_factory()() as session:
         retrieved = {
             row.authority_document_id
-            for row in service._retrieve_judgments(session, "explain the section 138?")
+            for row in service._retrieve_judgments(
+                session, "explain the section 138?", name_query="explain the section 138?"
+            )
         }
     assert retrieved and not retrieved & on_138
 

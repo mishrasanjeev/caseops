@@ -288,7 +288,10 @@ def test_focus_comes_from_the_facts_when_the_act_is_not_named(
     # A judgment that never deals with Section 138 is not offered at all.
     with get_session_factory()() as session:
         # It is in the corpus and retrieval does return it for these words ...
-        retrieved = {row.title for row in service._retrieve_judgments(session, CHEQUE_QUERY)}
+        retrieved = {
+            row.title
+            for row in service._retrieve_judgments(session, CHEQUE_QUERY, name_query=CHEQUE_QUERY)
+        }
     assert "Sunil Mehta v. State (NCT of Delhi)" in retrieved
     # ... but it is not offered to the model.
     assert "Sunil Mehta v. State (NCT of Delhi)" not in offered
@@ -451,7 +454,7 @@ def test_a_vague_question_without_a_matter_asks_for_detail_not_a_dead_end(
         raise AssertionError("no model call for an unplaceable question")
 
     monkeypatch.setattr(service, "build_provider", refuse)
-    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query: [])
+    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query, **_: [])
 
     record = _ask(client, token, query=VAGUE_QUERY)
 
@@ -476,9 +479,10 @@ def test_a_vague_question_is_not_answered_from_an_unrelated_corpus(
     retrieve = service._retrieve_judgments
     searched: list[str] = []
 
-    def populated(session, text):
+    def populated(session, text, **_):
         searched.append(text)
-        return retrieve(session, CHEQUE_QUERY)  # Every search finds judgments.
+        # Every search finds judgments.
+        return retrieve(session, CHEQUE_QUERY, name_query=CHEQUE_QUERY)
 
     def refuse(**_):
         raise AssertionError("no model call for an unplaceable question")
@@ -516,7 +520,7 @@ def test_a_named_provision_without_a_source_is_not_called_vague(
         raise AssertionError("no model call without sources")
 
     monkeypatch.setattr(service, "build_provider", refuse)
-    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query: [])
+    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query, **_: [])
 
     record = _ask(client, token, query=query)
 
@@ -529,7 +533,7 @@ def test_an_unsourced_provision_is_never_suggested_back(
 ) -> None:
     token = bootstrap_company(client)["access_token"]
     matter_id = _matter(client, token, "RA-VAGUE-3")
-    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query: [])
+    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query, **_: [])
     _section(
         "arbitration-1996", "A&C Act", "Arbitration and Conciliation Act, 1996", "Section 9",
         "A party may apply to a court for interim measures.",
@@ -565,7 +569,7 @@ def test_suggestions_offer_the_matters_citable_provisions_without_its_name(
     with get_session_factory()() as session:
         session.add(MatterStatuteReference(matter_id=matter_id, section_id=section_id))
         session.commit()
-    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query: [])
+    monkeypatch.setattr(service, "_retrieve_judgments", lambda session, query, **_: [])
     _section(
         "arbitration-1996", "A&C Act", "Arbitration and Conciliation Act, 1996", "Section 9",
         "A party may apply to a court for interim measures.",
@@ -712,7 +716,9 @@ def test_a_bare_section_is_placed_by_the_judgments_citing_it_when_the_question_f
     with get_session_factory()() as session:
         retrieved = {
             row.authority_document_id
-            for row in service._retrieve_judgments(session, "explain the section 138?")
+            for row in service._retrieve_judgments(
+                session, "explain the section 138?", name_query="explain the section 138?"
+            )
         }
     assert retrieved and not retrieved & on_138
 

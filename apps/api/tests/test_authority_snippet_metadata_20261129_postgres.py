@@ -51,7 +51,9 @@ def test_readable_judgment_survives_and_damaged_text_does_not(
             assert damaged_id not in _ids(results), query
             [result] = [r for r in results if r.authority_document_id == readable_id]
             assert result.snippet and result.snippet in " ".join(MERITS_TEXT.split())
-        picked = research_answers._retrieve_judgments(session, "section 138 cheque dishonour")
+        picked = research_answers._retrieve_judgments(
+            session, "section 138 cheque dishonour", name_query="section 138 cheque dishonour"
+        )
     assert readable_id in _ids(picked)
     assert damaged_id not in _ids(picked)
 

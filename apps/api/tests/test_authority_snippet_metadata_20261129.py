@@ -129,7 +129,9 @@ def test_research_answer_retrieval_keeps_the_readable_judgment(
 ) -> None:
     document_id = _seed_readable()
     with get_session_factory()() as session:
-        picked = research_answers._retrieve_judgments(session, "section 138 cheque dishonour")
+        picked = research_answers._retrieve_judgments(
+            session, "section 138 cheque dishonour", name_query="section 138 cheque dishonour"
+        )
     assert document_id in _ids(picked)
     [result] = [row for row in picked if row.authority_document_id == document_id]
     assert "[" not in (result.snippet or "")
@@ -193,7 +195,9 @@ def test_real_ocr_damage_in_the_judgment_text_is_still_omitted(
         prompt_results = authorities.search_authority_catalog(
             session, query=PLANNER_QUERY, limit=10
         )
-        picked = research_answers._retrieve_judgments(session, "section 138 cheque dishonour")
+        picked = research_answers._retrieve_judgments(
+            session, "section 138 cheque dishonour", name_query="section 138 cheque dishonour"
+        )
     assert damaged_id not in _ids(prompt_results)
     assert readable_id in _ids(prompt_results)
     assert damaged_id not in _ids(picked)

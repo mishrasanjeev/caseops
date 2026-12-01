@@ -360,9 +360,18 @@ def _judgment_excerpt(
 
 
 def _retrieve_judgments(
-    session: Session, query: str, *, search_mode: str = "contextual"
+    session: Session,
+    query: str,
+    *,
+    name_query: str,
+    search_mode: str = "contextual",
 ) -> list[AuthoritySearchResult]:
     """Readable, de-duplicated judgment candidates for ``query``, best first.
+
+    ``name_query`` is the person's own question: only its words can name a
+    party. The contextual plan of ``query`` adds Act and jurisdiction words
+    ("Negotiable Instruments Act", "Delhi") that must never narrow the
+    candidates to judgments whose titles happen to contain them.
 
     ``act_section`` matches the judgments' recorded citations and titles
     instead of the question's wording; it needs no query vector.
@@ -384,6 +393,7 @@ def _retrieve_judgments(
         limit=JUDGMENT_CANDIDATES,
         search_mode=search_mode,
         suppress_unreadable=False,
+        name_query=name_query,
     )
     readable, _ = _filter_unreadable_authority_results(
         [row for row in raw if _title_is_predominantly_ascii(row.title)]
@@ -860,9 +870,13 @@ def _select_judgments(
     session: Session, query: str, focus: _Focus, matter: Matter | None
 ) -> tuple[list[_Candidate], _Focus]:
     """Judgments that deal with the question's focus, binding authority first."""
-    pool = _candidates(
-        session, _retrieve_judgments(session, _retrieval_query(query, focus, matter)), focus
+    # Only the person's question can name a party: the matter's title and
+    # facts steer retrieval but must not narrow it to judgments sharing a
+    # client's name.
+    retrieved = _retrieve_judgments(
+        session, _retrieval_query(query, focus, matter), name_query=query
     )
+    pool = _candidates(session, retrieved, focus)
     if focus.pending:
         inferred = _infer_bare_section_focus(session, query, pool, numbers=focus.pending)
         if inferred is None and not _NAMES_AN_ENACTMENT_RE.search(query):
@@ -873,7 +887,10 @@ def _select_judgments(
             seen = {item.result.authority_document_id for item in pool}
             citing: list[AuthoritySearchResult] = []
             for number in focus.pending:
-                for row in _retrieve_judgments(session, number, search_mode="act_section"):
+                # A section number names no party.
+                for row in _retrieve_judgments(
+                    session, number, name_query="", search_mode="act_section"
+                ):
                     if row.authority_document_id not in seen:
                         seen.add(row.authority_document_id)
                         citing.append(row)
@@ -899,7 +916,7 @@ def _select_judgments(
         seen = {item.result.authority_document_id for item in pool}
         anchored = [
             row
-            for row in _retrieve_judgments(session, " ".join(focus.labels))
+            for row in _retrieve_judgments(session, " ".join(focus.labels), name_query="")
             if row.authority_document_id not in seen
         ]
         pool.extend(_candidates(session, anchored, focus, offset=len(pool)))
