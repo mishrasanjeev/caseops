@@ -1,0 +1,361 @@
+{
+  "kind": "SDK300_RUNTIME34_COMPILER_STREAM_READY_SOURCE_PACKET",
+  "ready": false,
+  "sourceReadyForRootReview": true,
+  "wrapper": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-fresh-runtime-caller-request-DISABLED12.json",
+    "sha256": "0bb4c3ddbc70280df7be94c7905e2935d25a1fd34cd581bd61f08426a7be399a",
+    "sizeBytes": 9805
+  },
+  "request": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-request-Python18-DISABLED22.json",
+    "sha256": "cba07ba1996c96c63cf87f7844755c543f0f9e37cfc183197017c5ce22f2a0d9",
+    "sizeBytes": 63703
+  },
+  "caller": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+    "sha256": "68d106281ecd8c82f92ad236dcb21ade35574be553a2fcdfaf34c14cf19ddf8a",
+    "sizeBytes": 33766
+  },
+  "sources": {
+    "owner": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "sha256": "e77c014588383758e25d9728c54ed2f4f1554cc8793e06592f7f0804641e1093",
+      "sizeBytes": 31738
+    },
+    "entry": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+      "sha256": "5d035722fd79859be34f2610cb4ebce5a483f8c8efe6e3976de47258b7d4809a",
+      "sizeBytes": 10002
+    },
+    "helper": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_runtime_lifecycle_SOURCE17.py",
+      "sha256": "0a9ddc839c3b1bcac41dcefc12dfed2471e95ec7333b185b16e97e8cc4126dab",
+      "sizeBytes": 31496
+    },
+    "guard": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/offline_stdlib_guard_SOURCE05.py",
+      "sha256": "b17940a13049e71e35dce1176c74975f249ae9e16b332c3f72be3d0bc90c1f3a",
+      "sizeBytes": 25978
+    },
+    "adapter": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_runtime_guard_SOURCE03.py",
+      "sha256": "aef0a84aca5c6ecca34ffc2335e2f007ae20612cad1cfe4a27c8ea3bacccffad",
+      "sizeBytes": 12925
+    },
+    "startup54": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/tail21-startup54-provenance-DATA01.json",
+      "sha256": "47e2070bba8fb520be478994b7173b613223dae2548cc981229a06338c938d99",
+      "sizeBytes": 18649
+    },
+    "guardBinding": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/tail21-guard-binding-TEMPLATE_SOURCE03.json",
+      "sha256": "d22f45de0004f62c2ee8d7c120fa447619b020366a3829bd72d9850af6708bd2",
+      "sizeBytes": 2713
+    },
+    "sdkRequest": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-request-Python18-DISABLED22.json",
+      "sha256": "cba07ba1996c96c63cf87f7844755c543f0f9e37cfc183197017c5ce22f2a0d9",
+      "sizeBytes": 63703
+    },
+    "qualificationReceipt": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk-public-thirteen-actual05-reconciliation-01.json",
+      "sha256": "07a2a0e330e8fac1c6534b0985fbd390d11675a28f598522f05b646f6a8e0b7a",
+      "sizeBytes": 14796
+    },
+    "qualificationAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk-public13-current-actual05-acceptance-01.json",
+      "sha256": "8551372bcb77de9c5ddf97bd43e2d2bf11ac4e33002599fd7900a7295bcb2690",
+      "sizeBytes": 3226
+    },
+    "jlinkManifest": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/jlink-preparation-actual-02/preparation/image0-manifest.json",
+      "sha256": "5e39c45b9842ecc27d0b75243563ccd47bcefb910abcfa191c28efa21e344bb0",
+      "sizeBytes": 10992
+    },
+    "jlinkAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/root-jlink-actual02-preparation-acceptance-01.json",
+      "sha256": "3a250fc7d6469eae3f1cdf6de1b65bc85a283706df2972176760a88cbf851197",
+      "sizeBytes": 3443
+    },
+    "producer:io": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_owned_io_SdkOrigins21.py",
+      "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
+      "sizeBytes": 29904
+    },
+    "producer:provider": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_provider_SdkOrigins26.py",
+      "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
+      "sizeBytes": 32765
+    },
+    "producer:archive": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/deterministic_archive_mechanics_SdkOrigins18.py",
+      "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
+      "sizeBytes": 32070
+    },
+    "producer:wire": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/compat_wire_client_SdkOrigins04.py",
+      "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
+      "sizeBytes": 23581
+    },
+    "producer:manifest": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/finite_manifest_identity_01.py",
+      "sha256": "f40b4a693c30fe2d05608cfcf90f31a9d8a2b65ce3c529a32285911e61115c3c",
+      "sizeBytes": 2799
+    },
+    "producer:metadata": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/own-metadata-projection-source-01/own_metadata_projection_01.py",
+      "sha256": "0a83e0a8e196df9bcf9f45f557abe93645b3cbbe6264e421ee3591c4af73d922",
+      "sizeBytes": 7993
+    },
+    "producer:consumer": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/root-streamed-complete-inventory-01/complete_inventory_consumer_01.py",
+      "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
+      "sizeBytes": 26761
+    }
+  },
+  "producerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "evidence": {
+    "fresh54": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-io21-provider26-fresh54-source-closure-01.json",
+      "sha256": "18f65050769e276817fd01325e8a1d789e8d6f82be50893da59fb2e7a0a65569",
+      "sizeBytes": 33743
+    },
+    "currentPublic13": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk-public-thirteen-actual05-reconciliation-01.json",
+      "sha256": "07a2a0e330e8fac1c6534b0985fbd390d11675a28f598522f05b646f6a8e0b7a",
+      "sizeBytes": 14796
+    },
+    "currentRootAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk-public13-current-actual05-acceptance-01.json",
+      "sha256": "8551372bcb77de9c5ddf97bd43e2d2bf11ac4e33002599fd7900a7295bcb2690",
+      "sizeBytes": 3226
+    },
+    "publicStream7": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk-distribution-stream-public-actual01-reconciliation-01.json",
+      "sha256": "6cc9ec4f3ba4b15baacf92d1b3bac26be51476aefe2fe40dc7dca7ad0f28dcaa",
+      "sizeBytes": 3338
+    },
+    "publicStream7Root": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/root-public-distribution-stream-actual01-acceptance-01.json",
+      "sha256": "65fac837a1a2542414f891fcc648454e83419d4eacb843e3c4635f0f5433217d",
+      "sizeBytes": 2610
+    },
+    "jlinkPreparationAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/root-jlink-actual02-preparation-acceptance-01.json",
+      "sha256": "3a250fc7d6469eae3f1cdf6de1b65bc85a283706df2972176760a88cbf851197",
+      "sizeBytes": 3443
+    },
+    "runtimeSelectionFacts": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-jlink-runtime34-selection-source-facts-03.json",
+      "sha256": "d2f93dc7f77fbc4d7b401dcb5a8688d7c4c7f79ee5edae4a09c9ef18a6b88135",
+      "sizeBytes": 36677
+    },
+    "nativeSyntaxAndSourceProgram": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-compiler-stream-native-syntax-program-bounds-01.json",
+      "sha256": "d6210fdd10fad6d813b879b147fbd9857dcd23c5d9ca2537c4d299de98cca95a",
+      "sizeBytes": 9016
+    },
+    "budget": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-runtime34-compiler-stream-complete-budget-equation-02.json",
+      "sha256": "5b994c4c74b6562f6251fea050769c0646c9fcddc2fe45c4e8ea91eda672a24c",
+      "sizeBytes": 8576
+    },
+    "schemaCompatibility": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-helper17-current05-native-schema-preflight-01.json",
+      "sha256": "4138138cd9f1562ed98c02059fc90924bdc69dde2ebd7def262eb962960b6425",
+      "sizeBytes": 4064
+    },
+    "actual14Failure": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-actual14-qualification-schema-failure-reconciliation-01.json",
+      "sha256": "612c4f73433f241858c901d60c38f22c87ff3a0045a23b3d480807c0358b661b",
+      "sizeBytes": 9257
+    },
+    "compilerPublic7": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk-project-compiler-stream-public-actual02-reconciliation-01.json",
+      "sha256": "0870628a28129abef890f6f1fcf89b9c79b874f6b99529c2ac4d642a98ab1bfc",
+      "sizeBytes": 11673
+    },
+    "compilerPublic7Root": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk-compiler-public7-actual02-acceptance-01.json",
+      "sha256": "94b0cdac874b63871110398b10d079979704a9daf9a53fa794c25f917e46f646",
+      "sizeBytes": 2150
+    },
+    "actual15Failure": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-actual15-immutable-assembly-failure-triage-02.json",
+      "sha256": "5b0762c1c35b76aec83534c400a4953443f103bdea1fadb9a7c33d73ed7776b7",
+      "sizeBytes": 23094
+    }
+  },
+  "exactPhases": {
+    "names": [
+      "javac",
+      "red-ExpectedClassSignatureBeforeFixRegression",
+      "red-ExpectedGenericArgumentBeforeFixRegression",
+      "red-ExpectedCompleteHeaderBeforeFixRegression",
+      "fixture-SdkOrdinaryFixtures",
+      "assembly"
+    ],
+    "expectedExits": [
+      0,
+      1,
+      1,
+      1,
+      0,
+      0
+    ],
+    "ordinaryAssertions": 1254,
+    "ordinaryFamilies": 27,
+    "bootstrapRegistries": 2,
+    "freshJavaSources": 47,
+    "freshCompiledClasses": 213,
+    "allThreeOriginsAndPlansRequired": true,
+    "allSixGroupCleanupsRequired": true
+  },
+  "remainingAcceptance": {
+    "producer": "Real prepare_all/all3origins/plans/cleanJava, both immediate verified/hash-equal role generations, both full distributions, all Maven metadata/notices/provenance, exact two-set and full input/compiled/output namespace/final directories, combined1G/5000/no-denials plus root-held N and641FD/1846runtime final.",
+    "consumption": "Separate future installed manifest/source-owned generation admission; prove5roots/18projects/57views and licenses/provenance before realGradleAPK. Empty consumer registry stays inactive.",
+    "durable": "Producer sources/tests/finite policy/notices still must land reproducibly in repository before pushed-release claim.",
+    "native": "No Android/iOS83/store credit from producer."
+  },
+  "dispatch": {
+    "output": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16",
+    "ownNSize": 33766,
+    "rootReadDeliveryDecodedSelfBytes": 112584,
+    "rootHeldMetadataObservations": 8,
+    "metadataReplacesExistingSelfRead8": true,
+    "argv": [
+      "pinnedNode",
+      "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+      "grantPath",
+      "grantSHA",
+      "grantBytes"
+    ],
+    "sentinelArgv1": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+    "heldRawSameFDDataURL": true,
+    "rootFinalFDPath9AndCloseMustOverrideNPass": true,
+    "actualNAndSProgramGuardsBeforeConstructors": 131072,
+    "prechargeEach": 131072
+  },
+  "finiteChanges": {
+    "producer54": "IO21+provider26 only fromhistoricalIO19/provider24 FP6904; newfreshFP434. NoJava/wire/archive/metadata/manifest/consumer changes.",
+    "IO": "ONLYprojectCompiler usesnewseal_prepared/_CompilerReadback exactcanonicalplanC+22<=8M; Dreader1M/alloldseal_outputbytes unchanged; fourhash+nativearchive loop+onephysicalcoverage+same4metadata.",
+    "provider": "ONLY32Bnonlicensepreflightdoc removal andsinglepreparedseal call/Nonebranch; oldbytesnormalizer forkgp/MIN andnativearchiveloop/Dunchanged.",
+    "helper17": "ONLYschemaACTUAL04→05 from16,31496B;3qualifiedcompletehelperdefs byteexact; newwholemodule/currentbindingUNEXECUTED untilthisactualfullSDK.",
+    "N08Owner17Entry09Guard03": "UNCHANGED source/hardguards/6phases/FDprotocol/runtime34scope",
+    "oldFailures": "Actual14failedqualification schema, actual15failedcompiler0readback RSS; neverrelabeled",
+    "noGCOrMeasurementOrCapChange": true
+  },
+  "forecastOnly": {
+    "oldMeasuredH397A84Reserve1639Child3361": true,
+    "oldWorkerForecast3360": true,
+    "runtimeInputsOld47New34": true,
+    "H": 384,
+    "A": 86,
+    "filesDelta": -13,
+    "parentDelta": 2,
+    "initialReduction": 48,
+    "finalReduction": 22,
+    "newNAdmission": {
+      "twoPinnedSourceReads": 16,
+      "newSourceAncestors": 3,
+      "initialGlobalBeforeFinalEach": 3,
+      "ancestor": 9,
+      "total": 25
+    },
+    "parentReservationTerms": {
+      "all102Samples": 408,
+      "compiledNamesAndLast4Dirs": 235,
+      "heldFinalPairs": 776,
+      "allSourceParentPairs": 172,
+      "assemblyLog": 5,
+      "runtimeFinalTail21": 21
+    },
+    "parentReserve": 1617,
+    "childCeiling": 3383,
+    "workerForecast": 3337,
+    "globalForecast": 4954,
+    "margin": 46,
+    "noAcceptanceInference": true,
+    "privateMemoryControlsExtraFS": 0,
+    "newRuntime34MemoryControlsExtraFS": 0,
+    "originalRuntimeDataPoolNoDonation": true
+  },
+  "physicalConditional": {
+    "originalGlobal": 1073741824,
+    "originalChildReadLimit": 1013866496,
+    "unchangedParentCleanupAndSampleLogReserves": 59875328,
+    "oldRuntimeFilesBytes": 167512170,
+    "newRuntimeFilesBytes": 48529080,
+    "genuineInputBytesRemoved": 118983090,
+    "knownHistoricalBaseline": 826760223,
+    "originalConservativeAdditionalCharges": 19298917,
+    "metadataInputBytes": 173537,
+    "conditionalPrefix": 727249587,
+    "conditionalDPairPlusMRemaining": 286616909,
+    "MsourceUpper": 263928,
+    "remainingDpairBeforeUnenumeratedDelta": 286352981,
+    "historicalActual13Dpair": 273658132,
+    "marginIfHistoricalDpairUnchangedBeforeDelta": 12694849,
+    "currentDCompressionAndFullPrefixDelta": "UNMEASURED; D0+D1+M+deltaRead must fit remaining. Original preread refusal remains.",
+    "sourceTransport": {
+      "originalConservativeMax": 1048576,
+      "currentEnumeratedUpper": 959552,
+      "termIncludesAllNSourceBuffers": 231711,
+      "eachGeneratedProgramPrecharge": 131072,
+      "rootNReadDeliveryDecoded": 112584,
+      "childBaseRequestUpper": 65536,
+      "twoChildBases": true,
+      "manifestUpperEach": 32768,
+      "originalBaseRefUpperEach": 59688,
+      "wrapperBytes": 9805,
+      "rootGrantMaximumModel": 8192,
+      "extraIOTextTwoReadDelta": 19122,
+      "newPinnedProvenanceBytesAlreadyIncluded": true,
+      "noNegativeDeltaRefund": true,
+      "extraProviderTextTwoReadDelta": 10,
+      "actualCurrentNSourceBuffers": 229661,
+      "keptOldLargerNBufferEstimateNoRefund": true
+    },
+    "runtime47": {
+      "encodedCarrierCap": 786432,
+      "encodedBills": 4,
+      "decodedCap": 2382801,
+      "ordinaryDecodedBills": 2,
+      "privateWrongIssuerDecodeBill": 2382801,
+      "positiveKnownReadBillsOriginal": 17694,
+      "knownLogicalSequence": 3433518,
+      "allActualEncodedDecodedAndLogicalBytesStillCharged": true
+    },
+    "distributionReader": {
+      "bothIndependentWritesAndSeals": true,
+      "boundedTail1048576AndRolling65536": true,
+      "sameFourHashesAndCompleteNativeArchiveChecks": true,
+      "physicalCoverageOnce": true,
+      "noGCOrFullBufferAllocation": true,
+      "originalFourMetadataObservationsUnchanged": true,
+      "originalDStreamMethodAndFixed1MiBTailByteUnchanged": true,
+      "onlyProjectCompilerAddsSecondStreamKind": true,
+      "oldSealOutputImplementationAndKgpMinRawPathsUnchanged": true,
+      "compilerPlanDerivedTailMaximum": 8388608
+    },
+    "publicationCopyRead": 0,
+    "noPoolOrLogicalByteDonation": true
+  },
+  "sourceFreeze": {
+    "unique": 31,
+    "readBytes": 625574,
+    "limit": 1048576,
+    "allSameFdSHA9Final": true,
+    "allDescriptorsClosed": true
+  },
+  "sdkAccepted": false,
+  "APKAccepted": false,
+  "noActualGrantOrRetry": true,
+  "rebind": {
+    "onlySourceAndDataBindingsAsListed": true,
+    "actualFuture": "SDK16 UNEXECUTED",
+    "currentPublicScopes": "13currentmethods/syntheticbase +7compilerrealpackedmethods withsyntheticownerwitness only; nofullSDK"
+  },
+  "metadataReconciliation": "DATA-only correction of inherited oldSixRoleRawBytes/onlyDstream labels: implementationunchanged; compiler nowstreamed, oldKgpMINraw andDmethods unchanged."
+}

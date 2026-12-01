@@ -1,0 +1,1314 @@
+{
+  "kind": "CASEOPS_MAINTAINED_SDK_DURABLE_CLEANUP_DERIVATIVE_SOURCE_CATALOGUE",
+  "sourceOnly": true,
+  "basedOn": {
+    "appCommit": "fefdcf0ddf112f5018187a835d66ef4d0c3b2521",
+    "appTree": "81a8d9cd02826750b13bc96ed36920fef3bd2f45",
+    "sourceCheckout": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/ios-f-isolated-20261201-04/native-source",
+    "checkoutUnmodified": true
+  },
+  "producerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "sourceCount": 54,
+  "sourceBytes": 855794,
+  "portableSources": {
+    "ShadowCompatCore.java": {
+      "sha256": "57b67768e5b0e1d822ffeb940a71e0af0f775afbeef91aef621fe3a6d654de7b",
+      "sizeBytes": 56904
+    },
+    "ExpectedFrameLiveness.java": {
+      "sha256": "3a2dff935c5e3fce2cc0cd9fdb89cc24aee6619694c2f5ee04f7d5dc28a85f5c",
+      "sizeBytes": 17153
+    },
+    "ExpectedLocalVariableOrdering.java": {
+      "sha256": "98869c0857228ae22c454a26f163f1ec9f4f42d0ce835a6e8d2714ea54b2cd56",
+      "sizeBytes": 18638
+    },
+    "ExpectedReferenceTightening.java": {
+      "sha256": "9c32684c2e522750f4591c72dd4109097c23423b21ae521492875148e01d6f55",
+      "sizeBytes": 62496
+    },
+    "ShadowCompatCoreFixtures.java": {
+      "sha256": "c1414396c2f3d7eab769e9bf59dd3ac653c2fcaad3eb2462dd5c852e0e9d253e",
+      "sizeBytes": 61193
+    },
+    "ExpectedReferenceTighteningFixtures.java": {
+      "sha256": "9d3da36e8d1a5ea6a419d459c9e45e42c6c03d8b1f3632074f641b9898f35b76",
+      "sizeBytes": 15581
+    },
+    "ExpectedListCapacityFixtures.java": {
+      "sha256": "7039f251a3f5b0fe5ddfc57f6e1a5bc58fd203ddc92481b803eccba14a39557a",
+      "sizeBytes": 11365
+    },
+    "ExpectedClassSignatureValidation.java": {
+      "sha256": "84e9607cd58c36d9912b88e755be99dea91e5520e894c88134838bbd9dbea9ab",
+      "sizeBytes": 11627
+    },
+    "ExpectedClassSignatureFixtures.java": {
+      "sha256": "05e7b7875ef621d7f659fdf154d8d225980f37dbe74df6d930431684e35db1fc",
+      "sizeBytes": 8976
+    },
+    "ExpectedGenericArgumentFixtures.java": {
+      "sha256": "fcecfd479091d1821b4d329e7d169606a11d731ce3355470d0adab8564a0b2a0",
+      "sizeBytes": 7029
+    },
+    "ExpectedCompleteHeaderFixtures.java": {
+      "sha256": "b4546c48863cd7162e29b65bee4801b4255b164dc5b9827db6845a19d8691af3",
+      "sizeBytes": 8201
+    },
+    "ExpectedProgramStackJoinFixtures.java": {
+      "sha256": "3cc2a9ee9cda3dd5564416d4da679a887618bb698d9eb420827779e5ab9461c1",
+      "sizeBytes": 9692
+    },
+    "ExpectedMinLocalVariableRemoval.java": {
+      "sha256": "e874d91d6fda9fc7927aa44eada55dab223192dfe1eb53a2c6c3fe0113c950b3",
+      "sizeBytes": 7423
+    },
+    "ExpectedMinDebugFixtures.java": {
+      "sha256": "d1081be9d27758c35b5660b177223c787882e2c6c29b1db28ad9e441154a9bc3",
+      "sizeBytes": 14275
+    },
+    "CompilerSemanticDifferences.java": {
+      "sha256": "59b4058ab7aeba439b793394c61b355b6fb671a8136d039b33fc93d643610e03",
+      "sizeBytes": 18345
+    },
+    "CompilerSemanticDifferencesFixtures.java": {
+      "sha256": "455ab85321a6915f5a4859cd3abae9171ac783244c802a9e769537bc4e551c05",
+      "sizeBytes": 5823
+    },
+    "ExpectedSourceReferenceHierarchy.java": {
+      "sha256": "c7ed4392730c58ee67ce9412b48496429d73e2a88ceaa18d6caa645a8bb19ebc",
+      "sizeBytes": 10521
+    },
+    "ExpectedSourceReferenceHierarchyFixtures.java": {
+      "sha256": "9e2ccf1d39244f30431defb57c45b767d9d4ff8cb14c5f348c9113938ce90ef0",
+      "sizeBytes": 14753
+    },
+    "ExpectedSourceReferenceFixtures.java": {
+      "sha256": "33d8b221f66a94a52b265370e8c52916e9524371ef77786fb3f3227b7830197e",
+      "sizeBytes": 20387
+    },
+    "ExpectedInterfaceSorting.java": {
+      "sha256": "993ab52401ff2e40837ff0dd8ee9b43b25cfe7d65716b4d0494ed7187a0a652c",
+      "sizeBytes": 9564
+    },
+    "ExpectedInterfaceSortingFixtures.java": {
+      "sha256": "2d159269d85de4d7d43e4d9d0bb5bb68bb7acecf4804007a84babf5a5098a6ee",
+      "sizeBytes": 10454
+    },
+    "ExpectedMinInnerNames.java": {
+      "sha256": "a68c68dec4cde07ab625d1fabdb2920ff234eda8a8012728f7208d6ad7093604",
+      "sizeBytes": 5001
+    },
+    "ExpectedMinInnerNamesFixtures.java": {
+      "sha256": "c8004fa0ccdfa33352754c5c4dc42e3dc38c6cb4d31b72d0b73ffdc7d42180a8",
+      "sizeBytes": 8841
+    },
+    "ExpectedFrameZeroFixtures.java": {
+      "sha256": "6db1b8f03cd75aac218babb1ef25eb9513669b702d5533ac6cd3e6aa7f95944a",
+      "sizeBytes": 7036
+    },
+    "ExpectedSourceReachingDefinitions.java": {
+      "sha256": "1aac34e73f7dbed8e1b3b4bf17d97799b6d588cf29f27780d1cdc1bff962de64",
+      "sizeBytes": 6434
+    },
+    "ExpectedSourceReachingDefinitionsFixtures.java": {
+      "sha256": "10ae7295a67bc8081f156247a186599558bc20c8bd26cee5ac6665e398273c34",
+      "sizeBytes": 12142
+    },
+    "ExpectedCompletedSourceFixtures.java": {
+      "sha256": "d8c35b4e7e7bca12c92e648c34fac7d9f833869d1a9ec26cd58819dd9669d135",
+      "sizeBytes": 11842
+    },
+    "ExpectedCompletedLocalFixtures.java": {
+      "sha256": "9f0e3d9957b7a9c3ad7a90b8d7b47dfd02024d98c8df42fce36714d51e27ef52",
+      "sizeBytes": 11215
+    },
+    "ExpectedMinInterfaceSorting.java": {
+      "sha256": "9d53c105a962d6f713ce085f5c34ded686834b9f8fc47ebe824e166e6fe621df",
+      "sizeBytes": 9660
+    },
+    "ExpectedMinInterfaceSortingFixtures.java": {
+      "sha256": "48748a38e59044c6d6604f8bf2745760ed2bb13ce389c9e9e20bb7592de43376",
+      "sizeBytes": 7337
+    },
+    "OldOriginProbe.java": {
+      "sha256": "52d9d66f199503b04c5a4e615d71ddcc018dba5b2c5df9cbb8eb73e408a11cc3",
+      "sizeBytes": 44086
+    },
+    "ExpectedPublishedCompilerInput.java": {
+      "sha256": "e5d9e1cfe6407f25240acdfadd03324deec7e791edb6bb38e6d895a336e3a42c",
+      "sizeBytes": 5279
+    },
+    "ExpectedPublishedArchive.java": {
+      "sha256": "3ded11c0b2a0dd6e973f3beb93e5963dc169e9300e14d6068e09386229fa507a",
+      "sizeBytes": 5445
+    },
+    "ExpectedPublishedCompilerInputFixtures.java": {
+      "sha256": "1a98629100eeb173152359aef7fcdd52f259a9674ea1b25732005d6108737402",
+      "sizeBytes": 13338
+    },
+    "ExpectedPublishedArchiveFixtures.java": {
+      "sha256": "0b841a709ded82023b8120a0ea91c5b6ada208c95410acc8323d823db07164ea",
+      "sizeBytes": 14756
+    },
+    "DirectPublishedCompilerOriginProbe.java": {
+      "sha256": "4f79aca7c4eb19c4faba4a064692ce606cb3959f462013eb55d57d3e4bb72f61",
+      "sizeBytes": 12992
+    },
+    "ExpectedQualifiedMin21.java": {
+      "sha256": "fffcbfa8dae9402bb926af5c1d74866719745772a5df9cf906ae4e2a454f218a",
+      "sizeBytes": 23652
+    },
+    "ExpectedQualifiedMin21Input.java": {
+      "sha256": "b0bd9674b7ad42475cf9e339cad3eee422412789abc5d22a104ea6d96b7f2a1f",
+      "sizeBytes": 5437
+    },
+    "ExpectedQualifiedMin21InputFixtures.java": {
+      "sha256": "aa7ef252eb3d75e3e2038f61b908a4e8501bc7f1ad717df44255a2747c6a3cee",
+      "sizeBytes": 13475
+    },
+    "ExpectedQualifiedMin21ProjectionFixtures.java": {
+      "sha256": "53651ee25e2f62017397295861a17f02f8c1be071f24b73e6815deb56707666c",
+      "sizeBytes": 19550
+    },
+    "QualifiedMin21OriginProbe.java": {
+      "sha256": "91e14f2f66613f0ce91e724c89ac4cc087e7412cbd81ed4a1d938be2206fdfa8",
+      "sizeBytes": 13230
+    },
+    "ExpectedKgpOrigin.java": {
+      "sha256": "f7e89af0e2600d5e4d70c50977f0a40a56c31fa05876287b8d5873e4527b2d79",
+      "sizeBytes": 3097
+    },
+    "ExpectedSdkPublishedOrigins.java": {
+      "sha256": "775e16189360282b0c19adab293adf0f74ac96a10cb8d7a7100a4da4776eae4d",
+      "sizeBytes": 5078
+    },
+    "CompatWorker.java": {
+      "sha256": "c6554a389d22bfd5972bfe2b6f92a4d69f60250ebefc51c551946f198320681c",
+      "sizeBytes": 18230
+    },
+    "CompatProguardFixtures.java": {
+      "sha256": "b77951095fb2507f4c79ec48943c350bc2ef0ca7772ebc87341415782eae642e",
+      "sizeBytes": 7701
+    },
+    "ExpectedSdkOriginContextFixtures.java": {
+      "sha256": "d6b5c9d24ba6c3586f97f6be60da91dfd03b4e66693178469b4cf033e4e7d255",
+      "sizeBytes": 12152
+    },
+    "SdkOrdinaryFixtures.java": {
+      "sha256": "8d7031b2fd23ca7e373ce2eef5ed4dccf52f57cf5d2d6fa847cd2b7f784a724a",
+      "sizeBytes": 2515
+    },
+    "io": {
+      "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
+      "sizeBytes": 29904
+    },
+    "provider": {
+      "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
+      "sizeBytes": 32765
+    },
+    "archive": {
+      "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
+      "sizeBytes": 32070
+    },
+    "wire": {
+      "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
+      "sizeBytes": 23581
+    },
+    "manifest": {
+      "sha256": "f40b4a693c30fe2d05608cfcf90f31a9d8a2b65ce3c529a32285911e61115c3c",
+      "sizeBytes": 2799
+    },
+    "metadata": {
+      "sha256": "0a83e0a8e196df9bcf9f45f557abe93645b3cbbe6264e421ee3591c4af73d922",
+      "sizeBytes": 7993
+    },
+    "consumer": {
+      "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
+      "sizeBytes": 26761
+    }
+  },
+  "files": [
+    {
+      "name": "java/ShadowCompatCore-SdkOrigins01.java",
+      "sha256": "57b67768e5b0e1d822ffeb940a71e0af0f775afbeef91aef621fe3a6d654de7b",
+      "sizeBytes": 56904,
+      "role": "ShadowCompatCore.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/ShadowCompatCore-SdkOrigins01.java",
+        "sha256": "57b67768e5b0e1d822ffeb940a71e0af0f775afbeef91aef621fe3a6d654de7b",
+        "sizeBytes": 56904
+      }
+    },
+    {
+      "name": "java/ExpectedFrameLiveness04.java",
+      "sha256": "3a2dff935c5e3fce2cc0cd9fdb89cc24aee6619694c2f5ee04f7d5dc28a85f5c",
+      "sizeBytes": 17153,
+      "role": "ExpectedFrameLiveness.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-reference-completion-c16-source-01/ExpectedFrameLiveness04.java",
+        "sha256": "3a2dff935c5e3fce2cc0cd9fdb89cc24aee6619694c2f5ee04f7d5dc28a85f5c",
+        "sizeBytes": 17153
+      }
+    },
+    {
+      "name": "java/ExpectedLocalVariableOrdering04.java",
+      "sha256": "98869c0857228ae22c454a26f163f1ec9f4f42d0ce835a6e8d2714ea54b2cd56",
+      "sizeBytes": 18638,
+      "role": "ExpectedLocalVariableOrdering.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-07/ExpectedLocalVariableOrdering04.java",
+        "sha256": "98869c0857228ae22c454a26f163f1ec9f4f42d0ce835a6e8d2714ea54b2cd56",
+        "sizeBytes": 18638
+      }
+    },
+    {
+      "name": "java/ExpectedReferenceTightening05-COMPLETED-SOURCE-ONLY.java",
+      "sha256": "9c32684c2e522750f4591c72dd4109097c23423b21ae521492875148e01d6f55",
+      "sizeBytes": 62496,
+      "role": "ExpectedReferenceTightening.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-reference-completion-c16-source-01/ExpectedReferenceTightening05-COMPLETED-SOURCE-ONLY.java",
+        "sha256": "9c32684c2e522750f4591c72dd4109097c23423b21ae521492875148e01d6f55",
+        "sizeBytes": 62496
+      }
+    },
+    {
+      "name": "java/ShadowCompatCoreFixtures06.java",
+      "sha256": "c1414396c2f3d7eab769e9bf59dd3ac653c2fcaad3eb2462dd5c852e0e9d253e",
+      "sizeBytes": 61193,
+      "role": "ShadowCompatCoreFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-07/ShadowCompatCoreFixtures06.java",
+        "sha256": "c1414396c2f3d7eab769e9bf59dd3ac653c2fcaad3eb2462dd5c852e0e9d253e",
+        "sizeBytes": 61193
+      }
+    },
+    {
+      "name": "java/ExpectedReferenceTighteningFixtures06.java",
+      "sha256": "9d3da36e8d1a5ea6a419d459c9e45e42c6c03d8b1f3632074f641b9898f35b76",
+      "sizeBytes": 15581,
+      "role": "ExpectedReferenceTighteningFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-08/ExpectedReferenceTighteningFixtures06.java",
+        "sha256": "9d3da36e8d1a5ea6a419d459c9e45e42c6c03d8b1f3632074f641b9898f35b76",
+        "sizeBytes": 15581
+      }
+    },
+    {
+      "name": "java/ExpectedListCapacityFixtures02.java",
+      "sha256": "7039f251a3f5b0fe5ddfc57f6e1a5bc58fd203ddc92481b803eccba14a39557a",
+      "sizeBytes": 11365,
+      "role": "ExpectedListCapacityFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-09/ExpectedListCapacityFixtures02.java",
+        "sha256": "7039f251a3f5b0fe5ddfc57f6e1a5bc58fd203ddc92481b803eccba14a39557a",
+        "sizeBytes": 11365
+      }
+    },
+    {
+      "name": "java/ExpectedClassSignatureValidation04.java",
+      "sha256": "84e9607cd58c36d9912b88e755be99dea91e5520e894c88134838bbd9dbea9ab",
+      "sizeBytes": 11627,
+      "role": "ExpectedClassSignatureValidation.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-12/ExpectedClassSignatureValidation04.java",
+        "sha256": "84e9607cd58c36d9912b88e755be99dea91e5520e894c88134838bbd9dbea9ab",
+        "sizeBytes": 11627
+      }
+    },
+    {
+      "name": "java/ExpectedClassSignatureFixtures01.java",
+      "sha256": "05e7b7875ef621d7f659fdf154d8d225980f37dbe74df6d930431684e35db1fc",
+      "sizeBytes": 8976,
+      "role": "ExpectedClassSignatureFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-10/ExpectedClassSignatureFixtures01.java",
+        "sha256": "05e7b7875ef621d7f659fdf154d8d225980f37dbe74df6d930431684e35db1fc",
+        "sizeBytes": 8976
+      }
+    },
+    {
+      "name": "java/ExpectedGenericArgumentFixtures01.java",
+      "sha256": "fcecfd479091d1821b4d329e7d169606a11d731ce3355470d0adab8564a0b2a0",
+      "sizeBytes": 7029,
+      "role": "ExpectedGenericArgumentFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-11/ExpectedGenericArgumentFixtures01.java",
+        "sha256": "fcecfd479091d1821b4d329e7d169606a11d731ce3355470d0adab8564a0b2a0",
+        "sizeBytes": 7029
+      }
+    },
+    {
+      "name": "java/ExpectedCompleteHeaderFixtures01.java",
+      "sha256": "b4546c48863cd7162e29b65bee4801b4255b164dc5b9827db6845a19d8691af3",
+      "sizeBytes": 8201,
+      "role": "ExpectedCompleteHeaderFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-shadow-compatible-java-core-12/ExpectedCompleteHeaderFixtures01.java",
+        "sha256": "b4546c48863cd7162e29b65bee4801b4255b164dc5b9827db6845a19d8691af3",
+        "sizeBytes": 8201
+      }
+    },
+    {
+      "name": "java/ExpectedProgramStackJoinFixtures02.java",
+      "sha256": "3cc2a9ee9cda3dd5564416d4da679a887618bb698d9eb420827779e5ab9461c1",
+      "sizeBytes": 9692,
+      "role": "ExpectedProgramStackJoinFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/program-stack-join-c14-source-01/ExpectedProgramStackJoinFixtures02.java",
+        "sha256": "3cc2a9ee9cda3dd5564416d4da679a887618bb698d9eb420827779e5ab9461c1",
+        "sizeBytes": 9692
+      }
+    },
+    {
+      "name": "java/ExpectedMinLocalVariableRemoval02.java",
+      "sha256": "e874d91d6fda9fc7927aa44eada55dab223192dfe1eb53a2c6c3fe0113c950b3",
+      "sizeBytes": 7423,
+      "role": "ExpectedMinLocalVariableRemoval.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-debug-projection-20261129-01/ExpectedMinLocalVariableRemoval02.java",
+        "sha256": "e874d91d6fda9fc7927aa44eada55dab223192dfe1eb53a2c6c3fe0113c950b3",
+        "sizeBytes": 7423
+      }
+    },
+    {
+      "name": "java/ExpectedMinDebugFixtures02.java",
+      "sha256": "d1081be9d27758c35b5660b177223c787882e2c6c29b1db28ad9e441154a9bc3",
+      "sizeBytes": 14275,
+      "role": "ExpectedMinDebugFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-debug-projection-20261129-01/ExpectedMinDebugFixtures02.java",
+        "sha256": "d1081be9d27758c35b5660b177223c787882e2c6c29b1db28ad9e441154a9bc3",
+        "sizeBytes": 14275
+      }
+    },
+    {
+      "name": "java/CompilerSemanticDifferences01.java",
+      "sha256": "59b4058ab7aeba439b793394c61b355b6fb671a8136d039b33fc93d643610e03",
+      "sizeBytes": 18345,
+      "role": "CompilerSemanticDifferences.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/program-stack-join-c14-source-01/CompilerSemanticDifferences01.java",
+        "sha256": "59b4058ab7aeba439b793394c61b355b6fb671a8136d039b33fc93d643610e03",
+        "sizeBytes": 18345
+      }
+    },
+    {
+      "name": "java/CompilerSemanticDifferencesFixtures02.java",
+      "sha256": "455ab85321a6915f5a4859cd3abae9171ac783244c802a9e769537bc4e551c05",
+      "sizeBytes": 5823,
+      "role": "CompilerSemanticDifferencesFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/program-stack-join-c14-source-01/CompilerSemanticDifferencesFixtures02.java",
+        "sha256": "455ab85321a6915f5a4859cd3abae9171ac783244c802a9e769537bc4e551c05",
+        "sizeBytes": 5823
+      }
+    },
+    {
+      "name": "java/ExpectedSourceReferenceHierarchy04.java",
+      "sha256": "c7ed4392730c58ee67ce9412b48496429d73e2a88ceaa18d6caa645a8bb19ebc",
+      "sizeBytes": 10521,
+      "role": "ExpectedSourceReferenceHierarchy.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-source-references-c15-source-01/ExpectedSourceReferenceHierarchy04.java",
+        "sha256": "c7ed4392730c58ee67ce9412b48496429d73e2a88ceaa18d6caa645a8bb19ebc",
+        "sizeBytes": 10521
+      }
+    },
+    {
+      "name": "java/ExpectedSourceReferenceHierarchyFixtures02.java",
+      "sha256": "9e2ccf1d39244f30431defb57c45b767d9d4ff8cb14c5f348c9113938ce90ef0",
+      "sizeBytes": 14753,
+      "role": "ExpectedSourceReferenceHierarchyFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-source-references-c15-source-01/ExpectedSourceReferenceHierarchyFixtures02.java",
+        "sha256": "9e2ccf1d39244f30431defb57c45b767d9d4ff8cb14c5f348c9113938ce90ef0",
+        "sizeBytes": 14753
+      }
+    },
+    {
+      "name": "java/ExpectedSourceReferenceFixtures01.java",
+      "sha256": "33d8b221f66a94a52b265370e8c52916e9524371ef77786fb3f3227b7830197e",
+      "sizeBytes": 20387,
+      "role": "ExpectedSourceReferenceFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-source-references-c15-source-01/ExpectedSourceReferenceFixtures01.java",
+        "sha256": "33d8b221f66a94a52b265370e8c52916e9524371ef77786fb3f3227b7830197e",
+        "sizeBytes": 20387
+      }
+    },
+    {
+      "name": "java/ExpectedInterfaceSorting01.java",
+      "sha256": "993ab52401ff2e40837ff0dd8ee9b43b25cfe7d65716b4d0494ed7187a0a652c",
+      "sizeBytes": 9564,
+      "role": "ExpectedInterfaceSorting.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-interface-sort-projection-20261129-01/ExpectedInterfaceSorting01.java",
+        "sha256": "993ab52401ff2e40837ff0dd8ee9b43b25cfe7d65716b4d0494ed7187a0a652c",
+        "sizeBytes": 9564
+      }
+    },
+    {
+      "name": "java/ExpectedInterfaceSortingFixtures02.java",
+      "sha256": "2d159269d85de4d7d43e4d9d0bb5bb68bb7acecf4804007a84babf5a5098a6ee",
+      "sizeBytes": 10454,
+      "role": "ExpectedInterfaceSortingFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-interface-sort-projection-20261129-01/ExpectedInterfaceSortingFixtures02.java",
+        "sha256": "2d159269d85de4d7d43e4d9d0bb5bb68bb7acecf4804007a84babf5a5098a6ee",
+        "sizeBytes": 10454
+      }
+    },
+    {
+      "name": "java/ExpectedMinInnerNames03.java",
+      "sha256": "a68c68dec4cde07ab625d1fabdb2920ff234eda8a8012728f7208d6ad7093604",
+      "sizeBytes": 5001,
+      "role": "ExpectedMinInnerNames.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-inner-name-projection-20261129-01/ExpectedMinInnerNames03.java",
+        "sha256": "a68c68dec4cde07ab625d1fabdb2920ff234eda8a8012728f7208d6ad7093604",
+        "sizeBytes": 5001
+      }
+    },
+    {
+      "name": "java/ExpectedMinInnerNamesFixtures03.java",
+      "sha256": "c8004fa0ccdfa33352754c5c4dc42e3dc38c6cb4d31b72d0b73ffdc7d42180a8",
+      "sizeBytes": 8841,
+      "role": "ExpectedMinInnerNamesFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-inner-name-projection-20261129-01/ExpectedMinInnerNamesFixtures03.java",
+        "sha256": "c8004fa0ccdfa33352754c5c4dc42e3dc38c6cb4d31b72d0b73ffdc7d42180a8",
+        "sizeBytes": 8841
+      }
+    },
+    {
+      "name": "java/ExpectedFrameZeroFixtures02.java",
+      "sha256": "6db1b8f03cd75aac218babb1ef25eb9513669b702d5533ac6cd3e6aa7f95944a",
+      "sizeBytes": 7036,
+      "role": "ExpectedFrameZeroFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-reference-completion-c16-source-01/ExpectedFrameZeroFixtures02.java",
+        "sha256": "6db1b8f03cd75aac218babb1ef25eb9513669b702d5533ac6cd3e6aa7f95944a",
+        "sizeBytes": 7036
+      }
+    },
+    {
+      "name": "java/ExpectedSourceReachingDefinitions02.java",
+      "sha256": "1aac34e73f7dbed8e1b3b4bf17d97799b6d588cf29f27780d1cdc1bff962de64",
+      "sizeBytes": 6434,
+      "role": "ExpectedSourceReachingDefinitions.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-source-references-c16-source-01/ExpectedSourceReachingDefinitions02.java",
+        "sha256": "1aac34e73f7dbed8e1b3b4bf17d97799b6d588cf29f27780d1cdc1bff962de64",
+        "sizeBytes": 6434
+      }
+    },
+    {
+      "name": "java/ExpectedSourceReachingDefinitionsFixtures02.java",
+      "sha256": "10ae7295a67bc8081f156247a186599558bc20c8bd26cee5ac6665e398273c34",
+      "sizeBytes": 12142,
+      "role": "ExpectedSourceReachingDefinitionsFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-source-references-c16-source-01/ExpectedSourceReachingDefinitionsFixtures02.java",
+        "sha256": "10ae7295a67bc8081f156247a186599558bc20c8bd26cee5ac6665e398273c34",
+        "sizeBytes": 12142
+      }
+    },
+    {
+      "name": "java/ExpectedCompletedSourceFixtures02.java",
+      "sha256": "d8c35b4e7e7bca12c92e648c34fac7d9f833869d1a9ec26cd58819dd9669d135",
+      "sizeBytes": 11842,
+      "role": "ExpectedCompletedSourceFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-reference-completion-c16-source-01/ExpectedCompletedSourceFixtures02.java",
+        "sha256": "d8c35b4e7e7bca12c92e648c34fac7d9f833869d1a9ec26cd58819dd9669d135",
+        "sizeBytes": 11842
+      }
+    },
+    {
+      "name": "java/ExpectedCompletedLocalFixtures01.java",
+      "sha256": "9f0e3d9957b7a9c3ad7a90b8d7b47dfd02024d98c8df42fce36714d51e27ef52",
+      "sizeBytes": 11215,
+      "role": "ExpectedCompletedLocalFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/finite-reference-completion-c16-source-01/ExpectedCompletedLocalFixtures01.java",
+        "sha256": "9f0e3d9957b7a9c3ad7a90b8d7b47dfd02024d98c8df42fce36714d51e27ef52",
+        "sizeBytes": 11215
+      }
+    },
+    {
+      "name": "java/ExpectedMinInterfaceSorting01.java",
+      "sha256": "9d53c105a962d6f713ce085f5c34ded686834b9f8fc47ebe824e166e6fe621df",
+      "sizeBytes": 9660,
+      "role": "ExpectedMinInterfaceSorting.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-post-interface-projection-20261129-01/ExpectedMinInterfaceSorting01.java",
+        "sha256": "9d53c105a962d6f713ce085f5c34ded686834b9f8fc47ebe824e166e6fe621df",
+        "sizeBytes": 9660
+      }
+    },
+    {
+      "name": "java/ExpectedMinInterfaceSortingFixtures02.java",
+      "sha256": "48748a38e59044c6d6604f8bf2745760ed2bb13ce389c9e9e20bb7592de43376",
+      "sizeBytes": 7337,
+      "role": "ExpectedMinInterfaceSortingFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-gradle-min-post-interface-projection-20261129-01/ExpectedMinInterfaceSortingFixtures02.java",
+        "sha256": "48748a38e59044c6d6604f8bf2745760ed2bb13ce389c9e9e20bb7592de43376",
+        "sizeBytes": 7337
+      }
+    },
+    {
+      "name": "java/OldOriginProbe20-C16-SOURCE-ONLY.java",
+      "sha256": "52d9d66f199503b04c5a4e615d71ddcc018dba5b2c5df9cbb8eb73e408a11cc3",
+      "sizeBytes": 44086,
+      "role": "OldOriginProbe.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/OldOriginProbe20-C16-SOURCE-ONLY.java",
+        "sha256": "52d9d66f199503b04c5a4e615d71ddcc018dba5b2c5df9cbb8eb73e408a11cc3",
+        "sizeBytes": 44086
+      }
+    },
+    {
+      "name": "java/ExpectedPublishedCompilerInput02.java",
+      "sha256": "e5d9e1cfe6407f25240acdfadd03324deec7e791edb6bb38e6d895a336e3a42c",
+      "sizeBytes": 5279,
+      "role": "ExpectedPublishedCompilerInput.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/published-compiler-direct-origin-source-01/ExpectedPublishedCompilerInput02.java",
+        "sha256": "e5d9e1cfe6407f25240acdfadd03324deec7e791edb6bb38e6d895a336e3a42c",
+        "sizeBytes": 5279
+      }
+    },
+    {
+      "name": "java/ExpectedPublishedArchive01.java",
+      "sha256": "3ded11c0b2a0dd6e973f3beb93e5963dc169e9300e14d6068e09386229fa507a",
+      "sizeBytes": 5445,
+      "role": "ExpectedPublishedArchive.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/published-compiler-direct-origin-source-01/ExpectedPublishedArchive01.java",
+        "sha256": "3ded11c0b2a0dd6e973f3beb93e5963dc169e9300e14d6068e09386229fa507a",
+        "sizeBytes": 5445
+      }
+    },
+    {
+      "name": "java/ExpectedPublishedCompilerInputFixtures02.java",
+      "sha256": "1a98629100eeb173152359aef7fcdd52f259a9674ea1b25732005d6108737402",
+      "sizeBytes": 13338,
+      "role": "ExpectedPublishedCompilerInputFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/published-compiler-direct-origin-source-01/ExpectedPublishedCompilerInputFixtures02.java",
+        "sha256": "1a98629100eeb173152359aef7fcdd52f259a9674ea1b25732005d6108737402",
+        "sizeBytes": 13338
+      }
+    },
+    {
+      "name": "java/ExpectedPublishedArchiveFixtures03-UNKNOWN-DECODE.java",
+      "sha256": "0b841a709ded82023b8120a0ea91c5b6ada208c95410acc8323d823db07164ea",
+      "sizeBytes": 14756,
+      "role": "ExpectedPublishedArchiveFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/published-compiler-direct-origin-source-01/ExpectedPublishedArchiveFixtures03-UNKNOWN-DECODE.java",
+        "sha256": "0b841a709ded82023b8120a0ea91c5b6ada208c95410acc8323d823db07164ea",
+        "sizeBytes": 14756
+      }
+    },
+    {
+      "name": "java/DirectPublishedCompilerOriginProbe04.java",
+      "sha256": "4f79aca7c4eb19c4faba4a064692ce606cb3959f462013eb55d57d3e4bb72f61",
+      "sizeBytes": 12992,
+      "role": "DirectPublishedCompilerOriginProbe.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/published-compiler-direct-origin-source-01/DirectPublishedCompilerOriginProbe04.java",
+        "sha256": "4f79aca7c4eb19c4faba4a064692ce606cb3959f462013eb55d57d3e4bb72f61",
+        "sizeBytes": 12992
+      }
+    },
+    {
+      "name": "java/ExpectedQualifiedMin21-01.java",
+      "sha256": "fffcbfa8dae9402bb926af5c1d74866719745772a5df9cf906ae4e2a454f218a",
+      "sizeBytes": 23652,
+      "role": "ExpectedQualifiedMin21.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-qualified-min21-projection-source-01/ExpectedQualifiedMin21-01.java",
+        "sha256": "fffcbfa8dae9402bb926af5c1d74866719745772a5df9cf906ae4e2a454f218a",
+        "sizeBytes": 23652
+      }
+    },
+    {
+      "name": "java/ExpectedQualifiedMin21Input01.java",
+      "sha256": "b0bd9674b7ad42475cf9e339cad3eee422412789abc5d22a104ea6d96b7f2a1f",
+      "sizeBytes": 5437,
+      "role": "ExpectedQualifiedMin21Input.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/qualified-min21-direct-origin-source-01/ExpectedQualifiedMin21Input01.java",
+        "sha256": "b0bd9674b7ad42475cf9e339cad3eee422412789abc5d22a104ea6d96b7f2a1f",
+        "sizeBytes": 5437
+      }
+    },
+    {
+      "name": "java/ExpectedQualifiedMin21InputFixtures01.java",
+      "sha256": "aa7ef252eb3d75e3e2038f61b908a4e8501bc7f1ad717df44255a2747c6a3cee",
+      "sizeBytes": 13475,
+      "role": "ExpectedQualifiedMin21InputFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/qualified-min21-direct-origin-source-01/ExpectedQualifiedMin21InputFixtures01.java",
+        "sha256": "aa7ef252eb3d75e3e2038f61b908a4e8501bc7f1ad717df44255a2747c6a3cee",
+        "sizeBytes": 13475
+      }
+    },
+    {
+      "name": "java/ExpectedQualifiedMin21ProjectionFixtures03.java",
+      "sha256": "53651ee25e2f62017397295861a17f02f8c1be071f24b73e6815deb56707666c",
+      "sizeBytes": 19550,
+      "role": "ExpectedQualifiedMin21ProjectionFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/qualified-min21-direct-origin-source-01/ExpectedQualifiedMin21ProjectionFixtures03.java",
+        "sha256": "53651ee25e2f62017397295861a17f02f8c1be071f24b73e6815deb56707666c",
+        "sizeBytes": 19550
+      }
+    },
+    {
+      "name": "java/QualifiedMin21OriginProbe02.java",
+      "sha256": "91e14f2f66613f0ce91e724c89ac4cc087e7412cbd81ed4a1d938be2206fdfa8",
+      "sizeBytes": 13230,
+      "role": "QualifiedMin21OriginProbe.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/qualified-min21-direct-origin-source-01/QualifiedMin21OriginProbe02.java",
+        "sha256": "91e14f2f66613f0ce91e724c89ac4cc087e7412cbd81ed4a1d938be2206fdfa8",
+        "sizeBytes": 13230
+      }
+    },
+    {
+      "name": "java/ExpectedKgpOrigin01.java",
+      "sha256": "f7e89af0e2600d5e4d70c50977f0a40a56c31fa05876287b8d5873e4527b2d79",
+      "sizeBytes": 3097,
+      "role": "ExpectedKgpOrigin.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/ExpectedKgpOrigin01.java",
+        "sha256": "f7e89af0e2600d5e4d70c50977f0a40a56c31fa05876287b8d5873e4527b2d79",
+        "sizeBytes": 3097
+      }
+    },
+    {
+      "name": "java/ExpectedSdkPublishedOrigins02.java",
+      "sha256": "775e16189360282b0c19adab293adf0f74ac96a10cb8d7a7100a4da4776eae4d",
+      "sizeBytes": 5078,
+      "role": "ExpectedSdkPublishedOrigins.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/ExpectedSdkPublishedOrigins02.java",
+        "sha256": "775e16189360282b0c19adab293adf0f74ac96a10cb8d7a7100a4da4776eae4d",
+        "sizeBytes": 5078
+      }
+    },
+    {
+      "name": "java/CompatWorker-SdkOrigins02.java",
+      "sha256": "c6554a389d22bfd5972bfe2b6f92a4d69f60250ebefc51c551946f198320681c",
+      "sizeBytes": 18230,
+      "role": "CompatWorker.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/CompatWorker-SdkOrigins02.java",
+        "sha256": "c6554a389d22bfd5972bfe2b6f92a4d69f60250ebefc51c551946f198320681c",
+        "sizeBytes": 18230
+      }
+    },
+    {
+      "name": "java/CompatProguardFixtures03.java",
+      "sha256": "b77951095fb2507f4c79ec48943c350bc2ef0ca7772ebc87341415782eae642e",
+      "sizeBytes": 7701,
+      "role": "CompatProguardFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/derived-proguard-core-01/CompatProguardFixtures03.java",
+        "sha256": "b77951095fb2507f4c79ec48943c350bc2ef0ca7772ebc87341415782eae642e",
+        "sizeBytes": 7701
+      }
+    },
+    {
+      "name": "java/ExpectedSdkOriginContextFixtures03.java",
+      "sha256": "d6b5c9d24ba6c3586f97f6be60da91dfd03b4e66693178469b4cf033e4e7d255",
+      "sizeBytes": 12152,
+      "role": "ExpectedSdkOriginContextFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/ExpectedSdkOriginContextFixtures03.java",
+        "sha256": "d6b5c9d24ba6c3586f97f6be60da91dfd03b4e66693178469b4cf033e4e7d255",
+        "sizeBytes": 12152
+      }
+    },
+    {
+      "name": "java/SdkOrdinaryFixtures01.java",
+      "sha256": "8d7031b2fd23ca7e373ce2eef5ed4dccf52f57cf5d2d6fa847cd2b7f784a724a",
+      "sizeBytes": 2515,
+      "role": "SdkOrdinaryFixtures.java",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/SdkOrdinaryFixtures01.java",
+        "sha256": "8d7031b2fd23ca7e373ce2eef5ed4dccf52f57cf5d2d6fa847cd2b7f784a724a",
+        "sizeBytes": 2515
+      }
+    },
+    {
+      "name": "python/sdk300_owned_io_SdkOrigins21.py",
+      "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
+      "sizeBytes": 29904,
+      "role": "io",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_owned_io_SdkOrigins21.py",
+        "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
+        "sizeBytes": 29904
+      }
+    },
+    {
+      "name": "python/sdk300_provider_SdkOrigins26.py",
+      "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
+      "sizeBytes": 32765,
+      "role": "provider",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_provider_SdkOrigins26.py",
+        "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
+        "sizeBytes": 32765
+      }
+    },
+    {
+      "name": "python/deterministic_archive_mechanics_SdkOrigins18.py",
+      "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
+      "sizeBytes": 32070,
+      "role": "archive",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/deterministic_archive_mechanics_SdkOrigins18.py",
+        "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
+        "sizeBytes": 32070
+      }
+    },
+    {
+      "name": "python/compat_wire_client_SdkOrigins04.py",
+      "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
+      "sizeBytes": 23581,
+      "role": "wire",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/compat_wire_client_SdkOrigins04.py",
+        "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
+        "sizeBytes": 23581
+      }
+    },
+    {
+      "name": "python/finite_manifest_identity_01.py",
+      "sha256": "f40b4a693c30fe2d05608cfcf90f31a9d8a2b65ce3c529a32285911e61115c3c",
+      "sizeBytes": 2799,
+      "role": "manifest",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/finite_manifest_identity_01.py",
+        "sha256": "f40b4a693c30fe2d05608cfcf90f31a9d8a2b65ce3c529a32285911e61115c3c",
+        "sizeBytes": 2799
+      }
+    },
+    {
+      "name": "python/own_metadata_projection_01.py",
+      "sha256": "0a83e0a8e196df9bcf9f45f557abe93645b3cbbe6264e421ee3591c4af73d922",
+      "sizeBytes": 7993,
+      "role": "metadata",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/own-metadata-projection-source-01/own_metadata_projection_01.py",
+        "sha256": "0a83e0a8e196df9bcf9f45f557abe93645b3cbbe6264e421ee3591c4af73d922",
+        "sizeBytes": 7993
+      }
+    },
+    {
+      "name": "python/complete_inventory_consumer_01.py",
+      "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
+      "sizeBytes": 26761,
+      "role": "consumer",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/root-streamed-complete-inventory-01/complete_inventory_consumer_01.py",
+        "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
+        "sizeBytes": 26761
+      }
+    },
+    {
+      "name": "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "sha256": "86b30f8f7c5b1bc9274333f0b6734d5bd3a11352e6dde6f73f10acb1051df06b",
+      "sizeBytes": 32752,
+      "role": "owner",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+        "sha256": "86b30f8f7c5b1bc9274333f0b6734d5bd3a11352e6dde6f73f10acb1051df06b",
+        "sizeBytes": 32752
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+        "sha256": "e77c014588383758e25d9728c54ed2f4f1554cc8793e06592f7f0804641e1093",
+        "sizeBytes": 31738
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+        "sha256": "e77c014588383758e25d9728c54ed2f4f1554cc8793e06592f7f0804641e1093",
+        "sizeBytes": 31738
+      }
+    },
+    {
+      "name": "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+      "sha256": "5d035722fd79859be34f2610cb4ebce5a483f8c8efe6e3976de47258b7d4809a",
+      "sizeBytes": 10002,
+      "role": "entry",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+        "sha256": "5d035722fd79859be34f2610cb4ebce5a483f8c8efe6e3976de47258b7d4809a",
+        "sizeBytes": 10002
+      }
+    },
+    {
+      "name": "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+      "sha256": "4ce097d7bc1602ffe165bd0b93ef81750679bd00019c9953dc295c234b642cc0",
+      "sizeBytes": 31886,
+      "role": "helper",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+        "sha256": "4ce097d7bc1602ffe165bd0b93ef81750679bd00019c9953dc295c234b642cc0",
+        "sizeBytes": 31886
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_runtime_lifecycle_SOURCE17.py",
+        "sha256": "0a9ddc839c3b1bcac41dcefc12dfed2471e95ec7333b185b16e97e8cc4126dab",
+        "sizeBytes": 31496
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+        "sha256": "0a9ddc839c3b1bcac41dcefc12dfed2471e95ec7333b185b16e97e8cc4126dab",
+        "sizeBytes": 31496
+      }
+    },
+    {
+      "name": "runtime/offline_stdlib_guard_SOURCE05.py",
+      "sha256": "841f304e67c2cebfe83516cac71fb1822a1a8be28d819f5b84ad0b86260908cf",
+      "sizeBytes": 25602,
+      "role": "guard",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/runtime/offline_stdlib_guard_SOURCE05.py",
+        "sha256": "841f304e67c2cebfe83516cac71fb1822a1a8be28d819f5b84ad0b86260908cf",
+        "sizeBytes": 25602
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/offline_stdlib_guard_SOURCE05.py",
+        "sha256": "b17940a13049e71e35dce1176c74975f249ae9e16b332c3f72be3d0bc90c1f3a",
+        "sizeBytes": 25978
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/runtime/offline_stdlib_guard_SOURCE05.py",
+        "sha256": "b17940a13049e71e35dce1176c74975f249ae9e16b332c3f72be3d0bc90c1f3a",
+        "sizeBytes": 25978
+      }
+    },
+    {
+      "name": "runtime/sdk300_runtime_guard_SOURCE03.py",
+      "sha256": "aef0a84aca5c6ecca34ffc2335e2f007ae20612cad1cfe4a27c8ea3bacccffad",
+      "sizeBytes": 12925,
+      "role": "adapter",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_runtime_guard_SOURCE03.py",
+        "sha256": "aef0a84aca5c6ecca34ffc2335e2f007ae20612cad1cfe4a27c8ea3bacccffad",
+        "sizeBytes": 12925
+      }
+    },
+    {
+      "name": "runtime/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+      "sha256": "68d106281ecd8c82f92ad236dcb21ade35574be553a2fcdfaf34c14cf19ddf8a",
+      "sizeBytes": 33766,
+      "role": "caller",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+        "sha256": "68d106281ecd8c82f92ad236dcb21ade35574be553a2fcdfaf34c14cf19ddf8a",
+        "sizeBytes": 33766
+      }
+    },
+    {
+      "name": "policy/finite-member-policy-SdkOrigins-PREPARED_ACTIVE01.json",
+      "sha256": "9ba78a878d30c16f570ec6ab9707c9a1598976bd9bd9296ff91dcd3f7176cd10",
+      "sizeBytes": 20075,
+      "role": "finitePolicy",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-clock-activation-repair-02/finite-member-policy-SdkOrigins-PREPARED_ACTIVE01.json",
+        "sha256": "9ba78a878d30c16f570ec6ab9707c9a1598976bd9bd9296ff91dcd3f7176cd10",
+        "sizeBytes": 20075
+      }
+    },
+    {
+      "name": "policy/sdk16-original-active-request.json",
+      "sha256": "34547c2e9b73986999cb5e428f2ed7703b004330cf3baecb5f282b76bb7f7f31",
+      "sizeBytes": 56140,
+      "role": "historicalActiveRequest",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/active-sdk300-request.json",
+        "sha256": "34547c2e9b73986999cb5e428f2ed7703b004330cf3baecb5f282b76bb7f7f31",
+        "sizeBytes": 56140
+      }
+    },
+    {
+      "name": "policy/sdk16-reviewed-source-packet.json",
+      "sha256": "98ddac0cd9329985a4c3699a5c7f06b5106eafca232f4f319752fe38f10b9461",
+      "sizeBytes": 24058,
+      "role": "historicalSourcePacket",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-runtime34-compiler-stream-ready-source-packet-02.json",
+        "sha256": "98ddac0cd9329985a4c3699a5c7f06b5106eafca232f4f319752fe38f10b9461",
+        "sizeBytes": 24058
+      }
+    },
+    {
+      "name": "fixtures/sdk_namespace_global_controls_SOURCE11.py",
+      "sha256": "367754065173bf3fe9e8036032144ed0ecc6acc7f8284491572f8f036ca7bad6",
+      "sizeBytes": 32761,
+      "role": "public13Dependency",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "367754065173bf3fe9e8036032144ed0ecc6acc7f8284491572f8f036ca7bad6",
+        "sizeBytes": 32761
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "990e6b9ddd6281d74cec108f1182391b004a6ee8e0457be91477aeebdb364964",
+        "sizeBytes": 32761
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/fixtures/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "990e6b9ddd6281d74cec108f1182391b004a6ee8e0457be91477aeebdb364964",
+        "sizeBytes": 32761
+      }
+    },
+    {
+      "name": "fixtures/sdk300_owned_io_SdkOrigins10.py",
+      "sha256": "99a72bb8f19b3442a28dc8ab0d1b6429a52591a4724e60da1f58889e016105b5",
+      "sizeBytes": 18173,
+      "role": "public13Dependency",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/sdk300_owned_io_SdkOrigins10.py",
+        "sha256": "99a72bb8f19b3442a28dc8ab0d1b6429a52591a4724e60da1f58889e016105b5",
+        "sizeBytes": 18173
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-streaming-plan-hash-source-01/sdk300_owned_io_SdkOrigins10.py",
+        "sha256": "5df4590db8d520df27bd6f8c2549baeaa2d2aa64dac467ee618a30111b1843fa",
+        "sizeBytes": 17217
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/fixtures/sdk300_owned_io_SdkOrigins10.py",
+        "sha256": "5df4590db8d520df27bd6f8c2549baeaa2d2aa64dac467ee618a30111b1843fa",
+        "sizeBytes": 17217
+      }
+    },
+    {
+      "name": "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+      "sha256": "4be2d68d770b7431e636a4bfc8ae82966e66df0c3273594ee62d6c1396b023c7",
+      "sizeBytes": 25236,
+      "role": "public13Dependency",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+        "sha256": "4be2d68d770b7431e636a4bfc8ae82966e66df0c3273594ee62d6c1396b023c7",
+        "sizeBytes": 25236
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_runtime_lifecycle_SOURCE10.py",
+        "sha256": "3fecd9b45dbefee34e4ea29f403df90a24d18988dbc4f02094422e2d5baff341",
+        "sizeBytes": 24846
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+        "sha256": "3fecd9b45dbefee34e4ea29f403df90a24d18988dbc4f02094422e2d5baff341",
+        "sizeBytes": 24846
+      }
+    },
+    {
+      "name": "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+      "sha256": "fd1b71c6108f225a1d334ce85e32930137a134b7497d46301187754ebcf8a7c6",
+      "sizeBytes": 19684,
+      "role": "publicStreamDependency",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+        "sha256": "fd1b71c6108f225a1d334ce85e32930137a134b7497d46301187754ebcf8a7c6",
+        "sizeBytes": 19684
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk_project_compiler_stream_controls_SOURCE06.py",
+        "sha256": "1f9c3c018cea88c04549c4108d6967aa6065607e84a89b6d06bbf44e4542f5d9",
+        "sizeBytes": 19680
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+        "sha256": "1f9c3c018cea88c04549c4108d6967aa6065607e84a89b6d06bbf44e4542f5d9",
+        "sizeBytes": 19680
+      }
+    },
+    {
+      "name": "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
+      "sha256": "83ecf565093990ee32231a8e3204785f6ebd5e508169f3469286416396badab1",
+      "sizeBytes": 14133,
+      "role": "publicStreamDependency",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/sdk_distribution_stream_controls_SOURCE05.py",
+        "sha256": "83ecf565093990ee32231a8e3204785f6ebd5e508169f3469286416396badab1",
+        "sizeBytes": 14133
+      },
+      "previousSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk_distribution_stream_controls_SOURCE05.py",
+        "sha256": "831601c628613ac478263fd6882e793c01f183eccd85778cf4ee2a0bf7b40268",
+        "sizeBytes": 13992
+      },
+      "cleanupDerivativeOf": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-02/fixtures/sdk_distribution_stream_controls_SOURCE05.py",
+        "sha256": "831601c628613ac478263fd6882e793c01f183eccd85778cf4ee2a0bf7b40268",
+        "sizeBytes": 13992
+      }
+    },
+    {
+      "name": "evidence/sdk300-actual16-complete-producer-reconciliation-01.json",
+      "sha256": "cee2f9f966efece2c05e2e22a6facdefe55625ce86742f5f61bf263bd55c728b",
+      "sizeBytes": 46531,
+      "role": "nativeReconciliation",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-actual16-complete-producer-reconciliation-01.json",
+        "sha256": "cee2f9f966efece2c05e2e22a6facdefe55625ce86742f5f61bf263bd55c728b",
+        "sizeBytes": 46531
+      }
+    },
+    {
+      "name": "evidence/root-sdk300-actual16-complete-producer-acceptance-01.json",
+      "sha256": "0d7b7350de50620b86ea4495b4a62164dc014f62d0ba59648a235b400314d7a4",
+      "sizeBytes": 4720,
+      "role": "rootAcceptance",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk300-actual16-complete-producer-acceptance-01.json",
+        "sha256": "0d7b7350de50620b86ea4495b4a62164dc014f62d0ba59648a235b400314d7a4",
+        "sizeBytes": 4720
+      }
+    },
+    {
+      "name": "fixtures/runtime_cleanup_controls_test.py",
+      "sha256": "00221c89975bb87a3bf6fc0c25f26d7a3b793d6a6a4247eb65ba4da26ee61cb1",
+      "sizeBytes": 16941,
+      "role": "publicCleanupRegressionMatrix",
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/runtime_cleanup_controls_test.py",
+        "sha256": "00221c89975bb87a3bf6fc0c25f26d7a3b793d6a6a4247eb65ba4da26ee61cb1",
+        "sizeBytes": 16941
+      }
+    }
+  ],
+  "runtimeReproduction": "ORIGINAL_ABSOLUTE_BINDINGS_RETAINED_REQUIRES_REVIEWED_NEW_PATH_REQUEST_AND_CALLER_REBIND",
+  "externalBinaryInputRefs": {
+    "inputs": {
+      "oldGuava": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/kotlin2420-bounded-compatibility-build-proposal-01/official-old-dependency-origin-oracle-inputs-01/guava-33.3.1-jre.jar",
+        "sha256": "4bf0e2c5af8e4525c96e8fde17a4f7307f97f8478f11c4c8e35a0e3298ae4e90",
+        "sizeBytes": 3079289
+      },
+      "oldFailure": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/kotlin2420-bounded-compatibility-build-proposal-01/official-old-dependency-origin-oracle-inputs-01/failureaccess-1.0.2.jar",
+        "sha256": "8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064",
+        "sizeBytes": 4740
+      },
+      "patchedGuava": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/com.google.guava/guava/33.8.0-jre/bb3b79346325315062192205fa6636dd5873151f/guava-33.8.0-jre.jar",
+        "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161",
+        "sizeBytes": 3070217
+      },
+      "patchedFailure": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/com.google.guava/failureaccess/1.0.3/aeaffd00d57023a2c947393ed251f0354f0985fc/failureaccess-1.0.3.jar",
+        "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+        "sizeBytes": 10763
+      },
+      "kgp": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-gradle-plugin/2.4.20/d64b6d447eecf2b0f6d19bdd677cae3bbce37585/kotlin-gradle-plugin-2.4.20-gradle96.jar",
+        "sha256": "6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed",
+        "sizeBytes": 30673236
+      },
+      "projectCompiler": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/2.4.20/23b042894dcabe39edd0f8bd30b7be0f25fe9933/kotlin-compiler-embeddable-2.4.20.jar",
+        "sha256": "cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8",
+        "sizeBytes": 58593245
+      },
+      "gradleCompilerMin": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/wrapper/dists/gradle-9.9.2-bin/97064c5p4ehinw82kldqczj5t/gradle-9.9.2/lib/kotlin-compiler-embeddable-2.4.21-min.jar",
+        "sha256": "a1ec6f59c95c319d6a0e531c6d67afcd4b782c5108e8b8d0b21cc871e834bcca",
+        "sizeBytes": 46603358
+      },
+      "officialGradleZip": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/official-gradle-9.9.2-qualified-input-01/gradle-9.9.2-bin.zip",
+        "sha256": "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b",
+        "sizeBytes": 134970550
+      }
+    },
+    "originInputs": {
+      "projectCompiler": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/independent-compiler-shadow-input-acquisition-actual-01/all-owned-prefix-projection.data",
+        "sha256": "267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce",
+        "sizeBytes": 2940154
+      },
+      "gradleCompilerMin": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/independent-gradle-min2421-input-acquisition-actual-01/all-owned-prefix-projection.data",
+        "sha256": "733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75",
+        "sizeBytes": 3250771
+      }
+    },
+    "originSuppliers": {
+      "projectCompiler": {
+        "artifact": "org.jetbrains.kotlin:kotlin-compiler:2.4.20",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler/2.4.20/kotlin-compiler-2.4.20.jar",
+        "sha256": "038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa",
+        "sizeBytes": 60184475,
+        "officialSha1": "5b9e1931b2dd9bc54d37568ffc733935b8667a3a",
+        "pgpVerification": "UNVERIFIED",
+        "projectionFormat": "CIU1-v1-all-owned-prefixes",
+        "expectedClasses": 806,
+        "relocation": "unchanged-compiler-shadow-map",
+        "ownedPrefixes": [
+          "com/google/common/",
+          "com/google/thirdparty/"
+        ]
+      },
+      "gradleCompilerMin": {
+        "artifact": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar",
+        "sha256": "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02",
+        "sizeBytes": 58593291,
+        "officialSha1": "3cd9c37c505fb9879e03ebeaf91d9c9500ab6eca",
+        "pgpVerification": "UNVERIFIED",
+        "projectionFormat": "CIU1-v1-all-owned-prefixes",
+        "expectedClasses": 806,
+        "relocation": "already-shaded-no-shadow-pass",
+        "ownedPrefixes": [
+          "org/jetbrains/kotlin/com/google/common/",
+          "org/jetbrains/kotlin/com/google/thirdparty/"
+        ]
+      }
+    },
+    "asm": [
+      {
+        "relativeName": "asm-9.10.1.jar",
+        "ref": {
+          "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/wrapper/dists/gradle-9.9.2-bin/97064c5p4ehinw82kldqczj5t/gradle-9.9.2/lib/asm-9.10.1.jar",
+          "sha256": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb",
+          "sizeBytes": 126151
+        }
+      },
+      {
+        "relativeName": "asm-commons-9.10.1.jar",
+        "ref": {
+          "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/wrapper/dists/gradle-9.9.2-bin/97064c5p4ehinw82kldqczj5t/gradle-9.9.2/lib/asm-commons-9.10.1.jar",
+          "sha256": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895",
+          "sizeBytes": 74840
+        }
+      },
+      {
+        "relativeName": "asm-tree-9.10.1.jar",
+        "ref": {
+          "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/wrapper/dists/gradle-9.9.2-bin/97064c5p4ehinw82kldqczj5t/gradle-9.9.2/lib/asm-tree-9.10.1.jar",
+          "sha256": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b",
+          "sizeBytes": 51958
+        }
+      }
+    ],
+    "metadataInputs": {
+      "kgp_pom": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-gradle-plugin/2.4.20/ac8340312efbef06cb46519e44a2e24470b35c20/kotlin-gradle-plugin-2.4.20.pom",
+        "sha256": "934dba7a977a17c008dac6c8670c8c86519a91cedb759b9a8f77040005e95dc5",
+        "sizeBytes": 10837
+      },
+      "compiler_pom": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/2.4.20/f430b290536dd753888f3f1ae020a991f42b8722/kotlin-compiler-embeddable-2.4.20.pom",
+        "sha256": "269d98cc4c68670c11e4aeb404e1c7c6f31b782321908d7268ba25cd236d59b2",
+        "sizeBytes": 2647
+      },
+      "kgp_module": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle-cache-992-ff244-01/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-gradle-plugin/2.4.20/9d121b2c1f5aea6bdd19e13c63c847fe716b861/kotlin-gradle-plugin-2.4.20.module",
+        "sha256": "8a88cf52de5fb9c829730b0f5aec1fcd35633e697871e256230f09903c74dd43",
+        "sizeBytes": 160053
+      }
+    },
+    "inventoryEnvelope": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/root-streamed-complete-inventory-01/actual-full-inventory-01/complete-streamed-member-envelope.json",
+      "sha256": "bdb8ac5df00ddf01f769c6562312bde5fbd45327234920bdaac72e1c1b192288",
+      "sizeBytes": 5837295
+    },
+    "inventoryQualification": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/root-streamed-complete-inventory-01/actual-full-inventory-01/complete-inventory-qualification.json",
+      "sha256": "2a2292092ace4428c6fb0b947d7f1d617d378935cc29b2d25e6029ebb1587a28",
+      "sizeBytes": 7605
+    },
+    "jdkRuntimeQualification": {
+      "kind": "OFFICIAL_JLINK_PREPARATION_RUNTIME34_INPUT_PROPOSAL",
+      "imageRoot": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/jlink-preparation-actual-02/preparation/image0",
+      "manifest": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/jlink-preparation-actual-02/preparation/image0-manifest.json",
+        "sha256": "5e39c45b9842ecc27d0b75243563ccd47bcefb910abcfa191c28efa21e344bb0",
+        "sizeBytes": 10992
+      },
+      "preparationAcceptance": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/root-jlink-actual02-preparation-acceptance-01.json",
+        "sha256": "3a250fc7d6469eae3f1cdf6de1b65bc85a283706df2972176760a88cbf851197",
+        "sizeBytes": 3443
+      },
+      "runtimeRegularFiles": 34,
+      "runtimeBytes": 48529080,
+      "wholeImageFreshNamespaceInsideSdk": false,
+      "completeLegalAndOriginProvenanceRetained": true,
+      "innerModuleClassResourceEqualityUnverified": true
+    },
+    "python": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/installed-01/python/bin/python3.13",
+      "sha256": "03b0fbf79cf2902541a10fadbc9afbda5244a0b8c8e3a0659aad633123282f01",
+      "sizeBytes": 18124552
+    },
+    "java": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/jlink-preparation-actual-02/preparation/image0/bin/java",
+      "sha256": "8261edc44ac1643e7aba9f0df5155b6d81f7977cc8a0374bb7630d838d2a3910",
+      "sizeBytes": 70432
+    },
+    "javac": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/jlink-preparation-actual-02/preparation/image0/bin/javac",
+      "sha256": "ecf20ae96db9c6237e18c5c7684fbf70ebc19472b16248d1844868584e2c9783",
+      "sizeBytes": 70464
+    }
+  },
+  "portablePolicySha256": "59d3d467d9e3834afefce69a3f6ee69570d9fa64ce79a0a2b81abf71376e92db",
+  "artifactBinaryIncluded": false,
+  "registryActivated": false,
+  "installedGeneration": false,
+  "cleanupDerivative": {
+    "stage02Manifest": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/sdk16-durable-source72-root-prepared-manifest-01.json",
+      "sha256": "ab6a954db9410a1cbeba0958fbe5e0d55bdf021bb53f675cc581dd78076da241",
+      "sizeBytes": 21383
+    },
+    "source54ByteIdentical": true,
+    "producerFingerprintUnchanged": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "modifiedPythonFiles": [
+      "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+      "runtime/offline_stdlib_guard_SOURCE05.py",
+      "fixtures/sdk_namespace_global_controls_SOURCE11.py",
+      "fixtures/sdk300_owned_io_SdkOrigins10.py",
+      "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+      "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+      "fixtures/sdk_distribution_stream_controls_SOURCE05.py"
+    ],
+    "nativePublic13InventoryUnchanged": true,
+    "cleanupMatrixNativeCases": 10,
+    "cleanupMatrixActual": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/SDK-stage03-cleanup-regressions-20261201-04/preflight-supervisor-stdout-actual-02.log",
+      "sha256": "307bd00664922caaf9fa6c84bedd9017a097b4764403459d6d86bae32849e6e8",
+      "sizeBytes": 2956
+    },
+    "constructorActual": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/SDK-stage03-cleanup-regressions-20261201-04/root-initial-held-actual.json",
+      "sha256": "a47dabd4c792deba54191dd3a58cb087aa0889a60d3ebb51e4d5e4d2edbcec6f",
+      "sizeBytes": 4189
+    },
+    "numericProcessAbsence": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/SDK-stage03-cleanup-regressions-20261201-04/current-all-attempts-union-absence.json",
+      "sha256": "0cfb046009a013738b829c1de45db5e7e525bc96a064efa15ab33f5efa72e3b3",
+      "sizeBytes": 304
+    },
+    "priorSDK16ReceiptScope": "HISTORICAL_STAGE02_PRODUCER_AND_RUNTIME_ONLY_NOT_NEW_WRAPPER_QUALIFICATION",
+    "newSDKRunQualified": false,
+    "CodeQLDatabaseScanExecuted": false
+  },
+  "durableFileCount": 73
+}
