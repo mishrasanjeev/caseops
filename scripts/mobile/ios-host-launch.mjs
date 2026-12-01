@@ -11,16 +11,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const IOS_HOST_ENV = Object.freeze({ file: 'CASEOPS_IOS_HOST_POLICY_FILE', sha256: 'CASEOPS_IOS_HOST_POLICY_SHA256' });
 export const RUBY_ROOT_SET = '105453e7eeeb26f9778e22b4212b7a6725079827b4de684784eacde93845787a';
 const DENIED_CA = '86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b';
-const NODE_HELPER = 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623';
-const NODE_BOOTSTRAP = 'd30ea50bbe6e026fa2dea1fee1e62afda00c3b49d05de8547c8207f976330431';
+const NODE_HELPER = 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f';
+const NODE_BOOTSTRAP = '9c87bdc921c205df556895ceef47d04377015b03c0f5c503bfe77368e94b6804';
 export const IOS_PODS_SOURCE_SHA256 = 'bcac5eb3bf33069d711759ba925b8ff54d474bc1f64b36176be52b6daec32947';
 const SOURCE_PINS = Object.freeze({ 'ios-host-pods.rb': IOS_PODS_SOURCE_SHA256,
   'ios-simulator-build.sh': 'f825762b8a2ab942ad905284c3c772fb659dbf95a81973647f3a781d6fb2d5eb',
   'ios-node-build-env.json': '9d01580fa8fb54bac9cbc7362465a38a06000cc4751429188f946160752ad93d',
   'ios-git-readonly.py': '17b09505fbf0d95e71386d0bfe0f685c2f4c0802b1ddcd9443d1d8042ea207a9',
-  'ios-local-qa-host.py': 'c79fedf8f144a311dbcf591d51bf10b6905ae7cc2351fa9ec972dbd0917f783d',
-  'store-packaging-host.py': 'a7c9d00f7e9c87a3e2a27ce758b49464fa4c50da92001aac02ebb20ee2dc71bb',
-  'store_process_owner.py': 'eaa036bea90b08ba721deb4ece7286bd93315e8d64d128b646d27b78fa2176cf' });
+  'ios-local-qa-host.py': 'b6e8c74d36d8239c541fff7a04e70e2550b29cbff754c4a65462cbcf7cf21fe4',
+  'store-packaging-host.py': '4d6214b7b7e29d6e7b722be13837a3083c9ab5de307ca703eb665e11761f6e8f',
+  'store_process_owner.py': 'f4b40f14dd76fa519583b04245ec6d0ab3342851c2f92152c529df7282adf11b' });
 const sha = b => createHash('sha256').update(b).digest('hex');
 const fields = ['dev', 'ino', 'mode', 'uid', 'gid', 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
 const identity = ['dev', 'ino', 'mode', 'uid', 'gid'];
@@ -1088,6 +1088,15 @@ export function iosSimulatorInputEnvironment(environment) {
   // Keep an optional CF override until the policy-bound validator can reject it.
   return Object.fromEntries(Object.entries(environment).filter(([key]) => publicKeys.test(key) || key === 'CFFIXED_USER_HOME'));
 }
+// Pure request projection after canonical policy/environment admission. The
+// anonymous source FD can briefly create/unlink a directory entry on macOS, so
+// stage it in the admitted private temporary directory, never the source tree.
+export function projectIosSimulatorBuildRequest(policy, source, end) {
+  const request = { kind: 'caseops-local-ios-qa-child', scope: 'public-local-qa-only', deadlineEpochMs: end,
+    argv: ['/bin/bash', '@CASEOPS_VERIFIED_SOURCE_FD@'], cwd: policy.paths.temporary,
+    timeoutSeconds: Math.min(1800, (end - 30000 - Date.now()) / 1000), outputLimit: 16777216, capture: false, inputBase64: '', sourceBase64: source.toString('base64') };
+  assert.ok(request.timeoutSeconds > 0, 'IOS_HOST_DEADLINE'); return request;
+}
 export async function runIosSimulatorBuild(policyRef, environment, { transport } = {}) {
   assert.equal(environment.CASEOPS_IOS_SIMULATOR_BUILD_GO, 'EXPLICIT_REVIEWED_LOCAL_SIMULATOR_BUILD', 'IOS_HOST_SIMULATOR_NOT_ARMED');
   assert.match(environment.SIMULATOR_UDID || '', /^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$/, 'IOS_HOST_SIMULATOR_ID');
@@ -1107,10 +1116,7 @@ export async function runIosSimulatorBuild(policyRef, environment, { transport }
     // This is the single build-attempt boundary. A refusal/unknown outcome keeps
     // the claim; neither this entry nor its adapters replay a build.
     writeExclusive(path.join(path.dirname(policyRef.path), 'simulator-build.claim'), Buffer.from(JSON.stringify({ source: environment.CASEOPS_MOBILE_RELEASE_SHA, simulator: environment.SIMULATOR_UDID }) + '\n'), end);
-    const request = { kind: 'caseops-local-ios-qa-child', scope: 'public-local-qa-only', deadlineEpochMs: end,
-      argv: ['/bin/bash', '@CASEOPS_VERIFIED_SOURCE_FD@'], cwd: scoped.environment.CASEOPS_IOS_HOST_SOURCE_ROOT,
-      timeoutSeconds: Math.min(1800, (end - 30000 - Date.now()) / 1000), outputLimit: 16777216, capture: false, inputBase64: '', sourceBase64: source.bytes.toString('base64') };
-    assert.ok(request.timeoutSeconds > 0, 'IOS_HOST_DEADLINE');
+    const request = projectIosSimulatorBuildRequest(p, source.bytes, end);
     const result = await dispatchLocalQaChild(p, hostRef, host.bytes, request, scoped.environment, end, transport);
     writeExclusive(path.join(path.dirname(policyRef.path), 'simulator-build-result.json'), Buffer.from(JSON.stringify({ ...result, nativeAcceptance: false, shippingOrStoreAcceptance: false }) + '\n'), end);
     await admitIosHostExecution(policyRef, { end: Math.min(end, Date.now() + 20000) });

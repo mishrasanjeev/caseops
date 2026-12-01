@@ -79,17 +79,40 @@ it("refuses a value the server would reject and clears a value with null", async
   await user.click(screen.getByRole("button", { name: "Edit commercial terms" }));
   const input = screen.getByLabelText("Contract value");
   const saveButton = screen.getByRole("button", { name: "Save commercial terms" });
-  for (const bad of ["-5", "12.345", "abc", "21474836.48"]) {
+  for (const bad of ["-5", "12.345", "abc", "90071992547409.92"]) {
     fireEvent.change(input, { target: { value: bad } });
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(saveButton).toBeDisabled();
   }
-  fireEvent.change(input, { target: { value: "21474836.47" } });
+  expect(screen.getByText("That contract value is larger than CaseOps can store.")).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "90071992547409.91" } });
+  expect(input).toHaveAttribute("aria-invalid", "false");
   expect(saveButton).toBeEnabled();
   fireEvent.change(input, { target: { value: "" } });
   await user.click(saveButton);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith("c1", { total_value_minor: null, expected_updated_at: contract.updated_at });
+});
+
+it("saves a Rs 5,000 crore value exactly", async () => {
+  save.mockResolvedValue({});
+  const { user, onSaved } = setup();
+  await user.click(screen.getByRole("button", { name: "Edit commercial terms" }));
+  fireEvent.change(screen.getByLabelText("Contract value"), { target: { value: "50,00,00,00,000" } });
+  await user.click(screen.getByRole("button", { name: "Save commercial terms" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledExactlyOnceWith("c1", {
+    total_value_minor: 5_000_000_000_000, expected_updated_at: contract.updated_at,
+  });
+});
+
+it("shows a stored value above Rs 2.1 crore and offers it for editing unchanged", async () => {
+  const { user } = setup({ total_value_minor: 5_000_000_000_099 });
+  expect(screen.getByText("₹50,00,00,00,000.99")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Edit commercial terms" }));
+  expect(screen.getByLabelText("Contract value")).toHaveValue("50000000000.99");
+  expect(screen.getByLabelText("Contract value")).toHaveAttribute("aria-invalid", "false");
+  expect(screen.getByRole("button", { name: "Save commercial terms" })).toBeDisabled();
 });
 
 it("keeps a legacy non-ISO currency unless the user picks a valid one", async () => {

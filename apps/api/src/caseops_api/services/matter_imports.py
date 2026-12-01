@@ -17,6 +17,7 @@ from xml.sax.saxutils import escape
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from fastapi import HTTPException, status
+from openpyxl.styles.numbers import builtin_format_code, is_date_format
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -50,7 +51,12 @@ from caseops_api.schemas.matter_imports import (
     MatterImportJobResponse,
     MatterImportRowRecord,
 )
-from caseops_api.schemas.matters import MatterCreateRequest
+from caseops_api.schemas.matters import (
+    MatterCreateRequest,
+    claim_amount_cell_text,
+    claim_amount_number_text,
+    parse_claim_amount_text,
+)
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.forum_catalog import (
     active_verified_aliases,
@@ -108,6 +114,9 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Responsible Lawyer",
     "Temporary E-Case Number",
     "CNR Number",
+    "Claim Amount",
+    "Claim Currency",
+    "Claim Notes",
 ]
 
 _DEFAULT_PRACTICE_AREAS = (
@@ -236,6 +245,15 @@ _FIELD_ALIASES = {
     "assignedteam": "team_slug",
     "responsiblelawyer": "responsible_lawyer_email",
     "responsiblelawyeremail": "responsible_lawyer_email",
+    "claimamount": "claim_amount",
+    "claimvalue": "claim_amount",
+    "amountclaimed": "claim_amount",
+    "claimedamount": "claim_amount",
+    "amountindispute": "claim_amount",
+    "claimcurrency": "claim_currency",
+    "claimamountcurrency": "claim_currency",
+    "claimnotes": "claim_amount_notes",
+    "claimamountnotes": "claim_amount_notes",
     "documents": "document_filenames",
     "documentfilenames": "document_filenames",
     "documentfilename": "document_filenames",
@@ -279,6 +297,18 @@ def _clean_cell(value: object) -> str:
     if value is None:
         return ""
     return str(value).strip()
+
+
+# The claim amount keeps its exact cell text: the shared parser removes only
+# the whitespace a browser form ignores, and Python's str.strip() also removes
+# characters such as \x1c and \x85 that the form refuses.
+_EXACT_TEXT_FIELDS = frozenset({"claim_amount"})
+
+
+def _cell_for_header(header: str, value: object) -> str:
+    if _canonical_header(header) in _EXACT_TEXT_FIELDS:
+        return claim_amount_cell_text(value)
+    return _clean_cell(value)
 
 
 def _canonical_header(value: str) -> str | None:
@@ -326,7 +356,7 @@ def _normalise_raw_row(raw: dict[str, str]) -> dict[str, str]:
     for header, value in raw.items():
         key = _canonical_header(header)
         if key is not None and key not in canonical:
-            canonical[key] = _clean_cell(value)
+            canonical[key] = value if key in _EXACT_TEXT_FIELDS else _clean_cell(value)
     return canonical
 
 
@@ -415,10 +445,13 @@ def _detect_mapping_kind(
 
 def _parse_csv(content: bytes) -> list[ParsedMatterImportRow]:
     text = _decode_csv_text(content)
-    delimiter_candidates: list[tuple[int, int, list[tuple[int, list[str], frozenset[int]]]]] = []
+    delimiter_candidates: list[
+        tuple[int, int, list[tuple[int, list[str], frozenset[int]]], dict[int, list[str]]]
+    ] = []
     for delimiter_index, delimiter in enumerate((",", ";", "\t", "|")):
         try:
             candidate_rows: list[tuple[int, list[str], frozenset[int]]] = []
+            exact_values: dict[int, list[str]] = {}
             reader = csv.reader(io.StringIO(text), delimiter=delimiter)
             previous_line_number = 0
             for values in reader:
@@ -428,6 +461,7 @@ def _parse_csv(content: bytes) -> list[ParsedMatterImportRow]:
                 if not any(cleaned_values):
                     continue
                 candidate_rows.append((row_number, cleaned_values, frozenset()))
+                exact_values[row_number] = values
                 if len(candidate_rows) >= MATTER_IMPORT_PARSE_ROW_BUFFER:
                     break
         except csv.Error as exc:
@@ -442,11 +476,14 @@ def _parse_csv(content: bytes) -> list[ParsedMatterImportRow]:
                     _header_score(candidate_rows[header_index][1]),
                     -delimiter_index,
                     candidate_rows,
+                    exact_values,
                 )
             )
     if not delimiter_candidates:
         return []
-    parsed_rows = max(delimiter_candidates, key=lambda candidate: candidate[:2])[2]
+    _score, _delimiter, parsed_rows, parsed_exact_values = max(
+        delimiter_candidates, key=lambda candidate: candidate[:2]
+    )
     if not parsed_rows:
         return []
     header_index = _header_row_index(parsed_rows)
@@ -456,8 +493,13 @@ def _parse_csv(content: bytes) -> list[ParsedMatterImportRow]:
     }
     rows: list[ParsedMatterImportRow] = []
     for row_number, values, _unsafe_indices in parsed_rows[header_index + 1 :]:
+        exact = parsed_exact_values[row_number]
         raw = {
-            header: values[index] if index < len(values) else ""
+            header: (
+                (_cell_for_header(header, exact[index]) if index < len(exact) else "")
+                if _canonical_header(header) in _EXACT_TEXT_FIELDS
+                else (values[index] if index < len(values) else "")
+            )
             for index, header in enumerate(headers)
             if header
         }
@@ -501,7 +543,15 @@ def _parse_json(content: bytes) -> list[ParsedMatterImportRow]:
     for row_index, row in enumerate(data, start=1):
         if not isinstance(row, dict):
             _raise_bad_request("JSON matter import rows must be objects.")
-        raw = {str(key): _json_cell(value) for key, value in row.items()}
+        raw = {
+            str(key): (
+                _cell_for_header(str(key), value)
+                if _canonical_header(str(key)) in _EXACT_TEXT_FIELDS
+                and not isinstance(value, (list, dict))
+                else _json_cell(value)
+            )
+            for key, value in row.items()
+        }
         if any(raw.values()):
             rows.append(ParsedMatterImportRow(row_number=row_index, raw=raw))
     return rows
@@ -527,6 +577,85 @@ def _cell_text(
         except (IndexError, ValueError):
             return "", has_formula
     return _clean_cell(value.text), has_formula
+
+
+def _xlsx_cell_exact_text(
+    cell: ElementTree.Element,
+    *,
+    namespace: dict[str, str],
+    shared_strings: list[str],
+    date_styles: frozenset[int] | None,
+    uses_1904_date_system: bool,
+) -> str:
+    """What the claim parser sees for this cell; the same reading openpyxl gives
+    bulk update: text untrimmed, numbers exact, TRUE/FALSE and dates as text."""
+
+    cell_type = cell.attrib.get("t")
+    if cell_type == "inlineStr":
+        return "".join(node.text or "" for node in cell.findall(".//m:t", namespace))
+    value = cell.find("m:v", namespace)
+    if value is None or value.text is None:
+        return ""
+    if cell_type == "s":
+        try:
+            return shared_strings[int(value.text)]
+        except (IndexError, ValueError):
+            return ""
+    if cell_type == "b":
+        return claim_amount_cell_text(value.text.strip() == "1")
+    if cell_type not in {None, "n"}:
+        # "e" (error), "str" (formula text) and "d" (ISO date) are never amounts.
+        return value.text
+    style_text = cell.attrib.get("s", "0").strip() or "0"
+    style = int(style_text) if style_text.isdigit() else -1
+    if date_styles is None:
+        is_date = style != 0
+    else:
+        is_date = style in date_styles
+    if is_date:
+        serial = claim_amount_number_text(value.text)
+        epoch = date(1904, 1, 1) if uses_1904_date_system else date(1899, 12, 30)
+        if re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]+)?", serial):
+            try:
+                return (epoch + timedelta(days=int(serial.partition(".")[0]))).isoformat()
+            except (OverflowError, ValueError):
+                pass
+        return f"date {value.text}"
+    return claim_amount_number_text(value.text)
+
+
+def _xlsx_date_style_indices(archive: zipfile.ZipFile) -> frozenset[int] | None:
+    """Cell style indices whose number format is a date or time, by openpyxl's rule.
+
+    ``None`` means the styles could not be read; callers then treat every
+    styled numeric claim cell as a possible date.
+    """
+
+    if "xl/styles.xml" not in archive.namelist():
+        return frozenset()
+    try:
+        root = ElementTree.fromstring(
+            _read_bounded_xlsx_metadata(archive, "xl/styles.xml", description="style metadata")
+        )
+    except (HTTPException, KeyError, ElementTree.ParseError, DefusedXmlException):
+        return None
+    namespace = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    custom = {
+        element.attrib.get("numFmtId", ""): element.attrib.get("formatCode", "")
+        for element in root.findall("m:numFmts/m:numFmt", namespace)
+    }
+    date_styles: set[int] = set()
+    for index, xf in enumerate(root.findall("m:cellXfs/m:xf", namespace)):
+        format_id = xf.attrib.get("numFmtId", "0").strip()
+        if format_id in custom:
+            format_code: str | None = custom[format_id]
+        elif format_id.isdigit():
+            format_code = builtin_format_code(int(format_id))
+        else:
+            format_code = None
+        if format_code and is_date_format(format_code):
+            date_styles.add(index)
+    return frozenset(date_styles)
 
 
 def _xlsx_cell_col(ref: str) -> int:
@@ -734,7 +863,8 @@ def _xlsx_shared_strings(
                 _raise_bad_request(
                     "XLSX matter import shared-string text exceeds the safety limit."
                 )
-            shared_strings.append(_clean_cell("".join(current_pieces)))
+            # Kept untrimmed for exact-text columns; _cell_text trims the rest.
+            shared_strings.append("".join(current_pieces))
             current_pieces = None
             current_text_chars = 0
         if parent is not None:
@@ -749,7 +879,12 @@ def _xlsx_rows(
     *,
     namespace: dict[str, str],
     shared_strings: list[str],
+    exact_texts: dict[tuple[int, int], str] | None = None,
+    date_styles: frozenset[int] | None = frozenset(),
+    uses_1904_date_system: bool = False,
 ) -> list[tuple[int, list[str], frozenset[int]]]:
+    """Rows of trimmed cell text; ``exact_texts`` collects, by (row, column),
+    each cell whose exact reading (see _xlsx_cell_exact_text) differs."""
     rows: list[tuple[int, list[str], frozenset[int]]] = []
     previous_row_number: int | None = None
     row_tag = f"{{{namespace['m']}}}row"
@@ -766,6 +901,7 @@ def _xlsx_rows(
             continue
         values: list[str] = []
         unsafe_indices: set[int] = set()
+        row_exact_texts: dict[int, str] = {}
         for cell in row.findall("m:c", namespace):
             ref = cell.attrib.get("r", "")
             index = _xlsx_cell_col(ref)
@@ -779,6 +915,16 @@ def _xlsx_rows(
             values[index] = value
             if unsafe:
                 unsafe_indices.add(index)
+            if exact_texts is not None:
+                exact = _xlsx_cell_exact_text(
+                    cell,
+                    namespace=namespace,
+                    shared_strings=shared_strings,
+                    date_styles=date_styles,
+                    uses_1904_date_system=uses_1904_date_system,
+                )
+                if exact != value:
+                    row_exact_texts[index] = exact
         raw_row_number = row.attrib.get("r")
         if raw_row_number is None:
             row_number = 1 if previous_row_number is None else previous_row_number + 1
@@ -807,6 +953,9 @@ def _xlsx_rows(
         element_stack.pop()
         if any(values) or unsafe_indices:
             rows.append((row_number, values, frozenset(unsafe_indices)))
+            if exact_texts is not None:
+                for index, exact in row_exact_texts.items():
+                    exact_texts[(row_number, index)] = exact
             if len(rows) >= MATTER_IMPORT_PARSE_ROW_BUFFER:
                 return rows
     return rows
@@ -818,6 +967,7 @@ def _parse_xlsx(content: bytes) -> list[ParsedMatterImportRow]:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             _validate_xlsx_archive(archive)
             uses_1904_date_system = _xlsx_uses_1904_date_system(archive)
+            date_styles = _xlsx_date_style_indices(archive)
             shared_strings: list[str] = []
             if "xl/sharedStrings.xml" in archive.namelist():
                 with archive.open("xl/sharedStrings.xml") as shared_strings_stream:
@@ -833,15 +983,20 @@ def _parse_xlsx(content: bytes) -> list[ParsedMatterImportRow]:
                     int,
                     int,
                     list[tuple[int, list[str], frozenset[int]]],
+                    dict[tuple[int, int], str],
                 ]
                 | None
             ) = None
             for sheet_index, worksheet_path in enumerate(_xlsx_worksheet_paths(archive)):
+                sheet_exact_texts: dict[tuple[int, int], str] = {}
                 with archive.open(worksheet_path) as worksheet_stream:
                     sheet_rows = _xlsx_rows(
                         worksheet_stream,
                         namespace=namespace,
                         shared_strings=shared_strings,
+                        exact_texts=sheet_exact_texts,
+                        date_styles=date_styles,
+                        uses_1904_date_system=uses_1904_date_system,
                     )
                 if not sheet_rows:
                     continue
@@ -855,6 +1010,7 @@ def _parse_xlsx(content: bytes) -> list[ParsedMatterImportRow]:
                     data_row_count,
                     -sheet_index,
                     sheet_rows,
+                    sheet_exact_texts,
                 )
                 if selected_worksheet is None or candidate[:5] > selected_worksheet[:5]:
                     selected_worksheet = candidate
@@ -873,6 +1029,7 @@ def _parse_xlsx(content: bytes) -> list[ParsedMatterImportRow]:
     if selected_worksheet is None:
         return []
     selected_rows = selected_worksheet[5]
+    selected_exact_texts = selected_worksheet[6]
     header_index = _header_row_index(selected_rows)
     headers = selected_rows[header_index][1]
     header_unsafe_indices = set(selected_rows[header_index][2])
@@ -880,12 +1037,20 @@ def _parse_xlsx(content: bytes) -> list[ParsedMatterImportRow]:
         index for index, header in enumerate(headers) if _unsafe_formula_cell(header)
     )
     parsed: list[ParsedMatterImportRow] = []
+    exact_indices = {
+        index
+        for index, header in enumerate(headers)
+        if header and _canonical_header(header) in _EXACT_TEXT_FIELDS
+    }
     for row_number, values, unsafe_indices in selected_rows[header_index + 1 :]:
         raw = {
             header: values[index] if index < len(values) else ""
             for index, header in enumerate(headers)
             if header
         }
+        for index in exact_indices:
+            if (row_number, index) in selected_exact_texts:
+                raw[headers[index]] = selected_exact_texts[(row_number, index)]
         if uses_1904_date_system:
             for header in headers:
                 if header and _canonical_header(header) == "filing_date" and header in raw:
@@ -2071,6 +2236,17 @@ def dry_run_bulk_matter_import(
             else (None, False)
         )
         category = _normalise_document_category(row.get("document_category"))
+        # Claim columns go through the same parser as the New/Edit Matter
+        # forms and the same MatterCreateRequest validators as the API: a
+        # blank amount is no claim, a blank currency is the API default.
+        claim_amount_minor: int | None = None
+        try:
+            claim_amount_minor = parse_claim_amount_text(row.get("claim_amount", ""))
+        except ValueError as exc:
+            errors.append(f"Claim amount: {exc}")
+        supplied_claim_currency = row.get("claim_currency", "").strip() or None
+        claim_amount_notes = row.get("claim_amount_notes", "").strip() or None
+        claim_currency: str | None = None
 
         if title is None:
             errors.append("Matter title is required.")
@@ -2229,9 +2405,18 @@ def dry_run_bulk_matter_import(
                             responsible_membership.id if responsible_membership else None
                         ),
                         "team_id": team.id if team else None,
+                        "claim_amount_minor": claim_amount_minor,
+                        **(
+                            {"claim_currency": supplied_claim_currency}
+                            if supplied_claim_currency
+                            else {}
+                        ),
+                        "claim_amount_notes": claim_amount_notes,
                     }
                 )
                 matter_code = validated_payload.matter_code
+                if supplied_claim_currency or claim_amount_minor is not None:
+                    claim_currency = validated_payload.claim_currency
                 matter_status = validated_payload.status
                 practice_area = validated_payload.practice_area
                 forum_level = validated_payload.forum_level
@@ -2291,6 +2476,9 @@ def dry_run_bulk_matter_import(
                 responsible_lawyer_membership_id=(
                     responsible_membership.id if responsible_membership else None
                 ),
+                claim_amount_minor=claim_amount_minor,
+                claim_currency=claim_currency,
+                claim_amount_notes=claim_amount_notes,
                 forum_candidates=list(resolved_forum.candidates),
                 document_references=document_references,
                 duplicate_candidates=duplicate_candidates,
@@ -2443,6 +2631,9 @@ def _matter_template_csv_bytes() -> bytes:
             "",
             "",
             "",
+            "12,50,000.50",
+            "INR",
+            "Principal with interest to the date of filing.",
         ]
     )
     return buffer.getvalue().encode("utf-8")
@@ -2490,6 +2681,9 @@ def _matter_template_xlsx_bytes(
             "",
             "",
             "",
+            "12,50,000.50",
+            "INR",
+            "Principal with interest to the date of filing.",
         ],
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
@@ -2541,6 +2735,15 @@ def _matter_template_xlsx_bytes(
             ),
         ],
         ["Teams", "Assigned Team must be an active team name or slug in this company."],
+        [
+            "Claim",
+            (
+                "Claim Amount is optional and is entered in major units (rupees for "
+                + "INR), for example 12,50,000.50 or 1250000.50: at most two decimals "
+                + "and never negative. Claim Currency is a 3-letter code such as INR or "
+                + "USD and defaults to INR. Claim Notes are optional."
+            ),
+        ],
         [
             "Duplicates",
             (
@@ -3021,7 +3224,7 @@ def _parsed_rows_for_revalidation(rows: list[MatterBulkImportRow]) -> ParsedMatt
         ParsedMatterImportRow(
             row_number=row.row_number,
             # Re-resolve the user's evidence, not a previously derived catalog ID.
-            raw={key: _clean_cell(value) for key, value in row.raw_json.items()},
+            raw={key: _cell_for_header(key, value) for key, value in row.raw_json.items()},
         )
         for row in rows
         if row.status == MatterImportRowStatus.VALID
@@ -3060,6 +3263,13 @@ def _payload_from_normalized(normalized: dict[str, object]) -> MatterCreateReque
             "assignee_membership_id": normalized.get("owner_membership_id"),
             "team_id": normalized.get("team_id"),
             "responsible_lawyer_membership_id": normalized.get("responsible_lawyer_membership_id"),
+            "claim_amount_minor": normalized.get("claim_amount_minor"),
+            **(
+                {"claim_currency": normalized["claim_currency"]}
+                if normalized.get("claim_currency")
+                else {}
+            ),
+            "claim_amount_notes": normalized.get("claim_amount_notes"),
         }
     )
 

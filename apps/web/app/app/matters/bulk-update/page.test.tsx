@@ -97,6 +97,31 @@ describe("MatterBulkUpdatePage", () => {
     expect(screen.getByTestId("bulk-update-final-result")).toHaveTextContent("0 failed");
     expect(screen.getByRole("button", { name: "Apply reviewed changes" })).toBeDisabled();
   });
+  it("reviews a claim change in the units the template uses, not paise", async () => {
+    previewMatterBulkUpdateMock.mockResolvedValueOnce({
+      preview_token: "claims", summary: {
+        total_rows: 1, matched_rows: 1, changed_rows: 1, unchanged_rows: 0, invalid_rows: 0,
+      }, rows: [{
+        row_number: 2, matter_code: "CLAIM-1", status: "changed", errors: [],
+        changes: {
+          claim_amount_minor: { old: 50000, new: 125000050 },
+          claim_currency: { old: "INR", new: "USD" },
+        },
+      }],
+    });
+    render(withClient(<MatterBulkUpdatePage />));
+    fireEvent.change(screen.getByLabelText("CSV or XLSX file"), {
+      target: { files: [new File(["content"], "claims.csv", { type: "text/csv" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+
+    const label = await screen.findByText("claim amount");
+    const change = label.parentElement as HTMLElement;
+    expect(change).toHaveTextContent("claim amount500 → 1250000.50");
+    expect(change).not.toHaveTextContent("125000050");
+    expect(screen.getByText("claim currency").parentElement).toHaveTextContent("INR → USD");
+  });
+
   it("2026-09-25 prod shape: a retained same-name upload and a stale history read cannot hide this upload's results", async () => {
     const operation = (id: string, createdAt: string, code: string, extraRows: Array<Record<string, unknown>> = []) => ({
       id, filename: "matter-bulk-update.csv", format: "csv", status: "completed_with_errors",

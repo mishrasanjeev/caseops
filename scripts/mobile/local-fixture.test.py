@@ -1421,7 +1421,7 @@ class GatewayTests(unittest.TestCase):
         self.handler_completion = threading.Condition()
         self.completed_handlers = _GatewayCompletionSet()
         self.server = gateway_module.ThreadingHTTPServer(("127.0.0.1", 0), self.tracked_handler())
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
         self.thread.start()
         self.connection_type = http.client.HTTPConnection
 
@@ -2893,6 +2893,119 @@ class ComposeStartupOrderTests(unittest.TestCase):
 
 
 
+class CoreLedgerGovernedProfileTests(unittest.TestCase):
+    """Exercise canonical ledger dispatch; Docker execution remains mocked."""
+
+    def exercise(self, platform, *, governed=True):
+        config = V1GovernedProfileTests().config(platform)
+        if not governed:
+            for key in tuple(config):
+                if key.startswith("CASEOPS_MOBILE_V1_GOVERNED_"):
+                    del config[key]
+        config = bootstrap_module.validated_config(config, platform)
+        before = dict(config)
+        source = {"api": {"dirty": False}, "web": {"dirty": False}}
+        prior = {"runId": before["CASEOPS_MOBILE_GATEWAY_RUN_ID"],
+                 "requests": [{"classification": "retained-negative-control"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory).resolve()
+            (cache / "config.json").write_text(json.dumps(config))
+            (cache / "compose-secrets.json").write_text("{}")
+            args = SimpleNamespace(action="begin-core-ledger", cache=cache,
+                                   platform=platform, mfa=True)
+            with patch.object(bootstrap_module.time, "time", return_value=V1GovernedProfileTests.NOW), \
+                    patch.object(bootstrap_module, "machine", return_value="x86_64"), \
+                    patch.object(bootstrap_module, "active_sources", return_value=source), \
+                    patch.object(bootstrap_module, "snapshot", return_value={}), \
+                    patch.object(bootstrap_module, "source_identity", return_value=source), \
+                    patch.object(bootstrap_module, "https_json", return_value=prior) as status, \
+                    patch.object(bootstrap_module.secrets, "token_hex", side_effect=lambda n: "c" * (2 * n)) as tokens, \
+                    patch.object(bootstrap_module, "run") as run, \
+                    patch.object(bootstrap_module, "finish") as finish:
+                bootstrap_module.main(args)
+                after = json.loads((cache / "config.json").read_text())
+                if governed:
+                    old_profile = bootstrap_module.v1_governed_profile(before)
+                    new_profile = bootstrap_module.v1_governed_profile(after)
+                    self.assertEqual(new_profile["apiEnvironment"], old_profile["apiEnvironment"])
+                    self.assertEqual(new_profile["runId"], "v1-" + "c" * 24)
+                    self.assertEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], new_profile["runId"])
+                    changed = {"CASEOPS_MOBILE_GATEWAY_RUN_ID", "CASEOPS_MOBILE_V1_GOVERNED_RUN_ID"}
+                    self.assertEqual(tokens.call_args_list, [call(3), call(12)])
+                else:
+                    self.assertIsNone(bootstrap_module.v1_governed_profile(after))
+                    self.assertEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], before["CASEOPS_MOBILE_PROJECT"] + "-core-" + "c" * 8)
+                    changed = {"CASEOPS_MOBILE_GATEWAY_RUN_ID"}
+                    self.assertEqual(tokens.call_args_list, [call(3), call(4)])
+                self.assertNotEqual(after["CASEOPS_MOBILE_GATEWAY_RUN_ID"], before["CASEOPS_MOBILE_GATEWAY_RUN_ID"])
+                self.assertEqual({k: v for k, v in after.items() if k not in changed},
+                                 {k: v for k, v in before.items() if k not in changed})
+                self.assertEqual(status.call_count, 1)
+                retained = list(cache.glob("gateway-prior-ledger-*.json"))
+                self.assertEqual(len(retained), 1)
+                self.assertEqual(json.loads(retained[0].read_text()), prior)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[0][-6:],
+                                 ["up", "-d", "--no-build", "--no-deps", "--force-recreate", "gateway"])
+                self.assertEqual(run.call_args.kwargs["env"]["CASEOPS_MOBILE_GATEWAY_RUN_ID"], after["CASEOPS_MOBILE_GATEWAY_RUN_ID"])
+                self.assertEqual(finish.call_count, 1)
+                self.assertEqual(finish.call_args.args[:4], (cache, after, source, args))
+                self.assertTrue(finish.call_args.kwargs["core_ledger"])
+
+    def test_governed_core_rotation_preserves_rollout_expiry_and_disposable_identity(self):
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                self.exercise(platform)
+
+    def test_ordinary_core_rotation_keeps_existing_gateway_contract(self):
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                self.exercise(platform, governed=False)
+
+    def refuse(self, *, edit=None, now=None, dirty=False, drift=False, token="c", reason):
+        config = bootstrap_module.validated_config(V1GovernedProfileTests().config("ios"), "ios")
+        if edit:
+            edit(config)
+        source = {"api": {"dirty": dirty}, "web": {"dirty": False}}
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory).resolve()
+            original = json.dumps(config).encode()
+            (cache / "config.json").write_bytes(original)
+            (cache / "compose-secrets.json").write_text("{}")
+            args = SimpleNamespace(action="begin-core-ledger", cache=cache, platform="ios", mfa=True)
+            with patch.object(bootstrap_module.time, "time", return_value=V1GovernedProfileTests.NOW if now is None else now), \
+                    patch.object(bootstrap_module, "machine", return_value="x86_64"), \
+                    patch.object(bootstrap_module, "active_sources", return_value=source), \
+                    patch.object(bootstrap_module, "snapshot", return_value={}), \
+                    patch.object(bootstrap_module, "source_identity", return_value={} if drift else source), \
+                    patch.object(bootstrap_module, "https_json", return_value={"retained": True}), \
+                    patch.object(bootstrap_module.secrets, "token_hex", side_effect=lambda n: token * (2 * n)), \
+                    patch.object(bootstrap_module, "run") as run, \
+                    patch.object(bootstrap_module, "finish") as finish:
+                with self.assertRaisesRegex(AssertionError, reason):
+                    bootstrap_module.main(args)
+                self.assertEqual((cache / "config.json").read_bytes(), original)
+                run.assert_not_called()
+                finish.assert_not_called()
+
+    def test_expired_profile_cannot_rotate_or_extend_expiry(self):
+        self.refuse(now=V1GovernedProfileTests.NOW + 3600, reason="Bounded nonexpired")
+
+    def test_partial_and_mismatched_governed_epochs_cannot_replace_active_config(self):
+        self.refuse(edit=lambda c: c.pop("CASEOPS_MOBILE_V1_GOVERNED_COMPANY_SLUG"), reason="Complete explicit")
+        self.refuse(edit=lambda c: c.update(CASEOPS_MOBILE_GATEWAY_RUN_ID="v1-" + "d" * 24), reason="Exact V1 governed gateway epoch")
+
+    def test_dirty_and_mismatched_image_sources_refuse_before_reset(self):
+        self.refuse(dirty=True, reason="Freeze and rebuild")
+        self.refuse(drift=True, reason="Freeze and rebuild")
+
+    def test_repeated_epoch_cannot_reuse_a_prior_ledger(self):
+        self.refuse(token="a", reason="Distinct fresh Core gateway epoch")
+
+    def test_invalid_generated_epoch_is_validated_before_replacing_config(self):
+        self.refuse(token="X", reason="Exact V1 governed gateway epoch")
+
+
 class V1GovernedProfileTests(unittest.TestCase):
     NOW = 1794495600
 
@@ -3000,6 +3113,224 @@ class V1GovernedProfileTests(unittest.TestCase):
                 with patch.object(bootstrap_module, "run") as denied, self.assertRaisesRegex(AssertionError, "nonexpired"):
                     bootstrap_module.main(argparse.Namespace(action=action, cache=root, platform="android"))
                 denied.assert_not_called()
+
+class WdaLocaleContractTests(unittest.TestCase):
+    udid = PortabilityTests.udid
+
+    def files(self, root, change=None):
+        identity = {"udid": self.udid, "sourceRevision": "a" * 40, "nativeFingerprint": "b" * 64, "runnerBinaryHash": "c" * 64}
+        runner = {"passed": True, "udid": self.udid, "bundleId": "com.facebook.WebDriverAgentRunner.xctrunner", "binaryHash": identity["runnerBinaryHash"], "matchingRunnerBundleIds": ["com.facebook.WebDriverAgentRunner.xctrunner"]}
+        cold = {**identity, "acknowledged": True, "onePost": True, "transportRetries": 0, "actualCapabilitiesMatched": True, "appAutoLaunched": False}
+        value = {"schemaVersion": 1, "kind": "ios-wda-device-info-locale", "platform": "ios", "udid": self.udid,
+                 "issuer": {key: identity[key] for key in ("sourceRevision", "nativeFingerprint", "runnerBinaryHash")},
+                 "observation": {"currentLocale": "en_GB@rg=inzzzz", "isSimulator": True}, "observedAt": "2026-11-30T05:00:00.000Z",
+                 "transport": {"method": "GET", "route": "http://127.0.0.1:8101/wda/device/info", "status": 200, "noPaidMarker": "no-paid-providers", "timeoutMs": 5000, "elapsedMs": 20, "bodyBytes": 100}}
+        if change:
+            change(value, runner, cold)
+        def save(name, body):
+            path = root / name
+            path.write_text(json.dumps(body), encoding="utf-8")
+            path.chmod(0o600)
+            return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        value["issuer"]["runnerIdentity"] = save("runner.json", runner)
+        value["issuer"]["coldSessionBoundary"] = save("cold-boundary.json", cold)
+        return save("locale.json", value), value
+
+    def test_explicit_wda_receipt_uses_booted_inventory_without_claiming_cli_locale(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ref, value = self.files(Path(directory))
+            with patch.object(bootstrap_module.sys, "platform", "darwin"), patch.object(bootstrap_module, "run", return_value=json.dumps(PortabilityTests().listing())) as run:
+                result = bootstrap_module.observe_device_locale("ios", self.udid, ios_wda_evidence=ref)
+            self.assertEqual(result["locale"], "en-GB-u-rg-inzzzz")
+            self.assertEqual(result["observations"]["wda"], value)
+            self.assertNotIn("AppleLocale", result["observations"])
+            run.assert_called_once_with(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=5)
+
+    def test_public_receipt_identity_transport_and_cold_negative_vectors(self):
+        vectors = [lambda v,r,c:v["observation"].update(isSimulator=False), lambda v,r,c:v["observation"].update(uuid="forbidden"),
+                   lambda v,r,c:v["transport"].update(status=500), lambda v,r,c:v["transport"].update(noPaidMarker="none"),
+                   lambda v,r,c:v["transport"].update(timeoutMs=5001), lambda v,r,c:v["transport"].update(bodyBytes=65537),
+                   lambda v,r,c:v["transport"].update(route="http://127.0.0.1:4727/wda/device/info"),
+                   lambda v,r,c:c.update(acknowledged=False), lambda v,r,c:c.update(transportRetries=False),
+                   lambda v,r,c:c.update(nativeFingerprint="d"*64), lambda v,r,c:r.update(matchingRunnerBundleIds=[r["bundleId"],"other"])]
+        for index, change in enumerate(vectors):
+            with self.subTest(vector=index), tempfile.TemporaryDirectory() as directory:
+                ref, value = self.files(Path(directory), change)
+                with self.assertRaises((AssertionError, TypeError)):
+                    bootstrap_module.verified_wda_locale(ref, self.udid)
+
+    def test_replaced_evidence_is_refused_and_opened_descriptor_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); ref, value = self.files(root); target = Path(ref["path"]); inode = target.stat().st_ino
+            real_read, real_open, real_close = os.read, os.open, os.close
+            opened, closed = [], []
+            def read(fd, length):
+                body = real_read(fd, length)
+                if os.fstat(fd).st_ino == inode and target.stat().st_ino == inode:
+                    target.rename(root / "retained-original.json"); target.write_text("{}")
+                return body
+            def open_file(*args, **kwargs):
+                fd = real_open(*args, **kwargs); opened.append(fd); return fd
+            def close_file(fd):
+                closed.append(fd); return real_close(fd)
+            with patch.object(bootstrap_module.os, "read", side_effect=read), patch.object(bootstrap_module.os, "open", side_effect=open_file), patch.object(bootstrap_module.os, "close", side_effect=close_file):
+                with self.assertRaises(AssertionError):bootstrap_module.verified_wda_locale(ref, self.udid)
+            self.assertEqual(opened, closed)
+            for fd in opened:
+                with self.assertRaises(OSError):os.fstat(fd)
+
+    def test_primary_validation_error_survives_separate_final_metadata_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); ref, value = self.files(root, lambda v,r,c:v.update(kind="invalid"))
+            original = bootstrap_module.private_metadata_equal; calls = []
+            def compare(*args, **kwargs):
+                calls.append(1)
+                return False if len(calls) == 4 else original(*args, **kwargs)
+            with patch.object(bootstrap_module, "private_metadata_equal", side_effect=compare), self.assertRaisesRegex(AssertionError, "WDA locale context mismatch") as caught:
+                bootstrap_module.verified_wda_locale(ref, self.udid)
+            self.assertEqual(caught.exception.__notes__, ["Separate WDA locale evidence cleanup failure: AssertionError"])
+
+    def test_wda_body_control_flow_wins_while_all_three_owned_descriptors_close(self):
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        with tempfile.TemporaryDirectory() as directory:
+            ref, _value = self.files(Path(directory))
+            names = ("locale.json", "runner.json", "cold-boundary.json")
+            family = {name: (Path(directory) / name).read_bytes() for name in names}
+            for error_type in (ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+                with self.subTest(error=error_type):
+                    primary = error_type("public body")
+                    real_loads, real_open, real_close = json.loads, os.open, os.close
+                    real_equal = bootstrap_module.private_metadata_equal
+                    opened, closed = [], []
+                    state = {"loads": 0, "body_failed": False, "metadata_failed": False}
+                    def loads(*args, **kwargs):
+                        state["loads"] += 1
+                        if state["loads"] == 3:
+                            state["body_failed"] = True
+                            raise primary
+                        return real_loads(*args, **kwargs)
+                    def open_file(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+                    def close_file(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if len(closed) == 1: raise SystemExit(17)
+                        if len(closed) == 2: raise OSError("public close")
+                    def equal(*args):
+                        if state["body_failed"] and not state["metadata_failed"]:
+                            state["metadata_failed"] = True
+                            raise KeyboardInterrupt("public metadata")
+                        return real_equal(*args)
+                    with patch.object(bootstrap_module.json, "loads", side_effect=loads), \
+                         patch.object(bootstrap_module.os, "open", side_effect=open_file), \
+                         patch.object(bootstrap_module.os, "close", side_effect=close_file), \
+                         patch.object(bootstrap_module, "private_metadata_equal", side_effect=equal), \
+                         self.assertRaises(error_type) as caught:
+                        bootstrap_module.verified_wda_locale(ref, self.udid)
+                    self.assertIs(caught.exception, primary)
+                    self.assertEqual(len(opened), 3)
+                    self.assertEqual(set(opened), set(closed))
+                    self.assertEqual(len(closed), 3)
+                    self.assertEqual(primary.__notes__, [
+                        "Separate WDA locale read-close failure: SystemExit",
+                        "Separate WDA locale evidence cleanup failure: KeyboardInterrupt",
+                        "Separate WDA locale evidence cleanup failure: OSError"])
+                    for fd in opened:
+                        with self.assertRaises(OSError): os.fstat(fd)
+                    self.assertEqual({name: (Path(directory) / name).read_bytes() for name in names}, family)
+            for name in names:
+                (Path(directory) / name).unlink()
+
+    def test_wda_first_cleanup_object_propagates_after_every_metadata_and_close_attempt(self):
+        class FalsyError(Exception):
+            def __bool__(self): return False
+        with tempfile.TemporaryDirectory() as directory:
+            ref, _value = self.files(Path(directory))
+            names = ("locale.json", "runner.json", "cold-boundary.json")
+            family = {name: (Path(directory) / name).read_bytes() for name in names}
+            for error_type in (ValueError, KeyboardInterrupt, SystemExit, FalsyError):
+                with self.subTest(error=error_type):
+                    first = error_type("public final metadata")
+                    real_equal, real_open, real_close = bootstrap_module.private_metadata_equal, os.open, os.close
+                    checks, opened, closed = [], [], []
+                    def equal(*args):
+                        checks.append(1)
+                        if len(checks) == 10: raise first
+                        return real_equal(*args)
+                    def open_file(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+                    def close_file(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if len(closed) == 1: raise KeyboardInterrupt("public close")
+                    with patch.object(bootstrap_module, "private_metadata_equal", side_effect=equal), \
+                         patch.object(bootstrap_module.os, "open", side_effect=open_file), \
+                         patch.object(bootstrap_module.os, "close", side_effect=close_file), \
+                         self.assertRaises(error_type) as caught:
+                        bootstrap_module.verified_wda_locale(ref, self.udid)
+                    self.assertIs(caught.exception, first)
+                    self.assertEqual(len(checks), 14)
+                    self.assertEqual(opened, closed)
+                    self.assertEqual(len(closed), 3)
+                    self.assertEqual(first.__notes__, ["Separate WDA locale evidence cleanup failure: KeyboardInterrupt"])
+                    for fd in opened:
+                        with self.assertRaises(OSError): os.fstat(fd)
+                    self.assertEqual({name: (Path(directory) / name).read_bytes() for name in names}, family)
+            for name in names:
+                (Path(directory) / name).unlink()
+
+    def test_malformed_json_closes_descriptor_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "locale.json"; target.write_text("{"); target.chmod(0o600)
+            ref = {"path": str(target), "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}
+            close = os.close; closed = []
+            def closing(fd):closed.append(fd); return close(fd)
+            with patch.object(bootstrap_module.os, "close", side_effect=closing), self.assertRaises(json.JSONDecodeError):
+                bootstrap_module.verified_wda_locale(ref, self.udid)
+            self.assertEqual(len(closed), 1)
+
+    def test_every_locale_receipt_file_rejects_non_utf8_and_bom_bytes(self):
+        encoders = [lambda b:b.decode("utf-8").encode("utf-16"), lambda b:b.decode("utf-8").encode("utf-32"),
+                    lambda b:b"\xef\xbb\xbf"+b, lambda b:b[:-1]+b',"unused":"\xff"}', lambda b:b[:-1]+b',"unused":NaN}']
+        for name in ("locale.json", "runner.json", "cold-boundary.json"):
+            for index, encode in enumerate(encoders):
+                with self.subTest(file=name, encoding=index), tempfile.TemporaryDirectory() as directory:
+                    root=Path(directory); ref,value=self.files(root); target=root/name; raw=encode(target.read_bytes()); target.write_bytes(raw)
+                    if name != "locale.json":
+                        field="runnerIdentity" if name == "runner.json" else "coldSessionBoundary"
+                        value["issuer"][field]["sha256"]=hashlib.sha256(raw).hexdigest(); (root/"locale.json").write_text(json.dumps(value))
+                    ref["sha256"]=hashlib.sha256((root/"locale.json").read_bytes()).hexdigest()
+                    with self.assertRaises((UnicodeError,ValueError)):
+                        bootstrap_module.verified_wda_locale(ref,self.udid)
+
+    def test_locale_timestamp_requires_canonical_millisecond_utc(self):
+        for observed in ("2026-11-30", "2026-11-30T05:00:00Z", "2026-11-30T05:00:00.000+01:00", "invalid", "2026-02-31T05:00:00.000Z", "0000-01-01T00:00:00.000Z"):
+            with self.subTest(observed=observed), tempfile.TemporaryDirectory() as directory:
+                ref,value=self.files(Path(directory),lambda v,r,c:v.update(observedAt=observed))
+                with self.assertRaises((AssertionError,ValueError)):
+                    bootstrap_module.verified_wda_locale(ref,self.udid)
+
+    def test_short_read_attempts_are_bounded_and_descriptor_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ref,value=self.files(Path(directory)); original_read,original_close=os.read,os.close; reads=[];closed=[]
+            def short(fd,length):reads.append(1); return original_read(fd,min(1,length))
+            def close(fd):closed.append(fd); return original_close(fd)
+            with patch.object(bootstrap_module.os,"read",side_effect=short), patch.object(bootstrap_module.os,"close",side_effect=close), self.assertRaisesRegex(AssertionError,"read-attempt bound"):
+                bootstrap_module.verified_wda_locale(ref,self.udid)
+            self.assertEqual(len(reads),16);self.assertEqual(len(closed),1)
+            self.assertEqual(bootstrap_module.WDA_LOCALE_CONSUMER_BUDGET,{"readBytes":49152,"metadataObservations":128,"files":3,"readAttemptsPerFile":16})
+
+    def test_evidence_cli_flags_are_paired_and_extend_ios_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for action, platform, path, sha in (("up","ios",Path(directory)/"locale.json","a"*64), ("extend","android",Path(directory)/"locale.json","a"*64), ("extend","ios",None,"a"*64), ("extend","ios",Path(directory)/"locale.json",None)):
+                with self.subTest(action=action, platform=platform, paired=bool(path and sha)), self.assertRaisesRegex(AssertionError, "paired WDA"):
+                    bootstrap_module.main(argparse.Namespace(action=action, platform=platform, cache=Path(directory), ios_wda_locale_evidence=path, ios_wda_locale_sha256=sha))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

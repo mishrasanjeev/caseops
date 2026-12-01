@@ -120,12 +120,15 @@ async function archiveClient(request: APIRequestContext, rt: Runtime, clientId: 
   expect(archived.status(), "Archive this run's client").toBe(200);
 }
 
-/** A run-unique amount (Rs 2,50,000.01 to 2,50,000.99) so retained rows cannot satisfy it. */
+/**
+ * A run-unique amount (Rs 50,00,00,00,000.01 to .99, about Rs 5,000 crore, far
+ * above the old 32-bit Rs 2.1 crore cap) so retained rows cannot satisfy it.
+ */
 function runUniqueValue(): { typed: string; minor: number; shown: string } {
   const paise = 1 + Math.floor(Math.random() * 99);
-  const minor = 25_000_000 + paise;
-  const shown = `₹2,50,000.${String(paise).padStart(2, "0")}`;
-  return { typed: `2,50,000.${String(paise).padStart(2, "0")}`, minor, shown };
+  const minor = 5_000_000_000_000 + paise;
+  const shown = `₹50,00,00,00,000.${String(paise).padStart(2, "0")}`;
+  return { typed: `50,00,00,00,000.${String(paise).padStart(2, "0")}`, minor, shown };
 }
 
 async function createClientInUi(page: Page, rt: Runtime, name: string, pan: string) {
@@ -205,7 +208,8 @@ test("contract value and status edited on the detail page show in the contracts 
 
   await commercial.getByRole("button", { name: "Edit commercial terms" }).click();
   await commercial.getByLabel("Status", { exact: true }).selectOption("executed");
-  await commercial.getByLabel("Contract value").fill("2,50,00,000");
+  // One paisa above the largest value a browser holds exactly.
+  await commercial.getByLabel("Contract value").fill("90071992547409.92");
   await expect(commercial.getByLabel("Contract value")).toHaveAttribute("aria-invalid", "true");
   await commercial.getByLabel("Contract value").fill(value.typed);
   const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/contracts/${contractId}`));

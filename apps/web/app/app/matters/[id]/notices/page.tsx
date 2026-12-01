@@ -46,6 +46,7 @@ import {
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { formatCurrencyMinorUnits } from "@/lib/minor-units";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { validateNoticeFile, acceptAttribute } from "@/lib/notice-rules";
 import { MatterNoticeUploadForm } from "@/components/matters/MatterNoticeUploadForm";
@@ -118,11 +119,7 @@ function formatMoney(
   currency: string | null | undefined,
 ): string | null {
   if (minor === null || minor === undefined) return null;
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: currency || "INR",
-    maximumFractionDigits: 2,
-  }).format(minor / 100);
+  return formatCurrencyMinorUnits(minor, currency || "INR");
 }
 
 function noticeDirection(notice: WorkspaceAttachment): NoticeDirection {

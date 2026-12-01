@@ -9987,7 +9987,7 @@ class Contract(Base):
     renewal_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     auto_renewal: Mapped[bool] = mapped_column(default=False, nullable=False)
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
-    total_value_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

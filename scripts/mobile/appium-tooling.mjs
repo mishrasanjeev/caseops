@@ -35,26 +35,33 @@ const DRIVER_REPLACEMENTS = Object.freeze([
   // glob 14 requires path-scurry ^3; other bundled consumers keep 2.0.2.
   Object.freeze({ into: 'node_modules/glob/node_modules/path-scurry', name: 'path-scurry', version: '3.0.0', replaces: null,
     integrity: 'sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==' }),
+  // Both upstream drivers bundle Sharp; npm overrides cannot replace these bytes.
+  // Sharp 0.35.6 selects libvips bundle 1.3.5, including Expat 2.11.0.
+  Object.freeze({ into: 'node_modules/sharp', name: 'sharp', version: '0.35.6', replaces: '0.35.5',
+    integrity: 'sha512-6MTx2/BiKtKIqmYG49Rovjaw9pSk/CM8w4Dy6gMCPFKw+ZpK/icwIJQnEGlkIzCR+HS4arUBzxNM6sE9CgNyeA==' }),
+  // Sharp's new ^7.8.6 edge cannot use the driver's unrelated 7.8.5 copy.
+  Object.freeze({ into: 'node_modules/sharp/node_modules/semver', name: 'semver', version: '7.8.6', replaces: null,
+    integrity: 'sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==' }),
 ]);
 export const UIA2_REBUNDLE = Object.freeze({
   driver: 'uiautomator2',
   upstream: Object.freeze({ name: 'appium-uiautomator2-driver', version: '8.7.3',
     integrity: 'sha512-Aa+CPtxasGBVg30d62Lun45ike7p8QNpN8n7i1FrRv7V8A04cfPulPYFzl5t71VdICXADaU6bzP7hsLXE2ahFQ==' }),
-  localVersion: '8.7.3-caseops.3',
+  localVersion: '8.7.3-caseops.5',
   replacements: DRIVER_REPLACEMENTS,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: '14d09422e649ec87e438503d54b6e8f2b636bb628a65851ad61e791db28d52ad',
-  tgzIntegrity: 'sha512-rdOC3zcTsyDopWz4J6+kabAx9oRuWEDvGoTkX0z0UC6wuVbL1aBAB4KdCbKSzdEb+n6tkbhkiLkf9H1X2GXLxA==',
+  tarSha256: '1d8faab44be9b53d45c1c11f159fa982e1c279640bc86c51205ecc490498aa5e',
+  tgzIntegrity: 'sha512-gj2CyXqXXhfFoaIVcFzFrnsCf2LeVx3n6no6Ho2g9osG/Z6gT/T/nB4F0vkOq0/HuJVOl13UUWjYWXeiceFHUQ==',
 });
 export const XCUITEST_REBUNDLE = Object.freeze({
   driver: 'xcuitest',
   upstream: Object.freeze({ name: 'appium-xcuitest-driver', version: '12.22.2',
     integrity: 'sha512-Zgtv+BBZ35QyONs3I972JjEz1d9cBlzHWIJNug33jslu6OcIUKyNKr79xwpiOb1Kpcs8Pzq0yctdzcwZ7FjBkQ==' }),
-  localVersion: '12.22.2-caseops.3',
+  localVersion: '12.22.2-caseops.5',
   replacements: DRIVER_REPLACEMENTS,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: 'f7791a8d6d33487dbf480c076750f9e3aaae22005e63bcc5f538dc6ce014a712',
-  tgzIntegrity: 'sha512-8UgvXmPyO7Txgg2sHy39UQT61Ef52FexYD+QuI+WvN6hvd7tD3QLweLYPz4mBAPrgWsIz6/Y/q+t6whWuXh2FQ==',
+  tarSha256: 'b2f6cbd4c1607f36e44467450dc7846b3ccb59ed832e2c645cb0b3cf9ff83113',
+  tgzIntegrity: 'sha512-rdWUts/4K8U8OY0SREjAvJ7GIEXmdXQNVoHgBPb3ZDYr8amTkfHrMv343rdkeEWkj9owUp556Azo/BgP7pczFQ==',
 });
 export const DRIVER_REBUNDLES = Object.freeze([UIA2_REBUNDLE, XCUITEST_REBUNDLE]);
 
@@ -146,6 +153,9 @@ export function rebundleDriver(archives, spec) {
   let rows = packageTarMembers(archives[spec.upstream.name]);
   const original = JSON.parse(rows.find(r => r.path === 'package/package.json').bytes.toString('utf8'));
   assert.ok(original.name === spec.upstream.name && original.version === spec.upstream.version, 'APPIUM_TOOLING_UPSTREAM_IDENTITY');
+  if (spec.replacements.some(item => item.name === 'sharp'))
+    assert.ok(spec.replacements.some(item => item.name === 'semver' && item.into === 'node_modules/sharp/node_modules/semver'
+      && item.version === '7.8.6' && item.replaces === null), 'APPIUM_TOOLING_SHARP_SEMVER_PLAN_REQUIRED');
   const replaced = [];
   for (const item of spec.replacements) {
     const archive = archives[item.name];
@@ -164,7 +174,8 @@ export function rebundleDriver(archives, spec) {
       licenseFile: licenceFile(added, prefix), archiveSha256: sha256(archive), removedFiles: removed.length, addedFiles: added.length });
   }
   const driverLicence = { package: `${original.name}@${original.version}`, license: original.license, licenseFile: licenceFile(rows, 'package/') };
-  for (const name of ['glob', 'minimatch', 'brace-expansion', '@isaacs/nonrecursive-glob-match']) {
+  for (const name of ['glob', 'minimatch', 'brace-expansion', '@isaacs/nonrecursive-glob-match',
+    ...spec.replacements.some(item => item.name === 'sharp') ? ['sharp'] : []]) {
     const copies = rows.filter(r => r.path.endsWith('/package.json') && new RegExp(`/node_modules/${name}/package\\.json$`).test(r.path));
     assert.deepEqual(copies.map(r => r.path), [`package/node_modules/${name}/package.json`], 'APPIUM_TOOLING_SINGLE_FIXED_COPY');
   }
@@ -181,11 +192,18 @@ export function rebundleDriver(archives, spec) {
       }
     return changed ? { ...row, bytes: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') } : row;
   });
+  const sharp = spec.replacements.find(item => item.name === 'sharp'), rootSpecs = [];
+  const manifest = { ...original, version: spec.localVersion, files: [...original.files, spec.provenanceFile] };
+  if (sharp) {
+    assert.equal(original.optionalDependencies?.sharp, sharp.replaces, 'APPIUM_TOOLING_ROOT_SHARP_PREIMAGE');
+    manifest.optionalDependencies = { ...original.optionalDependencies, sharp: sharp.version };
+    rootSpecs.push({ field: 'optionalDependencies', name: 'sharp', from: sharp.replaces, to: sharp.version });
+  }
   const provenance = { kind: 'caseops-appium-driver-rebundle-v1', name: spec.upstream.name,
     upstreamVersion: spec.upstream.version, localVersion: spec.localVersion, upstreamIntegrity: spec.upstream.integrity,
-    advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh'], driverLicence, replacements: replaced, dependentSpecs: dependents,
-    unchanged: 'All other upstream members are byte-identical; the root package.json changes only version and files.' };
-  const manifest = { ...original, version: spec.localVersion, files: [...original.files, spec.provenanceFile] };
+    advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh',
+      ...sharp ? ['CVE-2026-115506', 'CVE-2026-134703'] : []], driverLicence, replacements: replaced, dependentSpecs: dependents, rootSpecs,
+    unchanged: 'All other upstream members are byte-identical; the root package.json changes only version, files and the recorded exact Sharp optional dependency.' };
   rows = rows.filter(r => r.path !== 'package/package.json');
   rows.push({ path: 'package/package.json', mode: 0o644, bytes: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') },
     { path: `package/${spec.provenanceFile}`, mode: 0o644, bytes: Buffer.from(JSON.stringify(provenance, null, 2) + '\n') });
@@ -555,7 +573,7 @@ export async function readInstalledDrivers(runtime, { limits = DRIVER_LIST_LIMIT
     };
     reconcile(original);
     const remaining = deadline - Date.now(); assert.ok(remaining > 0, 'APPIUM_TOOLING_DRIVER_LIST_DEADLINE');
-    const status = await run(process.execPath, [path.join(root, 'node_modules/appium/index.js'), 'driver', 'list', '--installed', '--json'],
+    const status = await run(process.execPath, ['--no-addons', path.join(root, 'node_modules/appium/index.js'), 'driver', 'list', '--installed', '--json'],
       { cwd: root, env: { ...process.env, APPIUM_HOME: root }, stdio: ['ignore', list, 'inherit'], timeout: remaining, killSignal: 'SIGKILL' });
     assert.equal(status, 0, 'APPIUM_TOOLING_DRIVER_LIST');
     assert.ok(Date.now() < deadline, 'APPIUM_TOOLING_DRIVER_LIST_DEADLINE');

@@ -22,6 +22,121 @@ import {
   workspaceFixture,
 } from "./test-fixtures.ts";
 
+test("matter claim and tags preserve exact returned read facts without sharing mutable tags", () => {
+  const tags = [
+    { id: "tag-first", company_id: "company-test", name: "Urgent – न्याय" },
+    { id: "tag-last", company_id: "company-test", name: "界".repeat(120) },
+  ];
+  const raw = matterFixture({
+    company_id: "company-test",
+    claim_amount_minor: Number.MAX_SAFE_INTEGER,
+    claim_currency: "KWD",
+    claim_amount_notes: "Recorded amount; no currency exponent inferred",
+    tags,
+  });
+  const result = decodeMatter(raw);
+  assert.deepEqual(result.claim, {
+    amountMinor: Number.MAX_SAFE_INTEGER,
+    currency: "KWD",
+    notes: "Recorded amount; no currency exponent inferred",
+  });
+  assert.deepEqual(result.tags, tags.map(({ id, name }) => ({ id, name })));
+  tags[0].name = "Changed transport object";
+  tags.pop();
+  assert.equal(result.tags?.length, 2);
+  assert.equal(result.tags?.[0].name, "Urgent – न्याय");
+});
+
+test("matter absent additive facts differ from null zero and an explicitly empty tag list", () => {
+  const old = decodeMatter(matterFixture());
+  assert.equal(old.claim, null);
+  assert.equal(old.tags, null);
+  for (const amount of [null, 0]) {
+    const result = decodeMatter(matterFixture({
+      company_id: "company-test",
+      claim_amount_minor: amount, claim_currency: "JPY",
+      claim_amount_notes: null, tags: [],
+    }));
+    assert.deepEqual(result.claim, { amountMinor: amount, currency: "JPY", notes: null });
+    assert.deepEqual(result.tags, []);
+  }
+});
+
+test("matter supplied malformed or partial claim facts cannot masquerade as unavailable", () => {
+  const base = {
+    claim_amount_minor: 123, claim_currency: "INR", claim_amount_notes: null,
+  };
+  const bad = [
+    { claim_amount_minor: undefined }, { claim_amount_minor: -1 },
+    { claim_amount_minor: 0.5 }, { claim_amount_minor: NaN },
+    { claim_amount_minor: Infinity }, { claim_amount_minor: Number.MAX_SAFE_INTEGER + 1 },
+    { claim_amount_minor: "123" }, { claim_currency: null },
+    { claim_currency: "inr" }, { claim_currency: "INRR" },
+    { claim_currency: "I R" }, { claim_amount_notes: 1 },
+    { claim_amount_notes: "x".repeat(20001) },
+  ];
+  for (const delta of bad)
+    assert.throws(() => decodeMatter(matterFixture({ ...base, ...delta })), ContractError);
+  for (const field of Object.keys(base)) {
+    const partial: Record<string, unknown> = { ...base };
+    delete partial[field];
+    assert.throws(() => decodeMatter(matterFixture(partial)), ContractError);
+  }
+});
+
+test("matter tags reject foreign duplicate malformed and oversized lists rather than truncate", () => {
+  const tag = { id: "tag-test", company_id: "company-test", name: "Recorded tag" };
+  for (const tags of [
+    null, undefined, {}, [null], [{ ...tag, company_id: "foreign-company" }],
+    [{ ...tag, id: "" }], [{ ...tag, name: " " }], [{ ...tag, name: 5 }],
+    [{ ...tag, name: "x".repeat(121) }], [tag, { ...tag, name: "A second label" }],
+    Array.from({ length: 1001 }, (_, i) => ({ ...tag, id: "tag-" + i })),
+  ])
+    assert.throws(() => decodeMatter(matterFixture({ company_id: "company-test", tags })), ContractError);
+  assert.throws(() => decodeMatter(matterFixture({ tags: [tag] })), ContractError);
+  const all = Array.from({ length: 1000 }, (_, i) => ({ ...tag, id: "tag-" + i, name: "Tag " + i }));
+  assert.deepEqual(
+    decodeMatter(matterFixture({ company_id: "company-test", tags: all })).tags,
+    all.map(({ id, name }) => ({ id, name })),
+  );
+});
+
+test("matter Unicode tag boundaries and retained notes follow storage and bounded read semantics", () => {
+  const tag = { id: "tag-test", company_id: "company-test", name: "😀".repeat(120) };
+  const base = {
+    company_id: "company-test", claim_amount_minor: null,
+    claim_currency: "INR", tags: [tag],
+  };
+  for (const notes of ["😀".repeat(2000), "😀".repeat(2001), "x".repeat(2500), "😀".repeat(10000)]) {
+    const raw = matterFixture({ ...base, claim_amount_notes: notes });
+    const page = decodeMatterPage({ matters: [raw, matterFixture()], next_cursor: null });
+    assert.equal(page.matters.length, 2);
+    assert.equal(page.matters[0].claim?.notes, notes);
+    assert.equal(page.matters[0].tags?.[0].name, tag.name);
+    assert.equal(page.matters[1].claim, null);
+  }
+  assert.throws(() => decodeMatter(matterFixture({ ...base, claim_amount_notes: null,
+    tags: [{ ...tag, name: "😀".repeat(121) }],
+  })), ContractError);
+  // Existing string() bounds the total UTF16 read extent; no write-form cap is reused.
+  assert.throws(() => decodeMatter(matterFixture({ ...base,
+    claim_amount_notes: "😀".repeat(10001),
+  })), ContractError);
+});
+
+test("matter read facts survive the actual list and workspace projections with exact parent checks", () => {
+  const raw = matterFixture({
+    company_id: "company-test", claim_amount_minor: 1,
+    claim_currency: "XTS", claim_amount_notes: "",
+    tags: [{ id: "tag-one", name: "A recorded label", company_id: "company-test" }],
+  });
+  const direct = decodeMatter(raw);
+  assert.deepEqual(decodeMatterPage({ matters: [raw], next_cursor: null }).matters[0], direct);
+  assert.deepEqual(decodeWorkspace(workspaceFixture({ matter: raw }), raw.id).matter, direct);
+  assert.throws(() => decodeWorkspace(workspaceFixture({ matter: raw }), "foreign-parent"), ContractError);
+});
+
+
 test("date-only legal dates reject impossible values without normalizing them", () => {
   assert.equal(dateOnly("2028-02-29"), "2028-02-29");
   for (const date of [

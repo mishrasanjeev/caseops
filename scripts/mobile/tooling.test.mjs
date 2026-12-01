@@ -32,7 +32,7 @@ import { appiumSessionEvent, authenticationGate, configureNativeDriver, needsFai
 import { attestAndroidBinary } from '../../apps/mobile/e2e/installed-android.mjs';
 import { prepareHostNodeTrust, reviewHostNodeRoots, reviewHostNodeBuildConfiguration, reviewHostNodeWindowsAclProof, reviewHostNodeWindowsAclPhase, DENIED_HOST_CA, HOST_NODE_ROOTS } from './host-node-trust.mjs';
 import { localCertificates } from './host-node-trust-fixture.mjs';
-import { readIosHostInput, referenceIosHostInput, neutralIosEnvironment, composeIosHostCommand, validateIosHostArguments, reviewIosPodBuildPaths, validatePodsCurlArguments, validateIosCurlArguments, validateIosLocalArchiveArguments, projectIosGitArguments, admitIosGitRepository, iosHostCommandProjection, IOS_PODS_SOURCE_SHA256, runIosSimulatorBuild, runIosLocalQaCommand, openIosCurlTransport, reviewIosHostHome, prepareIosHomeDirectories, iosSimulatorInputEnvironment, reviewProjectNpm, renderIosHostBuildEntry, validateIosReadonlyGitArguments, reviewIosLocalArchive } from './ios-host-launch.mjs';
+import { readIosHostInput, referenceIosHostInput, neutralIosEnvironment, composeIosHostCommand, validateIosHostArguments, reviewIosPodBuildPaths, validatePodsCurlArguments, validateIosCurlArguments, validateIosLocalArchiveArguments, projectIosGitArguments, admitIosGitRepository, iosHostCommandProjection, IOS_PODS_SOURCE_SHA256, runIosSimulatorBuild, runIosLocalQaCommand, openIosCurlTransport, reviewIosHostHome, prepareIosHomeDirectories, iosSimulatorInputEnvironment, reviewProjectNpm, renderIosHostBuildEntry, validateIosReadonlyGitArguments, reviewIosLocalArchive, projectIosSimulatorBuildRequest } from './ios-host-launch.mjs';
 import { captureAndroidEmptyMavenRepository, bindAndroidEmptyMavenRepository, ANDROID_EMPTY_MAVEN_ENV } from './android-host-launch.mjs';
 
 const installedHash = 'a'.repeat(64);
@@ -3170,13 +3170,19 @@ test('normal Worker and subprocess inherit the activated fixture-bound default c
   const root = trustRoot();
   try {
     const { reference, prepared } = qaTrust(root);
-    await localTls(materials().trusted, async (origin, requests) => {
-      const result = await trustChild([trustFixture, 'descendants', origin], { ...neutralTrustEnv(), ...prepared.environment, CASEOPS_TEST_FIXTURE_CA: JSON.stringify(reference) });
-      assert.equal(result.code, 0, result.stderr); const report = JSON.parse(result.stdout);
-      assert.deepEqual(Object.keys(report).sort(), ['direct', 'subprocess', 'worker']);
-      for (const value of Object.values(report)) { assert.equal(value.defaultEnumerationVerified, true); assert.equal(value.expectedDefaultCount, 119); assert.deepEqual(value.output, ['local-only', 'local-only']); }
-      assert.equal(requests(), 6);
-    });
+    const addon = path.join(root, 'synthetic-addon.node');
+    fs.writeFileSync(addon, 'PUBLIC SYNTHETIC NONEXECUTABLE ADDON', { mode: 0o600 });
+    for (const noAddons of [false, true]) await localTls(materials().trusted, async (origin, requests) => {
+        const selected = noAddons ? { NODE_OPTIONS: prepared.environment.NODE_OPTIONS + ' --no-addons', CASEOPS_TEST_FIXTURE_ADDON: addon } : {};
+        const result = await trustChild([trustFixture, 'descendants', origin], { ...neutralTrustEnv(), ...prepared.environment, CASEOPS_TEST_FIXTURE_CA: JSON.stringify(reference), ...selected });
+        assert.equal(result.code, 0, result.stderr); const report = JSON.parse(result.stdout);
+        assert.deepEqual(Object.keys(report).sort(), ['direct', 'subprocess', 'worker']);
+        for (const value of Object.values(report)) {
+          assert.equal(value.defaultEnumerationVerified, true); assert.equal(value.expectedDefaultCount, 119); assert.deepEqual(value.output, ['local-only', 'local-only']);
+          assert.equal(value.addonsDisabled, noAddons ? true : undefined);
+        }
+        assert.equal(requests(), 6);
+      });
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test('base role never admits an isolated QA CA and explicit QA requires its exact public reference', () => {
@@ -3202,6 +3208,10 @@ test('competing trust, npm bypasses, additive CA and CLI overrides refuse before
     }
     for (const flag of ['--use-bundled-ca', '--no-use-openssl-ca', '--tls-min-v1.0', '--tls-cipher-list=DEFAULT@SECLEVEL=0']) {
       const result = await trustChild([flag, '-e', "console.log('ENTRY_RAN')"], base); assert.notEqual(result.code, 0); assert.equal(result.stdout.includes('ENTRY_RAN'), false);
+    }
+    for (const flag of ['--addons', '--addons=true', '--no-addons=false']) {
+      const result = await trustChild([flag, '-e', "console.log('ENTRY_RAN')"], { ...base, NODE_OPTIONS: base.NODE_OPTIONS + ' --no-addons' });
+      assert.notEqual(result.code, 0); assert.equal(result.stdout.includes('ENTRY_RAN'), false);
     }
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -3603,9 +3613,12 @@ test('reviewed source-map inheritance keeps every extra preload and proxy overri
     const prepared = prepareHostNodeTrust({ directory: path.join(root, 'policy'), environment: neutralTrustEnv() });
     const base = { ...neutralTrustEnv(), ...prepared.environment }, allowed = base.NODE_OPTIONS + ' --enable-source-maps';
     assert.ok(Buffer.byteLength(allowed) <= 8191, 'BOOTSTRAP_OPTIONS_MUST_REMAIN_WITHIN_WINDOWS_CMD_ENV_BOUND');
-    const positive = await trustChild([trustHelper, 'verify'], { ...base, NODE_OPTIONS: allowed });
-    assert.equal(positive.code, 0, positive.stderr); assert.equal(JSON.parse(positive.stdout).expectedDefaultCount, 118);
-    for (const options of [allowed + ' --enable-source-maps', allowed + ' --import=data:text/javascript,console.log(%22UNADMITTED_PRELOAD_EXECUTED%22)', allowed + ' --use-env-proxy', allowed + ' --use-openssl-ca', '--enable-source-maps ' + base.NODE_OPTIONS]) {
+    for (const options of [allowed, base.NODE_OPTIONS + ' --no-addons', allowed + ' --no-addons']) {
+      const positive = await trustChild([trustHelper, 'verify'], { ...base, NODE_OPTIONS: options });
+      assert.equal(positive.code, 0, positive.stderr); assert.equal(JSON.parse(positive.stdout).expectedDefaultCount, 118);
+    }
+    for (const options of [allowed + ' --enable-source-maps', allowed + ' --import=data:text/javascript,console.log(%22UNADMITTED_PRELOAD_EXECUTED%22)', allowed + ' --use-env-proxy', allowed + ' --use-openssl-ca', '--enable-source-maps ' + base.NODE_OPTIONS,
+      base.NODE_OPTIONS + ' --no-addons --no-addons', base.NODE_OPTIONS + ' --no-addons=false', base.NODE_OPTIONS + ' --addons', base.NODE_OPTIONS + ' --no-addons --enable-source-maps']) {
       const result = await trustChild([trustHelper, 'verify'], { ...base, NODE_OPTIONS: options });
       assert.notEqual(result.code, 0); assert.doesNotMatch(result.stdout, /UNADMITTED_PRELOAD_EXECUTED/);
     }
@@ -4194,6 +4207,75 @@ test('iOS simulator launch is unarmed before any policy read or synthetic transp
   await assert.rejects(runIosSimulatorBuild({ path: '/NEVER_READ', sha256: '0'.repeat(64), sizeBytes: 1 }, {}, { transport: () => { calls++; } }), /IOS_HOST_SIMULATOR_NOT_ARMED/);
   assert.equal(calls, 0);
 });
+test('iOS build source staging keeps the canonical request bounds and source-root working directory', () => {
+  const source = fs.readFileSync(new URL('./ios-simulator-build.sh', import.meta.url));
+  const temporary = '/SYNTHETIC/admitted-private/temporary', end = Date.now() + 1830000;
+  const request = projectIosSimulatorBuildRequest({ paths: { temporary } }, source, end);
+  assert.equal(request.cwd, temporary);
+  assert.equal(request.kind, 'caseops-local-ios-qa-child');
+  assert.equal(request.scope, 'public-local-qa-only');
+  assert.equal(request.deadlineEpochMs, end);
+  assert.deepEqual(request.argv, ['/bin/bash', '@CASEOPS_VERIFIED_SOURCE_FD@']);
+  assert.ok(request.timeoutSeconds > 0 && request.timeoutSeconds <= 1800);
+  assert.equal(request.outputLimit, 16777216);
+  assert.equal(request.capture, false);
+  assert.equal(request.inputBase64, '');
+  assert.deepEqual(Buffer.from(request.sourceBase64, 'base64'), source);
+  assert.throws(() => projectIosSimulatorBuildRequest({ paths: { temporary } }, source, Date.now() + 29999), /IOS_HOST_DEADLINE/);
+  const helper = fs.readFileSync(new URL('./ios-host-launch.mjs', import.meta.url), 'utf8');
+  assert.equal(helper.split('const request = projectIosSimulatorBuildRequest(p, source.bytes, end);').length - 1, 1);
+  assert.match(source.toString(), /repo="\$CASEOPS_IOS_HOST_SOURCE_ROOT"/);
+  assert.match(source.toString(), /cd "\$repo\/apps\/mobile"/);
+});
+
+test('iOS actual anonymous source descriptor leaves every source-root metadata field and name unchanged',
+  { skip: process.platform === 'win32' }, t => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caseops-ios-source-staging-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const sourceRoot = path.join(root, 'source'), temporary = path.join(root, 'private-temporary');
+    fs.mkdirSync(sourceRoot, { mode: 0o700 }); fs.mkdirSync(temporary, { mode: 0o700 });
+    fs.writeFileSync(path.join(sourceRoot, 'tracked-source'), 'PUBLIC SOURCE SENTINEL\n', { mode: 0o600 });
+    const source = fs.readFileSync(new URL('./ios-simulator-build.sh', import.meta.url));
+    const request = projectIosSimulatorBuildRequest({ paths: { temporary } }, source, Date.now() + 60000);
+    const program = String.raw`import base64,hashlib,importlib.util,json,os,stat,sys
+from pathlib import Path
+value=json.load(sys.stdin);module_path=Path(sys.argv[1]);spec=importlib.util.spec_from_file_location('actual_staging_host',module_path);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+source_root=Path(value['sourceRoot']);temporary=Path(value['request']['cwd']);fields=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
+frame=lambda p:[getattr(p.stat(),k)for k in fields]
+before={'metadata':frame(source_root),'names':sorted(os.listdir(source_root))};private_before=frame(temporary)
+q=dict(value['request']);q.pop('scope');q.pop('deadlineEpochMs');q['kind']='caseops-local-store-child';checked,_=m.request(json.dumps(q).encode());payload=base64.b64decode(checked['sourceBase64'],validate=True)
+handle=m.source_descriptor(payload,checked['cwd']);fd=handle.fileno()
+try:
+ observed=os.fstat(fd);assert stat.S_ISREG(observed.st_mode)and observed.st_uid==os.getuid()and observed.st_nlink==0
+ assert os.read(fd,len(payload)+1)==payload
+ assert tuple(getattr(os.fstat(fd),k)for k in m.FIELDS)==handle.caseops_frame
+finally:handle.close()
+closed=False
+try:os.fstat(fd)
+except OSError as error:assert error.errno==9;closed=True
+after={'metadata':frame(source_root),'names':sorted(os.listdir(source_root))}
+assert before==after and closed and sorted(os.listdir(temporary))==[]
+control=source_root.parent/'old-source-control';control.mkdir(mode=0o700);control_before=frame(control)
+old=m.source_descriptor(payload,str(control))
+try:assert os.read(old.fileno(),len(payload)+1)==payload
+finally:old.close()
+control_after=frame(control);assert control_before[:7]==control_after[:7]and sorted(os.listdir(control))==[]
+print(json.dumps({'sourceBefore':before,'sourceAfter':after,'privateBefore':private_before,'privateAfter':frame(temporary),'oldControlBefore':control_before,'oldControlAfter':control_after,'payloadSha256':hashlib.sha256(payload).hexdigest(),'payloadBytes':len(payload),'closed':closed,'nativeBuildExecuted':False}))`;
+    const actual = JSON.parse(execFileSync(process.env.CASEOPS_TOOLING_PYTHON || 'python3',
+      ['-I', '-B', '-c', program, fileURLToPath(new URL('./store-packaging-host.py', import.meta.url))],
+      { input: JSON.stringify({ sourceRoot, request }), encoding: 'utf8', timeout: 5000, maxBuffer: 65536 }));
+    assert.deepEqual(actual.sourceAfter, actual.sourceBefore);
+    assert.equal(actual.payloadSha256, createHash('sha256').update(source).digest('hex'));
+    assert.equal(actual.payloadBytes, source.length);
+    assert.equal(actual.closed, true);
+    assert.equal(actual.nativeBuildExecuted, false);
+    assert.deepEqual(actual.privateAfter.slice(0, 7), actual.privateBefore.slice(0, 7));
+    if (process.platform === 'darwin') {
+      assert.notDeepEqual(actual.privateAfter.slice(7), actual.privateBefore.slice(7));
+      assert.notDeepEqual(actual.oldControlAfter.slice(7), actual.oldControlBefore.slice(7));
+    }
+  });
+
 function iosDescriptorFixture(t) {
   if (typeof process.getuid !== 'function') return { role: 'curl', bundle: Buffer.from('SYNTHETIC'), policy: { paths: {} } };
   const base = trustRoot(); t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -4838,8 +4920,8 @@ test('iOS role projection drops only the typed pinned-worker status descriptor m
 
 test('offline iOS Git inventory bootstrap and source closure are pinned without importing Node trust', () => {
   const root = new URL('./', import.meta.url), helper = fs.readFileSync(new URL('ios-host-launch.mjs', root), 'utf8');
-  assert.ok(helper.includes("const NODE_HELPER = 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623'"));
-  assert.ok(helper.includes("const NODE_BOOTSTRAP = 'd30ea50bbe6e026fa2dea1fee1e62afda00c3b49d05de8547c8207f976330431'"));
+  assert.ok(helper.includes("const NODE_HELPER = 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f'"));
+  assert.ok(helper.includes("const NODE_BOOTSTRAP = '9c87bdc921c205df556895ceef47d04377015b03c0f5c503bfe77368e94b6804'"));
   const input = fs.readFileSync(new URL('ios-git-readonly.py', root));
   const pin = createHash('sha256').update(input).digest('hex');
   assert.ok(helper.includes("'ios-git-readonly.py': '" + pin + "'"));
@@ -4982,8 +5064,8 @@ test('CI runtime copies retain exact reviewed Git blobs with independent readonl
     assert.equal(used, Number(expected)); return bytes.subarray(0, used);
   };
   try {
-    assert.deepEqual(staged.provenance.map(row => [row.gitMode, row.gitBlobSha1]), [['100644', '7f1c1da587791ccba39c53ebbc7f37cb03f3c254'], ['100644', 'a9f2b1c32e8976602e1863c6c373fc59d368f9b2']]);
-    for (const [role, name, expected] of [['helper', 'host-node-trust.mjs', 30213n], ['bootstrap', 'host-node-trust-start.mjs', 6068n]]) {
+    assert.deepEqual(staged.provenance.map(row => [row.gitMode, row.gitBlobSha1]), [['100644', '7f349f0edae9947d356bc62f19942259c6585b47'], ['100644', '6d16dd69d5d0bbe7e5d780d89a3519e57e3ac6b6']]);
+    for (const [role, name, expected] of [['helper', 'host-node-trust.mjs', 30374n], ['bootstrap', 'host-node-trust-start.mjs', 6068n]]) {
       const input = path.join(source, name), output = staged.sourceRefs[role].path;
       const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
       let inputFd, outputFd, originalFailure; let bodyFailed = false; const closeFailures = [];
@@ -5064,7 +5146,7 @@ test('CI source copy replacement changes no existing replacement mode and closes
 test('CI source partial writes progress fully and zero writes refuse without losing descriptors', async () => ciSourceFixture(async ({ root, parent, api }) => {
   const trace = ciSourceTrace(); let staged;
   fs.writeSync = (fd, data, offset, length, position) => trace.write(fd, data, offset, Math.min(length, 7), position);
-  try { staged = api.stageCIHostNodeRuntimeSources(parent, ciSourceCheck()); assert.equal(staged.retainedHelper.length, 30213); }
+  try { staged = api.stageCIHostNodeRuntimeSources(parent, ciSourceCheck()); assert.equal(staged.retainedHelper.length, 30374); }
   finally { staged?.retainedHelper.fill(0); trace.restore(); } trace.closed();
   const second = path.join(root, 'second-parent'); fs.mkdirSync(second, { mode: 0o700 }); const refused = ciSourceTrace(); fs.writeSync = () => 0;
   try { assert.throws(() => api.stageCIHostNodeRuntimeSources(second, ciSourceCheck()), /CI_TRUST_RUNTIME_SOURCE_WRITE_PROGRESS/); }
@@ -5084,7 +5166,7 @@ test('CI explicit Windows preparation imports copied bytes and scopes child poli
     const result = await prepareCIHostNodeTrustWindows(environment); assert.equal(result.appendedKeys, 9); assert.equal(result.runtimeSourceCopies.length, 2);
     const scoped = Object.fromEntries(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(1).map(row => { const i = row.indexOf('='); return [row.slice(0, i), row.slice(i + 1)]; }));
     const policy = JSON.parse(fs.readFileSync(scoped.CASEOPS_HOST_NODE_TRUST_POLICY_FILE));
-    assert.ok(policy.runtimeSource.helper.path.startsWith(root + path.sep)); assert.match(policy.runtimeSource.helper.path, /runtime-source[/\\]host-node-trust\.mjs$/); assert.equal(policy.runtimeSource.helper.sha256, 'fe59defc0356456c496f3f7e7ecf30da5ce09b17d970111d9b76983baaaa0623');
+    assert.ok(policy.runtimeSource.helper.path.startsWith(root + path.sep)); assert.match(policy.runtimeSource.helper.path, /runtime-source[/\\]host-node-trust\.mjs$/); assert.equal(policy.runtimeSource.helper.sha256, 'bb357bf26b0645a33e8121854669c1c1e486c8deda6c83b93b2900bbb7caf36f');
     const text = execFileSync(process.execPath, ['--input-type=module', '-e', 'import tls from "node:tls"; console.log(JSON.stringify({count:tls.getCACertificates("default").length}));'], { env: { ...neutralTrustEnv(), ...scoped }, timeout: 12000, encoding: 'utf8', maxBuffer: 16384 }); assert.equal(JSON.parse(text).count, 118);
     const unixFile = path.join(root, 'unix-commands'); fs.writeFileSync(unixFile, '', { flag: 'wx', mode: 0o600 }); prepareCIHostNodeTrust({ ...environment, GITHUB_OUTPUT: unixFile });
     const rows = Object.fromEntries(fs.readFileSync(unixFile, 'utf8').trim().split('\n').map(row => { const i = row.indexOf('='); return [row.slice(0, i), row.slice(i + 1)]; }));
@@ -6305,7 +6387,19 @@ test('IOS-ARCHIVE-04 the separately executed actual CLI fixture retains every lo
   assert.match(source, /assert\.equal\(sourceOpens,1\)/);
 });
 
+function restoreAndroidMaintainedSdkRepository(source) {
+  const helper = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url));
+  assert.equal(helper.length, 3659, 'EXACT_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(helper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  const loader = "apply from:new File(gradleHome,'caseops-sdk.gradle')\nfinal File sdk=gradle.ext.caseopsSdk\n";
+  const branch = "!(sdk != null && local == sdk) && ";
+  assert.equal(source.split(loader).length - 1, 1, 'EXACT_MAINTAINED_HELPER_APPLICATION');
+  assert.equal(source.split(branch).length - 1, 1, 'EXACT_MAINTAINED_REPOSITORY_BRANCH');
+  return source.replace(loader, '').replace(branch, '');
+}
+
 function restoreAndroidDependencySecurity(source) {
+  source = restoreAndroidMaintainedSdkRepository(source);
   const begin = '\n// BEGIN CASEOPS ANDROID DEPENDENCY SECURITY\n';
   const end = '// END CASEOPS ANDROID DEPENDENCY SECURITY\n';
   assert.equal(source.split(begin).length - 1, 1, 'EXACT_ANDROID_SECURITY_LAYER_BEGIN');

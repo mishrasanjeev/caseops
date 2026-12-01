@@ -654,6 +654,83 @@ class ReceiptTests(unittest.TestCase):
             with self.assertRaises(scan.ScanError):
                 scan.scanner_receipt(output, history=True)
 
+    def test_zero_history_bytes_need_git_proof_and_a_scanned_commit(self):
+        # Gitleaks reads only added lines, so a deletion-only range honestly
+        # scans 0 bytes. That passes only with Git's own no-additions proof.
+        zero = b"INF 1 commits scanned.\nINF scanned ~0 bytes (0) in 1ms\n"
+        receipt = scan.scanner_receipt(zero, history=True, adds_nothing=lambda: True)
+        self.assertEqual(receipt["scanned_bytes"], 0)
+        self.assertEqual(receipt["scanned_commits"], 1)
+        self.assertEqual(receipt["zero_bytes_proof"], scan.ZERO_BYTES_PROOF)
+        for output, history, proof in (
+            (zero, True, lambda: False),
+            (zero, True, None),
+            (b"0 commits scanned.\nscanned ~0 bytes (0)", True, lambda: True),
+            (b"scanned ~0 bytes (0)", False, lambda: True),
+        ):
+            with (
+                self.subTest(output=output, history=history),
+                self.assertRaisesRegex(scan.ScanError, "nonzero scanned bytes"),
+            ):
+                scan.scanner_receipt(output, history=history, adds_nothing=proof)
+
+    def test_positive_bytes_never_consult_or_record_the_zero_proof(self):
+        output = b"1 commits scanned.\nscanned ~1 bytes (1 bytes)\n"
+        receipt = scan.scanner_receipt(
+            output, history=True, adds_nothing=lambda: self.fail("proof consulted")
+        )
+        self.assertNotIn("zero_bytes_proof", receipt)
+
+
+class ZeroAdditionProofTests(GitFixture):
+    def test_deletion_rename_and_clean_merge_add_nothing(self):
+        self.write("record.txt", "original\nsecond\n")
+        before = self.commit("two lines")
+        self.write("record.txt", "original\n")
+        self.commit("delete a line")
+        self.git("mv", "record.txt", "moved.txt")
+        self.commit("rename only")
+        self.git("switch", "-c", "side")
+        self.git("rm", "-q", ".gitleaksignore")
+        self.commit("side deletes a file")
+        self.git("switch", "main")
+        self.git("merge", "--no-ff", "side", "-m", "clean merge")
+        head = self.git("rev-parse", "HEAD")
+        self.assertTrue(scan.history_adds_nothing(self.repo, before + ".." + head))
+
+    def test_any_added_line_or_binary_change_is_not_proof(self):
+        self.write("record.txt", "original\nadded\n")
+        added = self.commit("add a line")
+        self.write("record.txt", "original\n")
+        removed = self.commit("remove it again")
+        (self.repo / "blob.bin").write_bytes(b"\x00\x01\x02")
+        binary = self.commit("binary file")
+        for selection in (
+            self.base + ".." + added,
+            self.base + ".." + removed,
+            removed + ".." + binary,
+            "--all",
+        ):
+            with self.subTest(selection=selection):
+                self.assertFalse(scan.history_adds_nothing(self.repo, selection))
+
+    def test_merge_that_adds_a_line_between_deleting_parents_is_not_proof(self):
+        # Both parents only delete; the merge commit alone adds a line, which
+        # only the remerge diff (the scanner's own merge view) can show.
+        self.write("record.txt", "first\nsecond\nthird\n")
+        start = self.commit("three lines")
+        self.git("switch", "-c", "side")
+        self.write("record.txt", "second\nthird\n")
+        self.commit("side deletes the first line")
+        self.git("switch", "main")
+        self.write("record.txt", "first\nsecond\n")
+        before = self.commit("main deletes the third line")
+        self.git("merge", "--no-ff", "--no-commit", "side")
+        self.write("record.txt", "second\nadded only by the merge\n")
+        merged = self.commit("merge adds a line")
+        self.assertTrue(scan.history_adds_nothing(self.repo, start + ".." + before))
+        self.assertFalse(scan.history_adds_nothing(self.repo, before + ".." + merged))
+
 
 class CleanupTests(unittest.TestCase):
     def setUp(self):
@@ -1080,6 +1157,36 @@ class FailureTests(GitFixture):
             self.run_scan(self.head)
         self.assert_incomplete()
 
+    def zero_bytes_for(self, kind):
+        def zero(args, **kwargs):
+            result = self.fake_run(args, **kwargs)
+            started = "tree" if "dir" in result.args else "history"
+            if args[:2] == ["docker", "start"] and started == kind:
+                result.stdout = b"1 commits scanned.\nscanned ~0 bytes (0)"
+            return result
+
+        return zero
+
+    def test_zero_history_bytes_fail_when_git_shows_an_added_line(self):
+        # self.head replaces a line, so Git sees an addition Gitleaks must read.
+        with (
+            patch.object(scan.subprocess, "run", side_effect=self.zero_bytes_for("history")),
+            self.assertRaisesRegex(scan.ScanError, "nonzero scanned bytes"),
+        ):
+            self.run_scan(self.head)
+        self.assert_incomplete()
+
+    def test_zero_tree_bytes_fail_even_when_history_adds_nothing(self):
+        self.git("rm", "-q", "record.txt")
+        head = self.commit("delete only")
+        self.assertTrue(scan.history_adds_nothing(self.repo, self.head + ".." + head))
+        with (
+            patch.object(scan.subprocess, "run", side_effect=self.zero_bytes_for("tree")),
+            self.assertRaisesRegex(scan.ScanError, "nonzero scanned bytes"),
+        ):
+            self.run_scan(head, self.push(head, self.head))
+        self.assert_incomplete()
+
     def test_timeout_and_interruption_clean_owned_container_and_do_not_complete(self):
         for error in (subprocess.TimeoutExpired("docker", 1), KeyboardInterrupt()):
             with self.subTest(error=type(error).__name__):
@@ -1340,6 +1447,46 @@ class RealGitleaksTests(GitFixture):
         self.assertEqual(receipt["exit_code"], 0)
         self.assertIn("scanned ~0 bytes (0)", receipt["counter_lines"])
         self.assertIn("0 commits scanned.", receipt["counter_lines"])
+
+    def assert_zero_byte_history_proven(self, result):
+        history = result["boundaries"]["history"]
+        self.assertEqual(history["scanned_bytes"], 0)
+        self.assertGreater(history["scanned_commits"], 0)
+        self.assertEqual(history["zero_bytes_proof"], scan.ZERO_BYTES_PROOF)
+        self.assertGreater(result["boundaries"]["tree"]["scanned_bytes"], 0)
+        self.assertEqual(self.progress()[-1]["event"], "scan_completed")
+
+    def test_real_deletion_only_push_completes_on_git_proof(self):
+        self.write("record.txt", "original\nsecond\n")
+        before = self.commit("two lines")
+        self.write("record.txt", "original\n")
+        head = self.commit("delete a line")
+        self.assert_zero_byte_history_proven(self.run_scan(head, self.push(head, before)))
+
+    def test_real_deletion_only_pull_request_merge_completes_on_git_proof(self):
+        # The PR #693 shape: a deletion-only branch commit plus GitHub's clean
+        # synthetic merge into an advanced base (2026-11-30, run 46335570155).
+        self.write("record.txt", "original\nsecond\n")
+        self.commit("two lines")
+        self.git("switch", "-c", "pr")
+        self.write("record.txt", "original\n")
+        tip = self.commit("delete a line")
+        self.git("switch", "main")
+        self.write("other.txt", "unrelated base work\n")
+        base = self.commit("base advances")
+        self.git("merge", "--no-ff", "pr", "-m", "synthetic pull request merge")
+        head = self.git("rev-parse", "HEAD")
+        event = {"pull_request": {"base": {"sha": base}, "head": {"sha": tip}}}
+        self.assert_zero_byte_history_proven(self.run_scan(head, event, "pull_request"))
+
+    def test_real_secret_added_then_deleted_in_range_is_still_scanned(self):
+        self.write("record.txt", self.canary())
+        self.commit("add synthetic canary")
+        self.write("record.txt", "original\n")
+        head = self.commit("delete synthetic canary")
+        with self.assertRaises(scan.ScanError):
+            self.run_scan(head)
+        self.assert_redacted_failure("history.sarif")
 
     def reviewed_fixture(self):
         self.write("record.txt", self.canary())

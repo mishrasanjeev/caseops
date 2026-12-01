@@ -283,6 +283,8 @@ final class CaseOpsEmptyMavenRepository {
 // END CASEOPS EXACT EMPTY MAVEN REPOSITORY
 
 final List<File> localRoots = [new File(sourceRoot, 'apps/mobile/node_modules').canonicalFile, gradleHome]
+apply from:new File(gradleHome,'caseops-sdk.gradle')
+final File sdk=gradle.ext.caseopsSdk
 def inside = { File child, File parent -> child.toPath().startsWith(parent.toPath()) }
 def effectiveRepository = { repository ->
     if (repository instanceof MavenArtifactRepository || repository instanceof IvyArtifactRepository) return repository
@@ -313,7 +315,7 @@ def checkedRepository = { repository ->
     }
     if (uri.scheme == 'file') {
         File local = new File(uri).canonicalFile
-        if (!localRoots.any { inside(local, it) } && !CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())) throw new GradleException('ANDROID_LOCAL_REPOSITORY_SCOPE')
+        if (!localRoots.any { inside(local, it) } && !(sdk != null && local == sdk) && !CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())) throw new GradleException('ANDROID_LOCAL_REPOSITORY_SCOPE')
         admittedDirect.add(repository)
         return false
     }

@@ -77,7 +77,9 @@ function fixture(t, extra = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = (name, data, executable = false) => { const p = path.join(root, name); mkdirSync(path.dirname(p), { recursive: true });
     writeFileSync(p, data); if (executable) chmodSync(p, 0o700); return p; };
-  const files = ['scripts/mobile/android-host-launch.mjs', 'scripts/mobile/android-no-paid.gradle',
+  const files = ['scripts/mobile/android-host-launch.mjs', 'scripts/mobile/android-no-paid.gradle', 'scripts/mobile/android-maintained-sdk.gradle',
+    'scripts/mobile/android-maintained-sdk.mjs', 'scripts/mobile/android-maintained-sdk.test.mjs', 'scripts/mobile/android-maintained-sdk-generations.json', 'scripts/mobile/android-maintained-sdk-owner.py',
+    'scripts/mobile/store_process_owner.py',
     'scripts/mobile/host-platform-trust.py', 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java',
     'scripts/mobile/host-node-trust.mjs', 'scripts/mobile/host-node-trust-start.mjs',
     'scripts/mobile/build-android-local-acceptance.sh', 'scripts/mobile/build-acceptance.mjs', 'scripts/mobile/android-sdk-xml.mjs', 'scripts/mobile/source-snapshot.mjs',

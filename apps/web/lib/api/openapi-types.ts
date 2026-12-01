@@ -18851,6 +18851,12 @@ export interface components {
         BulkMatterImportRowPlan: {
             /** Case Number */
             case_number?: string | null;
+            /** Claim Amount Minor */
+            claim_amount_minor?: number | null;
+            /** Claim Amount Notes */
+            claim_amount_notes?: string | null;
+            /** Claim Currency */
+            claim_currency?: string | null;
             /** Client Code */
             client_code?: string | null;
             /** Client Contact Number */
