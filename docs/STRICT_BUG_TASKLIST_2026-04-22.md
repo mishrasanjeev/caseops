@@ -59,8 +59,11 @@ Triage and fixes:
   current search lists it (value, Add and request, both alias forms; the merge
   form already resolved picks against the list). Two vitest regressions fail
   on 8a8f5932d; the spec refills the alias so the local path proves it too.
-  Verdict: Partially fixed until the fix is released and the spec passes in
-  production.
+  Released in f43742e8e (PR #698); prod-verify 46531760492 on f43742e8e
+  (test-legal) passed `bugs7-2026-11-27-bench-statutes.spec.ts:120` on
+  desktop and mobile, 0 skipped, 0 flaky.
+  Verdict: Properly fixed (bugs7-2026-11-27-bench-statutes.spec.ts:120
+  passed on f43742e8e, desktop and mobile).
 - nova row 2 Notice Received accepts incomplete details, row 3 Notice Sent
   accepts invalid inputs - valid bugs. `services/notice_rules.py` is the one
   rule set for all four notice writers (matter upload, matter PATCH, register
