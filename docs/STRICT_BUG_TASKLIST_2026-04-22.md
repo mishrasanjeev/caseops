@@ -181,7 +181,23 @@ tenant's staff; portal users not bound to one client (co-client KYC); KYC files
 not wall-aware; `internal_notes` Aadhaar; Allahabad/Calcutta/Gauhati court
 rows; Microsoft 365 OAuth flow; GSTIN checksum; KYC required-document set.
 
-Verdicts (recorded after production verification): pending.
+Verdicts (recorded after production verification on f43742e8e, prod-verify
+46531760492, test-legal, every Nov 27 project passed with 0 skipped and 0
+flaky; API caseops-api-00544-n87, web caseops-web-00520-n28):
+- Properly fixed (10): BUG-003 (`ram-2026-11-27-kyc-documents.spec.ts:282`);
+  nova 1 and 4 (`bugs7-2026-11-27-bench-statutes.spec.ts:120` and `:257`,
+  desktop and mobile); nova 2 and 3 (`notice-validation-2026-11-27.spec.ts:209`
+  and `:294`); nova 5, 7 and 9 (`nova-2026-11-27-matter.spec.ts:129`, `:171`,
+  `:195`, `:338` at six viewport and zoom cases, `:391`, mobile `:410`); nova
+  6 and 10 (`ram-2026-11-27-case-tracking.spec.ts:193` and `:246`).
+- Partially fixed (2): ENH-001 (`ram-2026-11-27-invoice-branding.spec.ts:302`
+  and mobile `:309` passed; PR #694, which fences a stale admin before a
+  branding write publishes, is not yet released); nova 8 (`nova-2026-11-27-matter.spec.ts:258`
+  passed; a real Microsoft 365 tenant sign-in is not provable in automation).
+- Inconclusive (2): BUG-001 (`ram-2026-11-27-ocr-images.spec.ts:158` passed
+  for JPG, JPEG and PNG on the no-paid path only); BUG-002 (PR #676). Both
+  need a signed-in owner OCR run.
+Recorded by Sanjeev Kumar.
 
 ## November 26 - BUG-001 research answer layout (Ram, Medium)
 
