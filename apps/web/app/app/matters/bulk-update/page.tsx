@@ -17,6 +17,7 @@ import {
   type MatterBulkUpdateOperation,
   type MatterBulkUpdateResult,
 } from "@/lib/api/endpoints";
+import { claimAmountInputValue } from "@/lib/matter-claim";
 
 function resultCsv(operation: MatterBulkUpdateOperation): string {
   const cell = (value: string): string => {
@@ -116,8 +117,12 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
     }
   }
 
-  function displayValue(value: unknown): string {
+  function displayValue(field: string, value: unknown): string {
     if (value === null || value === undefined || value === "") return "—";
+    // Claims are stored in minor units; review them as typed in the template.
+    if (field === "claim_amount_minor" && typeof value === "number") {
+      return claimAmountInputValue(value);
+    }
     return String(value);
   }
 
@@ -205,8 +210,8 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
                         <dl className="grid gap-1">
                           {Object.entries(row.changes).map(([field, change]) => (
                             <div key={field} className="grid min-w-[28rem] grid-cols-[minmax(8rem,auto)_1fr] gap-x-3">
-                              <dt className="font-medium">{field.replaceAll("_", " ")}</dt>
-                              <dd><span className="text-[var(--color-ink-2)]">{displayValue(change.old)}</span> <span aria-hidden="true">→</span> <strong>{displayValue(change.new)}</strong></dd>
+                              <dt className="font-medium">{field === "claim_amount_minor" ? "claim amount" : field.replaceAll("_", " ")}</dt>
+                              <dd><span className="text-[var(--color-ink-2)]">{displayValue(field, change.old)}</span> <span aria-hidden="true">→</span> <strong>{displayValue(field, change.new)}</strong></dd>
                             </div>
                           ))}
                         </dl>

@@ -80,6 +80,9 @@ class BulkMatterImportRowPlan(BaseModel):
     team_id: str | None = None
     responsible_lawyer_email: str | None = None
     responsible_lawyer_membership_id: str | None = None
+    claim_amount_minor: int | None = None
+    claim_currency: str | None = None
+    claim_amount_notes: str | None = None
     document_references: list[BulkMatterImportDocumentReference] = Field(
         default_factory=list,
     )

@@ -8475,6 +8475,10 @@ J01/M14, J19/M21. Full analysis: `docs/BUG_REOPEN_LEARNINGS_2026-11-29_UDAY.md`.
   the list filters by any of several tags.
 - Row 4 (no claim field): valid missing feature. Claim was API-only since
   LW-S1. New Matter and Edit Matter take amount, currency and notes.
+- Adjacent (two-path parity): matter import and bulk update ignored the claim
+  amount, currency and notes the forms now write. Fixed in code, awaiting
+  release: both take Claim Amount/Currency/Notes with the forms' amount parser
+  and the API validators, pinned by one case table in pytest and vitest.
 - Row 5 (location SEO): valid enhancement. One High Court directory resource
   and a generated keyword map; demand and competition were not measured.
 - Adjacent (same mechanism): responsible lawyer, client PAN/GSTIN, contract

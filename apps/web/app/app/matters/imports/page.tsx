@@ -36,6 +36,7 @@ import {
   type MatterImportRow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { formatClaimAmount } from "@/lib/matter-claim";
 import { forwardRowClick } from "@/lib/row-activation";
 
 function triggerDownload(blob: Blob, filename: string) {
@@ -77,6 +78,14 @@ function Metric({
 function normalizedText(row: MatterImportRow, key: string): string {
   const value = row.normalized[key];
   return value === null || value === undefined ? "—" : String(value);
+}
+
+/** The row's claim as the Matters list shows it, or a dash when none. */
+function claimText(row: MatterImportRow): string {
+  const minor = row.normalized.claim_amount_minor;
+  if (typeof minor !== "number") return "—";
+  const currency = row.normalized.claim_currency;
+  return formatClaimAmount(minor, typeof currency === "string" ? currency : null);
 }
 
 function forumCandidates(row: MatterImportRow): MatterImportForumCandidate[] {
@@ -283,6 +292,12 @@ export default function BulkMatterImportPage() {
                 Number is stored separately from Court.
               </p>
               <p>
+                Claim Amount is optional and uses the same rules as New Matter: major
+                units such as 12,50,000.50 or 1250000.50, at most two decimals, never
+                negative. Claim Currency is a 3-letter code that defaults to INR; Claim
+                Notes are optional.
+              </p>
+              <p>
                 Forum accepts either a hierarchy or a unique Exact Court/approved alias
                 from the active catalog. Exact-court values automatically fill the full
                 hierarchy; unknown, inactive, or ambiguous values are rejected rather
@@ -404,6 +419,7 @@ export default function BulkMatterImportPage() {
                       <th className="px-3 py-2">Matter title</th>
                       <th className="px-3 py-2">Client</th>
                       <th className="px-3 py-2">Court forum no.</th>
+                      <th className="px-3 py-2">Claim</th>
                       <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2">Outcome</th>
                     </tr>
@@ -426,6 +442,9 @@ export default function BulkMatterImportPage() {
                         <td className="px-3 py-2">{normalizedText(row, "client_name")}</td>
                         <td className="px-3 py-2">
                           {normalizedText(row, "court_forum_number")}
+                        </td>
+                        <td className="px-3 py-2 tabular-nums" data-testid={`matter-import-claim-${row.row_number}`}>
+                          {claimText(row)}
                         </td>
                         <td className="px-3 py-2"><Badge tone={statusTone(row.status)}>{row.status}</Badge></td>
                         <td className="max-w-md px-3 py-2">
