@@ -344,22 +344,26 @@ release and passed 4/4.
 
 - Row 1: **Properly fixed.**
 - Repeal caution (PR #672): released in 7744d2214 for drafting and litigation
-  strategy. Research answers adopt it in PR #674, not yet released.
+  strategy. Research answers adopt it via PR #674, released in f43742e8e
+  (batch PR #692).
 - Repeal status on the Add reference Act option and the attached-reference row
-  (2026-11-29): fixed in code, not yet released. The Act list and matter
-  reference responses now carry `legal_status`; a repealed Act's option reads
-  "— repealed", selecting it shows a repealed-edition caution, and a repealed
-  attached provision shows a "Repealed" badge and a repeal-and-savings caution.
-  Current law shows neither. Guards that fail on the previous code:
-  `tests/test_statute_repeal_status_surfaces_20261129.py` and the new case in
-  the matter statutes `page.test.tsx`; the row 1 journeys in
-  `nova-2026-11-25-statutes.spec.ts` now assert the option text, both cautions
-  and the API status. Verdict: Inconclusive until a release carrying it passes
-  the `nov25-prod-*` row 1 journeys. The same change labels the bare-acts
-  browser: a repealed Act's tile shows a "Repealed" badge and its Act page the
-  repealed-edition caution (shared text in `apps/web/lib/statute-status.ts`);
-  both statutes `page.test.tsx` guards fail on the previous pages, and the row 1
-  journeys now also check the tile, the Act page and tile overflow at phone width.
+  (2026-11-29, PR #687, shipped in batch PR #692): released in f43742e8e (API
+  caseops-api-00544-n87, web caseops-web-00520-n28; `/api/build` release_sha
+  checked). The Act list and matter reference responses carry `legal_status`; a
+  repealed Act's option reads "— repealed", selecting it shows a
+  repealed-edition caution, and a repealed attached provision shows a
+  "Repealed" badge and a repeal-and-savings caution. Current law shows neither.
+  The same change labels the bare-acts browser: a repealed Act's tile shows a
+  "Repealed" badge and its Act page the repealed-edition caution (shared text in
+  `apps/web/lib/statute-status.ts`). Guards that fail on the previous code:
+  `tests/test_statute_repeal_status_surfaces_20261129.py`, the new case in the
+  matter statutes `page.test.tsx` and both statutes `page.test.tsx` cases.
+  Production proof on 2026-12-01: `nov25-prod-*` 8/8 passed against f43742e8e
+  as the nova-legal tester (row 1 Article 21 and Income-tax s.80C on desktop and
+  phone, asserting the "— repealed" option text, both cautions, the row badge,
+  the API `legal_status`, the tile badge, the Act page caution and no tile
+  overflow at phone width; Article 21 asserted enacted with no cautions; rows 2
+  and 3 also passed). Verdict: **Properly fixed.**
 
 Adjacent defect of PR #672, found on 2026-11-29 (PR #680): two more prompts quoted
 statute text with no repeal status. Research answers sent each statute
