@@ -98,21 +98,31 @@ The dated learning documents since April record the same causes repeatedly:
   `uday-2026-11-29-guide.spec.ts` and `uday-2026-11-29-api-only-fields.spec.ts`
   selected by both the local app config and the production config.
 
+## Production verification
+
+Released in batch #692, live as f43742e8e since 2026-12-01. prod-verify
+46531760492 passed every suite; the uday-nov29 job ran desktop 8/8 and
+mobile 3/3 as the test-legal tester, bound to the exact release (the same
+11/11 first passed on 8a8f5932d, run 46432026007). Rows 1-4 are Properly
+fixed on that representative account. Row 5 is Inconclusive: the pages are
+live and verified, but visibility can only be measured in Search Console.
+The responsible-lawyer picker now lists only members the save accepts
+(`responsible-lawyer-candidates`) and shipped in the same release.
+
 ## Still open (tracked, not hidden)
 
 The remaining user-facing API-only routes are listed with their class and
 ledger item in `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json` and
 `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (EH-UI-PARITY-01). Also open:
 
-- Bulk import and bulk update have no claim or tag columns (two-path parity).
+- Bulk import and bulk update: claim amount, currency and notes are fixed in
+  #705 (awaiting release); tag columns stay open pending a product decision.
 - Contract value cap: Fixed in code, awaiting release (was Partially fixed).
   Migration `20261129_0001` widens `contracts.total_value_minor` from a 32-bit
   column (cap Rs 2,14,74,836.47) to BIGINT; the API and both contract screens
   accept up to 9,007,199,254,740,991 paise, the Matter claim bound. Production
   proof is the updated `uday-2026-11-29-api-only-fields.spec.ts` saving about
   Rs 5,000 crore after release.
-- The responsible-lawyer picker lists every active member; the server refuses
-  one without durable access (walls, restriction, linked IP) with a 400.
 - Whether a PAN/GSTIN change should reopen KYC verification is a product
   decision; the change is now audited with masked before/after values.
 - The route ratchet is route-level: a field that a called route accepts but
