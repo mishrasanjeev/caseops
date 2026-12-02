@@ -14,7 +14,7 @@ import time
 import pytest
 
 from caseops_api.core.settings import get_settings
-from caseops_api.db.session import clear_engine_cache
+from caseops_api.db.session import clear_engine_cache, get_session_factory
 from caseops_api.services import research_answers as service
 from caseops_api.services.statute_vectors import _release_read_transaction
 from tests.test_auth_company import bootstrap_company
@@ -91,3 +91,7 @@ def test_a_helper_that_releases_its_read_keeps_retrieval_out_of_transactions(
 
     assert levels and set(levels) == {True}, levels
     assert record["status"] == "answered", (record["error_code"], record["message"])
+    # AUTOCOMMIT never leaks into the shared pool: ordinary sessions keep
+    # their transactions.
+    with get_session_factory()() as session:
+        assert session.connection().connection.driver_connection.autocommit is False

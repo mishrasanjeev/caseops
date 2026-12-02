@@ -1878,8 +1878,6 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
             if not vague:
                 sources, focus = _build_sources(reader, query, focus=focus, matter=matter)
             matter_facts = _matter_facts(matter)
-            # Retrieval can write (for example query telemetry).
-            reader.commit()
         except EmbeddingProviderError:
             retrieval_unavailable = True
     if retrieval_unavailable:
