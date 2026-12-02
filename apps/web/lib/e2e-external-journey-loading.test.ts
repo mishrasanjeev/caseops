@@ -10,7 +10,7 @@ import { expect, it } from "vitest";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const targets = [
   ["a11y.spec.ts", "loadAxeBuilder"], ["public-content.spec.ts", "loadAxeBuilder"],
-  ["support/platform-report-qr.ts", "loadJsQR"],
+  ["support/platform-report-qr.ts", "loadJsQR"], ["support/rendered-qr.ts", "loadJsQR"],
   ["ram-2026-10-13-ip-portfolio.spec.ts", "loadJSZip"],
   ["ram-2026-11-07-contracts.spec.ts", "loadJSZip"],
   ["ram-2026-11-11-contracts.spec.ts", "loadJSZip"],

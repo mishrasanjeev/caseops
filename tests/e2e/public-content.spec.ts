@@ -1,5 +1,5 @@
-import { loadAxeBuilder, loadJsQR } from "./support/external-journey-loaders";
-import { Buffer } from "node:buffer";
+import { loadAxeBuilder } from "./support/external-journey-loaders";
+import { decodeRenderedQr } from "./support/rendered-qr";
 import { createHash } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -275,36 +275,7 @@ test.describe("Public landing page and user guide", () => {
     const qr = panel.getByRole("img", { name: "QR code for CaseOps on Google Play", exact: true });
     await expect(qr).toBeVisible();
 
-    // Decode rasterized pixels, as a phone camera would, not the DOM value.
-    const size = 352;
-    const pixels = await qr.evaluate(async (element, side) => {
-      const source = URL.createObjectURL(
-        new Blob([new XMLSerializer().serializeToString(element)], { type: "image/svg+xml" }),
-      );
-      try {
-        const image = new Image();
-        image.src = source;
-        await image.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = side;
-        canvas.height = side;
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("QR canvas unavailable.");
-        context.fillStyle = "white";
-        context.fillRect(0, 0, side, side);
-        context.drawImage(image, 0, 0, side, side);
-        const bytes = context.getImageData(0, 0, side, side).data;
-        let binary = "";
-        for (let offset = 0; offset < bytes.length; offset += 8192) {
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-        }
-        return btoa(binary);
-      } finally {
-        URL.revokeObjectURL(source);
-      }
-    }, size);
-    const decoded = loadJsQR()(new Uint8ClampedArray(Buffer.from(pixels, "base64")), size, size)?.data;
-    expect(decoded).toBe(GOOGLE_PLAY_URL);
+    expect(await decodeRenderedQr(qr)).toBe(GOOGLE_PLAY_URL);
 
     const panelBadge = panel.getByRole("link", { name: "Get it on Google Play", exact: true });
     await expect(panelBadge).toBeVisible();

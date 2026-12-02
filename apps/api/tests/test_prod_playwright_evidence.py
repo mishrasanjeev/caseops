@@ -2237,7 +2237,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 831, "app-mobile": 80}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 832, "app-mobile": 80}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3381,7 +3381,7 @@ def test_non_oct13_generic_binding_stays_unpartitioned(capture, invocation, conf
 
 
 APP_ROLES = {"ci-app-chromium": "app-chromium", "ci-app-mobile": "app-mobile"}
-APP_COUNTS = {"app-chromium": 814, "app-mobile": 70}
+APP_COUNTS = {"app-chromium": 815, "app-mobile": 70}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3846,6 +3846,11 @@ APP_REQUIRED_NATIVE_CASES = (
         NOV27_KYC_FILE,
         "BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and approve",
     )),
+    # December 2: the homepage links the Android app on Google Play with a scannable QR.
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "homepage links the Android app on Google Play with a scannable QR code",
+    )),
 )
 
 
@@ -4147,13 +4152,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all884_native_json_xml_progress_and_preserved21_skips(
+def test_app_capture_and_union_bind_all885_native_json_xml_progress_and_preserved21_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 884
+    assert sum(APP_COUNTS.values()) == 885
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 21
     assert [(r["invocation"], r["project"], r["test_count"]) for r in receipt["roles"]] == [
