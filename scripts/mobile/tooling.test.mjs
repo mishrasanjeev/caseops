@@ -3761,7 +3761,7 @@ function iosProjectionFixture() {
   const admitted = { policy, node: { environment }, bundle: { bytes: Buffer.from('SYNTHETIC-PUBLIC-CA') },
     podsSource: Buffer.from('# SYNTHETIC CONTRACT SOURCE'), podEntry: Buffer.from('# SYNTHETIC POD ENTRY') };
   const npmRoot = policy.nodeNpm.parent + '/caseops-npm-ABC123';
-  admitted.npmRuntime = { root: npmRoot, files: 2163, inventory: { entries: 2614, observations: 7842 },
+  admitted.npmRuntime = { root: npmRoot, files: 2231, inventory: { entries: 2672, observations: 8016 },
     environment: { CASEOPS_PINNED_NPM_NODE: policy.tools.node.path, CASEOPS_PINNED_NPM_ROOT: npmRoot,
       CASEOPS_PINNED_NPM_ENTRY: npmRoot + '/caseops-entry.mjs', CASEOPS_PINNED_NPM_BOOTSTRAP: 'SYNTHETIC-REVIEWED-NPM-BOOTSTRAP',
       CASEOPS_PINNED_NPM_CLI_SHA256: '4'.repeat(64), CASEOPS_PINNED_NPX_CLI_SHA256: '5'.repeat(64), CASEOPS_PINNED_NPM_DEADLINE: String(policy.deadlineEpochMs),
@@ -6550,7 +6550,7 @@ test('iOS npm version uses the actual held public constructor and deregisters it
     f.admitted.npmRuntime = await m.prepareIosNpmRuntime(f.policy);
     // Both full payload reads include the archive, registry entry and two POSIX shims.
     // 2 * (16023946 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
-    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2614, observations: 7842, bytesRead: 32594746 });
+    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2672, observations: 8016, bytesRead: 34336122 });
     assert.equal(registered, 1); assert.equal(deregistered, 1);
     const command = m.iosHostCommandProjection(f.admitted, f.ref, 'npm', ['--version'], { CASEOPS_IOS_HOST_OUTER_DEADLINE: String(f.policy.deadlineEpochMs) }), hostile = path.join(f.root, 'hostile');
     fs.mkdirSync(hostile, { mode: 0o700 }); const sentinel = path.join(hostile, 'USED_GLOBAL');

@@ -23,6 +23,58 @@ NONRECURSIVE_SECURITY_SHA256 = "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660
 # Exact separately qualified two-build private Glob output, not a registry alias.
 GLOB_SECURITY_SHA256 = "f9c33abe2f13a5965bd3c32d70955742821d4e5e8ee6edb7a7f16d1c0aaaf374"
 BRACE_SECURITY_SHA256 = "015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e"
+# December 2 layer: official tar 8.0.5 under a private version with a tar 7
+# compatibility entry, over the exact November 22 artifact.
+NPM_NOV22_SHA256 = "3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc"
+TAR_UPSTREAM_SHA256 = "0105d40ba4e9add00bff55c5f55cfad7a678b8f614dcb4af59c04078d96f41c3"
+TAR_UPSTREAM_INTEGRITY = "sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w=="
+TAR_COMPAT_SHA256 = "8fead421598575a276bf7ceabf5daac91d2c86b392d9a38d02eca579c3f99e59"
+TAR_PRIVATE_VERSION = "8.0.5-caseops.1"
+TAR_COMPAT_ENTRY = "caseops-v7-compat.cjs"
+TAR_ORPHAN_PREFIXES = ("package/node_modules/@isaacs/fs-minipass/", "package/node_modules/chownr/",
+                       "package/node_modules/yallist/")
+TAR_PARENT_RANGES = {
+    "package/package.json": "^7.5.11",
+    "package/node_modules/libnpmdiff/package.json": "^7.5.1",
+    "package/node_modules/node-gyp/package.json": "^7.5.4",
+    "package/node_modules/pacote/package.json": "^7.4.3",
+}
+TAR_ADVISORIES = (
+    "GHSA-25mm-r35j-6hgm", "GHSA-3wwj-8j6r-q339", "GHSA-4pf9-5fpx-xmr6", "GHSA-6wwr-g865-f46r",
+    "GHSA-72fp-85cc-g945", "GHSA-7c32-79xj-j3jp", "GHSA-98v3-7xjr-fg83", "GHSA-ffhw-4r4q-5cwv",
+    "GHSA-gvrf-jx37-rjv5", "GHSA-hqgx-p3r3-2cfg", "GHSA-jmj2-9c5q-vw73", "GHSA-mhqm-9wj8-w7r4",
+    "GHSA-mpg7-vg3p-wc3m", "GHSA-p96f-8xj2-g85p", "GHSA-ph3c-p786-j4rp", "GHSA-qv2w-fc3h-pm27",
+    "GHSA-rgjp-p5j7-w36x", "GHSA-wpwg-r92p-fjjh",
+)
+TAR_NOTICE = """tar 8.0.5-caseops.1: private CaseOps packaging of tar 8.0.5, not an upstream release.
+Original tar 8.0.5: https://registry.npmjs.org/tar/-/tar-8.0.5.tgz
+Every file of the original package is retained byte-for-byte, including its
+BlueOak-1.0.0 LICENSE.md. package.json changes only "version", "main", the
+"." export and the added "caseops" record. The added caseops-v7-compat.cjs
+gives npm 11.12.1, pacote 21, node-gyp 12 and libnpmdiff 8 the tar 7 stream
+forms of x/extract, t/list and c/create that they call. Archive parsing, path
+checks and file system work stay in the unmodified tar 8.0.5 code.
+
+tar 7.5.22 is affected by advisories that are fixed only in tar 8.0.0 and
+later (GHSA-7c32-79xj-j3jp: 8.0.2). The private version names modified
+packaging, not an upstream fix or a scanner waiver. The advisory inventory
+maps it to upstream tar 8.0.5, so advisories for tar 8 still fail the audit.
+"""
+
+
+def _node_resolves(files, owner, name):
+    """Node module resolution from directory `owner` inside the npm package."""
+    directory = owner
+    while True:
+        if directory + "/node_modules/" + name + "/package.json" in files:
+            return True
+        if directory == "package":
+            return False
+        directory = directory.rsplit("/", 1)[0]
+        if directory.rsplit("/", 1)[-1].startswith("@"):
+            directory = directory.rsplit("/", 1)[0]
+        if directory.rsplit("/", 1)[-1] == "node_modules":
+            directory = directory.rsplit("/", 1)[0]
 MEMBERS = {"LICENSE", "README.md", "index.js", "posix.js", "package.json",
            "lib/constants.js", "lib/parse.js", "lib/picomatch.js", "lib/scan.js", "lib/utils.js"}
 NOTICE = """picomatch 4.0.7-caseops.1: private CaseOps security backport, not an upstream release.
@@ -516,6 +568,113 @@ def build_npm(raw, baseline_provenance, backport, arborist_raw,
     return result
 
 
+def build_npm_tar8(previous, tar_raw, compat_raw):
+    """Replace tar 7.5.22 and its three orphaned dependencies over the November 22 output."""
+    if digest(compat_raw) != TAR_COMPAT_SHA256 or len(compat_raw) > 65536:
+        raise ValueError("EXACT_TAR_COMPAT_INPUT_REQUIRED")
+    tar_files, tar_modes = _regular_package(tar_raw, TAR_UPSTREAM_SHA256, "tar", "8.0.5")
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_NOV22_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    prefix = "package/node_modules/tar/"
+    if json.loads(files[prefix + "package.json"]).get("version") != "7.5.22":
+        raise ValueError("EXACT_CURRENT_TAR_REQUIRED")
+    for removed_prefix in (prefix,) + TAR_ORPHAN_PREFIXES:
+        members = [member for member in files if member.startswith(removed_prefix)]
+        if not members:
+            raise ValueError("CURRENT_DEPENDENCY_PREFIX_REQUIRED")
+        for member in members:
+            del files[member]
+            del modes[member]
+    # Each removed package must have no remaining dependent that resolves to it.
+    for member, body in files.items():
+        if member.endswith("/package.json") and "/node_modules/" in member and not member.startswith(prefix):
+            manifest = json.loads(body)
+            if not isinstance(manifest, dict) or "name" not in manifest:
+                continue
+            owner = member[:-len("/package.json")]
+            wanted = {}
+            for field in ("dependencies", "optionalDependencies", "peerDependencies"):
+                wanted.update(manifest.get(field) or {})
+            for name in ("@isaacs/fs-minipass", "chownr", "yallist"):
+                if name in wanted and not _node_resolves(files, owner, name):
+                    raise ValueError("ORPHAN_DEPENDENT_REFUSED")
+    for member, body in tar_files.items():
+        files[prefix + member[8:]], modes[prefix + member[8:]] = body, tar_modes[member]
+    files[prefix + TAR_COMPAT_ENTRY], modes[prefix + TAR_COMPAT_ENTRY] = compat_raw, 0o644
+    files[prefix + "CASEOPS-MODIFICATIONS.txt"] = TAR_NOTICE.encode()
+    modes[prefix + "CASEOPS-MODIFICATIONS.txt"] = 0o644
+    manifest = json.loads(files[prefix + "package.json"])
+    if (manifest.get("main") != "./dist/commonjs/server/index.min.js"
+            or set(manifest["exports"]) != {"./package.json", "./core", ".", "./core/raw", "./raw"}):
+        raise ValueError("EXACT_TAR_ENTRY_REQUIRED")
+    manifest["version"] = TAR_PRIVATE_VERSION
+    manifest["main"] = "./" + TAR_COMPAT_ENTRY
+    manifest["exports"]["."] = {"types": manifest["exports"]["."]["require"]["types"],
+                                "default": "./" + TAR_COMPAT_ENTRY}
+    manifest["caseops"] = {"upstream": {"name": "tar", "version": "8.0.5", "sha256": TAR_UPSTREAM_SHA256},
+                           "compatEntry": {"path": TAR_COMPAT_ENTRY, "sha256": TAR_COMPAT_SHA256},
+                           "notice": "CASEOPS-MODIFICATIONS.txt"}
+    files[prefix + "package.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    edits = []
+    for member, before in TAR_PARENT_RANGES.items():
+        parent = json.loads(files[member])
+        if parent["dependencies"].get("tar") != before:
+            raise ValueError("EXACT_CURRENT_PARENT_RANGE_REQUIRED")
+        parent["dependencies"]["tar"] = TAR_PRIVATE_VERSION
+        edits.append({"path": member, "field": "dependencies.tar", "from": before, "to": TAR_PRIVATE_VERSION})
+        files[member] = (json.dumps(parent, indent=2) + "\n").encode()
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if (any(not name.startswith(prefix) and name not in TAR_PARENT_RANGES for name in changed)
+            or any(not name.startswith((prefix,) + TAR_ORPHAN_PREFIXES) for name in removed)):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    provenance["dependencySecurityLayer20261202"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": edits,
+        "memberCount": len(files),
+        "replaced": {"name": "tar", "from": "7.5.22", "to": TAR_PRIVATE_VERSION, "upstreamVersion": "8.0.5"},
+        "removedOrphans": ["@isaacs/fs-minipass@4.0.1", "chownr@3.0.0", "yallist@5.0.0"],
+        "advisoriesResolved": list(TAR_ADVISORIES),
+        "compatEntry": {"path": "tar-compat/" + TAR_COMPAT_ENTRY, "sha256": TAR_COMPAT_SHA256,
+                        "sizeBytes": len(compat_raw), "packagedAs": prefix + TAR_COMPAT_ENTRY},
+        "advisoryMapping": "The audit inventory adds upstream tar 8.0.5 for the private version.",
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    provenance["upstreamInputs"].append({
+        "name": "tar", "version": "8.0.5", "kind": "official", "privateVersion": TAR_PRIVATE_VERSION,
+        "targetPrefix": prefix, "archive": {"sha256": TAR_UPSTREAM_SHA256, "sizeBytes": len(tar_raw)},
+        "url": "https://registry.npmjs.org/tar/-/tar-8.0.5.tgz", "integrity": TAR_UPSTREAM_INTEGRITY})
+    provenance["manifestEdits"].extend(edits)
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({artifact_name: packed,
+                   "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+                   "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+                   "upstream/tar-8.0.5.tgz": tar_raw,
+                   "tar-compat/" + TAR_COMPAT_ENTRY: compat_raw})
+    result["README.md"] += (
+        b"\nDecember2 successor: official tar8.0.5 replaces tar7.5.22 (GHSA advisories fixed\n"
+        b"only in tar8) as private tar8.0.5-caseops.1 with tar-compat/caseops-v7-compat.cjs, which\n"
+        b"gives npm's unchanged callers the tar7 stream forms. Orphaned @isaacs/fs-minipass,\n"
+        b"chownr and yallist are removed. npm's and its dependents' JavaScript is unchanged;\n"
+        b"only four parent tar ranges change. The audit maps the private version to tar8.0.5.\n")
+    return result
+
+
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
     for name in expected:
@@ -604,13 +763,17 @@ def main():
     parser.add_argument("--minimatch-tarball", type=Path)
     parser.add_argument("--nonrecursive-tarball", type=Path)
     parser.add_argument("--brace-tarball", type=Path)
+    parser.add_argument("--tar-tarball", type=Path)
+    parser.add_argument("--tar-compat", type=Path)
     args = parser.parse_args()
     if ((args.npm_baseline is None) != (args.npm_provenance is None)
             or (args.npm_baseline is None) != (args.arborist_tarball is None)
             or (args.npm_baseline is None) != (args.glob_tarball is None)
             or (args.npm_baseline is None) != (args.minimatch_tarball is None)
             or (args.npm_baseline is None) != (args.nonrecursive_tarball is None)
-            or (args.npm_baseline is None) != (args.brace_tarball is None)):
+            or (args.npm_baseline is None) != (args.brace_tarball is None)
+            or (args.npm_baseline is None) != (args.tar_tarball is None)
+            or (args.npm_baseline is None) != (args.tar_compat is None)):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
     if not args.output.is_absolute() or args.output.parent.resolve() != args.output.parent:
         raise ValueError("NEW_CANONICAL_OUTPUT_REQUIRED")
@@ -624,6 +787,8 @@ def main():
                           read_pinned(args.minimatch_tarball, MINIMATCH_SECURITY_SHA256, 1048576),
                           read_pinned(args.nonrecursive_tarball, NONRECURSIVE_SECURITY_SHA256, 1048576),
                           read_pinned(args.brace_tarball, BRACE_SECURITY_SHA256, 1048576))
+        files = build_npm_tar8(files, read_pinned(args.tar_tarball, TAR_UPSTREAM_SHA256, 2097152, TAR_UPSTREAM_INTEGRITY),
+                               read_pinned(args.tar_compat, TAR_COMPAT_SHA256, 65536))
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()
