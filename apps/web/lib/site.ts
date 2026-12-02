@@ -19,6 +19,11 @@ export const siteConfig = {
     support: "support@caseops.ai",
     founder: "sanjeev@orchestrum.in",
   },
+  mobileApp: {
+    androidPackage: "ai.caseops.mobile",
+    googlePlayUrl: "https://play.google.com/store/apps/details?id=ai.caseops.mobile",
+    googlePlayBadge: "/badges/google-play-badge-en.png",
+  },
   nav: {
     primary: [
       { label: "Product", href: "#product" },

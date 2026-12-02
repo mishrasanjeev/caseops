@@ -199,7 +199,7 @@ export default function SoloLawyersPage() {
             <PitchCard
               icon={Smartphone}
               title="iPad-ready in court"
-              body="Every page works in a phone or tablet browser. A native iOS and Android app is a development candidate, not yet in the App Store or Google Play. Check the workflows you need during a pilot."
+              body="Every page works in a phone or tablet browser. The Android app is on Google Play; the iOS app is not yet in the App Store. Check the workflows you need during a pilot."
             />
           </div>
         </Slide>

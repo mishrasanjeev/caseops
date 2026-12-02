@@ -1,4 +1,5 @@
-import { loadAxeBuilder } from "./support/external-journey-loaders";
+import { loadAxeBuilder, loadJsQR } from "./support/external-journey-loaders";
+import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -18,6 +19,7 @@ const PUBLIC_SITEMAP_PATHS = [
 ] as const;
 
 const PUBLIC_CONTENT_PAGES = [...PUBLIC_SITEMAP_PATHS, "/third-party-notices"] as const;
+const GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=ai.caseops.mobile";
 
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900 },
@@ -256,8 +258,71 @@ test.describe("Public landing page and user guide", () => {
     ).toBeVisible();
 
     await page.goto("/guide");
-    await expect(page.getByText("User guide · v6 · 2026", { exact: true })).toBeVisible();
-    await expect(page.locator("main > header")).toContainText(/Updated\s+22 November 2026/);
+    await expect(page.getByText("User guide · v7 · 2026", { exact: true })).toBeVisible();
+    await expect(page.locator("main > header")).toContainText(/Updated\s+2 December 2026/);
+  });
+
+  test("homepage links the Android app on Google Play with a scannable QR code", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "CaseOps for Android is now on Google Play" })).toHaveAttribute(
+      "href",
+      "#mobile",
+    );
+    const section = page.locator("#mobile");
+    const panel = section.locator("figure");
+    await panel.scrollIntoViewIfNeeded();
+    const qr = panel.getByRole("img", { name: "QR code for CaseOps on Google Play", exact: true });
+    await expect(qr).toBeVisible();
+
+    // Decode rasterized pixels, as a phone camera would, not the DOM value.
+    const size = 352;
+    const pixels = await qr.evaluate(async (element, side) => {
+      const source = URL.createObjectURL(
+        new Blob([new XMLSerializer().serializeToString(element)], { type: "image/svg+xml" }),
+      );
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = side;
+        canvas.height = side;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("QR canvas unavailable.");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, side, side);
+        context.drawImage(image, 0, 0, side, side);
+        const bytes = context.getImageData(0, 0, side, side).data;
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 8192) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+        }
+        return btoa(binary);
+      } finally {
+        URL.revokeObjectURL(source);
+      }
+    }, size);
+    const decoded = loadJsQR()(new Uint8ClampedArray(Buffer.from(pixels, "base64")), size, size)?.data;
+    expect(decoded).toBe(GOOGLE_PLAY_URL);
+
+    const panelBadge = panel.getByRole("link", { name: "Get it on Google Play", exact: true });
+    await expect(panelBadge).toBeVisible();
+    await expect(panelBadge).toHaveAttribute("href", GOOGLE_PLAY_URL);
+    await expect
+      .poll(() => panelBadge.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
+      .toBe(646);
+    const footerBadge = page.locator("footer").getByRole("link", { name: "Get it on Google Play", exact: true });
+    await expect(footerBadge).toHaveAttribute("href", GOOGLE_PLAY_URL);
+    await expect(page.locator("footer")).toContainText("Google Play and the Google Play logo are trademarks of Google LLC.");
+
+    // On a phone the QR is pointless; the badge itself is the action.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel).toBeHidden();
+    const phoneBadge = section.getByRole("link", { name: "Get it on Google Play", exact: true }).first();
+    await phoneBadge.scrollIntoViewIfNeeded();
+    await expect(phoneBadge).toBeVisible();
+    await expect(phoneBadge).toHaveAttribute("href", GOOGLE_PLAY_URL);
   });
 
   for (const viewport of VIEWPORTS) {
@@ -284,7 +349,8 @@ test.describe("Public landing page and user guide", () => {
       const lead = page.getByText("does not yet grant extra permissions", { exact: false });
       await lead.scrollIntoViewIfNeeded();
       await expect(lead).toBeVisible();
-      await expect(page.locator("#platform")).toContainText("not yet in the App Store or Google Play");
+      await expect(page.locator("#platform")).toContainText("The Android app is on Google Play");
+      await expect(page.locator("#platform")).toContainText("The iOS app is not yet in the App Store");
 
       await page.goto("/guide", { waitUntil: "domcontentloaded" });
       const availability = page.locator("#documents").getByRole("note").filter({
@@ -294,7 +360,8 @@ test.describe("Public landing page and user guide", () => {
       await expect(availability).toBeVisible();
       await expect(availability).toContainText("there is no live IP India or WIPO feed");
       await expect(page.locator("#contracts")).toContainText("It does not compare two separate files");
-      await expect(page.locator("#getting-started")).toContainText("not yet in the App Store or Google Play");
+      await expect(page.locator("#getting-started")).toContainText("The Android app is on Google Play");
+      await expect(page.locator("#getting-started")).toContainText("The iOS app is not yet in the App Store");
 
       // /third-party-notices is excluded: it reproduces upstream license texts,
       // including their authors' addresses, byte for byte.
@@ -307,7 +374,9 @@ test.describe("Public landing page and user guide", () => {
         const body = await (await request.get(path)).text();
         expect(body, path).not.toMatch(/@gmail\.com/i);
         expect(body, path).toContain("no live IP India or WIPO");
-        expect(body, path).toContain("not yet in the App Store or Google Play");
+        expect(body, path).toContain(GOOGLE_PLAY_URL);
+        expect(body, path).toContain("iOS app is not yet in the App Store");
+        expect(body, path).not.toContain("not yet in the App Store or Google Play");
         expect(body, path).not.toMatch(/every substantive legal answer is backed by a citation|no fabricated case law/i);
       }
     });

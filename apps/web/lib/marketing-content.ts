@@ -57,6 +57,6 @@ export const marketingFaqs = [
   },
   {
     q: "Is there a mobile app?",
-    a: "A native iOS and Android app is a development candidate and is not yet in the App Store or Google Play. Until it ships, use the web app in a phone or tablet browser.",
+    a: "Yes, on Android. The Android app is on Google Play for anyone with an existing CaseOps workspace account: Today and Calendar, matters and notes, tasks, saved drafts and file upload, within your role. The iOS app is not yet in the App Store; on iPhone and iPad, use the web app in the browser.",
   },
 ] as const;
