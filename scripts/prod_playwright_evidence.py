@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 831, "app-mobile": 80}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 814, "app-mobile": 70}
+APP_PROJECT_COUNTS = {"app-chromium": 832, "app-mobile": 80}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 815, "app-mobile": 70}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -552,6 +552,11 @@ APP_REQUIRED_CASES = (
     ("app-chromium", NOV27_KYC_FILE, (
         NOV27_KYC_FILE,
         "BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and approve",
+    )),
+    # December 2: the homepage links the Android app on Google Play with a scannable QR.
+    ("app-chromium", "public-content.spec.ts", (
+        "public-content.spec.ts", "Public landing page and user guide",
+        "homepage links the Android app on Google Play with a scannable QR code",
     )),
 )
 # Exact pre-existing capability/provider skips retained from the complete

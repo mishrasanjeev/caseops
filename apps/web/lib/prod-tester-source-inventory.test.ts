@@ -373,6 +373,13 @@ const nov27KycCases = [
 ] as const;
 const nov27KycKeys = new Set(nov27KycCases.map(([project, title]) => JSON.stringify([project, [nov27KycFile, title]])));
 const isNov27Kyc = (row: Case) => row.file === nov27KycFile;
+// December 2: the homepage links the Android app on Google Play with a scannable QR.
+const dec02Cases = [
+  ["app-chromium", ["public-content.spec.ts", "Public landing page and user guide",
+    "homepage links the Android app on Google Play with a scannable QR code"]],
+] as const;
+const dec02Keys = new Set(dec02Cases.map(([project, titles]) => JSON.stringify([project, titles])));
+const isDec02 = (row: Case) => dec02Keys.has(JSON.stringify([row.project, row.titles]));
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -497,6 +504,7 @@ describe("complete independent App CI project inventory", () => {
   let nov27: Case[];
   let nov27Invoice: Case[];
   let nov27Kyc: Case[];
+  let dec02: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -514,9 +522,11 @@ describe("complete independent App CI project inventory", () => {
     nov27 = all.filter(isNov27);
     nov27Invoice = all.filter(isNov27Invoice);
     nov27Kyc = all.filter(isNov27Kyc);
+    dec02 = all.filter(isDec02);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
-      && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row));
+      && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
+      && !isDec02(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -552,7 +562,8 @@ describe("complete independent App CI project inventory", () => {
       const selected = native.filter(
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
-          && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row),
+          && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
+          && !isDec02(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -603,10 +614,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 831, "app-mobile": 80 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 832, "app-mobile": 80 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -671,6 +682,14 @@ describe("complete independent App CI project inventory", () => {
       .toEqual([...nov27KycKeys].sort());
     expect(new Set(nov27Kyc.map(row => row.id)).size).toBe(nov27KycCases.length);
     expect(nov27Kyc.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+  });
+
+  it("requires the exact Dec02 Google Play homepage identity outside the prior cohorts", () => {
+    expect(dec02.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...dec02Keys].sort());
+    expect(new Set(dec02.map(row => row.id)).size).toBe(dec02Cases.length);
+    expect(dec02.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(dec02.map(row => row.project))).toEqual({ "app-chromium": 1 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {

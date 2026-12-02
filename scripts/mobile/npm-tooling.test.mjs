@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import https from 'node:https';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { auditNpmInventory, NPM_ARTIFACT, npmAdvisoryInventory, npmWindowsOwnerDiagnostic, prepareNpm, readPinnedArchive, regularTarMembers, reviewNpmWindowsOwnerOutput, reviewNpmCIArchiveHardenResult, runCINpm, runNpm, verifyInstalledNpm } from './npm-tooling.mjs';
+import { auditNpmInventory, NPM_ARTIFACT, npmAdvisoryDiagnostic, npmAdvisoryInventory, npmToolingLabel, npmWindowsOwnerDiagnostic, prepareNpm, readPinnedArchive, regularTarMembers, reviewNpmWindowsOwnerOutput, reviewNpmCIArchiveHardenResult, runCINpm, runNpm, verifyInstalledNpm } from './npm-tooling.mjs';
 import { installNpmRegistryTransport } from './npm-registry.mjs';
 import { readFixtureBytes } from './fixtures/picomatch-byte-input.mjs';
 
@@ -60,10 +60,15 @@ function verify(v) { return verifyInstalledNpm(v.root, v.rows, v.directories, pe
 
 test('the exact pinned installer classifies every package, marker and embedded dependency', () => {
   const bytes = readPinnedArchive(archive), members = regularTarMembers(gunzipSync(bytes)), graph = npmAdvisoryInventory(members);
-  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2163);
-  assert.equal(graph.logicalPackages, 146); assert.equal(graph.ownedModuleMarkers, 42); assert.equal(graph.rows.length, 154); assert.equal(graph.names, 142);
+  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2231);
+  assert.equal(graph.logicalPackages, 143); assert.equal(graph.ownedModuleMarkers, 36); assert.equal(graph.rows.length, 152); assert.equal(graph.names, 140);
   assert.deepEqual(graph.graph.glob, ['14.0.6', '14.0.6-caseops.2']); assert.deepEqual(graph.graph.minimatch, ['11.0.8']);
   assert.deepEqual(graph.graph['brace-expansion'], ['5.0.13']);
+  assert.deepEqual(graph.graph.tar, ['8.0.5', '8.0.5-caseops.1']);
+  assert.deepEqual(graph.rows.filter(row => row.name === 'tar').map(row => [row.role, row.version]).sort(),
+    [['explicit-upstream-mapping', '8.0.5'], ['installed', '8.0.5-caseops.1']]);
+  for (const orphan of ['chownr', '@isaacs/fs-minipass']) assert.equal(graph.graph[orphan], undefined);
+  assert.deepEqual(graph.graph.yallist, ['4.0.0']);
   assert.deepEqual(graph.rows.filter(row => row.name === 'brace-expansion').map(row => [row.role, row.version]).sort(),
     [['embedded-default-bundle', '5.0.13'], ['installed', '5.0.13']]);
   assert.deepEqual(graph.graph['@isaacs/nonrecursive-glob-match'], ['1.1.0']);
@@ -136,7 +141,7 @@ test('an incomplete installed inventory fails instead of reporting an empty succ
     () => assert.throws(() => verify(value), /NPM_TOOLING_COMPLETE_INSTALLED_INVENTORY/));
 });
 test('new staged bytes execute the unchanged npm CLI and a healthy full dependency graph', t => {
-  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2163); assert.equal(result.inventory.entries, 2614); assert.equal(result.inventory.observations, 7842);
+  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2231); assert.equal(result.inventory.entries, 2672); assert.equal(result.inventory.observations, 8016);
   assert.ok(Object.entries(result.environment).every(([name, value]) => name.length + value.length < 8191));
   assert.ok(result.environment.CASEOPS_PINNED_NPM_ENTRY.endsWith('caseops-entry.mjs'));
   assert.equal(result.environment.CASEOPS_PINNED_NPM_BOOTSTRAP.includes('\n'), false);
@@ -303,6 +308,26 @@ test('failed, malformed or nonempty advisory responses are never retried or acce
   for (const response of [new Response('bad', { status: 500 }), new Response('bad'), new Response('[]'), new Response('{"glob":[]}')]) {
     let calls = 0; await assert.rejects(auditNpmInventory({ graph: {} }, async () => { calls++; return response; })); assert.equal(calls, 1);
   }
+});
+test('found advisories keep their exact label and report only public advisory facts', async () => {
+  const body = JSON.stringify({ tar: [{ id: 1251052, url: 'https://github.com/advisories/GHSA-25mm-r35j-6hgm', title: 'x', severity: 'high', vulnerable_versions: '>=7.5.22 <8.0.0' },
+    { url: 'https://example.invalid/<script>', severity: 'urgent\n', vulnerable_versions: 'C:\\Users\\secret' }] });
+  let error; try { await auditNpmInventory({ graph: { tar: ['7.5.22'] } }, async () => new Response(body)); } catch (caught) { error = caught; }
+  assert.equal(error.message, 'NPM_TOOLING_ADVISORIES_FOUND'); assert.equal(npmToolingLabel(error), 'NPM_TOOLING_ADVISORIES_FOUND');
+  assert.deepEqual(npmAdvisoryDiagnostic(error), [{ name: 'tar', advisories: [
+    { ghsa: 'GHSA-25mm-r35j-6hgm', severity: 'high', vulnerableVersions: '>=7.5.22 <8.0.0' },
+    { ghsa: 'unrecognized', severity: 'unrecognized', vulnerableVersions: 'unrecognized' }] }]);
+  assert.equal(npmAdvisoryDiagnostic(new Error('NPM_TOOLING_ADVISORIES_FOUND')), null);
+});
+test('Node assertion diffs after a reviewed label do not collapse it to the generic refusal', () => {
+  for (const fail of [() => assert.deepEqual(['tar'], [], 'NPM_TOOLING_ADVISORIES_FOUND'), () => assert.equal(1, 2, 'NPM_TOOLING_ADVISORIES_FOUND')]) {
+    let error; try { fail(); } catch (caught) { error = caught; }
+    assert.equal(npmToolingLabel(error), 'NPM_TOOLING_ADVISORIES_FOUND');
+  }
+  assert.equal(npmToolingLabel(new Error('fetch failed')), 'NPM_TOOLING_REFUSED');
+  assert.equal(npmToolingLabel(new Error('NPM_TOOLING_x\nNPM_TOOLING_HIDDEN')), 'NPM_TOOLING_REFUSED');
+  assert.equal(npmToolingLabel(undefined), 'NPM_TOOLING_REFUSED');
+  assert.equal(npmToolingLabel(new Error('APPIUM_TOOLING_X'), /^(APPIUM_TOOLING|NPM_TOOLING)_[A-Z_]+$/, 'APPIUM_TOOLING_REFUSED'), 'APPIUM_TOOLING_X');
 });
 test('oversized advisory bodies are cancelled without retry', async () => {
   let calls = 0, cancelled = false;

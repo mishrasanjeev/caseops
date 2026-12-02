@@ -222,7 +222,7 @@ export default function GeneralCounselsPage() {
             <PitchCard
               icon={Smartphone}
               title="On a phone"
-              body="The web app works in a phone or tablet browser. A native iOS and Android app is a development candidate, not yet in the App Store or Google Play."
+              body="The Android app is on Google Play for anyone with a CaseOps account. The iOS app is not yet in the App Store; the web app works in a phone or tablet browser."
             />
           </div>
         </Slide>

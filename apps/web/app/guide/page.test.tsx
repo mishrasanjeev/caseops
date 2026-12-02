@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
@@ -12,8 +12,8 @@ function section(id: string): HTMLElement {
 describe("public guide current-product content", () => {
   it("shows the refreshed guide version and keeps one rendered section per catalog entry", () => {
     render(<GuidePage />);
-    expect(PRODUCT_GUIDE_CATALOG.content_version).toBe("2026.11.22.1");
-    expect(screen.getByText("User guide · v6 · 2026")).toBeInTheDocument();
+    expect(PRODUCT_GUIDE_CATALOG.content_version).toBe("2026.12.02.1");
+    expect(screen.getByText("User guide · v7 · 2026")).toBeInTheDocument();
     expect(document.querySelectorAll("article > section[id]")).toHaveLength(
       PRODUCT_GUIDE_CATALOG.sections.length,
     );
@@ -36,7 +36,12 @@ describe("public guide current-product content", () => {
 
   it("documents teams, IP availability, retirement, court sync, redlines, the assistant and mobile status", () => {
     render(<GuidePage />);
-    expect(section("getting-started")).toHaveTextContent("not yet in the App Store or Google Play");
+    expect(section("getting-started")).toHaveTextContent("The Android app is on Google Play");
+    expect(section("getting-started")).toHaveTextContent("The iOS app is not yet in the App Store");
+    expect(within(section("getting-started")).getByRole("link", { name: "Google Play" })).toHaveAttribute(
+      "href",
+      "https://play.google.com/store/apps/details?id=ai.caseops.mobile",
+    );
     expect(section("workspace")).toHaveTextContent("Teams and team leads");
     expect(section("workspace")).toHaveTextContent("It does not yet give the lead extra permissions");
     expect(section("documents")).toHaveTextContent("CaseOps adds it to a workspace's plan on request");

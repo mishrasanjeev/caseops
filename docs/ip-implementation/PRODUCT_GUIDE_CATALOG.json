@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "corpus_id": "caseops-product-guide",
-  "content_version": "2026.11.22.1",
-  "display_version": "v6",
+  "content_version": "2026.12.02.1",
+  "display_version": "v7",
   "language": "en-IN",
   "canonical_path": "/guide",
-  "updated_on": "2026-11-22",
+  "updated_on": "2026-12-02",
   "navigation_groups": {
     "overview": "Overview",
     "schedule": "Schedule",

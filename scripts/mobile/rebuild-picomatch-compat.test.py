@@ -56,7 +56,7 @@ class Backport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "UPSTREAM_HASH_REQUIRED"):
             builder.build(bytes(corrupted))
 
-    def current_npm(self, **changes):
+    def nov22_npm(self, **changes):
         inputs = {
             "raw": self.npm_raw, "baseline_provenance": self.npm_provenance,
             "backport": builder.build(self.raw), "arborist_raw": self.arborist_raw,
@@ -68,6 +68,11 @@ class Backport(unittest.TestCase):
         inputs.update(changes)
         return builder.build_npm(**inputs)
 
+    def current_npm(self, **changes):
+        tar_raw = changes.pop("tar_raw", (NPM / "upstream/tar-8.0.5.tgz").read_bytes())
+        compat_raw = changes.pop("compat_raw", (NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes())
+        return builder.build_npm_tar8(self.nov22_npm(**changes), tar_raw, compat_raw)
+
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
         self.assertEqual(first, second)
@@ -78,7 +83,7 @@ class Backport(unittest.TestCase):
     def test_current_npm_keeps_every_unaffected_historical_payload_and_all_parent_edges(self):
         previous = builder.build_npm_historical_picopatch(
             self.npm_raw, self.npm_provenance, builder.build(self.raw), self.arborist_raw)
-        current = self.current_npm()
+        current = self.nov22_npm()
         artifact = "npm-11.12.1-caseops-security.tgz"
         def members(raw):
             with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
@@ -150,7 +155,7 @@ class Backport(unittest.TestCase):
         for field in ["glob_raw", "minimatch_raw", "nonrecursive_raw", "brace_raw"]:
             with self.subTest(field=field):
                 with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-                    self.current_npm(**{field: b"not the approved package"})
+                    self.nov22_npm(**{field: b"not the approved package"})
 
     def test_npm_own_code_and_every_unaffected_member_are_unchanged(self):
         built = builder.build_npm_historical_picopatch(self.npm_raw, self.npm_provenance, builder.build(self.raw), self.arborist_raw)
@@ -183,6 +188,86 @@ class Backport(unittest.TestCase):
         self.assertEqual(after_root["dependencies"]["@npmcli/arborist"], "9.9.3")
         after_root["dependencies"]["@npmcli/arborist"] = before_root["dependencies"]["@npmcli/arborist"]
         self.assertEqual(before_root, after_root)
+
+    @staticmethod
+    def members(raw):
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+            return {item.name: (archive.extractfile(item).read(), item.mode) for item in archive}
+
+    def test_tar8_layer_changes_only_tar_its_orphans_and_four_parent_ranges(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.nov22_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_NOV22_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefix = "package/node_modules/tar/"
+        orphans = builder.TAR_ORPHAN_PREFIXES
+        parents = set(builder.TAR_PARENT_RANGES)
+        for name, value in before.items():
+            if not name.startswith((prefix,) + orphans) and name not in parents:
+                self.assertEqual(after[name], value, name)
+        self.assertFalse(any(name.startswith(orphans) for name in after))
+        changed = {name for name in after if after[name] != before.get(name)}
+        self.assertTrue(all(name.startswith(prefix) or name in parents for name in changed))
+        # npm's own code and every tar caller's JavaScript are byte-identical.
+        for name in before:
+            if name.startswith(("package/lib/", "package/bin/", "package/node_modules/pacote/lib/",
+                                "package/node_modules/node-gyp/lib/", "package/node_modules/libnpmdiff/lib/")):
+                self.assertEqual(after[name], before[name], name)
+        for member, range_before in builder.TAR_PARENT_RANGES.items():
+            old, new = json.loads(before[member][0]), json.loads(after[member][0])
+            self.assertEqual(old["dependencies"]["tar"], range_before)
+            self.assertEqual(new["dependencies"]["tar"], "8.0.5-caseops.1")
+            new["dependencies"]["tar"] = range_before
+            self.assertEqual(new, old)
+        official = self.members((NPM / "upstream/tar-8.0.5.tgz").read_bytes())
+        packaged = {name: value for name, value in after.items() if name.startswith(prefix)}
+        for name, value in official.items():
+            if name != "package/package.json":
+                self.assertEqual(packaged[prefix + name[8:]], value, name)
+        extra = set(packaged) - {prefix + name[8:] for name in official}
+        self.assertEqual(extra, {prefix + "caseops-v7-compat.cjs", prefix + "CASEOPS-MODIFICATIONS.txt"})
+        self.assertEqual(packaged[prefix + "caseops-v7-compat.cjs"],
+                         ((NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes(), 0o644))
+        upstream_manifest = json.loads(official["package/package.json"][0])
+        manifest = json.loads(packaged[prefix + "package.json"][0])
+        self.assertEqual(manifest["version"], "8.0.5-caseops.1")
+        self.assertEqual(manifest["main"], "./caseops-v7-compat.cjs")
+        self.assertEqual(manifest["exports"]["."]["default"], "./caseops-v7-compat.cjs")
+        self.assertEqual(manifest["caseops"]["upstream"],
+                         {"name": "tar", "version": "8.0.5", "sha256": builder.TAR_UPSTREAM_SHA256})
+        for key in ("version", "main", "caseops"):
+            manifest.pop(key, None)
+            upstream_manifest.pop(key, None)
+        manifest["exports"].pop(".")
+        upstream_manifest["exports"].pop(".")
+        self.assertEqual(manifest, upstream_manifest)
+        layer = json.loads(current["PROVENANCE.json"])["dependencySecurityLayer20261202"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_NOV22_SHA256)
+        self.assertEqual(len(layer["advisoriesResolved"]), 18)
+        self.assertEqual(set(layer["removedMembers"]), {name for name in before if name not in after})
+
+    def test_tar8_layer_requires_the_exact_tar_and_compat_inputs(self):
+        tar_raw = (NPM / "upstream/tar-8.0.5.tgz").read_bytes()
+        compat_raw = (NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes()
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(tar_raw=tar_raw + b"x")
+        with self.assertRaisesRegex(ValueError, "EXACT_TAR_COMPAT_INPUT_REQUIRED"):
+            self.current_npm(compat_raw=compat_raw + b"x")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_tar8({"npm-11.12.1-caseops-security.tgz": b"not the November 22 artifact"},
+                                   tar_raw, compat_raw)
+
+    def test_removed_packages_must_have_no_resolving_dependent(self):
+        files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",
+                 "package/node_modules/@scope/pkg/node_modules/chownr/package.json": b"{}"}
+        resolves = builder._node_resolves
+        self.assertTrue(resolves(files, "package/node_modules/minipass-flush/node_modules/minipass", "yallist"))
+        self.assertTrue(resolves(files, "package/node_modules/@scope/pkg", "chownr"))
+        self.assertFalse(resolves(files, "package/node_modules/@scope/other", "chownr"))
+        self.assertFalse(resolves(files, "package/node_modules/cacache", "yallist"))
+        self.assertFalse(resolves(files, "package", "chownr"))
 
     def test_official_arborist_runtime_and_notice_bytes_are_unmodified(self):
         built = builder.build_npm_historical_picopatch(self.npm_raw, self.npm_provenance, builder.build(self.raw), self.arborist_raw)

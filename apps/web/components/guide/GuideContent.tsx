@@ -3,6 +3,7 @@ import { ProductGuideSearch } from "@/components/guide/ProductGuideSearch";
 import { Container } from "@/components/ui/Container";
 import { cn } from "@/lib/cn";
 import { formatGuideDate, PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
+import { siteConfig } from "@/lib/site";
 
 /**
  * The single maintained CaseOps user guide body. The public ``/guide`` page
@@ -309,9 +310,12 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                 </Callout>
                 <Callout tone="warn" title="Phones, tablets and the mobile app">
                   The web app works in a phone or tablet browser; the menu folds behind
-                  the button at the top left. The native iOS and Android app is a
-                  development candidate and is not yet in the App Store or Google Play.
-                  Until it ships, use the browser.
+                  the button at the top left. The Android app is on{" "}
+                  <a className="underline" href={siteConfig.mobileApp.googlePlayUrl}>
+                    Google Play
+                  </a>
+                  ; sign in with your existing CaseOps account. The iOS app is not yet in
+                  the App Store; on iPhone and iPad, use the browser.
                 </Callout>
               </Section>
 

@@ -1,3 +1,57 @@
+## December 2 - mobile source gate red on new tar advisories
+
+**Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,
+not yet proven on hosted CI). "Mobile source gates" failed on every main push
+from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`. Both "Installed mobile
+dependency audit" jobs stopped at `npm-tooling.mjs --audit-cli`. The check is
+not required, so releases continued, but main showed red.
+
+Cause: 18 advisories published 2026-12-01 19:27 to 2026-12-02 01:45 UTC
+(17 high, 1 moderate) affect tar below 8.0.0 (GHSA-7c32-79xj-j3jp: below
+8.0.2). The npm 11.12.1 CLI vendored for mobile builds bundles tar 7.5.22.
+No npm release ships tar 8; npm 11.21.3 and 12.2.3 still pin tar ^7.5.22.
+tar 8 is a new API (promises and web streams), so it is not a drop-in.
+
+Second defect: the gate printed `NPM_TOOLING_REFUSED`, not
+`NPM_TOOLING_ADVISORIES_FOUND`. Node 24 appends the assertion diff to a
+labelled `assert.deepEqual`/`assert.equal` message, and the label check
+required the whole message to be the label. Every diff-carrying tooling
+label became the generic refusal.
+
+Fix:
+- `npm-11.12.1-caseops-security.tgz` December 2 layer
+  (`92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4`):
+  official tar 8.0.5, every file byte-identical, as private
+  `tar@8.0.5-caseops.1`. An added `caseops-v7-compat.cjs` entry gives npm's
+  unchanged callers (pacote, node-gyp, libnpmdiff, npm `lib/utils/tar.js`) the
+  tar 7 stream forms. Orphaned `@isaacs/fs-minipass`, `chownr` and `yallist`
+  are removed. Only four parent `tar` ranges change. The builder refuses any
+  other change, and the layer reproduces byte-for-byte on Ubuntu 24.04.
+- The advisory inventory maps the private version to upstream tar 8.0.5, so
+  tar 8 advisories still fail the gate.
+- The gate reports `NPM_TOOLING_ADVISORIES_FOUND` with each package, GHSA id,
+  severity and range. Labels are read from the first message line only.
+
+Evidence:
+- The real bulk-advisory audit of the new artifact returns 0 advisories.
+- On Linux (`node:24`) and Windows, the old and new bundles give identical
+  results for every tar path npm uses: pacote extraction of 11 tarballs, a
+  directory pack, `npm pack --json`, `npm diff`, and both node-gyp forms.
+- Full mobile `npm ci` trees are identical by path, mode and SHA-256 (Linux
+  31,639 entries, Windows 31,720), with identical hidden lockfiles. `npm ls`
+  reports no problems.
+- The first shim hung when the input continued after the archive end; a
+  regression check now covers that case.
+- `rebuild-picomatch-compat.test.py`: 17/17 on Ubuntu, including the new
+  scope tests.
+- `npm-tooling.test.mjs`: the new tests pass. The remaining local failures
+  are this workstation's Windows ACL and deadline refusals, which unchanged
+  main reproduces.
+
+Close after "Mobile source gates" passes on the PR and on main. Re-audit when
+npm ships tar 8 or a patched tar 7, and replace this layer with the official
+npm release then.
+
 ## December 1 - secret-scan gate failed every deletion-only change
 
 **Partially implemented** (landed in code on
