@@ -24,9 +24,8 @@ describe("law-firm page product claims", () => {
     expect(card("Teams and matter visibility")).toHaveTextContent("does not yet grant extra permissions");
     expect(card("Court sync for six courts")).toHaveTextContent("Madras and Telangana High Courts");
     expect(card("Ask this Workspace")).toHaveTextContent("recorded in the audit log");
-    expect(card("Mobile app — development candidate")).toHaveTextContent(
-      "not yet in the App Store or Google Play",
-    );
+    expect(card("Android app on Google Play")).toHaveTextContent("The Android app is on Google Play");
+    expect(card("Android app on Google Play")).toHaveTextContent("The iOS app is not yet in the App Store");
   });
 
   it("drops internal identifiers from the portal copy", () => {

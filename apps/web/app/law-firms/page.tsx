@@ -232,8 +232,8 @@ const platformMoves = [
   },
   {
     icon: Smartphone,
-    title: "Mobile app — development candidate",
-    body: "A native iOS and Android app for today's work, matters, calendar and file upload is a development candidate, not yet in the App Store or Google Play. The web app works in a phone or tablet browser today.",
+    title: "Android app on Google Play",
+    body: "The Android app is on Google Play for today's work, calendar, matters, notes, tasks and file upload, within each person's role. The iOS app is not yet in the App Store; the web app works in a phone or tablet browser.",
   },
   {
     icon: Building2,

@@ -47,7 +47,7 @@ const body = `# CaseOps - Indian legal operating system
 - **Workspace assistant**: factual answers about permitted matters, IP records and documents with record-level citations; opening a citation rechecks access and source version and is audited; off until a workspace owner enables it; legal questions are routed to Research
 - **Portals**: emailed 30-minute sign-in links; clients see only shared matters and IP records and can reply, submit KYC and send instructions; outside counsel see assigned matters and submit work product, time and invoices
 - **Court sync**: Supreme Court of India and the Delhi, Bombay, Karnataka, Madras and Telangana High Courts; suggested dates arrive with their source for lawyer acceptance; other courts use eCourts case tracking or manual entry
-- **Mobile app**: native iOS and Android app is a development candidate, not yet in the App Store or Google Play; the web app works in phone and tablet browsers
+- **Mobile app**: the Android app is on Google Play (https://play.google.com/store/apps/details?id=ai.caseops.mobile) and needs an existing CaseOps workspace account; the iOS app is not yet in the App Store; the web app works in phone and tablet browsers
 - **Matter billing**: law-firm billing profiles, rates, fixed fees, milestones, expenses, retainers/advances, firm/client GST fields, place of supply, SAC/HSN/service classification, CGST/SGST/IGST split, TDS adjustments, amount paid/outstanding, and server-rendered invoice PDFs
 - **Access recovery**: /sign-in links to /account/forgot-password for anti-enumeration reset requests; reset completion uses single-use 60-minute links and never emails raw passwords
 

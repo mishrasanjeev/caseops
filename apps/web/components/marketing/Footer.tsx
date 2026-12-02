@@ -2,6 +2,7 @@ import { Container } from "@/components/ui/Container";
 import { siteConfig } from "@/lib/site";
 
 import { Logo } from "./Logo";
+import { GooglePlayBadge } from "./MobileApp";
 
 export function Footer() {
   const groups = Object.entries(siteConfig.nav.footer);
@@ -30,6 +31,7 @@ export function Footer() {
                 {siteConfig.ownership.inventorOwner}.
               </p>
             </div>
+            <GooglePlayBadge className="-ml-2 mt-4" />
           </div>
 
           {groups.map(([title, items]) => (
@@ -68,6 +70,7 @@ export function Footer() {
             © {new Date().getFullYear()} {siteConfig.ownership.legalOwner}. All rights
             reserved.
           </span>
+          <span>Google Play and the Google Play logo are trademarks of Google LLC.</span>
           <span>Designed for dense, professional legal workflows.</span>
         </div>
       </Container>
