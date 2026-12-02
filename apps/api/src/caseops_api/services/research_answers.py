@@ -1845,27 +1845,46 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
     # Retrieval reads, then embeds the question and reranks candidates on the
     # CPU. Inside a transaction that idle time counts against the server's
     # idle-in-transaction timeout (60 s in production), which killed the
-    # connection mid-retrieval on 2026-11-26 (prod-verify 45856740774). End the
-    # claim's read transaction first: autocommit is only applied to a fresh
-    # connection, and is silently ignored on one already in a transaction.
+    # connection mid-retrieval on 2026-11-26 (prod-verify 45856740774).
+    #
+    # Retrieval reads through its own session whose every connection is
+    # AUTOCOMMIT. Pinning AUTOCOMMIT on one pooled connection was not enough: a
+    # helper that ends its read transaction (statute retrieval before it embeds
+    # the query, an authority read after an error) returns that connection, and
+    # every later read opened an ordinary transaction that idled through
+    # embedding and reranking (PR #714 CI, 2026-12-02).
     session.commit()
-    session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
-    matter = session.get(Matter, matter_id) if matter_id else None
-    try:
-        focus = _resolve_focus(session, query, matter)
-        # Without a matter, a question that names no provision and no subject
-        # cannot be placed. Retrieval would still match something in a large
-        # corpus and the answer would be about an unrelated case (BUG-004).
-        vague = matter is None and not (focus.refs or focus.pending) and not _names_a_subject(query)
+    retrieval_unavailable = False
+    with type(session)(
+        bind=session.get_bind().execution_options(isolation_level="AUTOCOMMIT"),
+        autoflush=False,
+        expire_on_commit=False,
+    ) as reader:
+        matter = reader.get(Matter, matter_id) if matter_id else None
         sources: list[_Source] = []
-        if not vague:
-            sources, focus = _build_sources(session, query, focus=focus, matter=matter)
-    except EmbeddingProviderError:
-        session.rollback()
+        focus = _Focus()
+        matter_facts: list[ResearchMatterFact] = []
+        try:
+            focus = _resolve_focus(reader, query, matter)
+            # Without a matter, a question that names no provision and no
+            # subject cannot be placed. Retrieval would still match something
+            # in a large corpus and the answer would be about an unrelated case
+            # (BUG-004).
+            vague = (
+                matter is None
+                and not (focus.refs or focus.pending)
+                and not _names_a_subject(query)
+            )
+            if not vague:
+                sources, focus = _build_sources(reader, query, focus=focus, matter=matter)
+            matter_facts = _matter_facts(matter)
+            # Retrieval can write (for example query telemetry).
+            reader.commit()
+        except EmbeddingProviderError:
+            retrieval_unavailable = True
+    if retrieval_unavailable:
         _finish(session, answer, state="failed", error_code="retrieval_unavailable")
         return
-    # Return the autocommit connection before anything below writes.
-    session.commit()
     timings["retrieval_ms"] = int((time.perf_counter() - started) * 1000)
     manifest = _manifest(sources)
     if not sources:
@@ -1880,7 +1899,6 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
         _log_timings(answer.id, code, focus, sources, timings, attempts=0)
         _finish(session, answer, state="abstained", error_code=code, manifest=manifest)
         return
-    matter_facts = _matter_facts(matter)
     answer_id = answer.id
     call_context = LLMCallContext(
         tenant_id=answer.company_id,
@@ -1891,8 +1909,7 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
     messages = _build_messages(
         query=answer.query, sources=sources, matter_facts=matter_facts, focus=focus
     )
-    # Retrieval can write (for example query telemetry); the model call
-    # releases the session and requires a clean transaction.
+    # The model call releases the session and requires a clean transaction.
     session.commit()
     attempts = 0
     try:

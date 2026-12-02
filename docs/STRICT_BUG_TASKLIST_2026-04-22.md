@@ -55,7 +55,10 @@ Adjacent defects fixed in the same change (same mechanisms, product-wide):
 one download helper with a source audit (16 hand-built downloads),
 `CappedList` with a list-cap audit (35 silent caps), drafting prompt facts,
 follow-up and compliance task owners and the matter brief reading the
-Responsible lawyer. Reported, not changed (product decisions): default hearing
+Responsible lawyer, and research-answer retrieval that lost AUTOCOMMIT when a
+helper released its read transaction (found when PR #714 CI moved the 26 Nov
+idle-transaction test to another shard; new test fails on the old code).
+Reported, not changed (product decisions): default hearing
 reminder recipients, compliance review recipients, court number absent from
 calendar/Today/mobile, matter overview missing filing number and owner.
 Recorded by Sanjeev Kumar.

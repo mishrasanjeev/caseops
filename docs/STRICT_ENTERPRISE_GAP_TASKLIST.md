@@ -22,13 +22,21 @@ Recorded from the `fix/bugs-lll-20261202` audit.
   deactivation reassigns owners only. Product decision.
 - **Missing** - legacy translated PDFs are redrawn on every download (no paid
   call); persisting the redrawn file would avoid repeated rendering.
-- **Missing** - intermittent: `test_research_answer_idle_transaction_20261126_postgres.py`
-  failed once in PR #714 CI (run 46956737021, shard 7/32) with a real
-  `terminating connection due to idle-in-transaction timeout`, so a research
-  answer path still holds a transaction across slow retrieval under load. Not
-  reproduced locally in 6 runs; the branch does not touch research answers;
-  the same test passed in PR #711 CI on the same main. Find the path before
-  calling it a flake.
+- **Implemented (pending release)** - research answers could still idle in a
+  transaction during retrieval. `test_research_answer_idle_transaction_20261126_postgres.py`
+  failed twice in PR #714 CI (runs 46956737021 and 46977942631, shard 7/32,
+  real `terminating connection due to idle-in-transaction timeout`) after the
+  new tests moved it from shard 32 to shard 7; it passed locally, including an
+  exact replica of shard 7. Mechanism, reproduced deterministically: the job
+  pinned AUTOCOMMIT on one pooled connection, and any helper that ends its read
+  transaction (statute retrieval before it embeds the query, an authority read
+  after an error) returned that connection, so later corpus reads opened
+  ordinary transactions that idled through embedding and reranking. Retrieval
+  now reads through its own session bound to an AUTOCOMMIT engine view. New
+  test `test_a_helper_that_releases_its_read_keeps_retrieval_out_of_transactions`
+  calls the real `_release_read_transaction` and fails on the old code. Only
+  `research_answers.py` used the pinned-connection pattern. Which helper rolled
+  back on the CI runner is not proven.
 - **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
   every `MatterAttachment` row with all columns, including extracted text, on
   each render; an ask renders twice. Load only the listed columns.
