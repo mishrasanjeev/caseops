@@ -439,16 +439,35 @@ describe("ClientKycPanel — reviewer", () => {
 
   it("downloads a document", async () => {
     mocks.list.mockResolvedValue(listing([PAN], "submitted"));
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const saved: { name: string; attached: boolean }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
+    });
     const user = userEvent.setup();
     renderPanel({ client: client({ kyc_status: "submitted" }), canReview: true });
     await user.click(await screen.findByRole("button", { name: "Download PAN card" }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(mocks.blob).toHaveBeenCalledWith({ clientId: "client-1", documentId: "doc-pan" });
+    // Bug-006 sweep: the shared helper clicks an attached anchor under the stored name.
+    expect(saved).toEqual([{ name: "pan.pdf", attached: true }]);
     // Downloading counts as opening: the reviewed box unlocks.
     await waitFor(() =>
       expect(screen.getByRole("checkbox", { name: "Reviewed PAN card" })).toBeEnabled(),
     );
+    click.mockRestore();
+  });
+
+  it("gives a legacy file name without an extension the served content type's extension", async () => {
+    mocks.list.mockResolvedValue(listing([{ ...doc("doc-scan", "pan", "PAN scan"), content_type: "image/png" }], "submitted"));
+    mocks.blob.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    const user = userEvent.setup();
+    renderPanel({ client: client({ kyc_status: "submitted" }), canReview: true });
+    await user.click(await screen.findByRole("button", { name: "Download PAN card" }));
+    await waitFor(() => expect(saved).toEqual(["PAN scan.png"]));
     click.mockRestore();
   });
 

@@ -3481,6 +3481,40 @@ requirements when using the fallback.
   run in PR CI; when a request gains query parameters, update every
   `page.route` glob that matched the bare path, or the mock silently stops
   applying. (Nov 28 workbook, #678: 16 app-suite failures went unread.)
+- A house style rule never outranks the tester's layout complaint. The 26 Nov
+  research-answer fix centred a 70ch column to honour the 65-75ch measure; the
+  tester had complained about unused width, and on 2 Dec reported empty space
+  on both sides. Turn the tester's words into the geometry they asked for (the
+  answer uses the question card's width and edges), reconcile any style rule
+  inside it, and never pin your own interpretation as the test contract.
+- Every printed or exported value names the form field that writes it and
+  reads that field; a placeholder prints only when that field is empty. The
+  cause list printed "Not available" for Court/Item and Lawyer while the Matter
+  overview showed court number 04 and Responsible lawyer Arjun Mehta: hearing
+  rows hard-coded the placeholder and Lawyer read the owner, which only import
+  writes. Fixtures fill those fields through the form the tester uses.
+- A fail-closed server boundary is never offered as a normal action. Ask
+  Workspace showed Delete while the API refused every delete with 409 and the
+  page ignored success. Design a contract that can succeed for the user
+  (delete from my workspace, retain for governed disposition) or render no
+  control.
+- A user download is a readable document with an extension, saved through
+  `apps/web/lib/download.ts`. The assistant's Download saved the versioned JSON
+  integration export; JSON stays an explicitly labelled option.
+- A rule that can be checked from source needs a guard test. "Lists page to the
+  end or state their cap" existed since 25 Nov, yet `slice(0, 8)` and twelve
+  other silent caps survived, and seventeen downloads were hand-built. Source
+  audits now fail on render-time caps outside `CappedList` and on object-URL
+  downloads outside `lib/download.ts`, each shown to fail on the pre-fix commit.
+- A feature that claims to cover "the matter" is checked against the inventory
+  of matter modules. The workspace assistant read five record types while
+  twelve modules shipped later; an inventory test now fails when a matter tab
+  is neither an assistant source nor a reasoned exclusion.
+- Provider fakes reproduce the provider's documented output, markup included.
+  The OCR fake returned plain paragraphs while Sarvam returns HTML tables, so
+  raw `<td>` tags reached the screen, the translator and the translated PDF.
+  Normalise on read as well as on write, so rows the defective version stored
+  are cleaned without paying for OCR again.
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

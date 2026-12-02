@@ -4,6 +4,7 @@ import { downloadApiFile, downloadCauseListPdf } from "@/lib/api/endpoints";
 
 describe("downloadApiFile", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -55,5 +56,35 @@ describe("downloadApiFile", () => {
       }),
     );
     expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves under the RFC 6266 name and gives an extensionless display name the content type's extension", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ip-version");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const saved: { name: string; attached: boolean }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
+    });
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("%PDF-1.7", {
+        headers: {
+          "content-type": "application/pdf",
+          "content-disposition": "attachment; filename*=utf-8''%E0%A4%86%E0%A4%A6%E0%A5%87%E0%A4%B6.pdf",
+        },
+      }))
+      .mockResolvedValueOnce(new Response("%PDF-1.7", { headers: { "content-type": "application/pdf" } })));
+
+    await downloadApiFile("/api/ip/documents/d-1/versions/1/download", "Opposition draft");
+    await downloadApiFile("/api/ip/documents/d-1/versions/2/download", "Opposition draft");
+
+    expect(saved).toEqual([
+      { name: "आदेश.pdf", attached: true },
+      { name: "Opposition draft.pdf", attached: true },
+    ]);
+    expect(document.querySelectorAll("a[download]")).toHaveLength(0);
+    expect(revoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(30_000);
+    expect(revoke).toHaveBeenCalledTimes(2);
   });
 });

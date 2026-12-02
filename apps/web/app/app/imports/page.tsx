@@ -29,6 +29,7 @@ import {
   type BulkImportJobSummary,
 } from "@/lib/api/endpoints";
 import { cn } from "@/lib/cn";
+import { saveBlob } from "@/lib/download";
 
 const DOMAIN_LABELS: Record<BulkImportDomain, string> = {
   ip_trademark: "Trademarks",
@@ -80,14 +81,7 @@ export default function ImportActivityPage() {
     setDownloadingKey(key);
     try {
       const blob = await downloadBulkImportErrors(job.domain, job.id);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${job.domain}-${job.id}-errors.csv`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `${job.domain}-${job.id}-errors.csv`);
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not download the error report."));
     } finally {

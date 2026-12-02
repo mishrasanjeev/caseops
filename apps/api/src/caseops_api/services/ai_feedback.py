@@ -13,6 +13,7 @@ from caseops_api.db.models import (
     AssistantActionPreview,
     AssistantCitation,
     AssistantSession,
+    AssistantSessionStatus,
     AssistantTurn,
     AssistantTurnRole,
     AuditEvent,
@@ -256,6 +257,8 @@ def submit_workspace_assistant_feedback(
             AssistantTurn.company_id == context.company.id,
             AssistantTurn.role == AssistantTurnRole.ASSISTANT,
             AssistantSession.created_by_membership_id == context.membership.id,
+            # Bug-006: a conversation its owner deleted cannot be rated.
+            AssistantSession.status != AssistantSessionStatus.DELETED,
         )
     )
     if turn is None:

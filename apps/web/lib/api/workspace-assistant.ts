@@ -172,7 +172,11 @@ export type AssistantTurnPage = {
   has_more: boolean;
 };
 
-export function searchAssistantScopes(query: string, limit = 12) {
+// Bug-006: ask for the server's whole page (20) and honour its `truncated`
+// flag; each record type used to stop at five matches without saying so.
+export const ASSISTANT_SCOPE_SEARCH_LIMIT = 20;
+
+export function searchAssistantScopes(query: string, limit = ASSISTANT_SCOPE_SEARCH_LIMIT) {
   const params = new URLSearchParams({ q: query.trim(), limit: String(limit) });
   return apiRequest<{ query: string; items: AssistantScopeOption[]; truncated: boolean }>(
     `/api/workspace-assistant/scope-options?${params}`,
@@ -180,15 +184,26 @@ export function searchAssistantScopes(query: string, limit = 12) {
   );
 }
 
-export function listAssistantSessions(status?: "active" | "archived") {
-  const params = new URLSearchParams({ limit: "25", offset: "0" });
-  if (status) params.set("status", status);
-  return apiRequest<{
-    items: AssistantSessionSummary[];
-    limit: number;
-    offset: number;
-    has_more: boolean;
-  }>(`/api/workspace-assistant/sessions?${params}`);
+export const ASSISTANT_SESSION_PAGE_SIZE = 25;
+
+export type AssistantSessionPage = {
+  items: AssistantSessionSummary[];
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  /** Every conversation the filters match (Bug-006: no silent cap). */
+  total: number;
+};
+
+export function listAssistantSessions(
+  options: { status?: "active" | "archived"; offset?: number; limit?: number } = {},
+) {
+  const params = new URLSearchParams({
+    limit: String(options.limit ?? ASSISTANT_SESSION_PAGE_SIZE),
+    offset: String(options.offset ?? 0),
+  });
+  if (options.status) params.set("status", options.status);
+  return apiRequest<AssistantSessionPage>(`/api/workspace-assistant/sessions?${params}`);
 }
 
 export function createAssistantSession(title: string, scopes: AssistantScopeInput[]) {
@@ -266,8 +281,9 @@ export function safeAssistantCitationHref(candidate: unknown): string {
     throw new Error("The citation destination is unavailable. Reopen the conversation and try again.");
   }
   const path = new URL(candidate, "https://caseops.invalid").pathname;
-  // Matter-record evidence opens the Matter tab that holds it.
-  if (!/^\/app(?:\/(?:clients|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents|statutes))?)?|ip(?:\/documents)?))?$/.test(path)) {
+  // Matter-record evidence opens the Matter tab that holds it; research saved
+  // to or launched from a Matter opens Research for that Matter.
+  if (!/^\/app(?:\/(?:clients|research|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents|statutes|timeline|notices|drafts|recommendations|strategy|predictive-intelligence|litigation-intelligence|knowledge-graph|communications|billing|audit))?)?|ip(?:\/documents)?))?$/.test(path)) {
     throw new Error("The citation destination is unavailable. Reopen the conversation and try again.");
   }
   return candidate;
@@ -326,6 +342,16 @@ export function exportAssistantSession(sessionId: string) {
   return apiRequest<AssistantSessionExport>(
     `/api/workspace-assistant/sessions/${sessionId}/export`,
   );
+}
+
+export type AssistantTranscriptFormat = "pdf" | "txt";
+
+/**
+ * Bug-006: a readable transcript (PDF or plain text) of the same redacted
+ * content the JSON export returns, named by the server.
+ */
+export function assistantTranscriptPath(sessionId: string, format: AssistantTranscriptFormat) {
+  return `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/export?format=${format}`;
 }
 
 export function deleteAssistantSession(sessionId: string) {

@@ -311,7 +311,7 @@ def generate_matter_brief(
             f"{court_posture[0] if court_posture else 'No current court posture was inferred.'}"
         )
         recommended_actions = [
-            "Keep the matter status, assignee, and next hearing date current.",
+            "Keep the matter status, responsible lawyer, and next hearing date current.",
             (
                 "Use the note stream to capture partner direction, operative court "
                 "directions, and next steps."
@@ -344,10 +344,16 @@ def generate_matter_brief(
         if not upcoming_items:
             upcoming_items.append("No immediate hearing or billing milestones are recorded yet.")
 
+    # The Responsible lawyer the Matter overview shows, else the Matter owner.
+    # The web form records only the former; the brief used to read the owner
+    # alone and reported such matters as unassigned.
+    lawyer = (
+        matter_model.responsible_lawyer_membership or matter_model.assignee_membership
+    )
     key_points = [
         f"Client: {matter.client_name or 'Not set'}",
         f"Opposing party: {matter.opposing_party or 'Not set'}",
-        f"Assignee: {workspace.assignee.full_name if workspace.assignee else 'Unassigned'}",
+        f"Responsible lawyer: {lawyer.user.full_name if lawyer else 'Not set'}",
         f"Documents in workspace: {attachment_count}",
     ]
     if latest_note:
@@ -360,8 +366,8 @@ def generate_matter_brief(
         key_points.append(f"Latest order: {latest_order.order_date} - {latest_order.title}")
 
     risks = []
-    if not workspace.assignee:
-        risks.append("No assignee is set for the matter.")
+    if lawyer is None:
+        risks.append("No responsible lawyer is recorded for the matter.")
     if attachment_count == 0:
         risks.append("No source documents have been uploaded yet.")
     elif indexed_attachment_count == 0:

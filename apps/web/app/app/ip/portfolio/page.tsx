@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/Badge";
 import { IpPortfolioRenewalTracker, PortfolioDateEditor, PortfolioDateEditButton, PortfolioDateValue,
   type EditablePortfolioDates } from "@/components/ip/IpPortfolioDates";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Dialog,
   DialogContent,
@@ -74,6 +75,7 @@ import {
   type IpPortfolioSavedView,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { saveBlob } from "@/lib/download";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { exportColumns, phaseLabel, portfolioStatus, recordStatusLabel, sourceStatusIsAhead } from "@/lib/ip/portfolio-status";
 
@@ -664,12 +666,7 @@ export default function IpPortfolioPage() {
         onDownload={async (id) => {
           try {
             const blob = await downloadIpPortfolioExport(id);
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement("a");
-            anchor.href = url;
-            anchor.download = `trademark-portfolio-${id}.csv`;
-            anchor.click();
-            URL.revokeObjectURL(url);
+            saveBlob(blob, `trademark-portfolio-${id}.csv`);
           } catch (error) {
             toast.error(apiErrorMessage(error, "Could not download the portfolio export."));
           }
@@ -1157,7 +1154,9 @@ function ExportQueue({
         Recent exports
       </h2>
       <div className="mt-2 flex flex-col divide-y divide-[var(--color-line)]">
-        {jobs.slice(0, 5).map((job) => (
+        {/* The API returns the caller's latest 25 exports (GET /api/ip/portfolio/exports). */}
+        <CappedList items={jobs} cap={5} noun="exports" serverLimit={25} testId="ip-portfolio-exports-cap" className="py-2">
+        {(visibleJobs) => visibleJobs.map((job) => (
           <div key={job.id} className="flex min-w-0 items-center justify-between gap-3 py-2.5 text-sm">
             <div className="min-w-0">
               <span className="font-mono text-xs">{job.id.slice(0, 8)}</span>
@@ -1179,6 +1178,7 @@ function ExportQueue({
             ) : null}
           </div>
         ))}
+        </CappedList>
       </div>
     </section>
   );

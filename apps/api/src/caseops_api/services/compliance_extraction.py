@@ -1199,12 +1199,19 @@ def _activate_item(
     actor_membership_id: str | None,
 ) -> None:
     matter = assert_operational_matter(session, matter=matter)
+    # The Matter owner, else the Responsible lawyer the Matter overview shows:
+    # matters created in the web form record only the latter, so owner-only
+    # assignment left their compliance work unassigned. The participant fence
+    # locks both members in this company before the Matter, as it did the owner.
+    owner_membership_id = (
+        matter.assignee_membership_id or matter.responsible_lawyer_membership_id
+    )
     if item.generated_task_id is None:
         task = MatterTask(
             company_id=matter.company_id,
             matter_id=matter.id,
             created_by_membership_id=actor_membership_id,
-            owner_membership_id=matter.assignee_membership_id,
+            owner_membership_id=owner_membership_id,
             title=(item.next_action or item.description)[:255],
             description=(
                 "Source-backed compliance item confirmed for action.\n"
@@ -1227,7 +1234,7 @@ def _activate_item(
             notes=item.source_snippet[:4000],
             due_on=item.due_on,
             status=MatterDeadlineStatus.OPEN,
-            assignee_membership_id=matter.assignee_membership_id,
+            assignee_membership_id=owner_membership_id,
             source_ref_type="matter_compliance_item",
             source_ref_id=item.id,
             created_by_membership_id=actor_membership_id,

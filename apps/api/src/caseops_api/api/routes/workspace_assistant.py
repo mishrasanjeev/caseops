@@ -3,8 +3,10 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import Response
 
 from caseops_api.api.dependencies import DbSession, require_capability
+from caseops_api.core.settings import get_settings
 from caseops_api.schemas.workspace_assistant import (
     AssistantActionConfirmRequest,
     AssistantActionPreviewRequest,
@@ -30,14 +32,20 @@ from caseops_api.services.workspace_assistant import (
     archive_assistant_session,
     ask_workspace_assistant,
     create_assistant_session,
+    delete_assistant_session,
     export_assistant_session,
     get_assistant_session,
     list_assistant_sessions,
     list_assistant_turns,
     record_assistant_citation_open,
-    refuse_assistant_session_deletion,
     replace_assistant_scopes,
     search_assistant_scopes,
+)
+from caseops_api.services.workspace_assistant_transcript import (
+    assistant_transcript_pdf,
+    assistant_transcript_text,
+    transcript_file_name,
+    transcript_scope_labels,
 )
 
 router = APIRouter()
@@ -269,30 +277,74 @@ def post_assistant_citation_open(
     "/sessions/{session_id}/export",
     response_model=AssistantSessionExportResponse,
     summary="Export a retained session after current permission checks.",
+    description=(
+        "`format=json` (default) returns the versioned export object for integrations. "
+        "`format=txt` and `format=pdf` return a readable transcript of the same, "
+        "equally redacted content as a file download."
+    ),
+    responses={
+        200: {
+            "content": {
+                "application/json": {},
+                "text/plain": {},
+                "application/pdf": {},
+            }
+        }
+    },
 )
 def get_assistant_session_export(
     session_id: str,
     context: AssistantUser,
     session: DbSession,
-) -> AssistantSessionExportResponse:
-    return export_assistant_session(
+    export_format: Annotated[
+        Literal["json", "txt", "pdf"], Query(alias="format")
+    ] = "json",
+) -> AssistantSessionExportResponse | Response:
+    exported = export_assistant_session(
         session,
         context=context,
         session_id=session_id,
+        export_format=export_format,
+    )
+    if export_format == "json":
+        return exported
+    options = {
+        "workspace_name": context.company.name,
+        "scope_labels": transcript_scope_labels(session, context=context, export=exported),
+        "timezone": context.company.timezone,
+        "app_origin": str(get_settings().public_app_url),
+    }
+    if export_format == "txt":
+        body = assistant_transcript_text(exported, **options).encode("utf-8")
+        media_type = "text/plain; charset=utf-8"
+    else:
+        body = assistant_transcript_pdf(exported, **options)
+        media_type = "application/pdf"
+    file_name = transcript_file_name(exported, export_format)
+    access_changed = exported.session.scope_state == "permission_changed" or any(
+        turn.render_status == "permission_changed" for turn in exported.turns
+    )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{file_name}"',
+            "X-CaseOps-Access-Changed": "1" if access_changed else "0",
+        },
     )
 
 
 @router.delete(
     "/sessions/{session_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Apply the governed assistant-session deletion boundary.",
+    summary="Delete a conversation from its owner's workspace (content stays retained).",
 )
-def delete_assistant_session(
+def delete_assistant_session_route(
     session_id: str,
     context: AssistantUser,
     session: DbSession,
 ) -> None:
-    refuse_assistant_session_deletion(
+    delete_assistant_session(
         session,
         context=context,
         session_id=session_id,

@@ -34,6 +34,8 @@ vi.mock("@/lib/api/endpoints", () => ({
   downloadMatterInvoicePdf: downloadMatterInvoicePdfMock,
   fetchPaymentConfig: fetchPaymentConfigMock,
   issueMatterInvoiceDraft: issueMatterInvoiceDraftMock,
+  matterInvoicePdfPath: (matterId: string, invoiceId: string) =>
+    `/api/matters/${matterId}/invoices/${invoiceId}/download`,
   syncInvoicePaymentLink: vi.fn(),
   voidMatterInvoiceDraft: voidMatterInvoiceDraftMock,
 }));
@@ -44,6 +46,17 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+// Bug-005: the View dialog is tested on its own; here the stub records what
+// the row asked it to show.
+vi.mock("@/components/document/PdfPreviewDialog", () => ({
+  PdfPreviewDialog: (props: { open: boolean; title: string; source: string | null; description?: string }) =>
+    props.open ? (
+      <div role="dialog" aria-label={props.title} data-source={props.source ?? ""}>
+        {props.description}
+      </div>
+    ) : null,
 }));
 
 import MatterBillingPage from "@/app/app/matters/[id]/billing/page";
@@ -357,6 +370,43 @@ describe("MatterBillingPage", () => {
 
     render(withClient(<MatterBillingPage />));
 
+    expect(screen.queryByTestId("invoice-pdf-invoice-1")).not.toBeInTheDocument();
+  });
+
+  it("Bug-005 offers View on every invoice row and opens that invoice's own PDF before download", async () => {
+    const user = userEvent.setup();
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        invoices: [
+          invoiceRow("invoice-1", "GBA-0001", "issued"),
+          invoiceRow("invoice-2", "GBA-0002", "draft"),
+          invoiceRow("invoice-3", "GBA-0003", "void"),
+        ],
+      },
+    });
+    useCapabilityMock.mockImplementation((cap: string) => PARTNER_CAPABILITIES.has(cap));
+
+    render(withClient(<MatterBillingPage />));
+    for (const [id, number] of [["invoice-1", "GBA-0001"], ["invoice-2", "GBA-0002"], ["invoice-3", "GBA-0003"]]) {
+      expect(screen.getByRole("button", { name: `View invoice ${number}` })).toBeVisible();
+      expect(screen.getByTestId(`invoice-view-${id}`)).toBeVisible();
+    }
+    await user.click(screen.getByRole("button", { name: "View invoice GBA-0002" }));
+    const dialog = screen.getByRole("dialog", { name: "Invoice GBA-0002" });
+    expect(dialog).toHaveAttribute("data-source", "/api/matters/m-1/invoices/invoice-2/download");
+    expect(dialog).toHaveTextContent("Draft PDF preview");
+    // Viewing never triggers the download itself.
+    expect(downloadMatterInvoicePdfMock).not.toHaveBeenCalled();
+  });
+
+  it("Bug-005 shows View to exactly the members who may download the PDF", () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: { ...BASE_DATA, invoices: [invoiceRow("invoice-1", "GBA-0001", "issued")] },
+    });
+    useCapabilityMock.mockReturnValue(false);
+    render(withClient(<MatterBillingPage />));
+    expect(screen.queryByTestId("invoice-view-invoice-1")).not.toBeInTheDocument();
     expect(screen.queryByTestId("invoice-pdf-invoice-1")).not.toBeInTheDocument();
   });
 });

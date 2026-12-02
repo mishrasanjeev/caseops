@@ -111,3 +111,24 @@ it.each(["oversize", "truncated", "stalled"])("clears cached preview for a real 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("saves the original on an attached anchor under a name that always has an extension (Bug-006 sweep)", async () => {
+  const saved: { name: string; attached: boolean }[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push({ name: this.download, attached: document.body.contains(this) });
+  });
+  const first = setup();
+  await screen.findByTestId("private-viewer");
+  await userEvent.click(screen.getByRole("button", { name: "Download original" }));
+  await waitFor(() => expect(saved).toEqual([{ name: "source.pdf", attached: true }]));
+  first.unmount();
+
+  // A legacy name without an extension takes the served content type's.
+  saved.length = 0;
+  workspace.mockResolvedValue({ attachments: [{ id: "a1", original_filename: "Lease deed", content_type: "image/png", size_bytes: 3, sha256_hex: "a".repeat(64), processing_status: "indexed" }] });
+  blob.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  const view = setup();
+  await view.findByText("This file type cannot be previewed inline.");
+  await userEvent.click(view.getByRole("button", { name: "Download original" }));
+  await waitFor(() => expect(saved).toEqual([{ name: "Lease deed.png", attached: true }]));
+});

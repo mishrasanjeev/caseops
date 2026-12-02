@@ -14,6 +14,7 @@ import { AppealStrengthPanel } from "@/components/drafting/AppealStrengthPanel";
 import { BenchContextCard } from "@/components/drafting/BenchContextCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -289,7 +290,7 @@ function StepperInner({
           <h2 className="text-lg font-semibold text-[var(--color-ink)]">
             {template.display_name}
           </h2>
-          {template.statutory_basis.slice(0, 3).map((basis) => (
+          {template.statutory_basis.map((basis) => (
             <Badge key={basis} tone="neutral">
               {basis}
             </Badge>
@@ -658,7 +659,8 @@ function SuggestionsRow({
       <span className="inline-flex items-center gap-1 text-xs text-[var(--color-mute)]">
         <Sparkles className="h-3 w-3" aria-hidden /> Suggestions:
       </span>
-      {options.slice(0, 8).map((opt) => (
+      <CappedList items={options} cap={8} noun="suggestions" testId={`suggest-${fieldName}-cap`} className="w-full">
+        {(visibleOptions) => visibleOptions.map((opt) => (
         <button
           key={opt}
           type="button"
@@ -669,6 +671,7 @@ function SuggestionsRow({
           {opt}
         </button>
       ))}
+      </CappedList>
     </div>
   );
 }

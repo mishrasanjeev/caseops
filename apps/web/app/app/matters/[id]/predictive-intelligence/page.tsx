@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -323,8 +324,10 @@ function CalibratedSignalRow({
       </td>
       <td data-label="Sources" className="px-3 py-2 align-top">
         {signal.evidence.length > 0 ? (
+          <CappedList items={signal.evidence} cap={3} noun="sources" testId={`predictive-signal-sources-cap-${signal.signal_type}`}>
+            {(visibleEvidence) => (
           <div className="flex flex-col gap-1">
-            {signal.evidence.slice(0, 3).map((item) => {
+            {visibleEvidence.map((item) => {
               const href = sourceHref(item, matterId);
               const label = item.source_reference || item.title || item.source_id;
               return href ? (
@@ -342,6 +345,8 @@ function CalibratedSignalRow({
               );
             })}
           </div>
+            )}
+          </CappedList>
         ) : (
           <span className="text-xs text-[var(--color-mute)]">No source links</span>
         )}

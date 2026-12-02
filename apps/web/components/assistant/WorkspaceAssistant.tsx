@@ -9,6 +9,7 @@ import {
   Download,
   ExternalLink,
   FileSearch,
+  FileText,
   LoaderCircle,
   LockKeyhole,
   MessageSquareText,
@@ -25,12 +26,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AssistantActionDialog } from "@/components/assistant/AssistantActionDialog";
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
+import { Button } from "@/components/ui/Button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
+import { apiBlobDataRequest } from "@/lib/api/client";
 import {
   archiveAssistantSession,
   askWorkspaceAssistant,
+  assistantTranscriptPath,
   createAssistantSession,
   deleteAssistantSession,
-  exportAssistantSession,
   getAssistantSession,
   listAssistantSessions,
   listAssistantTurns,
@@ -44,9 +55,11 @@ import {
   type AssistantProposedAction,
   type AssistantSessionRecord,
   type AssistantSessionSummary,
+  type AssistantTranscriptFormat,
   type AssistantTurn,
   type AssistantTurnPage,
 } from "@/lib/api/workspace-assistant";
+import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
 import { Tooltip } from "@/components/ui/Tooltip";
 
@@ -114,6 +127,24 @@ function fallbackScopeOption(scope: AssistantScopeInput): AssistantScopeOption {
   };
 }
 
+/** Most recently active first, matching the server's list order. */
+function sortSessions(rows: AssistantSessionSummary[]) {
+  return [...rows].sort((a, b) =>
+    a.updated_at === b.updated_at ? b.id.localeCompare(a.id) : b.updated_at.localeCompare(a.updated_at),
+  );
+}
+
+function mergeSessions(current: AssistantSessionSummary[], incoming: AssistantSessionSummary[]) {
+  const byId = new Map(current.map((row) => [row.id, row]));
+  for (const row of incoming) if (!byId.has(row.id)) byId.set(row.id, row);
+  return sortSessions([...byId.values()]);
+}
+
+const TRANSCRIPT_TYPES: Record<AssistantTranscriptFormat, string> = {
+  pdf: "application/pdf",
+  txt: "text/plain",
+};
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
@@ -131,7 +162,15 @@ export function WorkspaceAssistant() {
   const [scopeQuery, setScopeQuery] = useState("");
   const [scopeResults, setScopeResults] = useState<AssistantScopeOption[]>([]);
   const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | null>(null);
+  const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | "delete" | null>(null);
+  // Bug-006: every conversation is reachable. The list pages from the server
+  // and states the total instead of silently showing only the first eight.
+  const [sessionTotal, setSessionTotal] = useState(0);
+  const [sessionsHaveMore, setSessionsHaveMore] = useState(false);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [scopeTruncated, setScopeTruncated] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [headerMessage, setHeaderMessage] = useState<{ kind: "status" | "error"; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [policyDisabled, setPolicyDisabled] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
@@ -151,7 +190,10 @@ export function WorkspaceAssistant() {
     const epoch = readEpoch.current;
     void listAssistantSessions()
       .then((response) => {
-        if (live && readEpoch.current === epoch) setSessions(response.items);
+        if (!live || readEpoch.current !== epoch) return;
+        setSessions(sortSessions(response.items));
+        setSessionTotal(response.total);
+        setSessionsHaveMore(response.has_more);
       })
       .catch(() => {
         if (live && readEpoch.current === epoch) setSessions([]);
@@ -161,6 +203,21 @@ export function WorkspaceAssistant() {
       readEpoch.current += 1;
     };
   }, []);
+
+  async function loadMoreSessions() {
+    if (loadingSessions || !sessionsHaveMore) return;
+    setLoadingSessions(true);
+    try {
+      const page = await listAssistantSessions({ offset: sessions.length });
+      setSessions((current) => mergeSessions(current, page.items));
+      setSessionTotal(page.total);
+      setSessionsHaveMore(page.has_more);
+    } catch (caught) {
+      setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more conversations.") });
+    } finally {
+      setLoadingSessions(false);
+    }
+  }
 
   function resetConversationReads() {
     readEpoch.current += 1;
@@ -172,6 +229,7 @@ export function WorkspaceAssistant() {
     setHasMoreHistory(false);
     setTurns([]);
     setActionReview(null);
+    setConfirmingDelete(false);
     setQuestion("");
     return readEpoch.current;
   }
@@ -219,6 +277,7 @@ export function WorkspaceAssistant() {
       const response = await searchAssistantScopes(normalized);
       if (readEpoch.current !== epoch) return;
       setScopeResults(response.items);
+      setScopeTruncated(response.truncated);
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
       if (!isTransientHistoryError(caught)) hideConversation();
@@ -259,7 +318,11 @@ export function WorkspaceAssistant() {
       if (readEpoch.current !== epoch) return;
       setActive(created);
       setTurns([]);
-      setSessions((current) => [created, ...current.filter((row) => row.id !== created.id)]);
+      setHeaderMessage(null);
+      setSessions((current) => {
+        if (!current.some((row) => row.id === created.id)) setSessionTotal((total) => total + 1);
+        return sortSessions([created, ...current.filter((row) => row.id !== created.id)]);
+      });
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
       hideConversation();
@@ -285,7 +348,7 @@ export function WorkspaceAssistant() {
       setActive(updated);
       setTurns(mergeTurns([], history.items));
       setHasMoreHistory(hasMore);
-      setSessions((current) => current.map((row) => (row.id === updated.id ? updated : row)));
+      setSessions((current) => sortSessions(current.map((row) => (row.id === updated.id ? updated : row))));
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
       hideConversation();
@@ -397,7 +460,7 @@ export function WorkspaceAssistant() {
         setQuestion("");
       }
       setSessions((current) =>
-        current.map((row) => (row.id === response.session.id ? response.session : row)),
+        sortSessions(current.map((row) => (row.id === response.session.id ? response.session : row))),
       );
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
@@ -443,46 +506,77 @@ export function WorkspaceAssistant() {
     }
   }
 
-  async function downloadExport() {
+  // Bug-006: Download saves a readable transcript (PDF or text) named by the
+  // server, never the raw JSON API object.
+  async function downloadTranscript(format: AssistantTranscriptFormat) {
     if (!active) return;
-    let epoch = readEpoch.current;
+    const epoch = readEpoch.current;
+    const sessionId = active.id;
     setBusy("export");
     setError(null);
+    setHeaderMessage(null);
     try {
-      const exported = await exportAssistantSession(active.id);
+      const response = await apiBlobDataRequest(assistantTranscriptPath(sessionId, format), {
+        headers: { Accept: TRANSCRIPT_TYPES[format] },
+        timeoutMs: 60_000,
+        maxBytes: 32 * 1024 * 1024,
+      });
       if (readEpoch.current !== epoch) return;
-      if (exported.session.scope_state === "permission_changed" || hasChangedSourceAccess(exported.turns)) {
-        epoch = replaceCachedHistory(exported.turns, false, exported.session);
+      const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (type !== TRANSCRIPT_TYPES[format]) throw new Error("The conversation could not be downloaded. Try again.");
+      saveBlob(
+        response.blob,
+        fileNameFromDisposition(response.headers.get("content-disposition"), `caseops-conversation.${format}`),
+      );
+      setHeaderMessage({ kind: "status", text: `Conversation downloaded as ${format === "pdf" ? "PDF" : "text"}.` });
+      if (response.headers.get("x-caseops-access-changed") === "1") {
+        // The transcript was redacted for changed sources or access; the cached
+        // turns on screen are older than that decision, so reload them.
+        setBusy(null);
+        const reopened = await openSession(active);
+        if (reopened !== null && readEpoch.current === reopened) setError(SOURCE_ACCESS_CHANGED);
+        return;
       }
-      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = `caseops-assistant-${active.id}.json`;
-      anchor.click();
-      URL.revokeObjectURL(href);
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
-      if (!isTransientHistoryError(caught)) hideConversation();
-      setError(apiErrorMessage(caught, "Could not export the conversation."));
+      if (!isTransientHistoryError(caught) && isApiErrorShape(caught)) hideConversation();
+      setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not download the conversation.") });
     } finally {
       if (readEpoch.current === epoch) setBusy(null);
     }
   }
 
-  async function requestDeletion() {
+  async function deleteConversation() {
     if (!active) return;
     const epoch = readEpoch.current;
-    setBusy("session");
+    const deleted = active;
+    // The confirmation closes at once; the header shows the pending delete.
+    setConfirmingDelete(false);
+    setBusy("delete");
     setError(null);
+    setHeaderMessage(null);
     try {
-      await deleteAssistantSession(active.id);
+      await deleteAssistantSession(deleted.id);
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
-      setError(apiErrorMessage(caught, "Deletion is not available for this retained conversation."));
-    } finally {
-      if (readEpoch.current === epoch) setBusy(null);
+      setBusy(null);
+      setConfirmingDelete(false);
+      // Already gone (deleted in another tab): treat it as deleted here too.
+      if (!(isApiErrorShape(caught) && caught.status === 404)) {
+        setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not delete the conversation.") });
+        return;
+      }
     }
+    if (readEpoch.current !== epoch) return;
+    setConfirmingDelete(false);
+    setSessions((current) => {
+      if (current.some((row) => row.id === deleted.id)) setSessionTotal((total) => Math.max(0, total - 1));
+      return current.filter((row) => row.id !== deleted.id);
+    });
+    hideConversation();
+    setScopeQuery("");
+    setScopeTruncated(false);
+    setHeaderMessage({ kind: "status", text: `Deleted "${deleted.title}".` });
   }
 
   function actionConfirmed(preview: AssistantActionPreview) {
@@ -512,24 +606,37 @@ export function WorkspaceAssistant() {
         </div>
         {active ? (
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <Tooltip label="Export conversation">
+            <Tooltip label="Download conversation as PDF">
               <button
                 type="button"
-                onClick={() => void downloadExport()}
+                onClick={() => void downloadTranscript("pdf")}
                 disabled={busy !== null}
+                data-testid="assistant-download-pdf"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
               >
                 {busy === "export" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               </button>
             </Tooltip>
+            <Tooltip label="Download conversation as text">
+              <button
+                type="button"
+                onClick={() => void downloadTranscript("txt")}
+                disabled={busy !== null}
+                data-testid="assistant-download-text"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+              >
+                <FileText className="h-4 w-4" />
+              </button>
+            </Tooltip>
             <Tooltip label="Delete conversation">
               <button
                 type="button"
-                onClick={() => void requestDeletion()}
+                onClick={() => setConfirmingDelete(true)}
                 disabled={busy !== null}
+                data-testid="assistant-delete-conversation"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
               >
-                <Trash2 className="h-4 w-4" />
+                {busy === "delete" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
               </button>
             </Tooltip>
             <button
@@ -543,6 +650,19 @@ export function WorkspaceAssistant() {
           </div>
         ) : null}
       </header>
+      {headerMessage ? (
+        <p
+          role={headerMessage.kind === "error" ? "alert" : "status"}
+          data-testid="assistant-header-message"
+          className={
+            headerMessage.kind === "error"
+              ? "mt-3 border-l-2 border-[var(--color-danger-500)] pl-3 text-sm text-[var(--color-danger-700)]"
+              : "mt-3 border-l-2 border-[var(--color-brand-600)] pl-3 text-sm text-[var(--color-ink-2)]"
+          }
+        >
+          {headerMessage.text}
+        </p>
+      ) : null}
 
       <div className="grid min-w-0 gap-8 py-6 xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
         <aside className="min-w-0 xl:border-r xl:border-[var(--color-line)] xl:pr-6">
@@ -616,6 +736,11 @@ export function WorkspaceAssistant() {
             </div>
           ) : null}
 
+          {scopeTruncated ? (
+            <p className="mt-3 text-xs text-[var(--color-mute)]" role="status" data-testid="assistant-scope-truncated">
+              More records match. Showing the first {scopeResults.length}; refine the search to find others.
+            </p>
+          ) : null}
           {scopeResults.length > 0 ? (
             <ul className="mt-3 divide-y divide-[var(--color-line)] border-y border-[var(--color-line)]">
               {scopeResults.map((option) => {
@@ -666,23 +791,46 @@ export function WorkspaceAssistant() {
           </div>
 
           {sessions.length > 0 ? (
-            <div className="mt-8 border-t border-[var(--color-line)] pt-5">
-              <h2 className="text-sm font-semibold text-[var(--color-ink)]">Recent conversations</h2>
+            <div className="mt-8 border-t border-[var(--color-line)] pt-5" data-testid="assistant-recent-conversations">
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                Recent conversations{" "}
+                <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-conversation-count">
+                  ({sessions.length < sessionTotal ? `${sessions.length} of ${sessionTotal}` : sessions.length})
+                </span>
+              </h2>
               <ul className="mt-2 space-y-1">
-                {sessions.slice(0, 8).map((row) => (
+                {sessions.map((row) => (
                   <li key={row.id}>
                     <button
                       type="button"
                       onClick={() => void openSession(row)}
                       disabled={busy !== null}
-                      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                      aria-current={active?.id === row.id ? "true" : undefined}
+                      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:opacity-50 aria-[current=true]:bg-[var(--color-bg-2)]"
                     >
                       <span className="min-w-0 flex-1 truncate text-[var(--color-ink-2)]">{row.title}</span>
+                      {row.status === "archived" ? (
+                        <span className="shrink-0 rounded border border-[var(--color-line)] px-1.5 text-[0.7rem] text-[var(--color-mute)]">
+                          Archived
+                        </span>
+                      ) : null}
                       <ChevronRight className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
                     </button>
                   </li>
                 ))}
               </ul>
+              {sessionsHaveMore ? (
+                <button
+                  type="button"
+                  onClick={() => void loadMoreSessions()}
+                  disabled={loadingSessions}
+                  data-testid="assistant-more-conversations"
+                  className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
+                >
+                  {loadingSessions ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+                  Show more conversations
+                </button>
+              ) : null}
             </div>
           ) : null}
         </aside>
@@ -767,6 +915,28 @@ export function WorkspaceAssistant() {
           ) : null}
         </section>
       </div>
+      <Dialog open={confirmingDelete && active !== null} onOpenChange={(open) => (busy === "delete" ? undefined : setConfirmingDelete(open))}>
+        <DialogContent data-testid="assistant-delete-dialog">
+          <DialogHeader>
+            <DialogTitle>Delete this conversation?</DialogTitle>
+            <DialogDescription>
+              {active
+                ? `"${active.title}" will be removed from your conversations and cannot be reopened. `
+                  + `The firm keeps a retained copy until ${formatDate(active.retention_expires_at)} under the workspace retention policy.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmingDelete(false)} disabled={busy === "delete"}>
+              Cancel
+            </Button>
+            <Button type="button" className="bg-[var(--color-danger-600)] text-white hover:bg-[var(--color-danger-700)]" onClick={() => void deleteConversation()} disabled={busy === "delete"} data-testid="assistant-delete-confirm">
+              {busy === "delete" ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
+              Delete conversation
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {active && actionReview ? (
         <AssistantActionDialog
           key={`${actionReview.turnId}:${actionReview.action.proposal_id}`}

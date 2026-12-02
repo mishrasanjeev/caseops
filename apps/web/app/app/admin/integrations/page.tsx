@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -326,7 +327,7 @@ function DriveFileList({ files }: { files: GoogleDriveFileRecord[] }) {
   if (files.length === 0) return null;
   return (
     <div className="mt-3 max-h-40 overflow-auto rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)]">
-      {files.slice(0, 5).map((file) => (
+      {files.map((file) => (
         <div
           key={file.provider_file_id}
           className="border-b border-[var(--color-line)] px-3 py-2 last:border-b-0"
@@ -1099,9 +1100,17 @@ export default function TenantIntegrationsPage() {
               <span>Stale {healthQuery.data.stale_count}</span>
               <span>Disabled {healthQuery.data.disabled_count}</span>
             </div>
-            {healthQuery.data.health.slice(0, 12).map((row) => (
-              <HealthRow key={row.id} row={row} />
-            ))}
+            <CappedList
+              items={healthQuery.data.health}
+              cap={12}
+              noun="health records"
+              testId="connector-health-cap"
+              className="px-4 py-2"
+            >
+              {(visibleHealth) =>
+                visibleHealth.map((row) => <HealthRow key={row.id} row={row} />)
+              }
+            </CappedList>
           </CardContent>
         </Card>
       ) : null}

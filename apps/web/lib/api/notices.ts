@@ -1,4 +1,5 @@
 import { apiDownloadRequest, apiRequest } from "@/lib/api/client";
+import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
 
 export type NoticeDirection = "received" | "sent";
 export type NoticeSourceKind = "standalone" | "legacy_attachment";
@@ -216,35 +217,15 @@ export async function uploadNoticeFile(
   );
 }
 
-function downloadName(disposition: string | null, fallback: string): string {
-  const utf8 = disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  if (utf8) {
-    try {
-      return decodeURIComponent(utf8);
-    } catch {
-      return utf8;
-    }
-  }
-  return disposition?.match(/filename="([^"]+)"/i)?.[1] ?? fallback;
-}
-
 export async function downloadNoticeFile(
   noticeId: string,
-  fallbackName = "notice-document",
+  fallbackName = "notice-document.pdf",
 ): Promise<void> {
   const { blob, headers } = await apiDownloadRequest(
     `/api/notices/${encodeURIComponent(noticeId)}/download`,
   );
-
-  const href = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = href;
-  anchor.download = downloadName(
-    headers.get("content-disposition"),
-    fallbackName,
-  );
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+  // A legacy caller may still pass an extensionless name; the response's
+  // content type supplies the extension so the saved file opens.
+  const fallback = nameWithExtension(fallbackName, blob.type, "notice-document.pdf");
+  saveBlob(blob, fileNameFromDisposition(headers.get("content-disposition"), fallback));
 }

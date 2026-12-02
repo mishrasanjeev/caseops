@@ -23,6 +23,7 @@ import {
 } from "@/lib/api/research-answers";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { safeDownloadName, saveBlob } from "@/lib/download";
 
 import { ResearchAnswerView, researchAnswerToHtml, researchAnswerToText } from "./ResearchAnswerView";
 
@@ -60,12 +61,10 @@ export function ResearchAnswerActions({ record }: { record: ResearchAnswerRecord
   };
   const download = () => {
     const blob = new Blob([researchAnswerToHtml(record)], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `caseops-research-${record.answer?.law_checked_as_of ?? "answer"}.html`;
-    link.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, safeDownloadName(
+      `caseops-research-${record.answer?.law_checked_as_of ?? "answer"}.html`,
+      "caseops-research-answer.html",
+    ));
   };
   return (
     <div className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] p-3" data-testid="research-answer-actions">

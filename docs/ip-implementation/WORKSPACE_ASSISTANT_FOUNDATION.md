@@ -66,9 +66,15 @@ contract and excluded fields are maintained in
 Tenant policy controls enablement, allowed assistant models, and retention from
 1 to 3,650 days under optimistic concurrency. Users can list, inspect, archive,
 change explicit scope, page turns, and export a bounded versioned conversation.
-Destructive deletion is intentionally fail-closed: until IPLF-071 supplies an
-approved legal-hold-aware disposition path, `DELETE` records a denied audit and
-returns `assistant_deletion_governance_required` without deleting evidence.
+Destructive deletion is intentionally fail-closed until IPLF-071 supplies an
+approved legal-hold-aware disposition path. Superseded 2026-12-02 (Bug-006):
+`DELETE` no longer returns `assistant_deletion_governance_required`. It removes
+the conversation from its owner's workspace (status `deleted`, audited as
+`workspace_assistant.session_deleted`); the conversation can no longer be
+opened, asked, exported, re-scoped, archived or rated, and every turn,
+citation and model run stays retained until retention expiry. Nothing is
+destroyed. Users download a readable transcript (`format=pdf` or `txt`) of
+the same redacted export; `format=json` remains for integrations.
 
 ## Governed feedback boundary
 
@@ -96,7 +102,7 @@ or scheduler. Resolved and dismissed records remain terminal.
 
 The five assistant tables, tenant AI policy additions, and canonical-reference
 feedback table are registered in the data-governance map. Assistant lifecycle,
-answer, abstention, provider failure, export, archive, blocked deletion, action
+answer, abstention, provider failure, export, archive, deletion, action
 preview, action confirmation, and feedback review events are registered in the
 event catalog. Production activation remains gated by exact-release migration,
 index-health, CI/security, and dated browser acceptance.

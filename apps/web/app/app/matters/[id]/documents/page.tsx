@@ -35,6 +35,7 @@ import {
 } from "@/components/document/OcrTranslateDialog";
 import { RenditionStatusBadge } from "@/components/document/RenditionStatusBadge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { Card, CardContent } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -426,7 +427,7 @@ function GoogleDriveDocumentsPanel({
           className="mt-3 divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)]"
           data-testid="matter-google-drive-files"
         >
-          {files.slice(0, 5).map((file) => (
+          {files.map((file) => (
             <div key={file.provider_file_id} className="px-3 py-2">
               <div className="truncate text-xs font-medium text-[var(--color-ink)]">
                 {file.name}
@@ -2136,7 +2137,6 @@ function AskCaseFileSection({
             <div className="mt-3 grid gap-2">
               {historyEntries.map((entry) => {
                 const safeAnswer = safeMatterFileText(entry.answer);
-                const safeSources = entry.sources.slice(0, 3);
 
                 return (
                   <article
@@ -2197,9 +2197,17 @@ function AskCaseFileSection({
                       </div>
                     </div>
 
-                    {safeSources.length > 0 ? (
+                    {entry.sources.length > 0 ? (
+                      <CappedList
+                        items={entry.sources}
+                        cap={3}
+                        noun="sources"
+                        testId={`matter-file-qa-history-sources-cap-${entry.id}`}
+                        className="mt-1"
+                      >
+                        {(visibleSources) => (
                       <div className="mt-3 grid gap-1.5">
-                        {safeSources.map((source) => {
+                        {visibleSources.map((source) => {
                           const isKnownAttachment = knownAttachmentIds.has(
                             source.attachment_id,
                           );
@@ -2246,6 +2254,8 @@ function AskCaseFileSection({
                           );
                         })}
                       </div>
+                        )}
+                      </CappedList>
                     ) : null}
                   </article>
                 );
@@ -2498,8 +2508,10 @@ function AffidavitStatementsList({
         <ClipboardList className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
         Extracted statements
       </div>
+      <CappedList items={statements} cap={6} noun="statements" testId="affidavit-statements-cap" className="mt-2">
+        {(visibleStatements) => (
       <div className="grid gap-2">
-        {statements.slice(0, 6).map((statement) => (
+        {visibleStatements.map((statement) => (
           <div
             key={statement.id}
             className="rounded-md border border-[var(--color-line-2)] px-3 py-2"
@@ -2522,6 +2534,8 @@ function AffidavitStatementsList({
           </div>
         ))}
       </div>
+        )}
+      </CappedList>
     </section>
   );
 }
@@ -2534,8 +2548,10 @@ function AffidavitGapList({ gaps }: { gaps: AffidavitStatement[] }) {
         <AlertTriangle className="h-4 w-4 text-[var(--color-warning-500)]" aria-hidden />
         Evidence gaps and contradictions
       </div>
+      <CappedList items={gaps} cap={4} noun="gaps" testId="affidavit-gaps-cap" className="mt-2">
+        {(visibleGaps) => (
       <div className="grid gap-2">
-        {gaps.slice(0, 4).map((gap) => (
+        {visibleGaps.map((gap) => (
           <div
             key={gap.id}
             className="rounded-md border border-[var(--color-line-2)] px-3 py-2 text-sm"
@@ -2549,6 +2565,8 @@ function AffidavitGapList({ gaps }: { gaps: AffidavitStatement[] }) {
           </div>
         ))}
       </div>
+        )}
+      </CappedList>
     </section>
   );
 }

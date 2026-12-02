@@ -359,10 +359,14 @@ export const causeListRow = z.object({
   judge_name: z.string(),
   court_number: z.string(),
   item_number: z.string(),
+  // BUG-004: the one Court/Item text the preview shows and the PDF prints.
+  court_item: z.string(),
   lawyers_appearing: z.string(),
   hearing_date: z.string(),
   source: z.string(),
   source_ref: z.string().nullable().optional(),
+  // Fields edited for this list only; the Matter is never changed.
+  overridden_fields: z.array(z.string()).optional().default([]),
   missing_field_warnings: z.array(z.string()).optional().default([]),
 });
 

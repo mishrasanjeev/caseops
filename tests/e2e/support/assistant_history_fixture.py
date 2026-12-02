@@ -129,10 +129,13 @@ def main() -> None:
             sources = _sources_for_scopes(session, context=context, scope_rows=scopes,
                                           question="What is this matter's recorded status?")
             # A Matter scope yields the Matter itself plus one source per record kind
-            # (parties, hearings, tasks, documents, statutes; Nov 25 workbook row 3).
+            # (parties, hearings, tasks, documents, statutes; Nov 25 workbook row 3)
+            # and per Matter tab (BUG-003); predictive only while the policy enables it.
+            expected = {"matter", *MATTER_RECORD_SOURCE_TYPES} - (
+                set() if policy.predictive_bench_strategy_enabled else {"matter_predictive"})
             by_type = {source.source_type: source for source in sources}
-            require(len(sources) == 1 + len(MATTER_RECORD_SOURCE_TYPES)
-                    and set(by_type) == {"matter", *MATTER_RECORD_SOURCE_TYPES}
+            require(len(sources) == len(expected)
+                    and set(by_type) == expected
                     and all(source.source_id == matter.id for source in sources)
                     and by_type["matter"].source_version == _resource_version(matter))
             # Each synthetic answer states only the Matter's status, so it cites only the Matter.

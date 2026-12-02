@@ -26,6 +26,20 @@ MATTER_RECORD_SOURCE_TYPES = frozenset(
         "matter_tasks",
         "matter_documents",
         "matter_statutes",
+        # One per Matter tab (BUG-003, 2 Dec 2026); rendered by
+        # services/workspace_assistant_matter_modules.py under each tab's gate.
+        "matter_timeline",
+        "matter_notices",
+        "matter_drafts",
+        "matter_recommendations",
+        "matter_research",
+        "matter_strategy",
+        "matter_predictive",
+        "matter_intelligence_review",
+        "matter_knowledge_graph",
+        "matter_communications",
+        "matter_billing",
+        "matter_audit",
     }
 )
 
@@ -102,6 +116,9 @@ class AssistantSessionListResponse(BaseModel):
     limit: int
     offset: int
     has_more: bool
+    # Every conversation the filters match (deleted ones excluded), so a client
+    # can say how many exist instead of hiding older ones (Bug-006).
+    total: int
 
 
 class AssistantScopeOption(BaseModel):
