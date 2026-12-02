@@ -265,11 +265,15 @@ test.describe("Public landing page and user guide", () => {
   test("homepage links the Android app on Google Play with a scannable QR code", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "CaseOps for Android is now on Google Play" })).toHaveAttribute(
-      "href",
-      "#mobile",
-    );
+    const heroLink = page.getByRole("link", { name: "CaseOps for Android is now on Google Play" });
+    await expect(heroLink).toHaveAttribute("href", "#mobile");
+    // Activating the fragment link from the keyboard must hand focus to the
+    // section, not only scroll to it.
+    await heroLink.focus();
+    await page.keyboard.press("Enter");
     const section = page.locator("#mobile");
+    await expect(section).toBeFocused();
+    await expect(section).toBeInViewport();
     const panel = section.locator("figure");
     await panel.scrollIntoViewIfNeeded();
     const qr = panel.getByRole("img", { name: "QR code for CaseOps on Google Play", exact: true });

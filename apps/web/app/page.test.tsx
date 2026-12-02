@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GOOGLE_PLAY_BADGE_SRC } from "@/lib/google-play-badge";
 import { marketingFaqs } from "@/lib/marketing-content";
 
 import LandingPage from "./page";
@@ -63,6 +64,8 @@ describe("landing page product claims", () => {
     );
 
     const mobile = document.querySelector("#mobile") as HTMLElement;
+    // A fragment target must take focus, not only scroll position.
+    expect(mobile).toHaveAttribute("tabindex", "-1");
     expect(within(mobile).getByRole("heading", { level: 2 })).toHaveTextContent(
       "Your matters, between court and chambers.",
     );
@@ -76,7 +79,7 @@ describe("landing page product claims", () => {
     expect(badges).toHaveLength(3);
     for (const badge of badges) {
       expect(badge).toHaveAttribute("href", playUrl);
-      expect(within(badge).getByRole("img")).toHaveAttribute("src", "/badges/google-play-badge-en.png");
+      expect(within(badge).getByRole("img")).toHaveAttribute("src", GOOGLE_PLAY_BADGE_SRC);
     }
     expect(document.querySelector("footer")).toHaveTextContent(
       "Google Play and the Google Play logo are trademarks of Google LLC.",

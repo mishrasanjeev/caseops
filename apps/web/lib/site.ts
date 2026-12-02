@@ -22,7 +22,6 @@ export const siteConfig = {
   mobileApp: {
     androidPackage: "ai.caseops.mobile",
     googlePlayUrl: "https://play.google.com/store/apps/details?id=ai.caseops.mobile",
-    googlePlayBadge: "/badges/google-play-badge-en.png",
   },
   nav: {
     primary: [

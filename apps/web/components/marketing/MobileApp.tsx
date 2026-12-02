@@ -1,7 +1,9 @@
 import { QRCodeSVG } from "qrcode.react";
 
 import { Container } from "@/components/ui/Container";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
+import { GOOGLE_PLAY_BADGE_SRC } from "@/lib/google-play-badge";
 import { siteConfig } from "@/lib/site";
 
 // The website mark from Logo.tsx on the app icon's #0b1220 tile, so the QR
@@ -36,32 +38,38 @@ const capabilities = [
 ];
 
 export function GooglePlayBadge({ className }: { className?: string }) {
+  // The badge is an image of text, so the shared Tooltip names the link with
+  // the badge's own words and shows them on hover and keyboard focus.
   return (
-    <a
-      href={siteConfig.mobileApp.googlePlayUrl}
-      className={cn(
-        "inline-block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-700)]",
-        className,
-      )}
-    >
-      {/* Google's official badge, served unmodified from our own origin. */}
-      <img
-        src={siteConfig.mobileApp.googlePlayBadge}
-        alt="Get it on Google Play"
-        width={646}
-        height={250}
-        className="h-[60px] w-auto"
-      />
-    </a>
+    <Tooltip label="Get it on Google Play">
+      <a
+        href={siteConfig.mobileApp.googlePlayUrl}
+        className={cn(
+          "inline-block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-700)]",
+          className,
+        )}
+      >
+        <img
+          src={GOOGLE_PLAY_BADGE_SRC}
+          alt="Get it on Google Play"
+          width={646}
+          height={250}
+          className="h-[60px] w-auto"
+        />
+      </a>
+    </Tooltip>
   );
 }
 
 export function MobileApp() {
   return (
+    // Focusable so the hero's #mobile link hands keyboard focus here, not
+    // just the scroll position (the same contract as the skip link's <main>).
     <section
       id="mobile"
+      tabIndex={-1}
       aria-labelledby="mobile-heading"
-      className="border-t border-[var(--color-line)] py-16 md:py-24"
+      className="border-t border-[var(--color-line)] py-16 focus:outline-none md:py-24"
     >
       <Container>
         <div className="grid gap-12 md:grid-cols-[minmax(0,1fr)_16rem] md:items-start lg:gap-20">
