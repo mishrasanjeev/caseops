@@ -32,7 +32,6 @@ from caseops_api.services.workspace_assistant import (
     archive_assistant_session,
     ask_workspace_assistant,
     create_assistant_session,
-    delete_assistant_session,
     export_assistant_session,
     get_assistant_session,
     list_assistant_sessions,
@@ -40,6 +39,9 @@ from caseops_api.services.workspace_assistant import (
     record_assistant_citation_open,
     replace_assistant_scopes,
     search_assistant_scopes,
+)
+from caseops_api.services.workspace_assistant import (
+    delete_assistant_session as delete_owned_assistant_session,
 )
 from caseops_api.services.workspace_assistant_transcript import (
     assistant_transcript_pdf,
@@ -339,12 +341,12 @@ def get_assistant_session_export(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a conversation from its owner's workspace (content stays retained).",
 )
-def delete_assistant_session_route(
+def delete_assistant_session(
     session_id: str,
     context: AssistantUser,
     session: DbSession,
 ) -> None:
-    delete_assistant_session(
+    delete_owned_assistant_session(
         session,
         context=context,
         session_id=session_id,
