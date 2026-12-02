@@ -30,7 +30,8 @@ describe("general-counsel page product claims", () => {
     expect(card("Counterparty redlines")).toHaveTextContent("tracked changes the viewer cannot display");
     expect(card("Trade mark and patent portfolio")).toHaveTextContent("there is no live IP India or WIPO feed");
     expect(card("Ask this Workspace")).toHaveTextContent("Off until the workspace owner enables it");
-    expect(card("On a phone")).toHaveTextContent("not yet in the App Store or Google Play");
+    expect(card("On a phone")).toHaveTextContent("The Android app is on Google Play");
+    expect(card("On a phone")).toHaveTextContent("The iOS app is not yet in the App Store");
     expect(screen.getByText(/Workspace owners always keep access/)).toBeInTheDocument();
     expect(screen.getByText(/illustrative figures/)).toBeInTheDocument();
   });

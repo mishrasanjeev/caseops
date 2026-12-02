@@ -17,7 +17,8 @@ describe("solo-lawyer page product claims", () => {
     expect(card("Court sync and case tracking")).toHaveTextContent(
       "Supreme Court of India and the Delhi, Bombay, Karnataka, Madras and Telangana High Courts",
     );
-    expect(card("iPad-ready in court")).toHaveTextContent("not yet in the App Store or Google Play");
+    expect(card("iPad-ready in court")).toHaveTextContent("The Android app is on Google Play");
+    expect(card("iPad-ready in court")).toHaveTextContent("the iOS app is not yet in the App Store");
     expect(card("Workspace-private notes")).toHaveTextContent("private to your workspace");
     const copy = document.body.textContent ?? "";
     expect(copy).not.toMatch(/Monthly report exports|Annotations travel with the matter|Get paid\./);

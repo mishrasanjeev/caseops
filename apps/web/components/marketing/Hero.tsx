@@ -57,6 +57,14 @@ export function Hero() {
           </Button>
         </div>
 
+        <a
+          href="#mobile"
+          className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-brand-700)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-brand-700)]"
+        >
+          CaseOps for Android is now on Google Play
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+        </a>
+
         <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-[var(--color-mute)]">
           {proofPoints.map((point) => (
             <li key={point} className="inline-flex items-center gap-2">

@@ -211,7 +211,8 @@ Every public claim is classified as one of: live, review-first, provider-gated, 
 
 - Court sync covers the Supreme Court of India and the Delhi, Bombay, Karnataka, Madras and Telangana High Courts; suggested next-hearing dates arrive with their source for a lawyer to accept or reject
 - Other courts use eCourts case tracking through a paid court-data provider within the workspace budget, or hearings entered by hand
-- The native iOS and Android app is a development candidate and is not yet in the App Store or Google Play; the web app works in phone and tablet browsers
+- The Android app is on Google Play (https://play.google.com/store/apps/details?id=ai.caseops.mobile) for existing workspace accounts: Today and Calendar, matter search, status, activity and notes, the task queue, saved drafts and file upload, within the person's role
+- The iOS app is not yet in the App Store; the web app works in phone and tablet browsers
 
 ### 9. Matter billing and invoice PDFs
 

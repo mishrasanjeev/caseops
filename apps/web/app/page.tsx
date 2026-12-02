@@ -6,6 +6,7 @@ import { FAQ } from "@/components/marketing/FAQ";
 import { Features } from "@/components/marketing/Features";
 import { Footer } from "@/components/marketing/Footer";
 import { Hero } from "@/components/marketing/Hero";
+import { MobileApp } from "@/components/marketing/MobileApp";
 import { Nav } from "@/components/marketing/Nav";
 import { Pricing } from "@/components/marketing/Pricing";
 import { ProductGallery } from "@/components/marketing/ProductGallery";
@@ -54,6 +55,7 @@ export default async function LandingPage() {
         <Features />
         <ProductGallery />
         <Workflows />
+        <MobileApp />
         <Container><IpDomainAvailability /></Container>
         <Security />
         <Pricing />
