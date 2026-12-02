@@ -22,6 +22,13 @@ Recorded from the `fix/bugs-lll-20261202` audit.
   deactivation reassigns owners only. Product decision.
 - **Missing** - legacy translated PDFs are redrawn on every download (no paid
   call); persisting the redrawn file would avoid repeated rendering.
+- **Missing** - intermittent: `test_research_answer_idle_transaction_20261126_postgres.py`
+  failed once in PR #714 CI (run 46956737021, shard 7/32) with a real
+  `terminating connection due to idle-in-transaction timeout`, so a research
+  answer path still holds a transaction across slow retrieval under load. Not
+  reproduced locally in 6 runs; the branch does not touch research answers;
+  the same test passed in PR #711 CI on the same main. Find the path before
+  calling it a flake.
 - **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
   every `MatterAttachment` row with all columns, including extracted text, on
   each render; an ask renders twice. Load only the listed columns.

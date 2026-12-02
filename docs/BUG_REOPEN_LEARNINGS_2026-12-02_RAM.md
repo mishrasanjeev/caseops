@@ -95,9 +95,32 @@ Every row was reconciled before triage: 6 data rows, IDs BUG-001..Bug-006,
 - "Ask Workspace answers from every module of the matter I may open":
   `apps/api/tests/test_workspace_assistant_matter_modules_20261202.py`,
   `tests/e2e/ram-2026-12-02-ask-workspace-modules.spec.ts`.
-- "OCR and translation never show markup; tables stay tables":
-  `apps/api/tests/test_ocr_markup_20261202.py` and the renditions tests,
-  `tests/e2e/ram-2026-12-02-ocr-tables.spec.ts`.
+- "OCR and translation never show markup; tables stay tables, including in a
+  translation finished before the fix": `apps/api/tests/test_ocr_markup_20261202.py`,
+  `test_document_renditions_tables_20261202.py`,
+  `test_document_renditions_legacy_pdf_20261202.py`, renditions
+  `page.tables.test.tsx`, `tests/e2e/ram-2026-12-02-ocr-tables.spec.ts`.
+- "No download is hand-built and every saved file has a real extension":
+  `apps/web/lib/download-audit.test.ts` (16 offenders on the base commit),
+  `lib/download.test.ts`, `lib/download-extension.test.ts`.
+- "No list is cut short without saying so": `apps/web/lib/list-cap-audit.test.ts`
+  (35 offenders on the base commit) and the per-page `*.list-caps.test.tsx`.
+- "A new matter tab cannot ship without being an assistant source or a
+  reasoned exclusion": `test_every_matter_tab_has_an_assistant_source_or_a_reviewed_exclusion`.
+
+## The review round
+
+An independent review of the integrated branch found 6 major and 9 minor
+defects that every agent's green tests had missed, including one regression I
+introduced (raising the scope-search per-type cap let 21 matching clients hide
+every matching matter), two cause-list edit bugs (a second edit dropped the
+first; a filter change dropped edits while the stale preview still showed
+them), a compliance fallback that could assign work to a lawyer an ethical wall
+had shut out, and a re-check that refused answers after an unrelated module
+changed during the paid model call. All were fixed with tests that fail on the
+pre-review code. Lesson: the parallel lanes each proved their own path; only a
+reviewer reading the integrated diff against the tester's words found the
+seams. The independent review is mandatory before release, not optional.
 
 Verdicts and evidence are recorded in `docs/STRICT_BUG_TASKLIST_2026-04-22.md`
 and the fix summary workbook beside the tester's workbook.
