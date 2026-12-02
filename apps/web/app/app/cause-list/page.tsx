@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -33,16 +34,28 @@ function editable(value: string): string {
   return value === MISSING ? "" : value;
 }
 
-/** Only fields that differ from the derived row become an edit. */
-function overrideFor(row: CauseListRow, edit: RowEdit): CauseListRowOverride | null {
+/**
+ * The row's edit after this save. A field typed differently from what the row
+ * shows becomes (or replaces) an edit; a field left as shown keeps any earlier
+ * edit; a cleared field drops its edit so the matter's value returns.
+ */
+function overrideFor(
+  row: CauseListRow,
+  edit: RowEdit,
+  previous: CauseListRowOverride | undefined,
+): CauseListRowOverride | null {
   if (row.source !== "hearings" && row.source !== "cause_list_entries") return null;
   if (!row.source_ref) return null;
   const changed: CauseListRowOverride = { source: row.source, source_ref: row.source_ref };
   let any = false;
   for (const field of ["court_number", "item_number", "lawyers_appearing"] as const) {
     const next = edit[field].trim();
-    if (next && next !== editable(row[field])) {
+    if (!next) continue;
+    if (next !== editable(row[field])) {
       changed[field] = next;
+      any = true;
+    } else if (previous?.[field]) {
+      changed[field] = previous[field];
       any = true;
     }
   }
@@ -69,12 +82,6 @@ export default function CauseListPage() {
   const [overrides, setOverrides] = useState<Record<string, CauseListRowOverride>>({});
   const [editing, setEditing] = useState<{ key: string; values: RowEdit } | null>(null);
 
-  // A different filter set is a different list: earlier row edits no longer apply.
-  useEffect(() => {
-    setOverrides({});
-    setEditing(null);
-  }, [dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source, sort]);
-
   const payload = (): CauseListPreviewInput => ({
     date_from: dateFrom,
     date_to: dateTo,
@@ -98,10 +105,20 @@ export default function CauseListPage() {
     },
   });
 
+  // A different filter set is a different list: earlier row edits no longer
+  // apply, and the old preview (with its "Edited" markers) is cleared with them
+  // so the screen never shows edits the PDF will not carry. Sorting keeps both.
+  const resetPreview = previewMutation.reset;
+  useEffect(() => {
+    setOverrides({});
+    setEditing(null);
+    resetPreview();
+  }, [dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source, resetPreview]);
+
   function saveEdit(row: CauseListRow, values: RowEdit) {
     const key = rowKey(row);
     const next = { ...overrides };
-    const change = overrideFor(row, values);
+    const change = overrideFor(row, values, overrides[key]);
     if (change) next[key] = change;
     else delete next[key];
     setOverrides(next);
@@ -251,7 +268,8 @@ export default function CauseListPage() {
                     <th className="px-3 py-2">Lawyer</th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Warnings</th>
-                    <th className="px-3 py-2"><span className="sr-only">Edit for this list</span></th>
+                    {/* Pinned so the row's edit action stays on screen while the table scrolls. */}
+                    <th className="sticky right-0 bg-white px-3 py-2"><span className="sr-only">Edit for this list</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -348,17 +366,19 @@ function CauseListTableRow({
             <StatusBadge status="completed" />
           )}
         </td>
-        <td className="px-3 py-2 text-right">
-          {edited.size ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onReset} disabled={!canEdit}
-              aria-label={`Undo edits for row ${row.serial_number}`}>
-              <Undo2 className="h-4 w-4" aria-hidden />
-            </Button>
-          ) : null}
-          <Button type="button" variant="ghost" size="sm" onClick={onStart} disabled={!canEdit || isEditing}
-            aria-label={`Edit row ${row.serial_number} for this list`}>
-            <Pencil className="h-4 w-4" aria-hidden />
-          </Button>
+        <td className="sticky right-0 bg-white px-3 py-2 text-right">
+          <div className="flex justify-end gap-1">
+            {edited.size ? (
+              <IconButton variant="ghost" size="sm" onClick={onReset} disabled={!canEdit}
+                label={`Undo edits for row ${row.serial_number}`}>
+                <Undo2 className="h-4 w-4" aria-hidden />
+              </IconButton>
+            ) : null}
+            <IconButton variant="ghost" size="sm" onClick={onStart} disabled={!canEdit || isEditing}
+              label={`Edit row ${row.serial_number} for this list`}>
+              <Pencil className="h-4 w-4" aria-hidden />
+            </IconButton>
+          </div>
         </td>
       </tr>
       {isEditing && values ? (
@@ -399,6 +419,7 @@ function CauseListTableRow({
               </div>
               <p className="text-xs text-[var(--color-mute)] md:col-span-4">
                 Applies to this cause list and its PDF only. The matter record is not changed.
+                Clear a field to use the matter&apos;s value again.
               </p>
             </form>
           </td>

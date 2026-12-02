@@ -3522,17 +3522,19 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 278 commands and
-  // 23 setups; every command still owns all nine trust outputs. The research
+  // Two explicitly fenced scheduling proofs supplement the 312 commands and
+  // 24 setups; every command still owns all nine trust outputs. The research
   // answer acceptance adds one command to the shared prod-verify step list;
   // the uday-nov29 tester job (2026-11-29) and the Nov27 tester job are the
   // eighth and ninth jobs reusing it (one setup each), and each adds its own
   // run command to that list, so all nine consumers carry both runners. The
+  // ram-dec02 tester job (2026-12-02) is the tenth consumer (one setup) and
+  // adds one run command, so 10 x 25 shared commands replace 9 x 24. The
   // mobile installed-regressions job adds one setup and one command.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
-  assert.equal(setupCount, 23);
-  assert.equal(commandCount - nativePhaseCommands.length, 278);
-  assert.equal(commandCount, 280);
+  assert.equal(setupCount, 24);
+  assert.equal(commandCount - nativePhaseCommands.length, 312);
+  assert.equal(commandCount, 314);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');

@@ -321,3 +321,30 @@ def test_scope_search_reports_every_per_type_cut(client: TestClient) -> None:
     ).json()
     assert len(capped["items"]) == 4
     assert capped["truncated"] is True
+
+
+def test_scope_search_keeps_every_record_type_when_one_type_fills_the_page(
+    client: TestClient,
+) -> None:
+    # Review finding: with the per-type cap raised, 21+ matching clients could
+    # fill the page before any matching matter was considered.
+    from tests.test_client_matter_links import _mk_client
+
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    headers = auth_headers(token)
+    _enable_assistant(client, token)
+    for index in range(24):
+        _mk_client(client, token, f"Ravi Traders {index:02d}")
+    matters = [_matter(client, token, f"RAVI-MATTER-{index}") for index in range(3)]
+
+    response = client.get(
+        "/api/workspace-assistant/scope-options",
+        headers=headers,
+        params={"q": "Ravi", "limit": 20},
+    ).json()
+    kinds = [item["scope_type"] for item in response["items"]]
+    assert len(kinds) == 20
+    assert response["truncated"] is True
+    found = {item["scope_id"] for item in response["items"] if item["scope_type"] == "matter"}
+    assert found == {matter["id"] for matter in matters}

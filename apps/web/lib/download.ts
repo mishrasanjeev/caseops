@@ -11,19 +11,41 @@
  */
 const REVOKE_AFTER_MS = 30_000;
 
+// File types a user download may carry. A suffix outside this list (the
+// ".2024" of "Notice dt 12.03.2024", the ".Card" of "PAN.Card") is not an
+// extension, so such a name gets one from its content type (review finding,
+// 2026-12-03).
+const KNOWN_EXTENSIONS = new Set([
+  "pdf", "doc", "docx", "xls", "xlsx", "csv", "tsv", "txt", "md", "rtf", "odt", "ods", "odp",
+  "ppt", "pptx", "json", "xml", "html", "htm", "zip", "png", "jpg", "jpeg", "gif", "webp",
+  "tif", "tiff", "bmp", "svg", "eml", "msg", "mp3", "mp4", "m4a", "wav", "ics", "bin",
+]);
+const MAX_NAME_LENGTH = 150;
+
+function extensionOf(fileName: string): string | null {
+  const match = /\.([a-z0-9]{2,5})$/i.exec(fileName.trim());
+  return match && KNOWN_EXTENSIONS.has(match[1].toLowerCase()) ? match[1] : null;
+}
+
 export function hasFileExtension(fileName: string): boolean {
-  return /\.[a-z0-9]{2,5}$/i.test(fileName.trim());
+  return extensionOf(fileName) !== null;
 }
 
 /** Keep a server- or user-supplied name safe for a file system. */
 export function safeDownloadName(fileName: string, fallback: string): string {
   const printable = Array.from(fileName, (char) => (char.charCodeAt(0) < 32 ? "-" : char)).join("");
-  const cleaned = printable
+  let cleaned = printable
     .replace(/[\\/:*?"<>|]+/g, "-")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 150);
-  return cleaned && hasFileExtension(cleaned) ? cleaned : fallback;
+    .trim();
+  const extension = extensionOf(cleaned);
+  if (!cleaned || !extension) return fallback;
+  if (cleaned.length > MAX_NAME_LENGTH) {
+    // Shorten the stem, never the extension.
+    const stem = cleaned.slice(0, cleaned.length - extension.length - 1);
+    cleaned = `${stem.slice(0, MAX_NAME_LENGTH - extension.length - 1).trimEnd()}.${extension}`;
+  }
+  return cleaned;
 }
 
 const EXTENSION_FOR_TYPE: Record<string, string> = {

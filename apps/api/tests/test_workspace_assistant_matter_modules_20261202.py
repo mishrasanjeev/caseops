@@ -1333,7 +1333,8 @@ def test_one_render_issues_a_fixed_number_of_statements(
         return full, versions
 
     one_each, versions_one = measure()
-    # Three more records in every tab: no statement per row.
+    # Three more records in every tab, and well past the per-tab window for
+    # research, drafts and notices: no statement per row.
     for marker in ("MORE1", "MORE2", "MORE3"):
         _seed_modules(
             matter_id=matter_id,
@@ -1341,6 +1342,12 @@ def test_one_render_issues_a_fixed_number_of_statements(
             membership_id=modules_case.membership_id,
             marker=marker,
         )
+    _seed_many(
+        matter_id=matter_id,
+        company_id=modules_case.company_id,
+        membership_id=modules_case.membership_id,
+        count=25,
+    )
     four_each, versions_four = measure()
     assert four_each == one_each, (one_each, four_each)
     assert versions_four == versions_one
@@ -1364,7 +1371,7 @@ def test_one_render_issues_a_fixed_number_of_statements(
 def test_module_registry_matches_the_saved_answer_projection_types():
     modules = _modules()
     assert set(modules.MATTER_MODULE_SOURCE_TYPES) <= MATTER_RECORD_SOURCE_TYPES
-    assert len(MATTER_RECORD_SOURCE_TYPES) == 17
+    assert len(MATTER_RECORD_SOURCE_TYPES) == 18
     assert set(modules.MODULE_ABSENCE_PHRASES) == set(modules.MATTER_MODULE_SOURCE_TYPES)
     assert {kind for kind, _pattern in modules.MODULE_QUESTION_KINDS} == set(
         modules.MATTER_MODULE_SOURCE_TYPES
@@ -1415,11 +1422,10 @@ def test_every_matter_tab_has_an_assistant_source_or_a_reviewed_exclusion(client
             context=_context(session, str(bootstrap["membership"]["id"])),
             matter_ids=[matter["id"]],
         )
-    opened = {
-        tab: row.source_type
-        for row in rendered
-        if (tab := _tab_of(row.href, matter["id"])) is not None
-    }
+    opened: dict[str, set[str]] = {}
+    for row in rendered:
+        if (tab := _tab_of(row.href, matter["id"])) is not None:
+            opened.setdefault(tab, set()).add(row.source_type)
     excluded = {tab: entry[1] for tab, entry in coverage.items() if entry[0] == "excluded"}
     missing = sorted(
         tab or "(overview)" for tab in tabs if tab not in opened and tab not in excluded
@@ -1430,8 +1436,8 @@ def test_every_matter_tab_has_an_assistant_source_or_a_reviewed_exclusion(client
     assert set(coverage) == tabs, ("stale or undeclared tabs", sorted(set(coverage) ^ tabs))
     for tab, (kind, value) in coverage.items():
         if kind == "source":
-            assert opened.get(tab) == value, (tab, value, opened.get(tab))
-            assert value in MATTER_RECORD_SOURCE_TYPES
+            assert opened.get(tab) == set(value), (tab, value, opened.get(tab))
+            assert set(value) <= MATTER_RECORD_SOURCE_TYPES
         else:
             assert tab not in opened, f"{tab} is excluded but a source opens it"
             assert value.strip() and len(value.splitlines()) == 1 and len(value) <= 200, (
@@ -1509,3 +1515,338 @@ def test_parties_source_names_who_handles_the_matter(client: TestClient, modules
     parties_text = next(row.text for row in rendered if row.source_type == "matter_parties")
     assert "Responsible lawyer: not recorded." in parties_text
     assert "Other Tenant Lawyer Name" not in parties_text
+
+
+def _seed_many(*, matter_id: str, company_id: str, membership_id: str, count: int) -> None:
+    """``count`` research answers, drafts (two versions each) and notices of both kinds."""
+
+    with get_session_factory()() as session:
+        for index in range(count):
+            draft = Draft(
+                company_id=company_id,
+                matter_id=matter_id,
+                title=f"MANY draft {index:02d}",
+                draft_type="brief",
+            )
+            notice = CompanyNotice(
+                company_id=company_id,
+                created_by_membership_id=membership_id,
+                subject=f"MANY notice {index:02d}",
+                received_on=date(2026, 10, 1),
+            )
+            session.add_all([draft, notice])
+            session.flush()
+            session.add_all(
+                [
+                    DraftVersion(draft_id=draft.id, revision=1, body="MANY body " * 50),
+                    DraftVersion(draft_id=draft.id, revision=2, body="MANY body " * 50),
+                    CompanyNoticeMatterLink(
+                        company_id=company_id, notice_id=notice.id, matter_id=matter_id
+                    ),
+                    ResearchAnswer(
+                        company_id=company_id,
+                        created_by_membership_id=membership_id,
+                        matter_id=matter_id,
+                        query=f"MANY research question {index:02d}",
+                        status="answered",
+                        analysis_version="bug003",
+                        answer_json=json.dumps(
+                            {"short_answer": "MANY short", "key_points": ["x" * 2000]}
+                        ),
+                        source_manifest_json=json.dumps([{"padding": "y" * 2000}]),
+                    ),
+                    MatterAttachment(
+                        matter_id=matter_id,
+                        original_filename=f"many-legacy-notice-{index:02d}.pdf",
+                        storage_key=f"bug003/{uuid4().hex}",
+                        content_type="application/pdf",
+                        size_bytes=10,
+                        sha256_hex=uuid4().hex + uuid4().hex,
+                        document_type="notice",
+                        notice_subject=f"MANY legacy notice {index:02d}",
+                    ),
+                ]
+            )
+        session.commit()
+
+
+def _loaded(models, render) -> dict[str, int]:
+    """Distinct rows of ``models`` the ORM materialized while ``render`` ran."""
+
+    seen: dict[str, set[str]] = {}
+
+    def on_load(target, *_args):
+        seen.setdefault(type(target).__name__, set()).add(target.id)
+
+    for model in models:
+        event.listen(model, "load", on_load)
+        event.listen(model, "refresh", on_load)
+    try:
+        render()
+    finally:
+        for model in models:
+            event.remove(model, "load", on_load)
+            event.remove(model, "refresh", on_load)
+    return {name: len(ids) for name, ids in seen.items()}
+
+
+def test_research_drafts_and_notices_are_read_through_a_per_tab_window(
+    client: TestClient, modules_case
+):
+    matter_id = modules_case.matter["id"]
+    _seed_many(
+        matter_id=matter_id,
+        company_id=modules_case.company_id,
+        membership_id=modules_case.membership_id,
+        count=25,
+    )
+    rendered: list = []
+    with get_session_factory()() as session:
+        context = _context(session, modules_case.membership_id)
+        counts = _loaded(
+            (ResearchAnswer, Draft, DraftVersion, CompanyNotice),
+            lambda: rendered.extend(
+                assistant._matter_record_sources(session, context=context, matter_ids=[matter_id])
+            ),
+        )
+    limit = 15
+    assert counts.get("ResearchAnswer", 0) <= 2 * limit, counts
+    assert counts.get("Draft", 0) <= limit, counts
+    assert counts.get("DraftVersion", 0) <= 2 * limit, counts
+    assert counts.get("CompanyNotice", 0) <= limit, counts
+    text = {row.source_type: row.text for row in rendered}
+    # The full total is stated; the text budget decides how many are listed.
+    shown = re.search(
+        r"Research answers, latest first \(26, showing the first (\d+)\)", text["matter_research"]
+    )
+    assert shown is not None and 0 < int(shown.group(1)) <= limit, text["matter_research"]
+    assert "Older drafts are not listed." in text["matter_drafts"]
+    assert "Notices, newest first (51, showing the first" in text["matter_notices"]
+
+
+def test_research_source_requires_the_research_capability(client: TestClient, modules_case):
+    member_membership, _member = _create_member(client, modules_case.token)
+    client.cookies.clear()
+    role_id = _custom_role_member(
+        modules_case.company_id, modules_case.membership_id, ["ai:generate", "communications:view"]
+    )
+    with get_session_factory()() as session:
+        session.get(CompanyMembership, member_membership).custom_role_id = role_id
+        session.commit()
+    matter_id = modules_case.matter["id"]
+
+    def rendered_types() -> set[str]:
+        with get_session_factory()() as session:
+            context = _context(session, member_membership)
+            rows = assistant._matter_record_sources(
+                session, context=context, matter_ids=[matter_id]
+            )
+            versions = assistant._matter_record_versions(session, context=context, sources=rows)
+        assert set(versions) == {(row.source_type, row.source_id) for row in rows}
+        return {row.source_type for row in rows}
+
+    # The Research route requires authorities:search; so does its source.
+    assert "matter_research" not in rendered_types()
+    assert "matter_communications" in rendered_types()
+    with get_session_factory()() as session:
+        session.get(CustomRole, role_id).permissions_json = [
+            "ai:generate",
+            "communications:view",
+            "authorities:search",
+        ]
+        session.commit()
+    assert "matter_research" in rendered_types()
+
+
+def test_long_strategy_values_are_budgeted_not_silently_cut(client: TestClient, modules_case):
+    matter_id = modules_case.matter["id"]
+    long_action = "FINAL ACTION " + "a" * 580
+    with get_session_factory()() as session:
+        for index in range(15):
+            session.add(
+                MatterStrategyEntry(
+                    company_id=modules_case.company_id,
+                    matter_id=matter_id,
+                    title=f"LONG entry {index:02d} " + "t" * 200,
+                    body=f"LONG body {index:02d} " + "b" * 3000,
+                )
+            )
+        session.add(
+            Recommendation(
+                company_id=modules_case.company_id,
+                matter_id=matter_id,
+                type="litigation_strategy",
+                title="LONG generated strategy " + "g" * 350,
+                rationale="Recorded rationale.",
+                strategy_payload_json=LitigationStrategyPayload.model_validate(
+                    {
+                        "current_posture": "LONG posture " + "p" * 1900,
+                        "recommended_route": {
+                            "label": "LONG route " + "r" * 380,
+                            "rationale": "x.",
+                        },
+                        "forum_sequence": [
+                            {
+                                "forum_level": "lower_court",
+                                "stage_label": "Court",
+                                "rationale": "x.",
+                            }
+                        ],
+                        "next_best_actions": [{"action": long_action} for _ in range(3)],
+                        "disclaimer": "Decision support for counsel review.",
+                    }
+                ).model_dump_json(),
+            )
+        )
+        session.commit()
+    with get_session_factory()() as session:
+        rows = assistant._matter_record_sources(
+            session, context=_context(session, modules_case.membership_id), matter_ids=[matter_id]
+        )
+    text = next(row.text for row in rows if row.source_type == "matter_strategy")
+    assert len(text) <= assistant.MAX_SOURCE_TEXT_CHARS
+    # Entries are cut at an entry boundary and the cut is stated ...
+    assert "Strategy plan entries, latest first (17, showing the first" in text
+    # ... and the generated strategy keeps its next best actions, ending whole.
+    assert "next best actions" in text
+    assert text.count("FINAL ACTION") == 3
+    assert text.endswith(".")
+
+
+def test_uncited_module_change_during_the_call_still_lands(client: TestClient, modules_case):
+    matter_id = modules_case.matter["id"]
+
+    def unrelated_work_on_the_matter():
+        # Court sync, document processing and a colleague's notice, all on
+        # tabs the strategy answer does not cite.
+        with get_session_factory()() as session:
+            notice = CompanyNotice(
+                company_id=modules_case.company_id,
+                created_by_membership_id=modules_case.membership_id,
+                subject="Added while answering",
+            )
+            session.add(notice)
+            session.flush()
+            session.add_all(
+                [
+                    CompanyNoticeMatterLink(
+                        company_id=modules_case.company_id, notice_id=notice.id, matter_id=matter_id
+                    ),
+                    MatterActivity(
+                        matter_id=matter_id,
+                        event_type="court_sync_imported",
+                        title="Court sync imported",
+                        detail="eCourts imported 1 order.",
+                    ),
+                    AuditEvent(
+                        company_id=modules_case.company_id,
+                        actor_type="system",
+                        matter_id=matter_id,
+                        action="matter_compliance.extraction.completed",
+                        target_type="matter",
+                        target_id=matter_id,
+                        result="success",
+                    ),
+                ]
+            )
+            session.commit()
+
+    modules_case.provider.on_generate = unrelated_work_on_the_matter
+    turn = _asked(client, modules_case, TESTER_QUESTION)
+    assert turn["status"] == "completed", turn
+    assert _kinds(turn) == {"matter_strategy"}, turn["citations"]
+    assert STRATEGY_BODY in turn["content"]
+
+
+def test_matter_notes_reach_their_own_source(client: TestClient, modules_case):
+    matter_id = modules_case.matter["id"]
+    _attachment(matter_id, LOCAL_ONLY, local_only=True)
+    for body in (
+        "Partner direction: settle only above twenty lakh and keep mediation open",
+        f"See the phone scan {LOCAL_ONLY} before the call",
+    ):
+        response = client.post(
+            f"/api/matters/{matter_id}/notes",
+            headers=auth_headers(modules_case.token),
+            json={"body": body},
+        )
+        assert response.status_code == 200, response.text
+    turn = _asked(client, modules_case, "What did the partner direct in the matter notes?")
+    prompt = modules_case.provider.prompts[-1]
+    notes = _source_block(prompt, f"matter_notes:{matter_id}")
+    assert '"Partner direction: settle only above twenty lakh and keep mediation open"' in notes
+    assert "1 note(s) that mention local-only documents are withheld" in notes
+    assert LOCAL_ONLY not in prompt
+    assert "matter_notes" in _kinds(turn), turn["citations"]
+    cited = next(c for c in turn["citations"] if c["source_type"] == "matter_notes")
+    assert cited["source_url"] == f"/app/matters/{matter_id}"
+    assert "settle only above twenty lakh" in turn["content"]
+
+
+def test_audit_exclusions_match_whole_action_words(client: TestClient, modules_case):
+    matter_id = modules_case.matter["id"]
+    with get_session_factory()() as session:
+        session.add_all(
+            [
+                AuditEvent(
+                    company_id=modules_case.company_id,
+                    actor_type="user",
+                    actor_label="Word Match Actor",
+                    matter_id=matter_id,
+                    action=action,
+                    target_type="matter",
+                    target_id=matter_id,
+                    result="success",
+                    created_at=datetime(2026, 12, 1, 9, minute, tzinfo=UTC),
+                )
+                for minute, action in enumerate(
+                    (
+                        "intelligent_review.finalized",
+                        "research_answer.saved_to_matter",
+                        "matter.reopened",
+                        "legal_knowledge_graph.viewed",
+                        "workspace_assistant.citation_open_succeeded",
+                    )
+                )
+            ]
+        )
+        session.commit()
+    with get_session_factory()() as session:
+        rows = assistant._matter_record_sources(
+            session, context=_context(session, modules_case.membership_id), matter_ids=[matter_id]
+        )
+    audit = next(row.text for row in rows if row.source_type == "matter_audit")
+    for kept in (
+        "intelligent_review.finalized",
+        "research_answer.saved_to_matter",
+        "matter.reopened",
+    ):
+        assert kept in audit, audit
+    for dropped in ("legal_knowledge_graph.viewed", "citation_open_succeeded"):
+        assert dropped not in audit, audit
+
+
+def test_a_full_render_keeps_the_ask_transaction_releasable(client: TestClient, modules_case):
+    """Every statement a render issues must pass the session's read-only proof.
+
+    The ask releases its transaction before the provider call; one SQL function
+    outside the read-proven allow-list would make every Matter-scoped ask fail.
+    """
+
+    matter_id = modules_case.matter["id"]
+    _seed_local_only(
+        matter_id=matter_id,
+        company_id=modules_case.company_id,
+        membership_id=modules_case.membership_id,
+    )
+    _seed_many(
+        matter_id=matter_id,
+        company_id=modules_case.company_id,
+        membership_id=modules_case.membership_id,
+        count=3,
+    )
+    with get_session_factory()() as session:
+        context = _context(session, modules_case.membership_id)
+        rows = assistant._matter_record_sources(session, context=context, matter_ids=[matter_id])
+        assert {row.source_type for row in rows} == MATTER_RECORD_SOURCE_TYPES
+        session.require_read_only_transaction()

@@ -53,3 +53,20 @@ describe("download names", () => {
     expect(hasFileExtension("caseops-conversation")).toBe(false);
   });
 });
+
+describe("what counts as an extension (review finding, 2026-12-03)", () => {
+  it("does not treat a date or word suffix as a file type, and adds the content type's extension", async () => {
+    const { nameWithExtension } = await import("./download");
+    expect(hasFileExtension("Notice dt 12.03.2024")).toBe(false);
+    expect(hasFileExtension("PAN.Card")).toBe(false);
+    expect(nameWithExtension("Notice dt 12.03.2024", "application/pdf", "notice.pdf")).toBe("Notice dt 12.03.2024.pdf");
+    expect(nameWithExtension("PAN.Card", "image/png", "kyc.bin")).toBe("PAN.Card.png");
+    expect(() => saveBlob(new Blob(["x"]), "Notice dt 12.03.2024")).toThrow(/no file extension/);
+  });
+
+  it("shortens a long name's stem and keeps its extension", () => {
+    const name = safeDownloadName(`${"Ordersheet ".repeat(30)}final.pdf`, "fallback.pdf");
+    expect(name.length).toBeLessThanOrEqual(150);
+    expect(name.endsWith(".pdf")).toBe(true);
+  });
+});

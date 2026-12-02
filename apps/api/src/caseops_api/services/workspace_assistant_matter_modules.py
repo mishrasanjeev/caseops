@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import and_, case, func, not_, or_, select
+from sqlalchemy import and_, case, func, literal, not_, or_, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from caseops_api.db.models import (
@@ -61,6 +61,7 @@ from caseops_api.db.models import (
     MatterCourtOrder,
     MatterInvoice,
     MatterInvoiceLineItem,
+    MatterNote,
     MatterProceedingSignal,
     MatterStrategyEntry,
     MatterTimeEntry,
@@ -68,6 +69,8 @@ from caseops_api.db.models import (
     PredictiveSignalItem,
     PredictiveSignalRun,
     Recommendation,
+    RecommendationDecision,
+    RecommendationOption,
     ResearchAnswer,
     User,
 )
@@ -78,48 +81,53 @@ from caseops_api.services.workspace_assistant import (
     _quoted,
 )
 
-# (source type, tab label, tab path under the Matter). Research opens the
-# Research workspace launched from the Matter, exactly like the Matter tab.
+# (source type, label, href template). ``{base}`` is the Matter page; notes
+# live on the overview, and Research opens the Research workspace launched
+# from the Matter, exactly like the Matter tab.
 MATTER_MODULE_SOURCES: tuple[tuple[str, str, str], ...] = (
-    ("matter_timeline", "Timeline", "timeline"),
-    ("matter_notices", "Notices", "notices"),
-    ("matter_drafts", "Drafts", "drafts"),
-    ("matter_recommendations", "AI recommendations", "recommendations"),
-    ("matter_research", "Research", ""),
-    ("matter_strategy", "Strategy plan", "strategy"),
-    ("matter_predictive", "Predictive intelligence", "predictive-intelligence"),
-    ("matter_intelligence_review", "Intelligence review", "litigation-intelligence"),
-    ("matter_knowledge_graph", "Knowledge graph", "knowledge-graph"),
-    ("matter_communications", "Communications", "communications"),
-    ("matter_billing", "Billing", "billing"),
-    ("matter_audit", "Matter audit", "audit"),
+    ("matter_notes", "Notes", "{base}"),
+    ("matter_timeline", "Timeline", "{base}/timeline"),
+    ("matter_notices", "Notices", "{base}/notices"),
+    ("matter_drafts", "Drafts", "{base}/drafts"),
+    ("matter_recommendations", "AI recommendations", "{base}/recommendations"),
+    ("matter_research", "Research", "/app/research?tab=answer&matter={matter_id}"),
+    ("matter_strategy", "Strategy plan", "{base}/strategy"),
+    ("matter_predictive", "Predictive intelligence", "{base}/predictive-intelligence"),
+    ("matter_intelligence_review", "Intelligence review", "{base}/litigation-intelligence"),
+    ("matter_knowledge_graph", "Knowledge graph", "{base}/knowledge-graph"),
+    ("matter_communications", "Communications", "{base}/communications"),
+    ("matter_billing", "Billing", "{base}/billing"),
+    ("matter_audit", "Matter audit", "{base}/audit"),
 )
 MATTER_MODULE_SOURCE_TYPES = tuple(
-    source_type for source_type, _label, _tab in MATTER_MODULE_SOURCES
+    source_type for source_type, _label, _href in MATTER_MODULE_SOURCES
 )
 
 # Every tab directory under apps/web/app/app/matters/[id]/ ("" is the Matter
-# overview page), mapped to the assistant source that renders it or to the
+# overview page), mapped to every assistant source that opens it or to the
 # reviewed one-line reason it is not read. The inventory test in
 # tests/test_workspace_assistant_matter_modules_20261202.py fails when a tab
-# ships without an entry here, or when a mapped source does not open its tab.
-MATTER_TAB_COVERAGE: dict[str, tuple[Literal["source", "excluded"], str]] = {
-    "": ("source", "matter_parties"),
-    "timeline": ("source", "matter_timeline"),
-    "tasks": ("source", "matter_tasks"),
-    "documents": ("source", "matter_documents"),
-    "notices": ("source", "matter_notices"),
-    "drafts": ("source", "matter_drafts"),
-    "hearings": ("source", "matter_hearings"),
-    "recommendations": ("source", "matter_recommendations"),
-    "strategy": ("source", "matter_strategy"),
-    "predictive-intelligence": ("source", "matter_predictive"),
-    "litigation-intelligence": ("source", "matter_intelligence_review"),
-    "knowledge-graph": ("source", "matter_knowledge_graph"),
-    "statutes": ("source", "matter_statutes"),
-    "communications": ("source", "matter_communications"),
-    "billing": ("source", "matter_billing"),
-    "audit": ("source", "matter_audit"),
+# ships without an entry here, or when the rendered sources that open a tab
+# differ from the ones declared for it.
+MATTER_TAB_COVERAGE: dict[
+    str, tuple[Literal["source"], tuple[str, ...]] | tuple[Literal["excluded"], str]
+] = {
+    "": ("source", ("matter_parties", "matter_notes")),
+    "timeline": ("source", ("matter_timeline",)),
+    "tasks": ("source", ("matter_tasks",)),
+    "documents": ("source", ("matter_documents",)),
+    "notices": ("source", ("matter_notices",)),
+    "drafts": ("source", ("matter_drafts",)),
+    "hearings": ("source", ("matter_hearings",)),
+    "recommendations": ("source", ("matter_recommendations",)),
+    "strategy": ("source", ("matter_strategy",)),
+    "predictive-intelligence": ("source", ("matter_predictive",)),
+    "litigation-intelligence": ("source", ("matter_intelligence_review",)),
+    "knowledge-graph": ("source", ("matter_knowledge_graph",)),
+    "statutes": ("source", ("matter_statutes",)),
+    "communications": ("source", ("matter_communications",)),
+    "billing": ("source", ("matter_billing",)),
+    "audit": ("source", ("matter_audit",)),
     "outside-counsel": (
         "excluded",
         "Not in BUG-003's module list; external firms' budgets, rates and approved spend "
@@ -164,6 +172,9 @@ _AUDIT_CHANGE_VERBS = (
     "saved_to_matter",
     "marked_paid",
     "status_changed",
+    "reopened",
+    "closed",
+    "reviewed",
 )
 _AUDIT_CHANGE_SUFFIXES = (
     "created",
@@ -179,18 +190,31 @@ _AUDIT_CHANGE_SUFFIXES = (
     "issued",
     "voided",
     "transitioned",
+    "reviewed",
 )
-_AUDIT_EXCLUDED_FRAGMENTS = (
+# Whole words of an action (split on "." and "_"): "review" is not "view",
+# "research" is not "search" and "reopened" is not "opened".
+_AUDIT_EXCLUDED_WORDS = (
     "view",
+    "viewed",
+    "views",
     "export",
+    "exported",
+    "exports",
     "download",
+    "downloaded",
     "preview",
+    "previewed",
     "assistant",
-    "generat",
+    "generate",
+    "generated",
+    "ai",
+    "llm",
     "feedback",
     "search",
+    "searched",
     "open",
-    "llm",
+    "opened",
 )
 # Activity about a document carries its filename or processing error in the
 # title/detail; only the event kind is listed.
@@ -214,6 +238,7 @@ _LABELLED_NODE_TYPES = ("predictive_signal", "review_action")
 # a source. Patterns run after write requests are excluded; a singular
 # "draft" is a write request, so only "drafts" selects the Drafts source.
 MODULE_QUESTION_KINDS = (
+    ("matter_notes", r"\b(?:notes?|partner direction|directions?)\b"),
     ("matter_strategy", r"\b(?:strateg\w*|game ?plan)\b"),
     ("matter_notices", r"\bnotices?\b"),
     (
@@ -241,6 +266,9 @@ MODULE_QUESTION_KINDS = (
     ),
 )
 MODULE_ABSENCE_PHRASES = {
+    "matter_notes": {
+        "Matter notes, newest first: none recorded.": "No matter notes are recorded on {code}.",
+    },
     "matter_timeline": {
         "Court orders, newest first: none recorded.": "No court orders are recorded on {code}.",
         "Recorded activity, newest first: none recorded.": "No activity is recorded on {code}.",
@@ -296,6 +324,7 @@ MODULE_ABSENCE_PHRASES = {
     },
 }
 MODULE_PREAMBLES = (
+    "Notes for matter ",
     "Timeline for matter ",
     "Notices for matter ",
     "Drafts for matter ",
@@ -322,19 +351,22 @@ def permitted_module_source_types(session: Session, *, context: SessionContext) 
     answer citing a gated source hides as soon as the gate closes.
     """
 
-    from caseops_api.services.capabilities import membership_has_capability
+    from caseops_api.services.capabilities import resolve_membership_capabilities
     from caseops_api.services.tenant_ai_policy import resolve_tenant_policy
 
     # AI-policy disablement fails closed across the assistant.
     predictive = resolve_tenant_policy(
         session, company_id=context.company.id
     ).predictive_bench_strategy_enabled
-    communications = membership_has_capability(session, context.membership, "communications:view")
+    capabilities = resolve_membership_capabilities(session, context.membership)
+    # Each gate is the capability its tab's read route requires.
+    gates = {
+        "matter_predictive": predictive,
+        "matter_communications": "communications:view" in capabilities,
+        "matter_research": "authorities:search" in capabilities,
+    }
     return tuple(
-        source_type
-        for source_type in MATTER_MODULE_SOURCE_TYPES
-        if (source_type != "matter_predictive" or predictive)
-        and (source_type != "matter_communications" or communications)
+        source_type for source_type in MATTER_MODULE_SOURCE_TYPES if gates.get(source_type, True)
     )
 
 
@@ -388,8 +420,13 @@ def _ranked(
     order_by: tuple,
     where: Sequence,
     limit: int,
+    columns: Sequence | None = None,
 ) -> tuple[dict[str, list], dict[str, int]]:
-    """The newest ``limit`` rows per Matter plus each Matter's total, in one statement."""
+    """The newest ``limit`` rows per Matter plus each Matter's total, in one statement.
+
+    ``columns`` limits the loaded columns, so large text and JSON columns the
+    source never renders stay in the database.
+    """
 
     ranked = (
         select(
@@ -402,14 +439,17 @@ def _ranked(
     )
     rows: dict[str, list] = defaultdict(list)
     totals: dict[str, int] = {}
-    # Ordered by rank, so each Matter's list is newest first.
-    for row, total in session.execute(
+    statement = (
         select(model, ranked.c.total)
         .join(ranked, ranked.c.row_id == model.id)
         .where(ranked.c.position <= limit)
         .order_by(ranked.c.position.asc(), ranked.c.row_id.asc())
         .execution_options(populate_existing=True)
-    ).all():
+    )
+    if columns:
+        statement = statement.options(load_only(*columns))
+    # Ordered by rank, so each Matter's list is newest first.
+    for row, total in session.execute(statement).all():
         key = getattr(row, partition.key)
         rows[key].append(row)
         totals[key] = int(total)
@@ -441,6 +481,20 @@ def _timeline(
         order_by=(MatterCourtOrder.order_date.desc(), MatterCourtOrder.id.desc()),
         where=(MatterCourtOrder.matter_id.in_(matter_ids),),
         limit=ROW_LIMIT,
+        # The full order text is never rendered.
+        columns=(
+            MatterCourtOrder.id,
+            MatterCourtOrder.matter_id,
+            MatterCourtOrder.order_date,
+            MatterCourtOrder.title,
+            MatterCourtOrder.summary,
+            MatterCourtOrder.order_kind,
+            MatterCourtOrder.is_interim_order,
+            MatterCourtOrder.stay_status,
+            MatterCourtOrder.stay_effective_until,
+            MatterCourtOrder.bench_name,
+            MatterCourtOrder.order_attachment_id,
+        ),
     )
     activity, activity_totals = _ranked(
         session,
@@ -512,63 +566,130 @@ def _timeline(
     return out
 
 
+def _notes(
+    session: Session,
+    *,
+    company_id: str,
+    matter_ids: list[str],
+    local: Mapping[str, _LocalOnly],
+) -> dict[str, str]:
+    """Internal notes from the Matter overview, where partner directions are recorded."""
+
+    rows, totals = _ranked(
+        session,
+        MatterNote,
+        partition=MatterNote.matter_id,
+        order_by=(MatterNote.created_at.desc(), MatterNote.id.desc()),
+        where=(MatterNote.matter_id.in_(matter_ids),),
+        limit=ROW_LIMIT,
+    )
+    names = _names(
+        session,
+        company_id=company_id,
+        membership_ids=(row.author_membership_id for values in rows.values() for row in values),
+    )
+    out: dict[str, str] = {}
+    for matter_id in matter_ids:
+        items = []
+        withheld = 0
+        for note in rows.get(matter_id, []):
+            if local[matter_id].mentioned(note.body):
+                withheld += 1
+                continue
+            author = names.get(note.author_membership_id)
+            items.append(
+                f"{_day(note.created_at)} note by "
+                + (_quoted(author, limit=60) if author else "a former member")
+                + f": {_quoted(note.body, limit=240)}"
+            )
+        out[matter_id] = _bounded_items(
+            "Matter notes, newest first",
+            items,
+            total=totals.get(matter_id, 0) - withheld,
+            budget=_BUDGET,
+        ) + _withheld(withheld, "note(s)")
+    return out
+
+
+def _notice_item(
+    *,
+    direction: str | None,
+    subject: str | None,
+    notice_type: str | None,
+    state: str | None,
+    received_on: date | None,
+    sent_on: date | None,
+    reply_due_on: date | None,
+    reply_required: bool,
+    reply_sent: bool,
+    received_from: str | None,
+    authority: str | None,
+    about: str | None,
+) -> str:
+    details = [f"state {_quoted(state or 'Open', limit=40)}"]
+    if notice_type:
+        details.append(f"type {_quoted(notice_type, limit=60)}")
+    if received_on:
+        details.append(f"received {_day(received_on)}")
+    if sent_on:
+        details.append(f"sent {_day(sent_on)}")
+    if reply_due_on:
+        details.append(f"reply due {_day(reply_due_on)}")
+    details.append(
+        "reply sent" if reply_sent else "reply required" if reply_required else "no reply required"
+    )
+    if received_from:
+        details.append(f"from {_quoted(received_from, limit=80)}")
+    if authority:
+        details.append(f"authority {_quoted(authority, limit=80)}")
+    return (
+        f"{direction if direction in ('received', 'sent') else 'received'} notice "
+        f"{_quoted(subject or 'Untitled notice', limit=120)} ({', '.join(details)})"
+        + (f": {_quoted(about, limit=160)}" if about else "")
+    )
+
+
+def _legacy_primary_notice(row: MatterAttachment) -> bool:
+    """``notices._legacy_primary_filter`` for attachments already loaded."""
+
+    return (
+        row.document_type == "notice"
+        and row.notice_parent_attachment_id is None
+        and row.notice_document_role in (None, "notice")
+    )
+
+
 def _notices(
     session: Session,
     *,
     context: SessionContext,
     matter_ids: list[str],
     local: Mapping[str, _LocalOnly],
+    attachments: Mapping[str, Sequence[MatterAttachment]],
 ) -> dict[str, str]:
-    from caseops_api.services.notices import _hidden_notice_link_exists, _legacy_primary_filter
+    from caseops_api.services.notices import _hidden_notice_link_exists
 
     company_id = context.company.id
-    # (matter, business date, created, id, item text or None when withheld)
-    rows: dict[str, list[tuple[date | None, datetime | None, str, str | None]]] = defaultdict(list)
-    withheld_local: dict[str, int] = defaultdict(int)
-
-    def item(
-        *,
-        direction: str | None,
-        subject: str | None,
-        notice_type: str | None,
-        state: str | None,
-        received_on: date | None,
-        sent_on: date | None,
-        reply_due_on: date | None,
-        reply_required: bool,
-        reply_sent: bool,
-        received_from: str | None,
-        authority: str | None,
-        about: str | None,
-    ) -> str:
-        details = [f"state {_quoted(state or 'Open', limit=40)}"]
-        if notice_type:
-            details.append(f"type {_quoted(notice_type, limit=60)}")
-        if received_on:
-            details.append(f"received {_day(received_on)}")
-        if sent_on:
-            details.append(f"sent {_day(sent_on)}")
-        if reply_due_on:
-            details.append(f"reply due {_day(reply_due_on)}")
-        details.append(
-            "reply sent"
-            if reply_sent
-            else "reply required"
-            if reply_required
-            else "no reply required"
+    # Standalone notices: the newest ROW_LIMIT per Matter, ordered like the
+    # notice register, with each Matter's total from the same statement.
+    business = func.coalesce(
+        CompanyNotice.received_on, CompanyNotice.sent_on, CompanyNotice.reply_due_on
+    )
+    ranked = (
+        select(
+            CompanyNoticeMatterLink.id.label("link_id"),
+            func.row_number()
+            .over(
+                partition_by=CompanyNoticeMatterLink.matter_id,
+                order_by=(
+                    business.desc().nulls_last(),
+                    CompanyNotice.created_at.desc(),
+                    CompanyNotice.id.desc(),
+                ),
+            )
+            .label("position"),
+            func.count().over(partition_by=CompanyNoticeMatterLink.matter_id).label("total"),
         )
-        if received_from:
-            details.append(f"from {_quoted(received_from, limit=80)}")
-        if authority:
-            details.append(f"authority {_quoted(authority, limit=80)}")
-        return (
-            f"{direction if direction in ('received', 'sent') else 'received'} notice "
-            f"{_quoted(subject or 'Untitled notice', limit=120)} ({', '.join(details)})"
-            + (f": {_quoted(about, limit=160)}" if about else "")
-        )
-
-    for matter_id, notice in session.execute(
-        select(CompanyNoticeMatterLink.matter_id, CompanyNotice)
         .join(CompanyNotice, CompanyNotice.id == CompanyNoticeMatterLink.notice_id)
         .where(
             CompanyNoticeMatterLink.matter_id.in_(matter_ids),
@@ -577,8 +698,39 @@ def _notices(
             # A notice linked to any Matter the reader cannot see stays hidden.
             ~_hidden_notice_link_exists(session, context=context),
         )
+        .subquery()
+    )
+    # (business date, created, id, item text or None when withheld)
+    rows: dict[str, list[tuple[date | None, datetime | None, str, str | None]]] = defaultdict(list)
+    totals: dict[str, int] = defaultdict(int)
+    withheld_local: dict[str, int] = defaultdict(int)
+    for matter_id, notice, total in session.execute(
+        select(CompanyNoticeMatterLink.matter_id, CompanyNotice, ranked.c.total)
+        .join(ranked, ranked.c.link_id == CompanyNoticeMatterLink.id)
+        .join(CompanyNotice, CompanyNotice.id == CompanyNoticeMatterLink.notice_id)
+        .where(ranked.c.position <= ROW_LIMIT)
+        .options(
+            load_only(
+                CompanyNotice.id,
+                CompanyNotice.company_id,
+                CompanyNotice.direction,
+                CompanyNotice.subject,
+                CompanyNotice.notice_type,
+                CompanyNotice.status,
+                CompanyNotice.received_on,
+                CompanyNotice.sent_on,
+                CompanyNotice.reply_due_on,
+                CompanyNotice.reply_required,
+                CompanyNotice.reply_sent,
+                CompanyNotice.received_from,
+                CompanyNotice.authority,
+                CompanyNotice.summary,
+                CompanyNotice.created_at,
+            )
+        )
         .execution_options(populate_existing=True)
     ).all():
+        totals[matter_id] = int(total)
         values = (
             notice.subject,
             notice.notice_type,
@@ -590,7 +742,7 @@ def _notices(
         text = (
             None
             if local[matter_id].mentioned(*values)
-            else item(
+            else _notice_item(
                 direction=notice.direction,
                 subject=notice.subject,
                 notice_type=notice.notice_type,
@@ -613,63 +765,61 @@ def _notices(
                 text,
             )
         )
-    for attachment in session.scalars(
-        select(MatterAttachment)
-        .where(
-            MatterAttachment.matter_id.in_(matter_ids),
-            MatterAttachment.document_type == "notice",
-            _legacy_primary_filter(),
-        )
-        .execution_options(populate_existing=True)
-    ).all():
-        if attachment.native_local_processing_only:
-            withheld_local[attachment.matter_id] += 1
-            continue
-        values = (
-            attachment.notice_subject,
-            attachment.notice_type,
-            attachment.notice_status,
-            attachment.notice_received_from,
-            attachment.notice_authority,
-            attachment.notice_summary,
-        )
-        direction = attachment.notice_direction
-        received_on = attachment.notice_received_on or (
-            attachment.document_date if direction != "sent" else None
-        )
-        sent_on = attachment.notice_sent_on or (
-            attachment.document_date if direction == "sent" else None
-        )
-        text = (
-            None
-            if local[attachment.matter_id].mentioned(*values)
-            else item(
-                direction=direction,
-                # The register falls back to the filename; the assistant never does.
-                subject=attachment.notice_subject,
-                notice_type=attachment.notice_type,
-                state=attachment.notice_status,
-                received_on=received_on,
-                sent_on=sent_on,
-                reply_due_on=attachment.notice_reply_due_on,
-                reply_required=bool(attachment.notice_reply_required),
-                reply_sent=bool(attachment.notice_reply_sent),
-                received_from=attachment.notice_received_from,
-                authority=attachment.notice_authority,
-                about=attachment.notice_summary,
+    # Legacy notice attachments are already loaded with the Matter's
+    # documents; no second read.
+    for matter_id in matter_ids:
+        for attachment in attachments.get(matter_id, ()):
+            if not _legacy_primary_notice(attachment):
+                continue
+            if attachment.native_local_processing_only:
+                withheld_local[matter_id] += 1
+                continue
+            totals[matter_id] += 1
+            values = (
+                attachment.notice_subject,
+                attachment.notice_type,
+                attachment.notice_status,
+                attachment.notice_received_from,
+                attachment.notice_authority,
+                attachment.notice_summary,
             )
-        )
-        rows[attachment.matter_id].append(
-            (
-                received_on or sent_on or attachment.notice_reply_due_on,
-                attachment.created_at,
-                attachment.id,
-                text,
+            direction = attachment.notice_direction
+            received_on = attachment.notice_received_on or (
+                attachment.document_date if direction != "sent" else None
             )
-        )
+            sent_on = attachment.notice_sent_on or (
+                attachment.document_date if direction == "sent" else None
+            )
+            text = (
+                None
+                if local[matter_id].mentioned(*values)
+                else _notice_item(
+                    direction=direction,
+                    # The register falls back to the filename; the assistant never does.
+                    subject=attachment.notice_subject,
+                    notice_type=attachment.notice_type,
+                    state=attachment.notice_status,
+                    received_on=received_on,
+                    sent_on=sent_on,
+                    reply_due_on=attachment.notice_reply_due_on,
+                    reply_required=bool(attachment.notice_reply_required),
+                    reply_sent=bool(attachment.notice_reply_sent),
+                    received_from=attachment.notice_received_from,
+                    authority=attachment.notice_authority,
+                    about=attachment.notice_summary,
+                )
+            )
+            rows[matter_id].append(
+                (
+                    received_on or sent_on or attachment.notice_reply_due_on,
+                    attachment.created_at,
+                    attachment.id,
+                    text,
+                )
+            )
     out: dict[str, str] = {}
     for matter_id in matter_ids:
-        ordered = sorted(
+        listed = sorted(
             rows.get(matter_id, []),
             key=lambda row: (
                 row[0] is not None,
@@ -678,22 +828,48 @@ def _notices(
                 row[2],
             ),
             reverse=True,
-        )
-        items = [text for *_rest, text in ordered if text is not None]
-        withheld = len(ordered) - len(items) + withheld_local.get(matter_id, 0)
+        )[:ROW_LIMIT]
+        items = [text for *_rest, text in listed if text is not None]
+        mentions = len(listed) - len(items)
         out[matter_id] = _bounded_items(
-            "Notices, newest first", items, total=len(items), budget=_BUDGET
-        ) + _withheld(withheld, "notice(s)")
+            "Notices, newest first",
+            items,
+            total=totals.get(matter_id, 0) - mentions,
+            budget=_BUDGET,
+        ) + _withheld(mentions + withheld_local.get(matter_id, 0), "notice(s)")
     return out
+
+
+_DRAFT_COLUMNS = (
+    Draft.id,
+    Draft.company_id,
+    Draft.matter_id,
+    Draft.title,
+    Draft.draft_type,
+    Draft.status,
+    Draft.updated_at,
+)
 
 
 def _drafts(session: Session, *, context: SessionContext, matter_ids: list[str]) -> dict[str, str]:
     from caseops_api.services.drafting import _private_draft_sources_current
 
-    drafts = list(
+    windows, totals = _ranked(
+        session,
+        Draft,
+        partition=Draft.matter_id,
+        order_by=(Draft.updated_at.desc(), Draft.id.desc()),
+        where=(Draft.company_id == context.company.id, Draft.matter_id.in_(matter_ids)),
+        limit=ROW_LIMIT,
+        columns=_DRAFT_COLUMNS,
+    )
+    drafts = [draft for matter_id in matter_ids for draft in windows.get(matter_id, [])]
+    if drafts:
+        # Versions' manifests and reviews for the listed drafts only.
         session.scalars(
             select(Draft)
             .options(
+                load_only(*_DRAFT_COLUMNS),
                 selectinload(Draft.versions).load_only(
                     DraftVersion.id,
                     DraftVersion.draft_id,
@@ -707,13 +883,12 @@ def _drafts(session: Session, *, context: SessionContext, matter_ids: list[str])
                     DraftReview.created_at,
                 ),
             )
-            .where(Draft.company_id == context.company.id, Draft.matter_id.in_(matter_ids))
-            .order_by(Draft.updated_at.desc(), Draft.id.desc())
+            .where(Draft.id.in_([draft.id for draft in drafts]))
             .execution_options(populate_existing=True)
         ).all()
-    )
     # The Drafts tab never lists a draft whose private sources are no longer
-    # current for this reader; neither does the assistant.
+    # current for this reader; neither does the assistant. Its count is not
+    # stated, so a hidden draft is not revealed by arithmetic either.
     current = _private_draft_sources_current(session, context=context, drafts=drafts)
     items: dict[str, list[str]] = defaultdict(list)
     for draft, is_current in zip(drafts, current, strict=True):
@@ -739,8 +914,27 @@ def _drafts(session: Session, *, context: SessionContext, matter_ids: list[str])
             total=len(items.get(matter_id, [])),
             budget=_BUDGET,
         )
+        + (
+            " Older drafts are not listed."
+            if totals.get(matter_id, 0) > len(windows.get(matter_id, []))
+            else ""
+        )
         for matter_id in matter_ids
     }
+
+
+_RECOMMENDATION_COLUMNS = (
+    Recommendation.id,
+    Recommendation.company_id,
+    Recommendation.matter_id,
+    Recommendation.type,
+    Recommendation.title,
+    Recommendation.status,
+    Recommendation.confidence,
+    Recommendation.review_state,
+    Recommendation.primary_option_index,
+    Recommendation.created_at,
+)
 
 
 def _recommendations(session: Session, *, company_id: str, matter_ids: list[str]) -> dict[str, str]:
@@ -757,13 +951,28 @@ def _recommendations(session: Session, *, company_id: str, matter_ids: list[str]
             Recommendation.type.not_in(("intelligent_review", "litigation_strategy")),
         ),
         limit=ROW_LIMIT,
+        columns=_RECOMMENDATION_COLUMNS,
     )
     ids = [row.id for values in rows.values() for row in values]
     if ids:
         # Options and decisions for the listed rows only (two statements).
         session.scalars(
             select(Recommendation)
-            .options(selectinload(Recommendation.options), selectinload(Recommendation.decisions))
+            .options(
+                load_only(*_RECOMMENDATION_COLUMNS),
+                selectinload(Recommendation.options).load_only(
+                    RecommendationOption.id,
+                    RecommendationOption.recommendation_id,
+                    RecommendationOption.rank,
+                    RecommendationOption.label,
+                ),
+                selectinload(Recommendation.decisions).load_only(
+                    RecommendationDecision.id,
+                    RecommendationDecision.recommendation_id,
+                    RecommendationDecision.decision,
+                    RecommendationDecision.created_at,
+                ),
+            )
             .where(Recommendation.id.in_(ids))
             .execution_options(populate_existing=True)
         ).all()
@@ -803,57 +1012,73 @@ def _recommendations(session: Session, *, company_id: str, matter_ids: list[str]
     return out
 
 
+_RESEARCH_COLUMNS = (
+    ResearchAnswer.id,
+    ResearchAnswer.company_id,
+    ResearchAnswer.matter_id,
+    ResearchAnswer.context_matter_id,
+    ResearchAnswer.created_by_membership_id,
+    ResearchAnswer.query,
+    ResearchAnswer.status,
+    ResearchAnswer.answer_json,
+    ResearchAnswer.created_at,
+)
+
+
 def _research(
     session: Session, *, context: SessionContext, matter_ids: list[str]
 ) -> dict[str, str]:
-    rows = session.scalars(
-        select(ResearchAnswer)
-        .options(
-            load_only(
-                ResearchAnswer.id,
-                ResearchAnswer.matter_id,
-                ResearchAnswer.context_matter_id,
-                ResearchAnswer.created_by_membership_id,
-                ResearchAnswer.query,
-                ResearchAnswer.status,
-                ResearchAnswer.answer_json,
-                ResearchAnswer.created_at,
-            )
-        )
-        .where(
+    # The Research reader rule, as two windows: answers saved to a visible
+    # Matter, and answers this reader launched from it and saved elsewhere or
+    # nowhere. Each window holds the newest ROW_LIMIT per Matter.
+    order_by = (ResearchAnswer.created_at.desc(), ResearchAnswer.id.desc())
+    saved, saved_totals = _ranked(
+        session,
+        ResearchAnswer,
+        partition=ResearchAnswer.matter_id,
+        order_by=order_by,
+        where=(
             ResearchAnswer.company_id == context.company.id,
-            # The Research reader rule: an answer saved to a visible Matter, or
-            # one this reader launched from it.
+            ResearchAnswer.matter_id.in_(matter_ids),
+        ),
+        limit=ROW_LIMIT,
+        columns=_RESEARCH_COLUMNS,
+    )
+    launched, launched_totals = _ranked(
+        session,
+        ResearchAnswer,
+        partition=ResearchAnswer.context_matter_id,
+        order_by=order_by,
+        where=(
+            ResearchAnswer.company_id == context.company.id,
+            ResearchAnswer.context_matter_id.in_(matter_ids),
+            ResearchAnswer.created_by_membership_id == context.membership.id,
             or_(
-                ResearchAnswer.matter_id.in_(matter_ids),
-                and_(
-                    ResearchAnswer.context_matter_id.in_(matter_ids),
-                    ResearchAnswer.created_by_membership_id == context.membership.id,
-                ),
+                ResearchAnswer.matter_id.is_(None),
+                ResearchAnswer.matter_id != ResearchAnswer.context_matter_id,
             ),
-        )
-        .order_by(ResearchAnswer.created_at.desc(), ResearchAnswer.id.desc())
-        .execution_options(populate_existing=True)
-    ).all()
-    items: dict[str, list[str]] = defaultdict(list)
-    for answer in rows:
-        short = None
-        if answer.status == "answered" and answer.answer_json:
-            try:
-                payload = json.loads(answer.answer_json)
-            except (TypeError, ValueError):
-                payload = None
-            if isinstance(payload, dict) and isinstance(payload.get("short_answer"), str):
-                short = payload["short_answer"]
-        targets = [answer.matter_id] if answer.matter_id in matter_ids else []
-        if (
-            answer.context_matter_id in matter_ids
-            and answer.context_matter_id not in targets
-            and answer.created_by_membership_id == context.membership.id
-        ):
-            targets.append(answer.context_matter_id)
-        for matter_id in targets:
-            items[matter_id].append(
+        ),
+        limit=ROW_LIMIT,
+        columns=_RESEARCH_COLUMNS,
+    )
+    out: dict[str, str] = {}
+    for matter_id in matter_ids:
+        answers = sorted(
+            [*saved.get(matter_id, []), *launched.get(matter_id, [])],
+            key=lambda row: (row.created_at.replace(tzinfo=None), row.id),
+            reverse=True,
+        )[:ROW_LIMIT]
+        items = []
+        for answer in answers:
+            short = None
+            if answer.status == "answered" and answer.answer_json:
+                try:
+                    payload = json.loads(answer.answer_json)
+                except (TypeError, ValueError):
+                    payload = None
+                if isinstance(payload, dict) and isinstance(payload.get("short_answer"), str):
+                    short = payload["short_answer"]
+            items.append(
                 f"{_day(answer.created_at)} research question {_quoted(answer.query, limit=160)} "
                 f"({_words(answer.status)}"
                 + (
@@ -864,18 +1089,26 @@ def _research(
                 + ")"
                 + (f": {_quoted(short, limit=240)}" if short else "")
             )
-    return {
-        matter_id: _bounded_items(
+        out[matter_id] = _bounded_items(
             "Research answers, latest first",
-            items.get(matter_id, []),
-            total=len(items.get(matter_id, [])),
+            items,
+            total=saved_totals.get(matter_id, 0) + launched_totals.get(matter_id, 0),
             budget=_BUDGET,
         )
-        for matter_id in matter_ids
-    }
+    return out
 
 
-def _strategy(session: Session, *, company_id: str, matter_ids: list[str]) -> dict[str, str]:
+def _strategy(
+    session: Session, *, company_id: str, matter_ids: list[str], codes: Mapping[str, str]
+) -> dict[str, str]:
+    """Strategy entries and the latest generated strategy, budgeted to fit whole.
+
+    The generated strategy is bounded field by field (its next best actions
+    always survive) and the entries take the remaining room, cut only at an
+    entry boundary with the cut stated, so ``MAX_SOURCE_TEXT_CHARS`` never
+    truncates this source mid-sentence.
+    """
+
     from caseops_api.schemas.litigation_strategy import LitigationStrategyPayload
 
     entries, totals = _ranked(
@@ -904,6 +1137,16 @@ def _strategy(session: Session, *, company_id: str, matter_ids: list[str]) -> di
             Recommendation.type == "litigation_strategy",
         ),
         limit=1,
+        columns=(
+            Recommendation.id,
+            Recommendation.company_id,
+            Recommendation.matter_id,
+            Recommendation.title,
+            Recommendation.status,
+            Recommendation.review_state,
+            Recommendation.created_at,
+            Recommendation.strategy_payload_json,
+        ),
     )
     names = _names(
         session,
@@ -912,23 +1155,9 @@ def _strategy(session: Session, *, company_id: str, matter_ids: list[str]) -> di
     )
     out: dict[str, str] = {}
     for matter_id in matter_ids:
-        items = [
-            f"strategy {_words(entry.entry_type)} {_quoted(entry.title, limit=120)} "
-            f"({_words(entry.status)}, owner "
-            + (
-                _quoted(names[entry.owner_membership_id])
-                if entry.owner_membership_id in names
-                else "unassigned"
-            )
-            + f", updated {_day(entry.updated_at)}): {_quoted(entry.body, limit=400)}"
-            for entry in entries.get(matter_id, [])
-        ]
-        text = _bounded_items(
-            "Strategy plan entries, latest first", items, total=totals.get(matter_id, 0), budget=900
-        )
         latest = (generated.get(matter_id) or [None])[0]
         if latest is None:
-            text += " Generated litigation strategy: none recorded."
+            tail = " Generated litigation strategy: none recorded."
         else:
             try:
                 payload = LitigationStrategyPayload.model_validate_json(
@@ -936,24 +1165,47 @@ def _strategy(session: Session, *, company_id: str, matter_ids: list[str]) -> di
                 )
             except ValueError:
                 payload = None
-            text += (
-                f" Latest generated litigation strategy {_quoted(latest.title, limit=100)} "
+            tail = (
+                f" Latest generated litigation strategy {_quoted(latest.title, limit=70)} "
                 f"({_words(latest.status)}, review {_words(latest.review_state)}, created "
                 f"{_day(latest.created_at)})"
             )
             if payload is None:
-                text += ": its structured plan is not available."
+                tail += ": its structured plan is not available."
             else:
                 actions = "; ".join(
-                    _quoted(action.action, limit=100) for action in payload.next_best_actions[:3]
+                    _quoted(action.action, limit=80) for action in payload.next_best_actions[:3]
                 )
-                text += (
-                    f": current posture {_quoted(payload.current_posture, limit=200)}; recommended "
-                    f"route {_quoted(payload.recommended_route.label, limit=140)}"
+                tail += (
+                    f": current posture {_quoted(payload.current_posture, limit=150)}; "
+                    f"recommended route {_quoted(payload.recommended_route.label, limit=100)}"
                     + (f"; next best actions {actions}" if actions else "")
                     + "."
                 )
-        out[matter_id] = text
+        items = [
+            f"strategy {_words(entry.entry_type)} {_quoted(entry.title, limit=100)} "
+            f"({_words(entry.status)}, owner "
+            + (
+                _quoted(names[entry.owner_membership_id], limit=60)
+                if entry.owner_membership_id in names
+                else "unassigned"
+            )
+            + f", updated {_day(entry.updated_at)}): {_quoted(entry.body, limit=360)}"
+            for entry in entries.get(matter_id, [])
+        ]
+        preamble = _PREAMBLES["matter_strategy"].format(code=codes[matter_id])
+        # Room left for the entries' items; the heading and its bound note
+        # ("(15, showing the first 2): ") take up to 70 characters.
+        budget = MAX_SOURCE_TEXT_CHARS - len(preamble) - 1 - len(tail) - 70
+        out[matter_id] = (
+            _bounded_items(
+                "Strategy plan entries, latest first",
+                items,
+                total=totals.get(matter_id, 0),
+                budget=budget,
+            )
+            + tail
+        )
     return out
 
 
@@ -1323,7 +1575,13 @@ def _billing(session: Session, *, company_id: str, matter_ids: list[str]) -> dic
 
 
 def _audit_change_filter():
-    # autoescape: "_" in the verbs matches literally, on SQLite and PostgreSQL.
+    # Whole words only: a word counts when "." or "_" (or the start or end of
+    # the action) sits on both sides of it, so "review" never matches the
+    # excluded "view", "research" never matches "search" and "reopened" never
+    # matches "opened". Only read-proven SQL functions are used (lower and
+    # concatenation), so the ask's read-only transaction stays releasable.
+    # autoescape keeps "_" literal in the LIKE patterns.
+    words = literal(".") + func.lower(AuditEvent.action) + literal(".")
     return and_(
         or_(
             *(
@@ -1335,10 +1593,17 @@ def _audit_change_filter():
                 for suffix in _AUDIT_CHANGE_SUFFIXES
             ),
         ),
-        not_(AuditEvent.action.startswith("ai.", autoescape=True)),
         *(
-            not_(func.lower(AuditEvent.action).contains(fragment, autoescape=True))
-            for fragment in _AUDIT_EXCLUDED_FRAGMENTS
+            not_(
+                or_(
+                    *(
+                        words.contains(f"{left}{word}{right}", autoescape=True)
+                        for left in "._"
+                        for right in "._"
+                    )
+                )
+            )
+            for word in _AUDIT_EXCLUDED_WORDS
         ),
     )
 
@@ -1360,6 +1625,16 @@ def _audit(session: Session, *, context: SessionContext, matter_ids: list[str]) 
             _audit_change_filter(),
         ),
         limit=AUDIT_LIMIT,
+        # Metadata, targets, IPs and user agents are never read.
+        columns=(
+            AuditEvent.id,
+            AuditEvent.company_id,
+            AuditEvent.matter_id,
+            AuditEvent.action,
+            AuditEvent.actor_type,
+            AuditEvent.actor_label,
+            AuditEvent.created_at,
+        ),
     )
     out: dict[str, str] = {}
     for matter_id in matter_ids:
@@ -1376,6 +1651,7 @@ def _audit(session: Session, *, context: SessionContext, matter_ids: list[str]) 
 
 
 _PREAMBLES = {
+    "matter_notes": "Notes for matter {code}.",
     "matter_timeline": "Timeline for matter {code}.",
     "matter_notices": "Notices for matter {code}.",
     "matter_drafts": "Drafts for matter {code}. Draft text is not included.",
@@ -1397,17 +1673,22 @@ def matter_module_sources(
     context: SessionContext,
     matters: Sequence[Matter],
     attachments: Mapping[str, Sequence[MatterAttachment]],
+    source_types: frozenset[str] | None = None,
 ) -> dict[str, list[tuple[str, str, str, str]]]:
     """``(source type, label, href, text)`` per visible Matter, in tab order.
 
     ``matters`` must already be visible to the reader; ``attachments`` holds
-    each Matter's attachments, used only to find local-only filenames.
+    each Matter's attachments (local-only filenames, legacy notices).
+    ``source_types`` limits the work to those types, for the post-answer
+    re-check of the cited sources; gates still apply.
     """
 
     if not matters:
         return {}
     permitted = set(permitted_module_source_types(session, context=context))
+    wanted = permitted if source_types is None else permitted & set(source_types)
     matter_ids = [matter.id for matter in matters]
+    codes = {matter.id: matter.matter_code for matter in matters}
     company_id = context.company.id
     local = {
         matter_id: _LocalOnly(
@@ -1424,18 +1705,27 @@ def matter_module_sources(
         if row.native_local_processing_only
     }
     builders: dict[str, Callable[[], dict[str, str]]] = {
+        "matter_notes": lambda: _notes(
+            session, company_id=company_id, matter_ids=matter_ids, local=local
+        ),
         "matter_timeline": lambda: _timeline(
             session, matter_ids=matter_ids, local=local, local_ids=local_ids
         ),
         "matter_notices": lambda: _notices(
-            session, context=context, matter_ids=matter_ids, local=local
+            session,
+            context=context,
+            matter_ids=matter_ids,
+            local=local,
+            attachments=attachments,
         ),
         "matter_drafts": lambda: _drafts(session, context=context, matter_ids=matter_ids),
         "matter_recommendations": lambda: _recommendations(
             session, company_id=company_id, matter_ids=matter_ids
         ),
         "matter_research": lambda: _research(session, context=context, matter_ids=matter_ids),
-        "matter_strategy": lambda: _strategy(session, company_id=company_id, matter_ids=matter_ids),
+        "matter_strategy": lambda: _strategy(
+            session, company_id=company_id, matter_ids=matter_ids, codes=codes
+        ),
         "matter_predictive": lambda: _predictive(
             session, company_id=company_id, matter_ids=matter_ids
         ),
@@ -1456,8 +1746,8 @@ def matter_module_sources(
     }
     rendered = {
         source_type: builders[source_type]()
-        for source_type, _label, _tab in MATTER_MODULE_SOURCES
-        if source_type in permitted
+        for source_type, _label, _href in MATTER_MODULE_SOURCES
+        if source_type in wanted
     }
     out: dict[str, list[tuple[str, str, str, str]]] = {}
     for matter in matters:
@@ -1466,12 +1756,12 @@ def matter_module_sources(
             (
                 source_type,
                 label,
-                f"{base}/{tab}" if tab else f"/app/research?tab=answer&matter={matter.id}",
+                href.format(base=base, matter_id=matter.id),
                 _PREAMBLES[source_type].format(code=matter.matter_code)
                 + " "
                 + rendered[source_type][matter.id],
             )
-            for source_type, label, tab in MATTER_MODULE_SOURCES
+            for source_type, label, href in MATTER_MODULE_SOURCES
             if source_type in rendered
         ]
     return out

@@ -476,6 +476,26 @@ def test_compliance_fence_locks_the_responsible_lawyer_like_the_owner(
     assert responsible not in selection.failure_ids
 
 
+def test_compliance_work_stays_unassigned_when_the_responsible_lawyer_lost_access(
+    client: TestClient,
+) -> None:
+    # Review finding (2026-12-03): the fallback must not hand compliance work
+    # (whose notes carry the order snippet) to a lawyer who can no longer open
+    # the Matter. Restricted access shuts out everyone but the owner and grants.
+    _token, headers, _company_id, _actor_id = _boot(client)
+    responsible = _member(client, headers, name="Meera Raman", email="meera@facts.example")
+    matter_id = _matter(client, headers, "FACTS-COMP-WALL", responsible=responsible)
+    with get_session_factory()() as session:
+        matter = session.get(Matter, matter_id)
+        assert matter is not None
+        matter.restricted_access = True
+        session.commit()
+
+    item = _confirm_compliance_item(client, headers, matter_id)
+
+    assert _generated_work_assignees(item) == (None, None)
+
+
 def test_compliance_work_keeps_the_owner_ahead_of_the_responsible_lawyer(
     client: TestClient,
 ) -> None:

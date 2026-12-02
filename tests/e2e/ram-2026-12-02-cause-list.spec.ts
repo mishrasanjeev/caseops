@@ -104,8 +104,9 @@ async function scheduleHearingThroughUi(page: Page, rt: TesterRuntime, matterId:
 
 async function previewForDay(page: Page, rt: TesterRuntime, day: string): Promise<CauseRow[]> {
   await page.goto(`${rt.web.origin}/app/cause-list`);
-  await page.getByLabel("From").fill(day);
-  await page.getByLabel("To").fill(day);
+  const filters = page.locator("main");
+  await filters.getByLabel("From", { exact: true }).fill(day);
+  await filters.getByLabel("To", { exact: true }).fill(day);
   const previewed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/cause-lists/preview");
   await page.getByRole("button", { name: /Preview/ }).click();
   return (await json<{ rows: CauseRow[] }>(await previewed, "Preview the cause list")).rows;

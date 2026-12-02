@@ -55,3 +55,20 @@ test_pg_conversation_transcripts = (
     conversations.test_transcripts_are_readable_documents_not_the_json_api_object
 )
 test_pg_scope_search_cuts = conversations.test_scope_search_reports_every_per_type_cut
+
+# Review round (2026-12-03): windowed reads, whole-word audit filters, the
+# research capability gate, notes and the read-only render on PostgreSQL.
+test_pg_windowed_module_reads = (
+    modules.test_research_drafts_and_notices_are_read_through_a_per_tab_window
+)
+test_pg_research_capability_gate = modules.test_research_source_requires_the_research_capability
+test_pg_uncited_change_still_lands = modules.test_uncited_module_change_during_the_call_still_lands
+test_pg_matter_notes_source = modules.test_matter_notes_reach_their_own_source
+test_pg_audit_whole_word_exclusions = modules.test_audit_exclusions_match_whole_action_words
+test_pg_render_keeps_transaction_releasable = (
+    modules.test_a_full_render_keeps_the_ask_transaction_releasable
+)
+test_pg_communications_gate = modules.test_communications_source_requires_communications_view
+test_pg_scope_search_keeps_every_type = (
+    conversations.test_scope_search_keeps_every_record_type_when_one_type_fills_the_page
+)

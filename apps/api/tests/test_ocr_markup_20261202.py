@@ -179,3 +179,19 @@ def test_table_text_and_stored_row_validation() -> None:
     assert valid_rows([["a", "b"], ["c", "d"]]) == [["a", "b"], ["c", "d"]]
     for bad in (None, [], "rows", [["a", 1]], [[]], [["a"], "b"]):
         assert valid_rows(bad) is None, bad
+
+
+def test_translator_mangled_table_tags_are_still_tables_and_prose_is_untouched() -> None:
+    # Review finding (2026-12-03): a pre-fix translation of table markup sent
+    # as plain text can come back as "< td >" or "</ td>"; it must still be read
+    # as a table, while prose comparisons like "a < b > c" stay text.
+    from caseops_api.services.ocr_markup import has_markup, normalise_block, plain_text
+
+    mangled = "< table >< tr >< td >शुल्क</ td >< td >1,000</ td ></ tr ></ table >"
+    assert has_markup(mangled)
+    block = normalise_block(mangled, tag="table")
+    assert block.table == [["शुल्क", "1,000"]]
+    assert "<" not in plain_text(mangled)
+    prose = "Where a < b > c, the lesser amount applies."
+    assert not has_markup(prose)
+    assert plain_text(prose) == prose

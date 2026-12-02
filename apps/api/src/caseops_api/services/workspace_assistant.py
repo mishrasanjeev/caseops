@@ -1027,7 +1027,21 @@ def search_assistant_scopes(
         )
         options[(option.scope_type, option.scope_id)] = option
 
-    ordered = list(options.values())[: bounded_limit + 1]
+    # Interleave record types before cutting the page, so one busy type (21
+    # clients whose names start "Ra") cannot crowd every matching matter out of
+    # a two-character search (Bug-006 review, 2026-12-03).
+    by_type: dict[str, list[AssistantScopeOption]] = defaultdict(list)
+    for option in options.values():
+        by_type[option.scope_type].append(option)
+    interleaved: list[AssistantScopeOption] = []
+    depth = 0
+    while len(interleaved) < len(options):
+        for group in by_type.values():
+            if depth < len(group):
+                interleaved.append(group[depth])
+        depth += 1
+    more_matches = more_matches or len(interleaved) > bounded_limit + 1
+    ordered = interleaved[: bounded_limit + 1]
     current_context = _current_assistant_context(session, context=context)
     if current_context is None:
         return AssistantScopeSearchResponse(query=query, items=[], truncated=False)
@@ -1216,6 +1230,7 @@ def _matter_record_sources(
     *,
     context: SessionContext,
     matter_ids: list[str],
+    source_types: frozenset[str] | None = None,
 ) -> list[_SourceCandidate]:
     """Build the internal Matter-record evidence for visible Matters.
 
@@ -1399,7 +1414,11 @@ def _matter_record_sources(
     from caseops_api.services.workspace_assistant_matter_modules import matter_module_sources
 
     modules = matter_module_sources(
-        session, context=context, matters=ordered, attachments=attachments
+        session,
+        context=context,
+        matters=ordered,
+        attachments=attachments,
+        source_types=source_types,
     )
     budget = MAX_SOURCE_TEXT_CHARS - 260
     sources: list[_SourceCandidate] = []
@@ -1585,6 +1604,8 @@ def _matter_record_sources(
             )
             for source_type, label, href, text in modules.get(matter.id, ())
         )
+    if source_types is not None:
+        return [source for source in sources if source.source_type in source_types]
     return sources
 
 
@@ -1635,7 +1656,11 @@ def _matter_record_evidence_changed(
     context: SessionContext,
     sources: list[_SourceCandidate],
 ) -> bool:
-    """True when any Matter-record source no longer renders the same text."""
+    """True when any of ``sources``' Matter-record evidence renders differently now.
+
+    Only the given source types are rendered again, so the ask re-checks just
+    the evidence its answer cites.
+    """
 
     record_sources = [
         source for source in sources if source.source_type in MATTER_RECORD_SOURCE_TYPES
@@ -1648,6 +1673,7 @@ def _matter_record_evidence_changed(
             session,
             context=context,
             matter_ids=list(dict.fromkeys(source.source_id for source in record_sources)),
+            source_types=frozenset(source.source_type for source in record_sources),
         )
     }
     return any(current.get(source.key) != source.text for source in record_sources)
@@ -3221,10 +3247,11 @@ def ask_workspace_assistant(
     provider_sources_current = [
         current[candidate.key] for candidate in candidates if candidate.key in current
     ]
-    if completion is not None and (
-        len(provider_sources_current) != len(candidates)
-        or _matter_record_evidence_changed(session, context=context, sources=candidates)
-    ):
+    # Every source the provider saw must still be readable at its version
+    # (walls, grants, lifecycle, capability and policy gates); the text of
+    # Matter-record evidence is re-checked below for the sources the answer
+    # cites (BUG-003 review: an uncited tab changing is no reason to refuse).
+    if completion is not None and len(provider_sources_current) != len(candidates):
         session.rollback()
         raise ProblemHTTPException(
             status_code=409,
@@ -3266,6 +3293,19 @@ def ask_workspace_assistant(
         answer, cited = record_answer
         answered = True
         confidence = "medium"
+    if (
+        completion is not None
+        and answered
+        and _matter_record_evidence_changed(session, context=context, sources=cited)
+    ):
+        # A cited record changed while the provider answered: the saved
+        # citation (text and sha256) would no longer be what the record says.
+        session.rollback()
+        raise ProblemHTTPException(
+            status_code=409,
+            problem_type="assistant_sources_changed",
+            detail="Workspace sources changed while the question was running. Ask again.",
+        )
     suggested = [] if answered else [ABSTENTION_SUGGESTION]
     research_matters = {
         source.source_id for source in cited if source.source_type == "matter_statutes"

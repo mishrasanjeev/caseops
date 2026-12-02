@@ -1,3 +1,65 @@
+## December 2 - workbook "CaseOps_Bugs (lll)" (Ram, test-legal, 6 rows)
+
+Branch `fix/bugs-lll-20261202` from `d0a8bd8ed`. Six rows reconciled (BUG-001
+to Bug-006, six screenshots on rows 1-5). Production specs sign in only as the
+test-legal tester. Every row stays Inconclusive until its `ram-dec02` project
+passes on the deployed release. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-02_RAM.md`.
+
+- BUG-001 OCR shows `<table>`/`<tr>`/`<td>` - valid bug (J04/M03, J16/M17).
+  Sarvam JSON blocks carry tables as HTML; it was stored raw, shown as escaped
+  text, translated as plain text and printed into the translated PDF. Stdlib
+  normaliser `services/ocr_markup.py` on write and on read (legacy rows clean
+  without a paid re-run), tables rendered as tables, translation cell by cell
+  with no markup sent or billed, PDF tables, and a pre-fix translation's
+  download redrawn from stored text. Tests: `test_ocr_markup_20261202.py`,
+  `test_document_renditions_tables_20261202.py`,
+  `test_document_renditions_legacy_pdf_20261202.py`, renditions
+  `page.tables.test.tsx` (all fail on the old code),
+  `ram-2026-12-02-ocr-tables.spec.ts`.
+- BUG-002 research answer too narrow - valid bug, a reopen of the 26 Nov
+  layout fix (J05/M04). The centred 70ch column moved the empty space to both
+  sides. The column now fills the content width aligned with the question
+  card; on wide screens authorities sit in a rail beside the prose. The 26 Nov
+  spec's geometry was rewritten to the tester's contract.
+- BUG-003 Ask Workspace reads only hearings, tasks, documents, statutes -
+  valid bug (J14/M14). Twelve more matter modules are cited, permission-gated
+  sources (communications needs `communications:view`, predictive follows the
+  tenant policy, notices hidden when a linked matter is invisible, no
+  local-only names or extracted document text, audit excludes read/AI events
+  and metadata). A tab inventory test fails when a matter tab is neither a
+  source nor a reasoned exclusion (outside counsel excluded pending a product
+  decision). `test_workspace_assistant_matter_modules_20261202.py` (22 fail on
+  old code), `ram-2026-12-02-ask-workspace-modules.spec.ts`.
+- BUG-004 cause list Court/Item and Lawyer "Not available" - valid bug plus
+  the requested per-list edits (J08/M08). Hearing rows hard-coded both cells;
+  Lawyer read the owner instead of the Responsible lawyer. One lawyer rule for
+  row, filter and sort; court number from the matter; one server Court/Item
+  label for preview and PDF; audited per-row edits that never write the
+  matter; cancelled hearings excluded. `test_cause_list_matter_fields_20261202.py`,
+  cause-list `page.test.tsx`, `ram-2026-12-02-cause-list.spec.ts` (incl. a
+  read-only check of matter 9587 in production).
+- Bug-005 invoice View - valid enhancement (J11/M10). View previews the
+  server PDF in the app (canvas, CSP-safe) and Download saves the viewed bytes;
+  the subscription invoice list too. `ram-2026-12-02-invoice-view.spec.ts`
+  (desktop and phone).
+- Bug-006 conversation delete, download, eight-row list - valid bugs
+  (J14/M14). Delete now removes the conversation from its owner's workspace
+  and destroys nothing (migration 20261202_0001, status `deleted`, audited);
+  downloads are readable PDF/TXT transcripts of the same redacted export; the
+  list pages to the end with a server total; scope search reports every
+  per-type cut. `test_workspace_assistant_conversations_20261202.py`,
+  `ram-2026-12-02-assistant-conversations.spec.ts`.
+
+Adjacent defects fixed in the same change (same mechanisms, product-wide):
+one download helper with a source audit (16 hand-built downloads),
+`CappedList` with a list-cap audit (35 silent caps), drafting prompt facts,
+follow-up and compliance task owners and the matter brief reading the
+Responsible lawyer. Reported, not changed (product decisions): default hearing
+reminder recipients, compliance review recipients, court number absent from
+calendar/Today/mobile, matter overview missing filing number and owner.
+Recorded by Sanjeev Kumar.
+
 ## November 28 - workbooks "CaseOps_Bugs(ll) (1)" (Ram, test-legal, 4 rows) and "Caseops Bugs (4)" (nova-legal, 10 rows), 27 Nov
 
 Branch `fix/bugs7-20261127` (seven fix lanes, an independent review of the

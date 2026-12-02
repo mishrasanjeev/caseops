@@ -28,6 +28,7 @@ MATTER_RECORD_SOURCE_TYPES = frozenset(
         "matter_statutes",
         # One per Matter tab (BUG-003, 2 Dec 2026); rendered by
         # services/workspace_assistant_matter_modules.py under each tab's gate.
+        "matter_notes",
         "matter_timeline",
         "matter_notices",
         "matter_drafts",

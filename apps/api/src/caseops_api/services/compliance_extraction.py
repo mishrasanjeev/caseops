@@ -1191,6 +1191,39 @@ def _priority_for_item(item: MatterComplianceItem) -> str:
     return MatterTaskPriority.HIGH if days <= 3 else MatterTaskPriority.MEDIUM
 
 
+def _responsible_lawyer_assignee(session: Session, *, matter: Matter) -> str | None:
+    """The Responsible lawyer only while they are active and may open the Matter.
+
+    The owner keeps its historical owner-path behaviour. The fallback must not
+    hand a source snippet to someone an ethical wall, a revoked grant or
+    restricted/team scoping has since shut out (review finding 2026-12-03);
+    then the work stays unassigned for the review queue.
+    """
+
+    from caseops_api.db.models import Company, CompanyMembership
+    from caseops_api.services.matter_access import can_stably_access_matter
+
+    membership_id = matter.responsible_lawyer_membership_id
+    if not membership_id:
+        return None
+    membership = session.get(CompanyMembership, membership_id)
+    if (
+        membership is None
+        or membership.company_id != matter.company_id
+        or not membership.is_active
+        or membership.user is None
+        or not membership.user.is_active
+    ):
+        return None
+    company = session.get(Company, matter.company_id)
+    if company is None:
+        return None
+    candidate = SessionContext(company=company, user=membership.user, membership=membership)
+    return membership_id if can_stably_access_matter(
+        session, context=candidate, matter=matter
+    ) else None
+
+
 def _activate_item(
     session: Session,
     *,
@@ -1203,8 +1236,8 @@ def _activate_item(
     # matters created in the web form record only the latter, so owner-only
     # assignment left their compliance work unassigned. The participant fence
     # locks both members in this company before the Matter, as it did the owner.
-    owner_membership_id = (
-        matter.assignee_membership_id or matter.responsible_lawyer_membership_id
+    owner_membership_id = matter.assignee_membership_id or _responsible_lawyer_assignee(
+        session, matter=matter
     )
     if item.generated_task_id is None:
         task = MatterTask(

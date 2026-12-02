@@ -74,7 +74,9 @@ the conversation from its owner's workspace (status `deleted`, audited as
 opened, asked, exported, re-scoped, archived or rated, and every turn,
 citation and model run stays retained until retention expiry. Nothing is
 destroyed. Users download a readable transcript (`format=pdf` or `txt`) of
-the same redacted export; `format=json` remains for integrations.
+the same redacted export; `format=json` remains for integrations. Roll forward
+only: an API older than migration 20261202_0001 cannot read a `deleted`
+conversation (its list schema rejects the status) and would list it again.
 
 ## Governed feedback boundary
 

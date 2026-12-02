@@ -1,3 +1,31 @@
+## December 2 - gaps found while fixing the Ram 2 Dec workbook
+
+Recorded from the `fix/bugs-lll-20261202` audit.
+
+- **Implemented (pending release)** - source audits for two mechanisms that
+  let tester rows recur: object-URL downloads outside `apps/web/lib/download.ts`
+  (`lib/download-audit.test.ts`, 16 offenders on the base commit) and silent
+  render-time list caps outside `CappedList` (`lib/list-cap-audit.test.ts`, 35
+  offenders on the base commit). Both carry reviewed allowlists with reasons.
+- **Implemented (pending release)** - Workspace Assistant matter-module
+  inventory test: a new matter tab must be an assistant source or a reasoned
+  exclusion.
+- **Partially implemented** - six lists are bounded by server limits with no
+  total (credit ledger 500, IP imports 50, IP exports 25, hearing history 100,
+  compliance runs 50, employee audit 100); the UI now states the limit, but the
+  APIs do not page. The credit-ledger CSV export reuses the 500-row query.
+- **Missing** - drafting MATTER RECORD lines for matter title, court, judge,
+  client, opposing party and background are written raw into the prompt; the
+  new fact lines are JSON-quoted. Quote the rest under prompt-injection tests.
+- **Missing** - matter access gives the owner automatic visibility of
+  restricted and team-scoped matters but not the Responsible lawyer; employee
+  deactivation reassigns owners only. Product decision.
+- **Missing** - legacy translated PDFs are redrawn on every download (no paid
+  call); persisting the redrawn file would avoid repeated rendering.
+- **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
+  every `MatterAttachment` row with all columns, including extracted text, on
+  each render; an ask renders twice. Load only the listed columns.
+
 ## December 2 - mobile source gate red on new tar advisories
 
 **Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,

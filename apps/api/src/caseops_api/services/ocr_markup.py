@@ -70,11 +70,33 @@ class NormalisedText:
     header: bool = False
 
 
+# A translator handed table markup as plain text can return it with spaces
+# inside the brackets ("< td >", "</ td>"). Only table tags and <br> are
+# repaired: no legal prose writes "< tr >", whereas "a < b > c" could be text
+# (review finding, 2026-12-03).
+_MANGLED_TABLE_TAG = re.compile(
+    r"<(?P<lead>\s*)(?P<close>/?)\s*(?P<name>table|thead|tbody|tfoot|tr|th|td|caption|br)"
+    r"(?P<trail>\s*)(?P<self>/?)\s*>",
+    re.IGNORECASE,
+)
+
+
+def _repair_mangled_tags(text: str) -> str:
+    if "<" not in text:
+        return text
+
+    def repair(match: re.Match[str]) -> str:
+        return f"<{match.group('close')}{match.group('name')}{match.group('self')}>"
+
+    return _MANGLED_TABLE_TAG.sub(repair, text)
+
+
 def has_markup(text: str) -> bool:
     """True only when ``text`` contains a recognised HTML tag."""
 
     if not text or "<" not in text:
         return False
+    text = _repair_mangled_tags(text)
     return any(
         match.group("name").lower() in _KNOWN_TAGS for match in _TAG.finditer(text)
     )
@@ -392,6 +414,7 @@ def plain_text(text: str) -> str:
         return ""
     if not has_markup(text):
         return decode_entities(text)
+    text = _repair_mangled_tags(text)
     try:
         return _flow_text(_parse_html(text))
     except Exception:  # pragma: no cover - defensive: never fail a read
@@ -403,6 +426,7 @@ def normalise_block(text: str, *, tag: str | None = None) -> NormalisedText:
 
     if not isinstance(text, str) or not text.strip():
         return NormalisedText(text="")
+    text = _repair_mangled_tags(text)
     is_table_tag = bool(tag) and "table" in str(tag).lower()
     try:
         markup = has_markup(text)
