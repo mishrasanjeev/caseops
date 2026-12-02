@@ -920,6 +920,23 @@ def _select_judgments(
             if row.authority_document_id not in seen
         ]
         pool.extend(_candidates(session, anchored, focus, offset=len(pool)))
+    if focus.refs and sum(1 for item in pool if item.tier < 2) < MIN_FOCUSED_JUDGMENTS:
+        # Without a query vector both searches above rank only the newest
+        # judgments of the whole corpus, which need not include one on the
+        # focus provision (prod-verify 2026-12-02: a cheque question named no
+        # Act, so nothing it typed matched a party, and it was answered from
+        # three unrelated judgments). The judgments' recorded citations place
+        # the provision without a provider call, as for a bare section.
+        seen = {item.result.authority_document_id for item in pool}
+        citing = []
+        for section in dict.fromkeys(ref[1] for ref in focus.refs):
+            for row in _retrieve_judgments(
+                session, section, name_query="", search_mode="act_section"
+            ):
+                if row.authority_document_id not in seen:
+                    seen.add(row.authority_document_id)
+                    citing.append(row)
+        pool.extend(_candidates(session, citing, focus, offset=len(pool)))
     if focus.refs:
         on_focus = [item for item in pool if item.tier < 2]
         # Never filter down to nothing: a wrong or narrow focus (a new-code
