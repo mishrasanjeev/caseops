@@ -153,7 +153,7 @@ test('mobile dependency closure installs and audits actual Linux and Windows gra
   assert.equal(shared.length, 5);
   assert.deepEqual(regressions.steps.slice(0, shared.length), shared);
   assert.deepEqual(regressions.steps.slice(shared.length).map(step => step.run), [
-    'node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs',
+    'node --test ../../scripts/mobile/forge-security.test.mjs ../../scripts/mobile/deepmerge-installed.test.mjs ../../scripts/mobile/npm-tooling.test.mjs ../../scripts/mobile/npm-tar-compat.test.mjs',
   ]);
   for (const step of regressions.steps) assert.notEqual(step['continue-on-error'], true);
 });
@@ -208,7 +208,7 @@ test('mobile CI selects every tooling module and audits before either platform e
     'scripts/mobile/android-maintained-sdk.test.mjs',
     'scripts/mobile/android-native-proof.test.mjs', 'scripts/mobile/prepare-android-local-run.test.mjs',
     'scripts/mobile/android-files-privacy.test.mjs', 'scripts/mobile/run-android-files.test.mjs',
-    'scripts/mobile/store-packaging.test.mjs', 'scripts/mobile/store-artifact-postflight.test.mjs', 'scripts/mobile/store-packaging-execution.test.mjs', 'scripts/mobile/forge-security.test.mjs', 'scripts/mobile/deepmerge-security.test.mjs', 'scripts/mobile/deepmerge-installed.test.mjs', 'scripts/mobile/npm-tooling.test.mjs', 'scripts/mobile/picomatch-security.test.mjs', 'scripts/mobile/picomatch-installed.test.mjs', 'scripts/mobile/vite-security.test.mjs', 'scripts/mobile/privacy-policy.test.mjs',
+    'scripts/mobile/store-packaging.test.mjs', 'scripts/mobile/store-artifact-postflight.test.mjs', 'scripts/mobile/store-packaging-execution.test.mjs', 'scripts/mobile/forge-security.test.mjs', 'scripts/mobile/deepmerge-security.test.mjs', 'scripts/mobile/deepmerge-installed.test.mjs', 'scripts/mobile/npm-tooling.test.mjs', 'scripts/mobile/npm-tar-compat.test.mjs', 'scripts/mobile/picomatch-security.test.mjs', 'scripts/mobile/picomatch-installed.test.mjs', 'scripts/mobile/vite-security.test.mjs', 'scripts/mobile/privacy-policy.test.mjs',
     'scripts/mobile/prepare-source-exports.test.mjs', 'apps/mobile/e2e/v1-workflows.test.mjs',
     'scripts/mobile/v1-workflows-credentials.test.mjs', 'apps/mobile/e2e/queue-privacy.test.mjs', 'scripts/mobile/client-extensions.test.mjs', 'scripts/mobile/android-qa-observer.test.mjs', 'scripts/mobile/android-qa-observer-build.test.mjs',
     'scripts/mobile/android-https-qualification.test.mjs', 'scripts/mobile/android-qualification-promotion.test.mjs', 'scripts/mobile/android-https-subject.test.mjs', 'scripts/mobile/ios-https-qualification.test.mjs'];
@@ -475,7 +475,7 @@ test('mobile source CI installs the renderer browser and both locked dependency 
     assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
     assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
     assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
-    assert.ok(protection.run.includes("'3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc'"));
+    assert.ok(protection.run.includes("'92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'"));
     assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
     assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
   }

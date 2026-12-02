@@ -9,8 +9,8 @@ import { gunzipSync } from 'node:zlib';
 import { npmRegistryEntry, npmRegistryBootstrap } from './npm-registry.mjs';
 
 // This is a distinct local dependency rebundle. npm's own CLI remains 11.12.1.
-export const NPM_ARTIFACT = Object.freeze({ sha256: '3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc',
-  sizeBytes: 4144718, tarBytes: 17991680, members: 2163,
+export const NPM_ARTIFACT = Object.freeze({ sha256: '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4',
+  sizeBytes: 4392994, tarBytes: 18913280, members: 2231,
   relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz' });
 const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'uid', 'gid', 'mode', 'nlink'];
 const directoryFields = ['dev', 'ino', 'mode', 'uid', 'gid'];
@@ -179,7 +179,7 @@ function hardenCIPinnedArchive(end) {
 $clock=[Diagnostics.Stopwatch]::StartNew();function Check {if($clock.ElapsedMilliseconds -ge 3500){throw 'bounded'}}
 Check;$rights=[Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
 $f=[IO.FileStream]::new($env:CASEOPS_NPM_HARDEN_PATH,[IO.FileMode]::Open,$rights,[IO.FileShare]::Read,4096,[IO.FileOptions]::None)
-Check;if(!$f.CanRead -or !$f.CanSeek -or $f.Length -ne 4144718){throw 'extent'}
+Check;if(!$f.CanRead -or !$f.CanSeek -or $f.Length -ne 4392994){throw 'extent'}
 $assembly=[AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('CaseOpsNpmArchiveHandle'),[Reflection.Emit.AssemblyBuilderAccess]::Run)
 $type=$assembly.DefineDynamicModule('Native').DefineType('CaseOpsNpmArchiveHandle.Native',[Reflection.TypeAttributes]::Public)
 $method=$type.DefinePInvokeMethod('GetFileInformationByHandle','kernel32.dll','GetFileInformationByHandle',[Reflection.MethodAttributes]'Public,Static,PinvokeImpl',[Reflection.CallingConventions]::Standard,[bool],[Type[]]@([IntPtr],[IntPtr]),[Runtime.InteropServices.CallingConvention]::Winapi,[Runtime.InteropServices.CharSet]::Unicode)
@@ -193,11 +193,11 @@ $mtime=([uint64][BitConverter]::ToUInt32($b,24) -shl 32) -bor [uint64][BitConver
 $size=([uint64][BitConverter]::ToUInt32($b,32) -shl 32) -bor [uint64][BitConverter]::ToUInt32($b,36)
 if(([BitConverter]::ToUInt32($b,0) -band 1040) -ne 0 -or [BitConverter]::ToUInt32($b,40) -ne 1 -or $birth -le 116444736000000000 -or $mtime -le 116444736000000000){throw 'identity'}
 $culture=[Globalization.CultureInfo]::InvariantCulture
-if($ino.ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_INO -or [BitConverter]::ToUInt32($b,28).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_VOLUME -or (($birth-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_BIRTH -or (($mtime-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_MTIME -or $size -ne 4144718 -or $f.Length -ne 4144718){throw 'identity'}
+if($ino.ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_INO -or [BitConverter]::ToUInt32($b,28).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_VOLUME -or (($birth-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_BIRTH -or (($mtime-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_MTIME -or $size -ne 4392994 -or $f.Length -ne 4392994){throw 'identity'}
 return ,$b
 }
 function Digest {$f.Position=0;$h=[Security.Cryptography.SHA256]::Create();try{return [BitConverter]::ToString($h.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
-$first=Identity;$before=Digest;if($before -cne '3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc'){throw 'changed'}
+$first=Identity;$before=Digest;if($before -cne '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'){throw 'changed'}
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$u=$identity.User;$t=$identity.Owner
 if(!$u -or !$t -or $u.Value -in @('S-1-5-18','S-1-5-32-544')){throw 'owner'}
 $old=$f.GetAccessControl();$o=$old.GetOwner([Security.Principal.SecurityIdentifier]).Value
@@ -424,7 +424,15 @@ export function npmAdvisoryInventory(rows) {
     while (owner !== '.' && !roots.has(owner)) owner = path.posix.dirname(owner);
     assert.ok(roots.has(owner), 'NPM_TOOLING_ORPHAN_MODULE_MARKER');
   }
-  assert.ok(identities.length === 146 && markers.length === 42 && manifests.length === 188, 'NPM_TOOLING_EXACT_MANIFEST_CLASSIFICATION');
+  assert.ok(identities.length === 143 && markers.length === 36 && manifests.length === 179, 'NPM_TOOLING_EXACT_MANIFEST_CLASSIFICATION');
+  // The private tar packaging is audited as itself and as the exact upstream
+  // release it carries, so advisories for upstream tar 8.0.5 still fail.
+  const privateTar = identities.find(row => row.path === 'package/node_modules/tar/package.json');
+  const tarManifest = privateTar && JSON.parse(manifests.find(row => row.path === privateTar.path).bytes.toString('utf8'));
+  assert.ok(privateTar?.version === '8.0.5-caseops.1' && tarManifest.caseops?.upstream?.name === 'tar'
+    && tarManifest.caseops.upstream.version === '8.0.5'
+    && tarManifest.caseops.upstream.sha256 === '0105d40ba4e9add00bff55c5f55cfad7a678b8f614dcb4af59c04078d96f41c3', 'NPM_TOOLING_PRIVATE_TAR_MAPPING_REQUIRED');
+  const tarUpstream = { name: 'tar', version: '8.0.5', sha256: tarManifest.caseops.upstream.sha256, role: 'explicit-upstream-mapping' };
   const provenance = rows.find(r => r.path === 'package/node_modules/glob/CASEOPS-BUNDLE-SOURCES.json');
   assert.ok(provenance, 'NPM_TOOLING_BUNDLED_PROVENANCE_REQUIRED'); const bundle = JSON.parse(provenance.bytes.toString('utf8'));
   assert.ok(bundle.originalVersion === '14.0.6' && bundle.localVersion === '14.0.6-caseops.2'
@@ -432,13 +440,24 @@ export function npmAdvisoryInventory(rows) {
   const embedded = bundle.sourceArchives.map(row => ({ name: row.name, version: row.version, sha256: row.reference.sha256,
     role: row.name === 'glob' ? 'explicit-upstream-mapping' : 'embedded-default-bundle' }));
   assert.equal(new Set(embedded.map(row => row.name)).size, 8);
-  const all = [...identities, ...embedded], graph = {};
+  const all = [...identities, ...embedded, tarUpstream], graph = {};
   for (const row of all) {
     assert.match(row.name, /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i); assert.match(row.version, /^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?$/i);
     (graph[row.name] ??= new Set()).add(row.version);
   }
   return { rows: all, logicalPackages: identities.length, ownedModuleMarkers: markers.length,
     names: Object.keys(graph).length, graph: Object.fromEntries(Object.entries(graph).sort().map(([name, versions]) => [name, [...versions].sort()])) };
+}
+const advisoryDiagnostics = new WeakMap();
+const advisoryFact = (value, pattern) => typeof value === 'string' && value.length <= 200 && pattern.test(value) ? value : 'unrecognized';
+/** Only public advisory facts (package, GHSA id, severity, range) from this invocation's response. */
+export function npmAdvisoryDiagnostic(error) {
+  return error && typeof error === 'object' ? advisoryDiagnostics.get(error) ?? null : null;
+}
+/** The reviewed label is the first message line; Node 24 appends assertion diffs after it. */
+export function npmToolingLabel(error, pattern = /^NPM_TOOLING_[A-Z_]+$/, fallback = 'NPM_TOOLING_REFUSED') {
+  const first = String(error?.message ?? '').split('\n', 1)[0];
+  return pattern.test(first) ? first : fallback;
 }
 export async function auditNpmInventory(inventory, request = globalThis.fetch) {
   assert.notEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0', 'NPM_TOOLING_TLS_VERIFICATION_REQUIRED');
@@ -456,7 +475,16 @@ export async function auditNpmInventory(inventory, request = globalThis.fetch) {
   finally { reader.releaseLock(); }
   const raw = Buffer.concat(chunks, length), advisories = JSON.parse(raw.toString('utf8'));
   assert.ok(advisories && typeof advisories === 'object' && !Array.isArray(advisories), 'NPM_TOOLING_ADVISORY_PROTOCOL');
-  assert.deepEqual(Object.keys(advisories), [], 'NPM_TOOLING_ADVISORIES_FOUND');
+  const found = Object.keys(advisories).sort();
+  if (found.length) {
+    const error = new Error('NPM_TOOLING_ADVISORIES_FOUND');
+    advisoryDiagnostics.set(error, found.slice(0, 64).map(name => ({ name: advisoryFact(name, /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i),
+      advisories: (Array.isArray(advisories[name]) ? advisories[name] : []).slice(0, 64).map(row => ({
+        ghsa: advisoryFact(String(row?.url ?? '').split('/').pop(), /^GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}$/),
+        severity: advisoryFact(row?.severity, /^(?:info|low|moderate|high|critical)$/),
+        vulnerableVersions: advisoryFact(row?.vulnerable_versions, /^[0-9a-z.<>=^~|* -]+$/i) })) })));
+    throw error;
+  }
   return { platform: process.platform, node: process.versions.node, artifactSha256: NPM_ARTIFACT.sha256,
     observedAt: new Date().toISOString(), inventory, advisoryResponseSha256: digest(raw), advisories };
 }
@@ -482,10 +510,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try { process.exitCode = await (process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' && process.env.CI === 'true'
     ? runCINpm(process.argv.slice(2)) : runNpm(process.argv.slice(2))); }
   catch (error) {
-    const label = /^NPM_TOOLING_[A-Z_]+$/.test(error?.message || '') ? error.message : 'NPM_TOOLING_REFUSED';
-    console.error(label);
+    console.error(npmToolingLabel(error));
     const diagnostic = npmWindowsOwnerDiagnostic(error);
     if (diagnostic) console.error(JSON.stringify({ kind: 'caseops-npm-windows-owner-diagnostic-v1', ...diagnostic }));
+    const advisories = npmAdvisoryDiagnostic(error);
+    if (advisories) console.error(JSON.stringify({ kind: 'caseops-npm-advisory-diagnostic-v1', packages: advisories }));
     process.exitCode = 1;
   }
 }

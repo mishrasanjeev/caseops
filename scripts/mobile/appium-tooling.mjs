@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { auditNpmInventory } from './npm-tooling.mjs';
+import { auditNpmInventory, npmAdvisoryDiagnostic, npmToolingLabel } from './npm-tooling.mjs';
 
 // Appium 3.9.0, UiAutomator2 8.7.3 and XCUITest 12.22.2 ship glob 13.0.6 and
 // minimatch 10.2.6 (GHSA-3g3m-2fjr-6pw4, GHSA-g3hv-75wg-m249). The core graph is
@@ -647,7 +647,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     assert.ok(process.argv.length === 4 && process.argv[2] === 'prepare', 'Usage: node scripts/mobile/appium-tooling.mjs prepare /absolute/new-runtime');
     console.log(JSON.stringify(await prepareAppiumTooling(process.argv[3]), null, 2));
   } catch (error) {
-    const label = /^(APPIUM_TOOLING|NPM_TOOLING)_[A-Z_]+$/.test(error?.message || '') ? error.message : 'APPIUM_TOOLING_REFUSED';
-    console.error(label); process.exitCode = 1;
+    console.error(npmToolingLabel(error, /^(APPIUM_TOOLING|NPM_TOOLING)_[A-Z_]+$/, 'APPIUM_TOOLING_REFUSED'));
+    const advisories = npmAdvisoryDiagnostic(error);
+    if (advisories) console.error(JSON.stringify({ kind: 'caseops-npm-advisory-diagnostic-v1', packages: advisories }));
+    process.exitCode = 1;
   }
 }

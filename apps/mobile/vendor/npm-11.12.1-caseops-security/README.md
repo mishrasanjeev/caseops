@@ -24,3 +24,9 @@ candidate retained vulnerable brace5.0.12. Preserve its original evidence/source
 as superseded, not security acceptance. The prior Pico/Arborist layer remains
 reproducible separately. All replacement licence files are preserved in the
 payload. npm's own CLI JavaScript remains unchanged. Fresh health/audits required.
+
+December2 successor: official tar8.0.5 replaces tar7.5.22 (GHSA advisories fixed
+only in tar8) as private tar8.0.5-caseops.1 with tar-compat/caseops-v7-compat.cjs, which
+gives npm's unchanged callers the tar7 stream forms. Orphaned @isaacs/fs-minipass,
+chownr and yallist are removed. npm's and its dependents' JavaScript is unchanged;
+only four parent tar ranges change. The audit maps the private version to tar8.0.5.

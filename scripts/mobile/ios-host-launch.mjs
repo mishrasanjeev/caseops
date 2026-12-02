@@ -425,7 +425,7 @@ export function renderIosHostBuildEntry(helper) {
 const NPM_INPUTS = Object.freeze({
   tooling: Object.freeze({ relative: 'scripts/mobile/npm-tooling.mjs', sha256: '55e107ec4b0c5aa56a9a16ad408e8adc5a7a430228fe4c70e215f20e5ccc8dd1', sizeBytes: 40084 }),
   registry: Object.freeze({ relative: 'scripts/mobile/npm-registry.mjs', sha256: 'f354a9d943ebcb78cb7afdb78c83bc0961fc01bbe183a6791486464cad6db9de', sizeBytes: 12058 }),
-  archive: Object.freeze({ relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz', sha256: '3b5af1e81a20ae19f3759a281ad2074564b0cca5392100c9c0043b4ac97c45cc', sizeBytes: 4144718 }),
+  archive: Object.freeze({ relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz', sha256: '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4', sizeBytes: 4392994 }),
 });
 const NPM_ENV_KEYS = ['CASEOPS_PINNED_NPM_NODE', 'CASEOPS_PINNED_NPM_ROOT', 'CASEOPS_PINNED_NPM_ENTRY', 'CASEOPS_PINNED_NPM_BOOTSTRAP', 'CASEOPS_PINNED_NPM_CLI_SHA256', 'CASEOPS_PINNED_NPX_CLI_SHA256', 'CASEOPS_PINNED_NPM_DEADLINE', 'CASEOPS_PINNED_NPM_CLI', 'CASEOPS_PINNED_NPX_CLI', 'PATH'];
 function npmInputReferences(root) {
@@ -477,7 +477,7 @@ export async function prepareIosNpmRuntime(p, { end = Date.now() + 20000 } = {})
     const { prepareNpm } = await import(toolingURL);
     const prepared = prepareNpm({ parent: p.nodeNpm.parent, archive: p.nodeNpm.archive.path }); check(end);
     assert.ok(path.dirname(prepared.root) === p.nodeNpm.parent && /^caseops-npm-[A-Za-z0-9]{6}$/.test(path.basename(prepared.root))
-      && prepared.files === 2163 && prepared.inventory.entries === 2614 && prepared.inventory.observations === 7842, 'IOS_HOST_NPM_CANONICAL_CONSTRUCTOR');
+      && prepared.files === 2231 && prepared.inventory.entries === 2672 && prepared.inventory.observations === 8016, 'IOS_HOST_NPM_CANONICAL_CONSTRUCTOR');
     exact(prepared.environment, NPM_ENV_KEYS, 'IOS_HOST_NPM_CANONICAL_ENVIRONMENT');
     return prepared;
   } finally { hooks?.deregister(); tooling.bytes.fill(0); registry?.bytes.fill(0); }
