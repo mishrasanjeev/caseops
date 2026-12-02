@@ -3380,7 +3380,12 @@ def test_non_oct13_generic_binding_stays_unpartitioned(capture, invocation, conf
     assert not (capture.root / evidence.EVIDENCE / invocation).exists()
 
 
-APP_ROLES = {"ci-app-chromium": "app-chromium", "ci-app-mobile": "app-mobile"}
+APP_ROLES = {
+    "ci-app-chromium-1": "app-chromium",
+    "ci-app-chromium-2": "app-chromium",
+    "ci-app-chromium-3": "app-chromium",
+    "ci-app-mobile": "app-mobile",
+}
 APP_COUNTS = {"app-chromium": 814, "app-mobile": 70}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
@@ -3909,7 +3914,7 @@ def test_app_inventory_rejects_a_replaced_required_case_at_unchanged_counts(
     app_envelopes, damage, required_case
 ):
     canonical = evidence._json(
-        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium" / "canonical-discovery.json"
+        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium-1" / "canonical-discovery.json"
     )
     required = [
         row for row in canonical["tests"]
@@ -3927,7 +3932,7 @@ def test_app_inventory_rejects_a_replaced_required_case_at_unchanged_counts(
 
 def test_app_inventory_requires_every_motor_vehicles_range_at_unchanged_counts(app_envelopes):
     canonical = evidence._json(
-        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium" / "canonical-discovery.json"
+        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium-1" / "canonical-discovery.json"
     )
     motor = [
         row for row in canonical["tests"]
@@ -3945,7 +3950,7 @@ def test_app_inventory_requires_every_motor_vehicles_range_at_unchanged_counts(a
 @pytest.mark.parametrize("damage", ["title", "suite", "expected_skip"])
 def test_app_inventory_requires_both_compact_matter_disclosures(app_envelopes, case, damage):
     canonical = evidence._json(
-        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium" / "canonical-discovery.json"
+        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium-1" / "canonical-discovery.json"
     )
     (row,) = [row for row in canonical["tests"] if evidence._app_skip_identity(row) == case]
     if damage == "expected_skip":
@@ -3963,7 +3968,7 @@ def test_app_inventory_keeps_both_mixed_b5_semantics_at_unchanged_counts(
     app_envelopes, width, damage,
 ):
     canonical = evidence._json(
-        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium" / "canonical-discovery.json"
+        app_envelopes.root / evidence.EVIDENCE / "ci-app-chromium-1" / "canonical-discovery.json"
     )
     project = tuple(APP_COUNTS)[width]
     rows = [row for row in canonical["tests"]
@@ -4016,6 +4021,7 @@ def app_capture(capture):
     config = state.root / "playwright.app.config.ts"
     config.write_text("// exact offline App source\n", encoding="utf-8")
     state.app_documents = {}
+    (state.root / evidence.APP_TEST_DIR).mkdir(parents=True)
     template = copy.deepcopy(state.discovery)
     template["config"]["configFile"] = str(config)
     all_suites = []
@@ -4034,6 +4040,7 @@ def app_capture(capture):
         added_paths += [
             (file, titles) for owner, file, titles in COMPACT_MATTER_CASES if owner == project
         ]
+        entries = []
         for index in range(count):
             if index < len(pinned):
                 _, file, titles = pinned[index]
@@ -4041,7 +4048,12 @@ def app_capture(capture):
                 file, titles = added_paths[index - APP_COUNTS[project]]
             else:
                 file, titles = "offline.spec.ts", ("offline.spec.ts", f"App {project} case {index}")
+            entries.append((index, file, titles))
+        # Playwright lists one project's files in sorted order.
+        entries.sort(key=lambda entry: entry[1])
+        for index, file, titles in entries:
             (state.root / file).touch(exist_ok=True)
+            (state.root / evidence.APP_TEST_DIR / file).touch(exist_ok=True)
             spec = copy.deepcopy(template["suites"][0]["specs"][0])
             spec.update(id=f"app-{project}-{index}", file=file, title=titles[-1])
             test = spec["tests"][0]
@@ -4051,7 +4063,7 @@ def app_capture(capture):
                 child = {"title": title, "suites": [child]}
             all_suites.append(child)
 
-    def document(project=None, runtime=False):
+    def document(project=None, runtime=False, role=None):
         doc = copy.deepcopy(template)
         doc["stats"]["startTime"] = "2026-10-09T00:00:00.000Z"
         names = [project] if project else list(APP_COUNTS)
@@ -4067,6 +4079,7 @@ def app_capture(capture):
                     spec
                     for spec in suite.get("specs", [])
                     if spec["tests"][0]["projectName"] in names
+                    and (role is None or evidence._in_app_range(role, spec["file"]))
                 ]
                 suite["suites"] = select(suite.get("suites", []))
                 if suite["specs"] or suite["suites"]:
@@ -4106,19 +4119,20 @@ def app_capture(capture):
         return doc
 
     state.app_canonical = document()
-    for project in APP_COUNTS:
-        state.app_documents[project] = (document(project), document(project, runtime=True))
+    for role, project in APP_ROLES.items():
+        state.app_documents[role] = (
+            document(project, role=role), document(project, runtime=True, role=role),
+        )
     base_launch = state.launch
 
     def launch(command, **kwargs):
         invocation = kwargs["env"]["CASEOPS_PW_EVIDENCE_INVOCATION"]
         canonical = invocation.endswith("-canonical")
         role = invocation.removesuffix("-canonical")
-        project = APP_ROLES[role]
         saved_discovery, saved_runtime = state.discovery, state.runtime
         state.path = state.root / evidence.EVIDENCE / role
-        state.junit_count = _app_reviewed_counts()[project]
-        state.discovery, state.runtime = state.app_documents[project]
+        state.discovery, state.runtime = state.app_documents[role]
+        state.junit_count = sum(1 for _ in _app_specs(state.runtime))
         if canonical:
             assert "--list" in command
             assert not any(arg.startswith("--project=") for arg in command)
@@ -4143,7 +4157,7 @@ def app_capture(capture):
 def app_envelopes(app_capture):
     state = app_capture
     codes = [state.app_run(role) for role in APP_ROLES]
-    assert codes == [0, 0]
+    assert codes == [0] * len(APP_ROLES)
     return state
 
 
@@ -4156,17 +4170,43 @@ def test_app_capture_and_union_bind_all884_native_json_xml_progress_and_preserve
     assert sum(APP_COUNTS.values()) == 884
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 21
+    shards = {
+        role: sum(1 for _ in _app_specs(state.app_documents[role][1])) for role in APP_ROLES
+    }
     assert [(r["invocation"], r["project"], r["test_count"]) for r in receipt["roles"]] == [
-        ("ci-app-chromium", "app-chromium", counts["app-chromium"]),
-        ("ci-app-mobile", "app-mobile", counts["app-mobile"]),
+        (role, project, shards[role]) for role, project in APP_ROLES.items()
     ]
-    assert [r["outcomes"] for r in receipt["roles"]] == [
-        {"expected": counts["app-chromium"] - 20, "skipped": 20},
-        {"expected": counts["app-mobile"] - 1, "skipped": 1},
+    assert [r["file_range"] for r in receipt["roles"]] == [
+        list(evidence.APP_FILE_RANGES.get(role, (None, None))) for role in APP_ROLES
     ]
+    assert all(shards.values())
+    assert sum(shards[role] for role, project in APP_ROLES.items()
+               if project == "app-chromium") == counts["app-chromium"]
+    assert shards["ci-app-mobile"] == counts["app-mobile"]
+    assert sum(r["outcomes"].get("skipped", 0) for r in receipt["roles"][:3]) == 20
+    assert receipt["roles"][3]["outcomes"] == {
+        "expected": counts["app-mobile"] - 1, "skipped": 1,
+    }
     assert receipt["config_sha256"] == evidence._hash(state.root / "playwright.app.config.ts")
     assert len(receipt["canonical_identity_sha256"]) == 64
-    assert len(state.calls) == 6
+    assert len(state.calls) == 3 * len(APP_ROLES)
+    # Each Chromium range runs exactly its own checked-in files; mobile runs unfiltered.
+    for role in APP_ROLES:
+        role_calls = [
+            command for command, kwargs in state.calls
+            if kwargs["env"]["CASEOPS_PW_EVIDENCE_INVOCATION"] == role
+        ]
+        assert len(role_calls) == 2
+        filters = [arg for arg in role_calls[0] if arg.startswith("(?:^|")]
+        assert filters == [arg for arg in role_calls[1] if arg.startswith("(?:^|")]
+        if role == "ci-app-mobile":
+            assert filters == []
+            continue
+        [pattern] = filters
+        names = sorted(path.name for path in (state.root / evidence.APP_TEST_DIR).iterdir())
+        matched = [name for name in names if re.search(pattern, f"/repo/tests/e2e/{name}")]
+        assert matched == [name for name in names if evidence._in_app_range(role, name)]
+        assert matched and not re.search(pattern, f"/repo/tests/e2e/x{matched[0]}")
     for role in APP_ROLES:
         directory = state.root / evidence.EVIDENCE / role
         completion = evidence._json(directory / "completion.json")
@@ -4182,7 +4222,7 @@ def test_app_capture_and_union_bind_all884_native_json_xml_progress_and_preserve
 def test_app_native_known_fields_preserve_sanitized_locations_errors_and_network_metadata(
     app_capture,
 ):
-    document = copy.deepcopy(app_capture.app_documents["app-mobile"][1])
+    document = copy.deepcopy(app_capture.app_documents["ci-app-mobile"][1])
     document.update(
         release_sha=BASE, invocation="ci-app-mobile", phase="execution", status="passed"
     )
@@ -4230,7 +4270,7 @@ def test_app_native_known_fields_preserve_sanitized_locations_errors_and_network
 
 @pytest.mark.parametrize("route", ["team/list", "team/record", "team/members", "team/member-lead"])
 def test_app_team_network_categories_preserve_metadata_and_reject_private_paths(app_capture, route):
-    document = copy.deepcopy(app_capture.app_documents["app-mobile"][1])
+    document = copy.deepcopy(app_capture.app_documents["ci-app-mobile"][1])
     document.update(
         release_sha=BASE, invocation="ci-app-mobile", phase="execution", status="passed"
     )
@@ -4259,17 +4299,107 @@ def test_app_team_network_categories_preserve_metadata_and_reject_private_paths(
         evidence._app_native_fields(document)
 
 
-@pytest.mark.parametrize("damage", ["missing", "duplicate", "legacy", "unknown"])
-def test_app_union_requires_exact_two_fixed_roles_before_reading_artifacts(tmp_path, damage):
+@pytest.mark.parametrize(
+    "damage", ["missing", "duplicate", "legacy", "unknown", "pre_split", "missing_range"]
+)
+def test_app_union_requires_every_fixed_role_before_reading_artifacts(tmp_path, damage):
     required = list(APP_ROLES)
     if damage == "missing":
         required.pop()
+    elif damage == "pre_split":
+        required = ["ci-app-chromium", "ci-app-mobile"]
+    elif damage == "missing_range":
+        required.remove("ci-app-chromium-2")
     else:
         required[1] = {"duplicate": required[0], "legacy": "ci-app", "unknown": "ci-app-tablet"}[
             damage
         ]
     with pytest.raises(evidence.EvidenceError, match="missing_or_duplicate_app_project"):
         evidence.validate_app_project_union(tmp_path, required, BASE)
+
+
+def test_app_chromium_ranges_are_contiguous_and_cover_every_file_name():
+    ranges = [
+        evidence.APP_FILE_RANGES[role] for role in APP_ROLES if role in evidence.APP_FILE_RANGES
+    ]
+    assert [role for role in APP_ROLES if APP_ROLES[role] == "app-chromium"] == list(
+        evidence.APP_FILE_RANGES
+    )
+    assert ranges[0][0] is None and ranges[-1][1] is None
+    assert all(left[1] == right[0] for left, right in zip(ranges, ranges[1:], strict=False))
+    for name in ("", "a11y.spec.ts", "public-content.spec.ts", "public-content.spec.tr",
+                 "ram-2026-10-15-ip-controls.spec.ts", "ram-2026-10-15-ip-controls.spec.tr",
+                 "zzz.spec.ts", "sub/dir.spec.ts"):
+        owners = [role for role in evidence.APP_FILE_RANGES if evidence._in_app_range(role, name)]
+        assert len(owners) == 1, (name, owners)
+    assert evidence._in_app_range("ci-app-chromium-2", "public-content.spec.ts")
+    assert evidence._in_app_range("ci-app-chromium-1", "public-content.spec.tr")
+    assert evidence._in_app_range("ci-app-chromium-3", "ram-2026-10-15-ip-controls.spec.ts")
+
+
+@pytest.mark.parametrize("role", ["ci-app-chromium", "ci-app-chromium-4", "ci-app-tablet"])
+def test_unreviewed_app_invocation_is_rejected_before_native_or_mkdir(capture, role):
+    (capture.root / "playwright.app.config.ts").touch()
+    with pytest.raises(evidence.EvidenceError, match="unreviewed_app_project_invocation"):
+        evidence.run(
+            capture.root, role, _app_arguments("app-chromium"),
+            env=capture.env, launch=capture.launch,
+        )
+    assert capture.calls == []
+    assert not (capture.root / evidence.EVIDENCE).exists()
+
+
+def test_empty_app_chromium_range_is_rejected_before_native_or_mkdir(capture):
+    (capture.root / "playwright.app.config.ts").touch()
+    (capture.root / evidence.APP_TEST_DIR).mkdir(parents=True)
+    (capture.root / evidence.APP_TEST_DIR / "a11y.spec.ts").touch()
+    with pytest.raises(evidence.EvidenceError, match="empty_app_file_range"):
+        evidence.run(
+            capture.root, "ci-app-chromium-3", _app_arguments("app-chromium"),
+            env=capture.env, launch=capture.launch,
+        )
+    assert capture.calls == []
+    assert not (capture.root / evidence.EVIDENCE).exists()
+
+
+@pytest.mark.parametrize("damage", ["foreign_row", "dropped_row", "reordered"])
+def test_app_chromium_range_selection_must_equal_its_canonical_files(app_capture, damage):
+    state = app_capture
+    role = "ci-app-chromium-2"
+    foreign = next(iter(_app_specs(state.app_documents["ci-app-chromium-1"][0])))
+    for document in state.app_documents[role]:
+        suites = document["suites"]
+        if damage == "foreign_row":
+            suites.insert(0, {"title": foreign["file"], "specs": [copy.deepcopy(foreign)]})
+        elif damage == "dropped_row":
+            suites.pop(0)
+        else:
+            suites.reverse()
+    assert state.app_run(role) != 0
+    executed = [
+        command for command, kwargs in state.calls
+        if kwargs["env"]["CASEOPS_PW_EVIDENCE_INVOCATION"] == role and "--list" not in command
+    ]
+    assert executed == []
+
+
+@pytest.mark.parametrize("damage", ["overlap", "dropped", "moved"])
+def test_app_union_rejects_overlapping_or_incomplete_chromium_ranges(app_envelopes, damage):
+    state = app_envelopes
+    first = evidence._json(state.root / evidence.EVIDENCE / "ci-app-chromium-1/results.json")
+
+    def result(doc):
+        rows = doc["tests"]
+        if damage == "overlap":
+            rows[0] = first["tests"][-1]
+        elif damage == "dropped":
+            rows.pop(0)
+        else:
+            rows.append(rows.pop(0))
+
+    _app_rewrite(state, "results.json", result, role="ci-app-chromium-2")
+    with pytest.raises(evidence.EvidenceError):
+        evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
 
 
 def _app_rewrite(state, name, mutate, role="ci-app-mobile"):
@@ -4458,11 +4588,13 @@ def test_app_union_preserves_all_native_artifact_case_source_and_terminal_fences
             elif damage == "failed":
                 rows[-1]["results"][0]["status"] = "failed"
             elif damage == "new_skip":
+                assert rows[-1]["status"] == "expected"
                 rows[-1].update(status="skipped")
                 rows[-1]["results"][0]["status"] = "skipped"
             elif damage == "removed_skip":
-                rows[0].update(status="expected")
-                rows[0]["results"][0]["status"] = "passed"
+                [skipped] = [row for row in rows if row["status"] == "skipped"]
+                skipped.update(status="expected")
+                skipped["results"][0]["status"] = "passed"
             elif damage == "missing":
                 rows.pop()
             elif damage == "duplicate":
@@ -4471,7 +4603,7 @@ def test_app_union_preserves_all_native_artifact_case_source_and_terminal_fences
                 rows.reverse()
             elif damage == "overlap":
                 other = evidence._json(
-                    state.root / evidence.EVIDENCE / "ci-app-chromium/results.json"
+                    state.root / evidence.EVIDENCE / "ci-app-chromium-1/results.json"
                 )
                 rows[0] = other["tests"][0]
             else:
@@ -4575,7 +4707,7 @@ def test_app_raw_schema_rejects_opaque_or_nonfinite_leaves_after_coherent_rehash
 
 
 def test_app_raw_schema_rejects_non_string_tags_before_normalization(app_capture):
-    document = copy.deepcopy(app_capture.app_documents["app-mobile"][1])
+    document = copy.deepcopy(app_capture.app_documents["ci-app-mobile"][1])
     document.update(
         release_sha=BASE, invocation="ci-app-mobile", phase="execution", status="passed"
     )

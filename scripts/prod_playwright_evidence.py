@@ -41,9 +41,21 @@ REPORT_FILES = {
 }
 REPORTER = "./scripts/prod_playwright_reporter.cjs"
 APP_PROJECT_PARTITIONS = {
-    "ci-app-chromium": "app-chromium",
+    "ci-app-chromium-1": "app-chromium",
+    "ci-app-chromium-2": "app-chromium",
+    "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
+# app-chromium runs as three contiguous file-name ranges of its canonical
+# alphabetical order. Run 46816549579 spent 40.3 minutes in 197 files; these
+# bounds split it 13.3 / 13.0 / 14.0. In this order the shards must concatenate
+# to the whole canonical project, so a file outside every range cannot pass.
+APP_FILE_RANGES = {
+    "ci-app-chromium-1": (None, "public-content.spec.ts"),
+    "ci-app-chromium-2": ("public-content.spec.ts", "ram-2026-10-15-ip-controls.spec.ts"),
+    "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
+}
+APP_TEST_DIR = Path("tests/e2e")
 APP_PROJECT_COUNTS = {"app-chromium": 831, "app-mobile": 80}
 APP_BASE_PROJECT_COUNTS = {"app-chromium": 814, "app-mobile": 70}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
@@ -811,6 +823,8 @@ def _require_current_oct13_namespace(invocation, *, project=None):
 def _app_project_partition(binding):
     invocation = binding["invocation"]
     if invocation not in APP_PROJECT_PARTITIONS:
+        if invocation.startswith("ci-app-"):
+            raise EvidenceError("unreviewed_app_project_invocation")
         return None
     project = APP_PROJECT_PARTITIONS[invocation]
     expected = {
@@ -1066,12 +1080,42 @@ def _app_skip_identity(row):
     return row["project_name"], row["file"], tuple(row["title_path"])
 
 
+def _in_app_range(invocation, file):
+    low, high = APP_FILE_RANGES.get(invocation, (None, None))
+    return (low is None or file >= low) and (high is None or file < high)
+
+
+def _app_file_filters(root, binding):
+    """Exact checked-in spec files of one app-chromium range, as CLI filters."""
+    invocation = _app_project_partition(binding)
+    if invocation not in APP_FILE_RANGES:
+        return []
+    directory = root / APP_TEST_DIR
+    names = sorted(
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("*.spec.ts") if path.is_file()
+    )
+    selected = [name for name in names if _in_app_range(invocation, name)]
+    if not selected:
+        raise EvidenceError("empty_app_file_range")
+    files = "|".join(re.escape(name).replace("/", r"[/\\]") for name in selected)
+    return [rf"(?:^|[/\\])(?:{files})$"]
+
+
+def _source_file_filters(root, binding):
+    return [*_tester_file_filters(binding), *_app_file_filters(root, binding)]
+
+
 def _check_app_selection(binding, selected, canonical, *, execution=False):
     invocation = _app_project_partition(binding)
     if invocation is None:
         raise EvidenceError("unreviewed_app_project_binding")
     project = APP_PROJECT_PARTITIONS[invocation]
-    expected = [row for row in _app_inventory(canonical) if row["project_name"] == project]
+
+    def owned(row):
+        return row["project_name"] == project and _in_app_range(invocation, row["file"])
+
+    expected = [row for row in _app_inventory(canonical) if owned(row)]
     if (selected["configuration"] != canonical["configuration"]
             # FullConfig retains every declaration even for --project. Only
             # native test rows are selected; the declaration map stays whole.
@@ -1085,11 +1129,14 @@ def _check_app_selection(binding, selected, canonical, *, execution=False):
                 or any(selected["stats"][key] for key in ("expected", "unexpected", "flaky"))):
             raise EvidenceError("app_project_discovery_executed_tests")
         return
-    allowed_skips = {row for row in APP_EXPECTED_SKIPS if row[0] == project}
-    # A selected App project owns one half of the six-case reviewed cohort.
-    _nov14_rows([row for row in canonical["tests"] if row["project_name"] != project]
+    allowed_skips = {
+        row for row in APP_EXPECTED_SKIPS
+        if row[0] == project and _in_app_range(invocation, row[1])
+    }
+    # A selected App partition owns its share of the six-case reviewed cohort.
+    _nov14_rows([row for row in canonical["tests"] if not owned(row)]
                 + selected["tests"], execution=False)
-    _nov15_rows([row for row in canonical["tests"] if row["project_name"] != project]
+    _nov15_rows([row for row in canonical["tests"] if not owned(row)]
                 + selected["tests"], execution=False)
     actual_skips = set()
     for row in selected["tests"]:
@@ -1927,6 +1974,7 @@ def _binding(root, invocation, args, env):
 def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> int:
     env = dict(os.environ if env is None else env)
     binding = _binding(root, invocation, args, env)
+    filters = _source_file_filters(root, binding)
     batch5_sources = _batch5_source_hashes(root) if invocation in BATCH5_PROJECTS else None
     destination = root / EVIDENCE / invocation
     destination.mkdir(parents=True, exist_ok=False)
@@ -1938,7 +1986,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         destination / "invocation.json",
         {
             "binding": public_binding,
-            "source_owned_file_filters": _tester_file_filters(binding),
+            "source_owned_file_filters": filters,
             "invocation_id": str(uuid4()),
             "started_at": datetime.now(UTC).isoformat(),
         },
@@ -1965,7 +2013,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         child_env["CASEOPS_PW_EVIDENCE_INVOCATION"] = invocation
         child_env["CASEOPS_PW_EVIDENCE_PHASE"] = "discovery"
         discovery_args = [arg for arg in args if not arg.startswith("--reporter=")]
-        selected_args = [*discovery_args, *_tester_file_filters(binding)]
+        selected_args = [*discovery_args, *filters]
         process = launch(
             [
                 node,
@@ -2062,7 +2110,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
             f"--reporter=list,{REPORTER}" if arg == "--reporter=list" else arg
             for arg in args
         ]
-        effective.extend(_tester_file_filters(binding))
+        effective.extend(filters)
         process = launch(
             [node, str(cli), "test", *effective],
             cwd=root,
@@ -2626,6 +2674,7 @@ def validate_app_project_union(root: Path, required, expected: str):
         selected.extend(_tester_case_identity(row) for row in result["tests"])
         roles.append({
             "invocation": invocation, "project": project,
+            "file_range": list(APP_FILE_RANGES.get(invocation, (None, None))),
             "test_count": len(result["tests"]),
             "outcomes": dict(Counter(row["status"] for row in result["tests"])),
             "completion_sha256": _hash(directory / "completion.json"),
