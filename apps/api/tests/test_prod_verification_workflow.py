@@ -1074,7 +1074,8 @@ def test_app_ci_matrix_and_union_name_every_reviewed_app_partition_once() -> Non
     assert projects["strategy"]["fail-fast"] is False
     include = projects["strategy"]["matrix"]["include"]
     assert set(projects["strategy"]["matrix"]) == {"include"}
-    assert projects["strategy"]["max-parallel"] == len(include)
+    # Splitting the inventory must not raise the original two-runner cap.
+    assert projects["strategy"]["max-parallel"] == 2 < len(include)
     assert {f"ci-{row['partition']}": row["project"] for row in include} == (
         evidence.APP_PROJECT_PARTITIONS
     )
@@ -2084,7 +2085,7 @@ def _assert_app_project_workflow(workflow):
     browser, aggregate = jobs["e2e-projects"], jobs["e2e"]
     assert browser["strategy"] == {
         "fail-fast": False,
-        "max-parallel": 4,
+        "max-parallel": 2,
         "matrix": {"include": [
             {"partition": "app-chromium-1", "project": "app-chromium"},
             {"partition": "app-chromium-2", "project": "app-chromium"},
@@ -2202,7 +2203,7 @@ def test_app_project_matrix_keeps_isolated_original_budgets_and_complete_native_
         "duplicate_project",
         "unknown_project",
         "wrong_range_project",
-        "fewer_parallel",
+        "more_parallel",
         "fail_fast",
         "workers",
         "retry",
@@ -2238,8 +2239,8 @@ def test_app_project_workflow_contract_rejects_partial_or_mixed_native_evidence(
         include[3] = {"partition": "app-tablet", "project": "app-tablet"}
     elif damage == "wrong_range_project":
         include[2]["project"] = "app-mobile"
-    elif damage == "fewer_parallel":
-        browser["strategy"]["max-parallel"] = 2
+    elif damage == "more_parallel":
+        browser["strategy"]["max-parallel"] = len(include)
     elif damage == "fail_fast":
         browser["strategy"]["fail-fast"] = True
     elif damage in {"workers", "retry"}:

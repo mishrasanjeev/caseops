@@ -894,11 +894,13 @@ jobs:
     # slower runner (46816549579), so they run as three contiguous file ranges
     # (scripts/prod_playwright_evidence.py APP_FILE_RANGES) of about 13 minutes
     # each. The aggregate job proves the four partitions are the whole suite.
+    # The split keeps the original two-runner cap (AGENTS.md: split without
+    # increasing concurrency), so the four jobs run as two pairs.
     timeout-minutes: 60
     needs: [api, web, postgres-validation]
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         include:
           - partition: app-chromium-1
