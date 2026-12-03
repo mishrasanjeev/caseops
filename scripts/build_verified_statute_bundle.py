@@ -46,6 +46,20 @@ ELISION_ONLY = re.compile(r"\s*(?:\d+\s?)?\[\s*(?:\*\s*)+\]\.?")
 FOOTNOTE_MARKER = re.compile(r"^\d+[a-z]?\s?\[")
 
 
+def provision_source_url(spec: dict, page: int) -> str:
+    """A page of the pinned PDF while its publisher serves that exact file.
+
+    When India Code no longer publishes the pinned edition (``source_url`` is
+    ``None``; see apps/api/src/caseops_api/assets/india_code_migration.json)
+    the provision links to the Act's page. Mirrors
+    ``caseops_api.scripts.official_statute_release.provision_source_url``.
+    """
+
+    if spec["source_url"]:
+        return f"{spec['source_url']}#page={page}"
+    return spec["act_url"]
+
+
 def digest(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
@@ -790,7 +804,7 @@ def _compile_section_files(spec: dict, pages: list[dict]) -> list[dict]:
             "source_sha256": digest(text.encode("utf-8")),
             "source_document_sha256": spec["sha256"],
             "source_retrieved_at": spec["retrieved_at"],
-            "source_url": f"{spec['source_url']}#page={policy['official_pdf_page']}",
+            "source_url": provision_source_url(spec, policy["official_pdf_page"]),
             "source_publisher": spec["source_publisher"],
             "issuing_body": spec["issuing_body"],
             "source_category": "consolidated_statute",
@@ -1201,7 +1215,7 @@ def _compile_document(spec: dict, document) -> list[dict]:
                     supplements[key]["section_number"]
                     for key in identities[ordinal : container_ends[number]]
                 ]
-        source_url = f"{spec['source_url']}#page={first_page}"
+        source_url = provision_source_url(spec, first_page)
         note_text = "\n\n".join(
             f"Publisher notes for PDF page {note['page']} (shared page context):\n{note['text']}"
             for note in publisher_notes
@@ -1280,7 +1294,7 @@ def _compile_document(spec: dict, document) -> list[dict]:
             section_label=toc[number].rstrip("."),
             section_text=text,
             source_sha256=digest(text.encode()),
-            source_url=f"{spec['source_url']}#page={page}",
+            source_url=provision_source_url(spec, page),
             legal_status="repealed",
             verification_status="retired",
             quarantine_reason=None,

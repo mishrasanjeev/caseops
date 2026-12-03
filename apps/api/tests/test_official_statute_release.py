@@ -75,14 +75,25 @@ MIGRATED_MOTOR_VEHICLES_URL = (
 @pytest.mark.parametrize(
     "url",
     [
-        "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf",
-        "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2065/1/aa2005.pdf",
         MIGRATED_MOTOR_VEHICLES_URL,
         INCOME_TAX_URL,
     ],
 )
 def test_reviewed_official_download_contract_accepts_live_and_retained_editions(url):
     assert release._official_document_url(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # India Code moved to indiacode.gov.in (bugs5 row 4); the retired host
+        # is recognised only through the verified migration map.
+        "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf",
+        "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2065/1/aa2005.pdf",
+    ],
+)
+def test_retired_india_code_host_is_no_longer_a_document_address(url):
+    assert not release._official_document_url(url)
 
 
 @pytest.mark.parametrize(
@@ -118,26 +129,31 @@ def test_download_contract_does_not_allow_arbitrary_query_or_publisher(url):
     assert not release._official_document_url(url)
 
 
-@pytest.mark.parametrize("different_bitstream", [False, True])
+@pytest.mark.parametrize("variant", ["exact", "different_bitstream", "unverified_edition"])
 def test_migrated_edition_locators_keep_the_exact_document_and_page(
-    tmp_path, monkeypatch, different_bitstream,
+    tmp_path, monkeypatch, variant,
 ):
-    # Use the retained catalogue as an offline fixture for URL admission. This
-    # test does not change its edition, document bytes or provision contents.
+    # BNS was republished on indiacode.gov.in byte for byte; every provision
+    # link binds to that bitstream and its compiled page.
     documents = json.loads(release.DOCUMENT_PATH.read_text(encoding="utf-8"))
-    act = "motor-vehicles-1988"
+    act = "bns-2023"
     document = next(item for item in documents["documents"] if item["statute_id"] == act)
-    document["source_url"] = MIGRATED_MOTOR_VEHICLES_URL
-    document["act_url"] = MIGRATED_MOTOR_VEHICLES_URL
+    bitstream = document["source_url"]
+    assert bitstream.startswith("https://indiacode.gov.in/server/api/core/bitstreams/")
     rows = json.loads(release.BUNDLE_PATH.read_text(encoding="utf-8"))
-    motor_vehicle_rows = [row for row in rows if row["statute_id"] == act]
-    for row in motor_vehicle_rows:
-        page = row["source_policy"]["official_pdf_page"]
-        row["source_url"] = f"{MIGRATED_MOTOR_VEHICLES_URL}#page={page}"
-    if different_bitstream:
-        motor_vehicle_rows[0]["source_url"] = motor_vehicle_rows[0]["source_url"].replace(
-            "031fe0a8-b3a6-4da2-b130-ec2e870fe4f2", "2014b1cd-7c61-420b-9b63-dca1f478a253",
+    edition_rows = [row for row in rows if row["statute_id"] == act]
+    for row in edition_rows:
+        assert row["source_url"] == f"{bitstream}#page={row['source_policy']['official_pdf_page']}"
+    if variant == "different_bitstream":
+        edition_rows[0]["source_url"] = edition_rows[0]["source_url"].replace(
+            bitstream, MIGRATED_MOTOR_VEHICLES_URL,
         )
+    if variant == "unverified_edition":
+        # A diagnostic later edition is not the pinned file the pages came from.
+        mv = next(
+            item for item in documents["documents"] if item["statute_id"] == "motor-vehicles-1988"
+        )
+        mv["source_url"] = MIGRATED_MOTOR_VEHICLES_URL
     raw = json.dumps(rows)
     doc_file = tmp_path / "docs.json"
     bundle = tmp_path / "bundle.json"
@@ -148,8 +164,11 @@ def test_migrated_edition_locators_keep_the_exact_document_and_page(
     monkeypatch.setattr(release, "DOCUMENT_PATH", doc_file)
     monkeypatch.setattr(release, "BUNDLE_PATH", bundle)
     monkeypatch.setattr(release, "CHECKSUM_PATH", checksum)
-    if different_bitstream:
+    if variant == "different_bitstream":
         with pytest.raises(ValueError, match="Official provision provenance mismatch"):
+            release.load_release_bundle()
+    elif variant == "unverified_edition":
+        with pytest.raises(ValueError, match="not the verified byte-identical edition"):
             release.load_release_bundle()
     else:
         loaded_documents, loaded_sources = release.load_release_bundle()
@@ -157,7 +176,7 @@ def test_migrated_edition_locators_keep_the_exact_document_and_page(
         loaded_vehicle_rows = {
             number: row for (act_id, number), row in loaded_sources.items() if act_id == act
         }
-        assert loaded_vehicle_rows == {row["section_number"]: row for row in motor_vehicle_rows}
+        assert loaded_vehicle_rows == {row["section_number"]: row for row in edition_rows}
 
 
 @pytest.mark.parametrize(
@@ -488,7 +507,9 @@ def test_motor_vehicles_edition_withholds_illustrated_and_omitted_schedules():
     documents, sources = release.load_release_bundle()
     act = "motor-vehicles-1988"
     document = documents[act]
-    assert document["act_url"] == document["source_url"]
+    # India Code does not republish this pinned edition: provisions open the Act.
+    assert document["source_url"] is None
+    assert document["act_url"] == "https://indiacode.gov.in/handle/123456789/619305"
     assert document["source_version"] == "India Code consolidation as on 21 May 2025"
     assert document["non_provision_pages"][-1]["pages"] == [174, 175]
 
@@ -496,12 +517,14 @@ def test_motor_vehicles_edition_withholds_illustrated_and_omitted_schedules():
     assert section["section_text"].startswith(
         "147. Requirement of policies and limits of liability."
     )
-    assert section["source_url"] == f"{document['source_url']}#page=86"
+    assert section["source_url"] == document["act_url"]
+    assert section["source_policy"]["official_pdf_page"] == 86
     assert section["verification_status"] == "verified_official"
 
     schedule = sources[act, "First Schedule"]
     assert schedule["verification_status"] == "quarantined"
-    assert schedule["source_url"] == f"{document['source_url']}#page=120"
+    assert schedule["source_url"] == document["act_url"]
+    assert schedule["source_policy"]["official_pdf_page"] == 120
     assert "image-based" in schedule["quarantine_reason"]
     retired = {
         number for (key, number), row in sources.items()
@@ -525,12 +548,13 @@ def test_bsa_complete_schedule_and_final_section_are_separate_source_units():
     assert schedule["source_policy"]["official_pdf_page"] == 52
     assert schedule["source_policy"]["official_pdf_end_page"] == 53
     assert schedule["verification_status"] == "verified_official"
-    assert documents["bsa-2023"]["act_url"].endswith("20063?view_type=browse")
+    assert documents["bsa-2023"]["act_url"] == "https://indiacode.gov.in/handle/123456789/496549"
 
 
 def test_crpc_inherited_admission_retains_forms_and_withholds_unreconciled_tables():
     documents, sources = release.load_release_bundle()
-    assert documents["crpc-1973"]["act_url"] == documents["crpc-1973"]["source_url"]
+    assert documents["crpc-1973"]["source_url"] is None
+    assert documents["crpc-1973"]["act_url"] == "https://indiacode.gov.in/handle/123456789/620185"
     parent = sources["crpc-1973", "Second Schedule"]
     assert len(parent["source_policy"]["contains_provisions"]) == 57
     assert parent["source_policy"]["official_pdf_end_page"] == 260
@@ -895,7 +919,9 @@ def test_seed_preserves_reviewed_labels_and_pending_history_when_upgrading_legac
         )
         assert other.section_label == "Independently reviewed label"
         assert other.exact_source_version == "Independent reviewed source version"
-        assert session.get(Statute, "bnss-2023").source_url.endswith("20099?view_type=browse")
+        assert session.get(Statute, "bnss-2023").source_url == (
+            "https://indiacode.gov.in/handle/123456789/496550"
+        )
 
 
 def test_seed_reconciles_stale_release_manifest_rows_without_a_human_reviewer(client):

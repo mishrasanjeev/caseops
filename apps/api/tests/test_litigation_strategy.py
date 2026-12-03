@@ -1188,7 +1188,7 @@ def _seed_statute_reference(matter_id: str) -> None:
             source_locator_type="section_deep_link",
             link_health_status="available",
             section_url=(
-                "https://www.indiacode.nic.in/show-data?actid=bnss&orderno=528"
+                "https://indiacode.gov.in/show-data?actid=bnss&orderno=528"
             ),
         )
         session.add(section)

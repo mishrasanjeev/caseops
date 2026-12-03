@@ -72,6 +72,7 @@ from caseops_api.schemas.research_answers import (
 )
 from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.corpus_title_validation import title_is_case_name
+from caseops_api.services.india_code_links import normalise_india_code_url
 from caseops_api.services.llm import (
     PURPOSE_RESEARCH,
     LLMCallContext,
@@ -1011,7 +1012,7 @@ def _build_sources(
                 full_text=text,
                 retrieved_at=section.section_text_fetched_at,
                 source_action=inspect_source_target_action(
-                    section.section_url,
+                    normalise_india_code_url(section.section_url, statute_id=statute.id),
                     target_type="statute_section",
                     target_id=section.id,
                     verified=verified,

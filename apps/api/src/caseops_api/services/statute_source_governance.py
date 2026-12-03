@@ -18,6 +18,12 @@ from caseops_api.db.models import (
     StatuteSourceVersion,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.india_code_links import (
+    india_code_rest_probe_url,
+    is_legacy_india_code_url,
+    normalise_india_code_act_url,
+    normalise_india_code_url,
+)
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.source_actions import is_official_source_reference
 
@@ -48,6 +54,14 @@ def _validate_source_policy(
     source_url: str,
     source_policy: dict,
 ) -> None:
+    if is_legacy_india_code_url(source_url):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "India Code moved to indiacode.gov.in and its retired address no longer "
+                "opens. Use the provision's indiacode.gov.in address."
+            ),
+        )
     if source_status == "official":
         if not is_official_source_reference(source_url):
             raise HTTPException(
@@ -74,6 +88,27 @@ def _validate_source_policy(
         )
 
 
+def _probe_response(client: httpx.Client, source_url: str) -> httpx.Response:
+    """Probe one source URL without downloading it.
+
+    India Code (DSpace 9) refuses HEAD with 405 and serves its pages from a
+    single-page app that answers 200 for every path, so a page status proves
+    nothing. Its own REST metadata is the reliable probe: a bitstream's record
+    and a handle's resolution (302 to the item; 404 when the handle is
+    unknown). Other publishers get HEAD, retried as a streamed GET on 405.
+    """
+
+    headers = {"User-Agent": "CaseOps-SourceHealth/1.0"}
+    probe = india_code_rest_probe_url(source_url)
+    if probe is not None:
+        return client.get(probe, headers={**headers, "Accept": "application/json"})
+    response = client.head(source_url, headers=headers)
+    if response.status_code == 405:
+        with client.stream("GET", source_url, headers=headers) as streamed:
+            return streamed
+    return response
+
+
 def probe_statute_source(
     *,
     source_url: str,
@@ -93,10 +128,7 @@ def probe_statute_source(
     owns_client = client is None
     http_client = client or httpx.Client(timeout=8.0, follow_redirects=False)
     try:
-        response = http_client.head(
-            source_url,
-            headers={"User-Agent": "CaseOps-SourceHealth/1.0"},
-        )
+        response = _probe_response(http_client, source_url)
         if 200 <= response.status_code < 400:
             return "available", None
         if response.status_code in {401, 403}:
@@ -166,7 +198,8 @@ def propose_statute_source_version(
     statute = session.get(Statute, section.statute_id)
     if statute is None:
         raise HTTPException(status_code=409, detail="Parent statute is missing.")
-    if statute.source_url and source_url.rstrip("/") == statute.source_url.rstrip("/"):
+    act_page = normalise_india_code_act_url(statute.source_url, statute_id=statute.id)
+    if act_page and source_url.rstrip("/") == act_page.rstrip("/"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The proposed URL is the Act landing page, not a section-level deep link.",
@@ -380,11 +413,12 @@ def check_statute_section_link(
     client: httpx.Client | None = None,
 ) -> StatuteSection:
     section = _section_or_404(session, section_id, lock=True)
-    if section.source_locator_type != "section_deep_link" or not section.section_url:
+    section_url = normalise_india_code_url(section.section_url, statute_id=section.statute_id)
+    if section.source_locator_type != "section_deep_link" or not section_url:
         health, health_error = "missing", "section_deep_link_unavailable"
     else:
         health, health_error = probe_statute_source(
-            source_url=section.section_url,
+            source_url=section_url,
             source_status=section.source_status,
             source_policy=dict(section.source_policy_json or {}),
             client=client,

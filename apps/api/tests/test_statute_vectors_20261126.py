@@ -149,7 +149,7 @@ def _section(
         exact_source_version="test consolidation 2026-11-01",
         source_locator_type="section_deep_link",
         link_health_status="available",
-        section_url=f"https://www.indiacode.nic.in/test#{number}",
+        section_url=f"https://indiacode.gov.in/test#{number}",
         is_active=True,
         ordinal=int(re.sub(r"\D", "", number) or 0),
     )

@@ -6,9 +6,10 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import urlparse
 
 from caseops_api.schemas.statute_content import StatuteTable
+from caseops_api.services.india_code_links import MAP_PATH as INDIA_CODE_MAP_PATH
 
 DATA = Path(__file__).resolve().parent / "seed_data"
 DOCUMENT_PATH = DATA / "verified_statute_documents.json"
@@ -87,16 +88,50 @@ def _official_document_url(url: str) -> bool:
                 parsed.path,
             ) is not None
         )
-    if authority != "www.indiacode.nic.in":
-        return False
-    if re.fullmatch(r"/(?:indiacode/)?bitstream/123456789/\d+/\d+/[^/]+\.pdf", parsed.path, re.I):
-        return not parsed.query
-    return (
-        parsed.path in {"/indiacode/repealedfileopen", "/repealedfileopen"}
-        and len(parameters := parse_qsl(parsed.query, keep_blank_values=True)) == 1
-        and parameters[0][0] == "rfilename"
-        and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,80}\.pdf", parameters[0][1], re.I))
+    # The retired legacy India Code host is recognised only by the India Code
+    # migration map, never as a document address.
+    return False
+
+
+def provision_source_url(document: dict, page: int) -> str:
+    """The link a provision of ``document`` carries.
+
+    A page of the pinned PDF while its publisher still serves that exact file;
+    the Act's page when India Code no longer publishes the pinned edition
+    (``source_url`` is then ``None``).
+    """
+
+    if document["source_url"]:
+        return f"{document['source_url']}#page={page}"
+    return document["act_url"]
+
+
+def _check_india_code_location(document: dict, india_code: dict) -> None:
+    """Bind a document's India Code addresses to the verified migration evidence."""
+
+    act = india_code.get(document["statute_id"])
+    source_url = document["source_url"]
+    act_url = document.get("act_url") or ""
+    on_india_code = (urlparse(act_url).hostname == "indiacode.gov.in") or (
+        source_url is None or urlparse(source_url).hostname == "indiacode.gov.in"
     )
+    if not on_india_code:
+        return
+    if act is None or act.get("act_url") != act_url:
+        raise ValueError("India Code Act page is not the verified migrated item")
+    edition = act.get("edition") or {}
+    if source_url is None:
+        if (
+            edition.get("status") != "not_republished"
+            or edition.get("pinned_sha256") != document["sha256"]
+        ):
+            raise ValueError("A pinned edition without an address must be verified as unpublished")
+    elif urlparse(source_url).hostname == "indiacode.gov.in" and (
+        edition.get("status") != "republished_byte_identical"
+        or edition.get("bitstream_url") != source_url
+        or edition.get("pinned_sha256") != document["sha256"]
+    ):
+        raise ValueError("India Code PDF is not the verified byte-identical edition")
 
 
 def _supplement_inventory(document: dict) -> dict[str, dict]:
@@ -136,11 +171,15 @@ def load_release_bundle() -> tuple[dict[str, dict], dict[tuple[str, str], dict]]
     by_act = {document["statute_id"]: document for document in documents}
     if set(by_act) != set(EXPECTED_COUNTS):
         raise ValueError("Official statute document inventory identity mismatch")
+    india_code = json.loads(INDIA_CODE_MAP_PATH.read_text(encoding="utf-8"))["acts"]
     for act_id, document in by_act.items():
-        if not _official_document_url(document["source_url"]):
+        if document["source_url"] is not None and not _official_document_url(
+            document["source_url"]
+        ):
             raise ValueError("Official document URL is outside the reviewed publisher contract")
         if not document.get("act_url"):
             raise ValueError("Official document requires its retained Act URL")
+        _check_india_code_location(document, india_code)
         asset = document.get("release_asset")
         if asset is not None and (
             document.get("layout") != "section_files"
@@ -228,7 +267,7 @@ def load_release_bundle() -> tuple[dict[str, dict], dict[tuple[str, str], dict]]
         # The document URL has already passed the publisher check. Requiring its
         # exact page link binds the scheme, host, path and query to that edition.
         if (
-            source["source_url"] != f"{document['source_url']}#page={page}"
+            source["source_url"] != provision_source_url(document, page)
             or not re.fullmatch(r"[0-9a-f]{64}", document["sha256"])
             or source["source_document_sha256"] != document["sha256"]
             or source["source_retrieved_at"] != document["retrieved_at"]

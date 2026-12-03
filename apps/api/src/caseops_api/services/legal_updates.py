@@ -46,6 +46,7 @@ from caseops_api.services.authority_sources import (
     get_legal_source_registry_entry,
     list_legal_source_registry_entries,
 )
+from caseops_api.services.india_code_links import normalise_india_code_url
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.notification_delivery import (
@@ -995,7 +996,9 @@ def _section_matches(
         if section.section_label:
             title_parts.append(section.section_label)
         title = ": ".join((" ".join(title_parts[:2]), " ".join(title_parts[2:])))
-        source_url = section.section_url or statute.source_url
+        source_url = normalise_india_code_url(
+            section.section_url or statute.source_url, statute_id=statute.id
+        )
         matches.append(
             _LegalUpdateMatch(
                 source_record_key=f"statute_section:{section.id}",
@@ -1140,7 +1143,8 @@ def _alert_record(alert: LegalUpdateAlert) -> LegalUpdateRecord:
         jurisdiction=alert.jurisdiction,
         source_key=alert.source_key,
         source_category=alert.source_category,
-        source_url=alert.source_url,
+        # Alerts raised before India Code moved still hold the retired address.
+        source_url=normalise_india_code_url(alert.source_url, statute_id=alert.statute_id),
         provenance_status=alert.provenance_status,
         relevance_explanation=alert.relevance_explanation,
         effective_date=alert.effective_date,
