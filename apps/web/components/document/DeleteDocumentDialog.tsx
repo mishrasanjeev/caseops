@@ -34,6 +34,7 @@ import {
   type MatterDocumentDeletionResult,
   type MatterDocumentDependency,
 } from "@/lib/api/endpoints";
+import { internalAppHref } from "@/lib/safe-href";
 
 export const MIN_DELETE_REASON_LENGTH = 3;
 
@@ -105,9 +106,9 @@ function DependencyList({
             {row.label}
           </span>
           <span className="text-xs text-[var(--color-mute)]">{row.detail}</span>
-          {row.href ? (
+          {internalAppHref(row.href) ? (
             <Link
-              href={row.href}
+              href={internalAppHref(row.href)!}
               className="text-xs font-medium text-[var(--color-ink-2)] underline underline-offset-2"
             >
               Open

@@ -49,6 +49,12 @@ type Exception = {
  * Key: `<file>::<api function>`. Every entry must still match a real call site.
  */
 const ALLOWED: Record<string, Exception> = {
+  // Row 6 (2026-12-03): matter document deletion owns a richer confirmation.
+  "components/document/DeleteDocumentDialog.tsx::deleteMatterDocument": {
+    reason: "Delete is the confirm button of the Delete document dialog, which lists every linked record and blocker from a fresh preview and stays disabled until a reason is typed; the document is retained, not destroyed.",
+    evidence: "trimmedReason.length >= MIN_DELETE_REASON_LENGTH",
+    paths: 1,
+  },
   // Already confirmed by a bespoke step that states the consequence.
   "app/app/admin/employees/page.tsx::commitEmployeeOffboarding": {
     reason: "Commit is the second step of the Offboard employee dialog and stays disabled until a preview listing every reassigned and blocked record was generated for the chosen replacement.",
