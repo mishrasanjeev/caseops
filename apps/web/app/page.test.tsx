@@ -23,7 +23,7 @@ describe("landing page product claims", () => {
 
     expect(within(product).getByRole("heading", { name: "Intake & Conflict Checks" })).toBeInTheDocument();
     expect(card("IP Workspace")).toHaveTextContent("there is no live IP India or WIPO feed");
-    expect(card("IP Workspace")).toHaveTextContent("Added to a plan on request.");
+    expect(card("IP Workspace")).toHaveTextContent("Included in every plan.");
     expect(card("Ask this Workspace")).toHaveTextContent("opening a citation rechecks access and is audited");
     expect(card("Ask this Workspace")).toHaveTextContent("Off until a workspace owner enables it");
     expect(card("Client & Counsel Portals")).toHaveTextContent("only the matters and IP records you share");

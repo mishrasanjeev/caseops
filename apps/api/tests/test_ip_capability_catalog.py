@@ -113,7 +113,11 @@ def test_ip_feature_catalogue_has_independent_fail_closed_rollout_contracts() ->
         assert feature.rollout_owner
         assert feature.rollout_flag in Settings.model_fields
         assert feature.rollout_expiry in Settings.model_fields
-        assert Settings.model_fields[feature.rollout_flag].default is False
+        # Owner decision 2026-12-03: every IP feature is on by default and the
+        # flag is its kill switch. Filing operations stay off until a screen
+        # can record a filing transaction.
+        expected_default = feature.rollout_flag != "ip_filing_operations_enabled"
+        assert Settings.model_fields[feature.rollout_flag].default is expected_default
         assert Settings.model_fields[feature.rollout_expiry].default is None
         if feature.automated:
             assert feature.manual_fallback_feature_id == "manual_docketing"

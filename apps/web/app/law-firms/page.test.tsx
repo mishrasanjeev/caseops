@@ -17,7 +17,7 @@ describe("law-firm page product claims", () => {
   it("states the IP, teams, redline, court-sync and mobile limits", () => {
     render(<LawFirmPitchPage />);
     expect(card("IP workspace availability")).toHaveTextContent("There is no live IP India or WIPO feed.");
-    expect(card("IP workspace availability")).toHaveTextContent("adds it to a workspace's plan on request");
+    expect(card("IP workspace availability")).toHaveTextContent("included in every CaseOps plan");
     expect(card("Trademark journal watch")).toHaveTextContent("through manual intake");
     expect(card("Controlled IP documents")).toHaveTextContent("lists every record that still relies on it");
     expect(card("Contracts and playbooks")).toHaveTextContent("tracked changes it cannot display");

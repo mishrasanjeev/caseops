@@ -234,39 +234,45 @@ class Settings(BaseSettings):
     billing_storage_cost_minor_per_gb_month: int = Field(default=100, ge=0)
 
     # IPLF-020A: independent IP rollout-safety flags. Authorization and plan
-    # entitlement are evaluated separately; these default off so a deploy
-    # cannot expose a provider/automation feature merely because the role has
-    # its capability. Optional expiries make temporary pilot flags observable
-    # and fail-closed once their approved window ends.
-    ip_workspace_enabled: bool = Field(default=False)
+    # entitlement are evaluated separately. Owner decision 2026-12-03: every IP
+    # and trade mark feature is on by default, so each flag is now a platform
+    # kill switch: setting it false (or an expiry in the
+    # past) still turns the feature off for every tenant. Tenants still opt in
+    # through their own IP workspace setup, and features that need an outside
+    # provider report `provider_not_configured` until one is connected.
+    # Filing operations stay off: no web or mobile screen records a filing
+    # transaction yet, and turning them on refuses the manual "Filed" phase.
+    ip_workspace_enabled: bool = Field(default=True)
     ip_workspace_rollout_expires_at: datetime | None = Field(default=None)
-    ip_registry_sync_enabled: bool = Field(default=False)
+    ip_registry_sync_enabled: bool = Field(default=True)
     ip_registry_sync_rollout_expires_at: datetime | None = Field(default=None)
-    ip_deadline_automation_enabled: bool = Field(default=False)
+    ip_deadline_automation_enabled: bool = Field(default=True)
     ip_deadline_automation_rollout_expires_at: datetime | None = Field(default=None)
-    ip_notification_automation_enabled: bool = Field(default=False)
+    ip_notification_automation_enabled: bool = Field(default=True)
     ip_notification_automation_rollout_expires_at: datetime | None = Field(default=None)
     ip_filing_operations_enabled: bool = Field(default=False)
     ip_filing_operations_rollout_expires_at: datetime | None = Field(default=None)
-    ip_watch_enabled: bool = Field(default=False)
+    ip_watch_enabled: bool = Field(default=True)
     ip_watch_rollout_expires_at: datetime | None = Field(default=None)
-    # Global kill switch for the public Trade Marks Journal feed. Off by
-    # default: no IP India request is made until it is set, and each
-    # workspace must also opt in (ip_journal_feed_settings).
-    ip_journal_feed_enabled: bool = Field(default=False)
-    ip_costs_enabled: bool = Field(default=False)
+    # Global kill switch for the public Trade Marks Journal feed. On by default
+    # (2026-12-03), but no IP India request is made until a workspace opts in
+    # (ip_journal_feed_settings); the source is public and unauthenticated.
+    ip_journal_feed_enabled: bool = Field(default=True)
+    ip_costs_enabled: bool = Field(default=True)
     ip_costs_rollout_expires_at: datetime | None = Field(default=None)
-    ip_rule_governance_enabled: bool = Field(default=False)
+    # Production takes this one from deploy/ip-rule-governance-state.json,
+    # which also carries its approved expiry.
+    ip_rule_governance_enabled: bool = Field(default=True)
     ip_rule_governance_rollout_expires_at: datetime | None = Field(default=None)
 
-    # IPLF-027A reliability/workflow foundations are deliberately independent
-    # dark-launch surfaces.  A deploy must not start draining the shared outbox
-    # or accept versioned IP workflow commands merely because Temporal or a
-    # broader IP workspace flag is enabled.  IPLF-027B owns the separately
-    # approved switch and expiry policy for each surface.
+    # IPLF-027A reliability/workflow foundations. A deploy must not start
+    # draining the shared outbox merely because Temporal or a broader IP
+    # workspace flag is enabled; the outbox serves every module, so it stays
+    # off by default. Versioned IP workflow commands follow the 2026-12-03 IP
+    # default and are on (no route reads the switch yet).
     domain_outbox_consumers_enabled: bool = Field(default=False)
     domain_outbox_consumers_rollout_expires_at: datetime | None = Field(default=None)
-    ip_workflow_commands_enabled: bool = Field(default=False)
+    ip_workflow_commands_enabled: bool = Field(default=True)
     ip_workflow_commands_rollout_expires_at: datetime | None = Field(default=None)
 
     # Hearing reminders (MOD-TS-007 Sprint T first slice — dark-

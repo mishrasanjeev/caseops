@@ -312,13 +312,17 @@ def test_uj67_exc02_mixed_version_contract_fails_closed(client: TestClient) -> N
 
 def test_uj67_exc05_rollback_preserves_history_without_duplicate_consumers(
     client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """IPLF-UJ-67-EXC-05 — disabling the feature keeps schema and committed history."""
 
     company_id = _company(client)
 
-    # The runtime controls are fail-closed by default, so a rollback that turns
-    # the feature off is the default state rather than a special mode.
+    # The shared outbox consumers are off by default. Since 2026-12-03 IP
+    # workflow commands default on, so the rollback switches them off
+    # explicitly, the way an operator would.
+    monkeypatch.setenv("CASEOPS_IP_WORKFLOW_COMMANDS_ENABLED", "false")
+    get_settings.cache_clear()
     settings = get_settings()
     assert settings.domain_outbox_consumers_enabled is False
     assert settings.ip_workflow_commands_enabled is False

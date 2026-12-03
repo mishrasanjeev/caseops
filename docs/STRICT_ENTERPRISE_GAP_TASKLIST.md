@@ -1,7 +1,53 @@
+## December 3 - actor-lock race test read a stale waiter query
+
+**Partially implemented** (landed in code on `fix/actor-lock-observer-race`,
+proven locally; Implemented once it merges and the PostgreSQL shards pass on
+main). On PR #718's CI (run 47070113981, job 144127068178, merge ref on
+`ce718f420`), "Postgres + pgvector shard 11/32" failed once:
+`test_private_event_actor_overlap[matter-patent-correction-dispose-same-actor-autoflush]`
+asserted `'FROM companies' in waiter["query"]` but the waiter's query was the
+`SELECT users ... WHERE users.id = $1` it ran just before. The same shard
+passed on `ce718f420` in full CI 47069757038 (job 144125848184).
+
+Cause: the test harness, not product lock order. A plain `SELECT` cannot wait
+on a row lock. The observer reads `pg_stat_activity` and
+`pg_blocking_pids(pid)` in one statement. PostgreSQL caches `query` and
+`state` once per observer transaction, while `pg_blocking_pids()` and
+`wait_event_type` read live. So a poll that straddles the waiter's next
+statement pairs the old query text with the new blocker. Checking
+`wait_event_type` would not catch it, because that column is live too.
+
+Evidence (local PostgreSQL 17):
+- A direct demo in one observer transaction showed the waiter as
+  `idle in transaction` with its previous statement, `wait_event_type`
+  `Lock`, and the holder in `pg_blocking_pids`, while a fresh statement
+  showed the `FOR NO KEY UPDATE` query as `active`.
+- Forcing that interleaving in the real services (the waiter paused just
+  before its `FROM companies ... FOR NO KEY UPDATE`; the observer cached
+  activity there and polled in the same transaction) failed the old observer
+  in 20 of 20 runs with exactly the CI message, and passed the fixed
+  observer in 20 of 20.
+- Without forcing: 50 of 50 old and 50 of 50 fixed runs of the failing
+  variants passed, and the whole file passed (33 tests).
+
+Fix: once `await_graph` sees the first service in the waiter's live blockers,
+it takes a fresh snapshot and asserts on that. The paused first service keeps
+the waiter blocked, so the fresh row names the statement that is waiting. It
+still asserts the blocker, `state == "active"`, the `FROM companies ... FOR NO
+KEY UPDATE` query and the NOWAIT probes. A new deterministic test,
+`test_activity_query_snapshot_can_predate_a_live_blocker`, pins the
+PostgreSQL behaviour the observer relies on.
+
 ## December 3 - private projection rebuild outgrew its 20,000-row bound
 
-**Partially implemented** (landed in code on `fix/private-rebuild-limit-20261203`,
-not yet deployed). After release `78d8b50` passed prod-verify 46956815667, the
+**Implemented** (deployed in `2888590b0`, #715, and verified in production on
+2026-12-03; evidence in `docs/runbooks/release-signoff-2026-12-03-2888590.md`).
+prod-verify 47043109787 passed all 17 suites. Maintenance `7n78n` rebuilt four
+tenants, including `b9de7c48`, in 6m26s with no blockers; `6j5z4` then rebuilt
+none. The unmodified `scheduler_inventory.py resume` passed and the cadence is
+ENABLED.
+
+History: after release `78d8b50` passed prod-verify 46956815667, the
 first serial maintenance execution `caseops-private-projection-maintenance-hcm9p`
 (2026-12-02 22:39-22:43 UTC) exited 2. Tenant `b9de7c48` failed with
 `PrivateRetrievalInvariantError` ("Private rebuild exceeded its bounded
@@ -64,9 +110,8 @@ Open: the bound buys time, not a cure. At the observed growth the tenant
 reaches 50,000 rows in roughly two months, and a run that rebuilds it with the
 other verification tenants approaches the 900 s deadline before then. Retire
 production verification data from that tenant, or make the rebuild stream
-instead of holding the tenant in memory, before that point. Status becomes
-**Implemented** only after the release's two serial maintenance executions and
-the unmodified `scheduler_inventory.py resume` pass.
+instead of holding the tenant in memory, before that point. That follow-up is
+**Missing**; this entry's status covers the bound fix only.
 
 ## December 2 - gaps found while fixing the Ram 2 Dec workbook
 

@@ -1040,7 +1040,7 @@ def test_app_ci_retains_the_complete_native_browser_inventory() -> None:
     assert execute["env"]["CASEOPS_WEB_BASE_URL"] == "http://127.0.0.1:3100"
     assert execute["run"].strip() == (
         "uv run --project apps/api --python 3.13 python "
-        "scripts/prod_playwright_evidence.py run --invocation ci-${{ matrix.project }} -- "
+        "scripts/prod_playwright_evidence.py run --invocation ci-${{ matrix.partition }} -- "
         "--config=playwright.app.config.ts --project=${{ matrix.project }} --workers=1 --retries=0 "
         "--reporter=list --output=test-results/${{ matrix.project }}"
     )
@@ -1051,20 +1051,64 @@ def test_app_ci_retains_the_complete_native_browser_inventory() -> None:
     assert reconcile["env"]["CASEOPS_EXPECTED_RELEASE_SHA"] == "${{ github.sha }}"
     assert reconcile["run"].strip() == (
         "uv run --project apps/api --python 3.13 python "
-        "scripts/prod_playwright_evidence.py validate --required ci-${{ matrix.project }}"
+        "scripts/prod_playwright_evidence.py validate --required ci-${{ matrix.partition }}"
     )
     upload = steps["Upload Playwright report"]
     assert upload["if"] == "always()"
     assert "test-results/" in upload["with"]["path"]
-    assert "test-results/prod-native-evidence/ci-${{ matrix.project }}/" in upload["with"]["path"]
-    assert upload["with"]["name"] == "playwright-report-${{ matrix.project }}"
+    assert "test-results/prod-native-evidence/ci-${{ matrix.partition }}/" in upload["with"]["path"]
+    assert upload["with"]["name"] == "playwright-report-${{ matrix.partition }}"
     native = steps["Upload App native evidence"]
     assert native["if"] == "always()"
     assert native["with"] == {
-        "name": "playwright-native-${{ matrix.project }}",
-        "path": "test-results/prod-native-evidence/ci-${{ matrix.project }}/",
+        "name": "playwright-native-${{ matrix.partition }}",
+        "path": "test-results/prod-native-evidence/ci-${{ matrix.partition }}/",
         "retention-days": 7, "if-no-files-found": "error",
     }
+
+
+def test_app_ci_matrix_and_union_name_every_reviewed_app_partition_once() -> None:
+    import importlib.util
+
+    import yaml
+
+    spec = importlib.util.spec_from_file_location(
+        "app_partition_evidence", REPO_ROOT / "scripts/prod_playwright_evidence.py"
+    )
+    assert spec and spec.loader
+    evidence = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(evidence)
+
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    projects = workflow["jobs"]["e2e-projects"]
+    assert projects["timeout-minutes"] == 60
+    assert projects["strategy"]["fail-fast"] is False
+    include = projects["strategy"]["matrix"]["include"]
+    assert set(projects["strategy"]["matrix"]) == {"include"}
+    # Splitting the inventory must not raise the original two-runner cap.
+    assert projects["strategy"]["max-parallel"] == 2 < len(include)
+    assert {f"ci-{row['partition']}": row["project"] for row in include} == (
+        evidence.APP_PROJECT_PARTITIONS
+    )
+    assert [f"ci-{row['partition']}" for row in include] == list(evidence.APP_PROJECT_PARTITIONS)
+    union = workflow["jobs"]["e2e"]
+    downloads = [
+        step["with"] for step in union["steps"]
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    ]
+    assert downloads == [
+        {"name": f"playwright-native-{invocation.removeprefix('ci-')}",
+         "path": f"test-results/prod-native-evidence/{invocation}"}
+        for invocation in evidence.APP_PROJECT_PARTITIONS
+    ]
+    reconcile = next(
+        step for step in union["steps"]
+        if step.get("name") == "Reconcile complete App project union"
+    )
+    assert reconcile["run"].split() == [
+        "python3", "-B", "scripts/prod_playwright_evidence.py", "validate", "--required",
+        *evidence.APP_PROJECT_PARTITIONS, "--app-project-union", ">", "app-project-union.json",
+    ]
 
 
 def test_web_ci_initializes_only_the_powershell_sdk_before_unchanged_metadata_tests() -> None:
@@ -1117,8 +1161,13 @@ def test_web_ci_initializes_only_the_powershell_sdk_before_unchanged_metadata_te
 
 @pytest.mark.parametrize("stage", ["execute", "reconcile"])
 @pytest.mark.parametrize("exit_code", [0, 7])
-@pytest.mark.parametrize("project", ["app-chromium", "app-mobile"])
-def test_app_ci_native_commands_preserve_failures_offline(tmp_path, stage, exit_code, project):
+@pytest.mark.parametrize("partition,project", [
+    ("app-chromium-1", "app-chromium"), ("app-chromium-2", "app-chromium"),
+    ("app-chromium-3", "app-chromium"), ("app-mobile", "app-mobile"),
+])
+def test_app_ci_native_commands_preserve_failures_offline(
+    tmp_path, stage, exit_code, partition, project,
+):
     import yaml
 
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
@@ -1132,7 +1181,8 @@ def test_app_ci_native_commands_preserve_failures_offline(tmp_path, stage, exit_
     # A shell function cannot fall through to a real uv or external service.
     script = (
         'uv() { printf "%s\\n" "$@" > native-arguments; return "$OFFLINE_EXIT"; }\n'
-        + step["run"].replace("${{ matrix.project }}", project)
+        + step["run"].replace("${{ matrix.partition }}", partition)
+        .replace("${{ matrix.project }}", project)
     )
     bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
     assert bash and Path(bash).is_file()
@@ -1147,10 +1197,10 @@ def test_app_ci_native_commands_preserve_failures_offline(tmp_path, stage, exit_
         "scripts/prod_playwright_evidence.py",
     ]
     assert arguments[7:] == (
-        ["run", "--invocation", f"ci-{project}", "--", "--config=playwright.app.config.ts",
+        ["run", "--invocation", f"ci-{partition}", "--", "--config=playwright.app.config.ts",
          f"--project={project}", "--workers=1", "--retries=0", "--reporter=list",
          f"--output=test-results/{project}"]
-        if stage == "execute" else ["validate", "--required", f"ci-{project}"]
+        if stage == "execute" else ["validate", "--required", f"ci-{partition}"]
     )
 
 
@@ -2053,7 +2103,12 @@ def _assert_app_project_workflow(workflow):
     assert browser["strategy"] == {
         "fail-fast": False,
         "max-parallel": 2,
-        "matrix": {"project": ["app-chromium", "app-mobile"]},
+        "matrix": {"include": [
+            {"partition": "app-chromium-1", "project": "app-chromium"},
+            {"partition": "app-chromium-2", "project": "app-chromium"},
+            {"partition": "app-chromium-3", "project": "app-chromium"},
+            {"partition": "app-mobile", "project": "app-mobile"},
+        ]},
     }
     assert browser["timeout-minutes"] == 60
     assert browser["runs-on"] == "ubuntu-24.04"
@@ -2088,14 +2143,14 @@ def _assert_app_project_workflow(workflow):
     assert native.get("timeout-minutes") == 2
     assert raw.get("timeout-minutes") == 3
     assert raw["if"] == native["if"] == "always()"
-    assert raw["with"]["name"] == "playwright-report-${{ matrix.project }}"
+    assert raw["with"]["name"] == "playwright-report-${{ matrix.partition }}"
     assert raw["with"]["path"].splitlines() == [
         "playwright-report/", "test-results/",
-        "test-results/prod-native-evidence/ci-${{ matrix.project }}/",
+        "test-results/prod-native-evidence/ci-${{ matrix.partition }}/",
     ]
     assert native["with"] == {
-        "name": "playwright-native-${{ matrix.project }}",
-        "path": "test-results/prod-native-evidence/ci-${{ matrix.project }}/",
+        "name": "playwright-native-${{ matrix.partition }}",
+        "path": "test-results/prod-native-evidence/ci-${{ matrix.partition }}/",
         "retention-days": 7,
         "if-no-files-found": "error",
     }
@@ -2112,10 +2167,10 @@ def _assert_app_project_workflow(workflow):
     ]
     assert [step["with"] for step in downloads] == [
         {
-            "name": f"playwright-native-{project}",
-            "path": f"test-results/prod-native-evidence/ci-{project}",
+            "name": f"playwright-native-{partition}",
+            "path": f"test-results/prod-native-evidence/ci-{partition}",
         }
-        for project in ("app-chromium", "app-mobile")
+        for partition in ("app-chromium-1", "app-chromium-2", "app-chromium-3", "app-mobile")
     ]
     union = next(
         step
@@ -2124,8 +2179,9 @@ def _assert_app_project_workflow(workflow):
     )
     assert union["env"] == {"CASEOPS_EXPECTED_RELEASE_SHA": "${{ github.sha }}"}
     assert union["run"].strip() == (
-        "python3 -B scripts/prod_playwright_evidence.py validate "
-        "--required ci-app-chromium ci-app-mobile --app-project-union > app-project-union.json"
+        "python3 -B scripts/prod_playwright_evidence.py validate --required "
+        "ci-app-chromium-1 ci-app-chromium-2 ci-app-chromium-3 ci-app-mobile "
+        "--app-project-union > app-project-union.json"
     )
     assert "if" not in union and "continue-on-error" not in union
     receipt = aggregate["steps"][-1]
@@ -2163,6 +2219,8 @@ def test_app_project_matrix_keeps_isolated_original_budgets_and_complete_native_
         "omit_project",
         "duplicate_project",
         "unknown_project",
+        "wrong_range_project",
+        "more_parallel",
         "fail_fast",
         "workers",
         "retry",
@@ -2189,12 +2247,17 @@ def test_app_project_workflow_contract_rejects_partial_or_mixed_native_evidence(
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     browser, aggregate = workflow["jobs"]["e2e-projects"], workflow["jobs"]["e2e"]
     steps = {step.get("name"): step for step in browser["steps"]}
-    if damage in {"omit_project", "duplicate_project", "unknown_project"}:
-        browser["strategy"]["matrix"]["project"] = {
-            "omit_project": ["app-chromium"],
-            "duplicate_project": ["app-chromium", "app-chromium"],
-            "unknown_project": ["app-chromium", "app-tablet"],
-        }[damage]
+    include = browser["strategy"]["matrix"]["include"]
+    if damage == "omit_project":
+        del include[1]
+    elif damage == "duplicate_project":
+        include[1] = dict(include[0])
+    elif damage == "unknown_project":
+        include[3] = {"partition": "app-tablet", "project": "app-tablet"}
+    elif damage == "wrong_range_project":
+        include[2]["project"] = "app-mobile"
+    elif damage == "more_parallel":
+        browser["strategy"]["max-parallel"] = len(include)
     elif damage == "fail_fast":
         browser["strategy"]["fail-fast"] = True
     elif damage in {"workers", "retry"}:
@@ -2245,7 +2308,7 @@ def test_app_project_workflow_contract_rejects_partial_or_mixed_native_evidence(
         elif damage == "wrong_source":
             union["env"]["CASEOPS_EXPECTED_RELEASE_SHA"] = "0" * 40
         else:
-            union["run"] = union["run"].replace(" ci-app-mobile", "")
+            union["run"] = union["run"].replace(" ci-app-chromium-2", "")
     with pytest.raises(AssertionError):
         _assert_app_project_workflow(workflow)
 

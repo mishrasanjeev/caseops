@@ -29,13 +29,15 @@ type Feature = { feature_id: string; available: boolean; reason: string; blocked
 // Mirrors the grouping the page states: who can change each failing gate.
 const GROUP: Record<string, string> = {
   unknown_feature: "rollout", rollout_disabled: "rollout", rollout_expired: "rollout",
+  provider_not_configured: "provider",
   missing_entitlement: "entitlement",
   workspace_not_configured: "configuration", tenant_disabled: "configuration", readiness_test_failed: "configuration",
   missing_capability: "capability", incident_kill_switch: "incident",
 };
-const ORDER = ["rollout", "entitlement", "configuration", "capability", "incident"];
+const ORDER = ["rollout", "provider", "entitlement", "configuration", "capability", "incident"];
 const PHRASE: Record<string, (n: number) => string> = {
   rollout: n => `${n} paused by CaseOps`,
+  provider: n => `${n} waiting on a provider`,
   entitlement: n => `${n} not in your plan`,
   configuration: n => `${n} ${n === 1 ? "needs" : "need"} setup`,
   capability: n => `${n} your role cannot use`,
@@ -43,14 +45,22 @@ const PHRASE: Record<string, (n: number) => string> = {
 };
 
 const TITLE: Record<string, string> = {
-  rollout: "Paused by CaseOps.", entitlement: "Not in your plan.", configuration: "Needs setup.",
-  capability: "Your role cannot use it.", incident: "Stopped by a risk incident.",
+  rollout: "Paused by CaseOps.", provider: "Waiting on a provider.", entitlement: "Not in your plan.",
+  configuration: "Needs setup.", capability: "Your role cannot use it.", incident: "Stopped by a risk incident.",
 };
+
+// December 3: while a feature waits on a provider (registry sync), the page
+// leaves out its setup reasons, because no one in the workspace can complete
+// that setup until CaseOps connects a provider.
+function shownReasons(feature: Feature): string[] {
+  const waiting = feature.blocked_reasons.some(r => GROUP[r] === "provider");
+  return feature.blocked_reasons.filter(r => !(waiting && GROUP[r] === "configuration"));
+}
 
 function expectedSummary(features: Feature[], manual: boolean): string | null {
   const blocked = features.filter(f => !f.available);
   if (blocked.length === 0) return null;
-  const counts = ORDER.map(group => [group, blocked.filter(f => f.blocked_reasons.some(r => GROUP[r] === group)).length] as const)
+  const counts = ORDER.map(group => [group, blocked.filter(f => shownReasons(f).some(r => GROUP[r] === group)).length] as const)
     .filter(([, n]) => n > 0).map(([group, n]) => PHRASE[group](n));
   const noun = blocked.length === 1 ? "IP feature is" : "IP features are";
   return `${manual ? "Manual docketing is available. " : ""}${blocked.length} ${noun} unavailable: ${counts.join(", ")}.`;
@@ -102,8 +112,8 @@ async function createTwoClassTrademark(page: Page, request: APIRequestContext, r
     await details.click();
     for (const feature of (readiness.features as Feature[]).filter(f => !f.available)) {
       const row = page.getByTestId(`ip-automation-${feature.feature_id}`);
-      await expect(row.locator("[data-reason]")).toHaveCount(feature.blocked_reasons.length);
-      for (const reason of feature.blocked_reasons) {
+      await expect(row.locator("[data-reason]")).toHaveCount(shownReasons(feature).length);
+      for (const reason of shownReasons(feature)) {
         await expect(row.locator(`[data-reason="${reason}"]`)).toContainText(TITLE[GROUP[reason]]);
       }
       // Lawyers read what a role lacks, never a capability id.

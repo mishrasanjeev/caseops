@@ -40,7 +40,9 @@ export function ratioPercent(used: number, limit: number | null | undefined): nu
   return Math.min(100, Math.round((used / limit) * 100));
 }
 
-export const IP_WORKSPACE_ADD_ON = "addon_ip_workspace";
+// Retired 2026-12-03: every plan includes the IP workspace, so this add-on is
+// never offered. The API also omits it from the catalog and refuses its sale.
+export const RETIRED_IP_WORKSPACE_ADD_ON = "addon_ip_workspace";
 
 const SEGMENT_LABELS: Record<string, string> = { solo: "Solo", firm: "Firm", gc: "GC" };
 

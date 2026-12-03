@@ -11296,7 +11296,9 @@ export type IpFeatureBlockedReason =
   | "workspace_not_configured"
   | "tenant_disabled"
   | "readiness_test_failed"
-  | "incident_kill_switch";
+  | "incident_kill_switch"
+  /** No outside provider can serve the feature yet; only in `blocked_reasons`. */
+  | "provider_not_configured";
 
 export type IpFeatureReadiness = {
   feature_id: string;

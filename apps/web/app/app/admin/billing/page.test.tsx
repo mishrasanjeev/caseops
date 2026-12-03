@@ -124,23 +124,13 @@ describe("TenantBillingPage", () => {
     );
   });
 
-  it("shows the IP workspace add-on but does not offer it on a Solo plan", async () => {
-    renderWithQuery(<TenantBillingPage />);
-
-    const panel = within(await screen.findByTestId("ip-workspace-addon"));
-    expect(panel.getByRole("heading", { name: "IP workspace add-on" })).toBeInTheDocument();
-    expect(panel.getByText("Not included")).toBeInTheDocument();
-    expect(panel.getByText("₹9,999 + GST")).toBeInTheDocument();
-    expect(panel.getByText("₹99,990 + GST")).toBeInTheDocument();
-    expect(panel.getByText("Firm and GC plans only")).toBeInTheDocument();
-    expect(panel.getByText("Not available on the Solo Pro plan.")).toBeInTheDocument();
-    expect(panel.queryByRole("button", { name: /add ip workspace/i })).not.toBeInTheDocument();
-    const picker = screen.getByLabelText("Add-on");
-    expect(within(picker).queryByRole("option", { name: /IP workspace/ })).not.toBeInTheDocument();
-  });
-
-  it("starts an IP workspace checkout for the chosen term on a Firm plan", async () => {
-    const user = userEvent.setup();
+  it.each([
+    ["Solo Pro", "solo_pro", "solo"],
+    ["Firm Growth", "firm_growth", "firm"],
+    ["GC Starter", "gc_starter", "gc"],
+  ])("never offers the retired IP workspace add-on on the %s plan", async (planName, planCode, segment) => {
+    // Every plan includes the IP workspace since 2026-12-03. The fixture catalog
+    // still lists addon_ip_workspace, as an older API revision would.
     const catalogFetch = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
       String(input).includes("/api/billing/current")
@@ -148,53 +138,20 @@ describe("TenantBillingPage", () => {
             ...currentBilling,
             subscription: {
               ...currentBilling.subscription,
-              plan_code: "firm_growth",
-              plan_name: "Firm Growth",
-              segment: "firm",
+              plan_code: planCode,
+              plan_name: planName,
+              segment,
             },
           }))
         : catalogFetch(input, init),
     );
     renderWithQuery(<TenantBillingPage />);
 
-    const panel = within(await screen.findByTestId("ip-workspace-addon"));
-    await user.selectOptions(panel.getByLabelText("Billing"), "month");
-    await user.click(panel.getByRole("button", { name: /add ip workspace/i }));
-
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input).includes("/api/billing/add-ons/checkout"),
-        ),
-      ).toBe(true),
-    );
-    const [, init] = fetchMock.mock.calls.find(([input]) =>
-      String(input).includes("/api/billing/add-ons/checkout"),
-    )!;
-    expect(JSON.parse(String(init?.body))).toMatchObject({
-      add_on_code: "addon_ip_workspace",
-      interval: "month",
-      quantity: 1,
-    });
-  });
-
-  it("shows an active IP workspace without offering a second purchase", async () => {
-    const catalogFetch = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).includes("/api/billing/current")
-        ? Promise.resolve(jsonResponse({
-            ...currentBilling,
-            subscription: { ...currentBilling.subscription, segment: "gc", plan_name: "GC Starter" },
-            entitlements: { ip_workspace: true },
-          }))
-        : catalogFetch(input, init),
-    );
-    renderWithQuery(<TenantBillingPage />);
-
-    const panel = within(await screen.findByTestId("ip-workspace-addon"));
-    expect(panel.getByText("Active")).toBeInTheDocument();
-    expect(panel.getByText("The IP workspace is included in this workspace.")).toBeInTheDocument();
-    expect(panel.queryByRole("button", { name: /add ip workspace/i })).not.toBeInTheDocument();
+    const picker = await screen.findByLabelText("Add-on");
+    expect(within(picker).queryByRole("option", { name: /IP workspace/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ip-workspace-addon")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add ip workspace/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("₹9,999 + GST")).not.toBeInTheDocument();
   });
 
   it("shows a billing access message for non-admin users", async () => {

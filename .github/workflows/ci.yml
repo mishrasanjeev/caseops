@@ -887,18 +887,30 @@ jobs:
         run: docker build --pull --target builder --file apps/web/Dockerfile --tag "caseops-web-builder:${{ github.sha }}" .
 
   e2e-projects:
-    name: Playwright app suite (${{ matrix.project }})
+    name: Playwright app suite (${{ matrix.partition }})
     runs-on: ubuntu-24.04
-    # Keep each project serial and its stack isolated. The original 60-minute
-    # whole job completed 762/766 rows before cancellation; Chromium's complete
-    # 713 and mobile's separate 53 now retain that same per-job bound.
+    # Keep each partition serial and its stack isolated. Chromium's 831 rows
+    # took 41.5 of 60 minutes in one job and were cancelled at the limit on a
+    # slower runner (46816549579), so they run as three contiguous file ranges
+    # (scripts/prod_playwright_evidence.py APP_FILE_RANGES) of about 13 minutes
+    # each. The aggregate job proves the four partitions are the whole suite.
+    # The split keeps the original two-runner cap (AGENTS.md: split without
+    # increasing concurrency), so the four jobs run as two pairs.
     timeout-minutes: 60
     needs: [api, web, postgres-validation]
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        project: [app-chromium, app-mobile]
+        include:
+          - partition: app-chromium-1
+            project: app-chromium
+          - partition: app-chromium-2
+            project: app-chromium
+          - partition: app-chromium-3
+            project: app-chromium
+          - partition: app-mobile
+            project: app-mobile
     steps:
       - uses: actions/checkout@v4
 
@@ -1035,7 +1047,7 @@ jobs:
           CASEOPS_RELEASE_SHA: ${{ github.sha }}
         run: >-
           uv run --project apps/api --python 3.13 python scripts/prod_playwright_evidence.py
-          run --invocation ci-${{ matrix.project }} -- --config=playwright.app.config.ts
+          run --invocation ci-${{ matrix.partition }} -- --config=playwright.app.config.ts
           --project=${{ matrix.project }} --workers=1 --retries=0 --reporter=list
           --output=test-results/${{ matrix.project }}
 
@@ -1045,7 +1057,7 @@ jobs:
           CASEOPS_EXPECTED_RELEASE_SHA: ${{ github.sha }}
         run: >-
           uv run --project apps/api --python 3.13 python scripts/prod_playwright_evidence.py
-          validate --required ci-${{ matrix.project }}
+          validate --required ci-${{ matrix.partition }}
 
       # Retain the small source-bound receipt before the full report. Run
       # 43079693201 passed browser execution/reconciliation, then exhausted the
@@ -1056,8 +1068,8 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-native-${{ matrix.project }}
-          path: test-results/prod-native-evidence/ci-${{ matrix.project }}/
+          name: playwright-native-${{ matrix.partition }}
+          path: test-results/prod-native-evidence/ci-${{ matrix.partition }}/
           retention-days: 7
           if-no-files-found: error
 
@@ -1073,11 +1085,11 @@ jobs:
         timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.project }}
+          name: playwright-report-${{ matrix.partition }}
           path: |
             playwright-report/
             test-results/
-            test-results/prod-native-evidence/ci-${{ matrix.project }}/
+            test-results/prod-native-evidence/ci-${{ matrix.partition }}/
           retention-days: 7
 
   e2e:
@@ -1094,11 +1106,23 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Download Chromium native evidence
+      - name: Download Chromium native evidence (1 of 3)
         uses: actions/download-artifact@v4
         with:
-          name: playwright-native-app-chromium
-          path: test-results/prod-native-evidence/ci-app-chromium
+          name: playwright-native-app-chromium-1
+          path: test-results/prod-native-evidence/ci-app-chromium-1
+
+      - name: Download Chromium native evidence (2 of 3)
+        uses: actions/download-artifact@v4
+        with:
+          name: playwright-native-app-chromium-2
+          path: test-results/prod-native-evidence/ci-app-chromium-2
+
+      - name: Download Chromium native evidence (3 of 3)
+        uses: actions/download-artifact@v4
+        with:
+          name: playwright-native-app-chromium-3
+          path: test-results/prod-native-evidence/ci-app-chromium-3
 
       - name: Download mobile native evidence
         uses: actions/download-artifact@v4
@@ -1111,7 +1135,8 @@ jobs:
           CASEOPS_EXPECTED_RELEASE_SHA: ${{ github.sha }}
         run: >-
           python3 -B scripts/prod_playwright_evidence.py validate
-          --required ci-app-chromium ci-app-mobile --app-project-union
+          --required ci-app-chromium-1 ci-app-chromium-2 ci-app-chromium-3 ci-app-mobile
+          --app-project-union
           > app-project-union.json
 
       - name: Retain App union receipt

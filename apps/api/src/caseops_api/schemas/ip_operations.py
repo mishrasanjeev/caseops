@@ -43,6 +43,9 @@ IpFeatureBlockedReason = Literal[
     "tenant_disabled",
     "readiness_test_failed",
     "incident_kill_switch",
+    # Only ever listed in ``blocked_reasons`` after a tenant setup reason, never
+    # as ``reason``: the released mobile app validates ``reason`` strictly.
+    "provider_not_configured",
 ]
 
 

@@ -44,7 +44,7 @@ describe("public guide current-product content", () => {
     );
     expect(section("workspace")).toHaveTextContent("Teams and team leads");
     expect(section("workspace")).toHaveTextContent("It does not yet give the lead extra permissions");
-    expect(section("documents")).toHaveTextContent("CaseOps adds it to a workspace's plan on request");
+    expect(section("documents")).toHaveTextContent("The IP workspace is included in every CaseOps plan");
     expect(section("documents")).toHaveTextContent("there is no live IP India or WIPO feed");
     expect(section("documents")).toHaveTextContent("Retire an IP document");
     expect(section("documents")).toHaveTextContent("a document already published to a client cannot be retired");

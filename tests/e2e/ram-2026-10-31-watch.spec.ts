@@ -61,6 +61,7 @@ const BLOCKED_CATEGORY: Record<string, string> = {
   readiness_test_failed: "Needs setup",
   missing_capability: "Your role cannot",
   unknown_feature: "Unavailable",
+  provider_not_configured: "Waiting on a provider",
 };
 
 type Docket = { id: string; title: string };

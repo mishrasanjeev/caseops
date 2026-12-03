@@ -7,6 +7,8 @@ const PROD_API_BASE_URL =
 const COMPANY_SLUG = process.env.CASEOPS_RAM_PROD_SLUG ?? "legal";
 const TESTER_EMAIL = process.env.CASEOPS_RAM_PROD_EMAIL ?? "hari.gupta@gmail.com";
 const CANARY_DOCKET_IDENTIFIER = "TM-IPLF-024B-PROD";
+// The readiness reasons a tenant clears itself in Workspace configuration.
+const TENANT_SETUP_REASONS = ["workspace_not_configured", "tenant_disabled", "readiness_test_failed"];
 
 function requiredPassword(): string {
   const password = process.env.CASEOPS_RAM_PROD_PASSWORD?.trim() ?? "";
@@ -36,7 +38,9 @@ async function csrfHeaders(page: Page): Promise<Record<string, string>> {
   return { "X-CSRF-Token": csrf! };
 }
 
-test("IPLF-023B production keeps unentitled legal automation and records fail-closed at 360px", async ({
+// December 3, 2026: every plan includes the IP workspace, so this QA tenant is
+// held back only by its own unfinished IP setup, never by its plan.
+test("IPLF-023B production keeps legal automation and records closed until IP setup at 360px", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -61,9 +65,23 @@ test("IPLF-023B production keeps unentitled legal automation and records fail-cl
   await page.goto(`${PROD_BASE_URL}/app/ip`);
   const readiness = await readinessResponse;
   expect(readiness.status()).toBe(200);
-  const body = (await readiness.json()) as { workspace_available: boolean };
+  const body = (await readiness.json()) as {
+    workspace_available: boolean;
+    features: Array<{ feature_id: string; entitled: boolean; blocked_reasons: string[] }>;
+  };
   expect(body.workspace_available).toBe(false);
+  for (const feature of body.features) {
+    expect(feature.entitled, `${feature.feature_id} is included in every plan`).toBe(true);
+    expect(feature.blocked_reasons, `${feature.feature_id} has no plan gate`).not.toContain("missing_entitlement");
+  }
+  const core = body.features.find((feature) => feature.feature_id === "workspace_core");
+  expect(core, "readiness lists workspace_core").toBeDefined();
+  expect(core!.blocked_reasons.length).toBeGreaterThan(0);
+  for (const reason of core!.blocked_reasons) {
+    expect(TENANT_SETUP_REASONS, `workspace_core waits only on the tenant's own setup, not ${reason}`).toContain(reason);
+  }
   await expect(page.getByRole("heading", { name: "IP workspace setup" })).toBeVisible();
+  await expect(page.getByText(/not in your plan/i)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Legal deadline control" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Rule and calendar governance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Calculate deadline proposal" })).toHaveCount(0);

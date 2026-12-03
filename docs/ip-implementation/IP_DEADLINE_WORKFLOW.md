@@ -210,9 +210,10 @@ proves independent governance, holiday calculation, verified source links,
 stored provenance, distinct legal/internal calendar dates, visible exception,
 confirmation, operational-task/non-legal completion separation, evidence-based
 legal completion, and responsive action bounds. The production spec is
-read-only against the existing unentitled tester tenant and proves that no
+read-only against the existing tester tenant and proves that no
 deadline/rule/calendar data request or mutation occurs behind the readiness
-gate.
+gate. Since 2026-12-03 every plan includes the IP workspace, so that tenant is
+held at the gate only by its own unfinished IP setup, never by its plan.
 
 Production verification completed on canonical merge
 `d8ac94da22f014dfa205079c9b1b049e98bd5347`: API revision
