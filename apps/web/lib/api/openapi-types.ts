@@ -12258,7 +12258,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return active matters needing hearing-date follow-up */
+        /** Return operational matters needing hearing-date follow-up */
         get: operations["current_company_matter_hearing_follow_up_api_matters_hearing_follow_up_get"];
         put?: never;
         post?: never;
@@ -41875,7 +41875,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "matter_closed" | "notice_reply" | "notice_reply_deadline" | "search_index" | "ocr_translation" | "annotation" | "affidavit_analysis" | "processing" | "notice_register" | "notice_chain" | "hearing_evidence" | "linked_court_order" | "court_order_source" | "compliance_item" | "compliance_run" | "mock_hearing_question" | "drafting_field" | "email_import" | "imported_email" | "drive_import" | "ip_evidence_candidate" | "saved_answer" | "portal_submission";
+            kind: "matter_closed" | "notice_reply" | "notice_reply_deadline" | "ocr_translation" | "annotation" | "affidavit_analysis" | "processing" | "notice_register" | "notice_chain" | "hearing_evidence" | "linked_court_order" | "court_order_source" | "compliance_item" | "compliance_run" | "mock_hearing_question" | "drafting_field" | "email_import" | "imported_email" | "drive_import" | "ip_evidence_candidate" | "saved_answer" | "document_qa_answer" | "portal_submission";
             /** Label */
             label: string;
             /** Record Id */
@@ -42352,6 +42352,8 @@ export interface components {
             overdue_count: number;
             /** Overdue Matters */
             overdue_matters: components["schemas"]["MatterRecord"][];
+            /** Today */
+            today?: string | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -42363,6 +42365,8 @@ export interface components {
             limit: number;
             /** Matters */
             matters: components["schemas"]["MatterRecord"][];
+            /** Today */
+            today?: string | null;
             /** Total Count */
             total_count: number;
             /** Truncated */
@@ -79769,6 +79773,8 @@ export interface operations {
             query?: {
                 date?: string | null;
                 limit?: number;
+                /** @description Only hearings on or after the workspace's calendar day; past listing dates come from /hearing-follow-up. Ignored when `date` is given. */
+                upcoming?: boolean;
             };
             header?: never;
             path?: never;
