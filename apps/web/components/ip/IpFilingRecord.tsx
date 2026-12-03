@@ -123,6 +123,11 @@ export function IpFilingRecord({
   const filing = useIpFilingOperations();
   const titleId = useId();
   const tracked = application.filing_phase !== "draft";
+  // The server refuses every filing step on a closed docket or application
+  // (ip_filing_docket_terminal, ip_filing_application_terminal). Closing a
+  // docket leaves the application's phase as it was, so the record stays
+  // readable but offers no step there.
+  const closed = !docket.is_active || !application.is_active;
   const transactions = useQuery({
     queryKey: ["ip", "filing-transactions", application.id],
     queryFn: () => fetchIpFilingTransactions(application.id),
@@ -131,6 +136,7 @@ export function IpFilingRecord({
   const [action, setAction] = useState<FilingAction | null>(null);
 
   if (!filing.loaded || !filing.on) return null;
+  if (!tracked && closed) return null;
 
   const section = (body: React.ReactNode) => (
     <section
@@ -179,10 +185,11 @@ export function IpFilingRecord({
   }
 
   const rows = transactions.data.transactions;
-  // A legacy Filed application (filed before filing transactions) has no record here.
-  if (application.filing_phase !== "pre_filing" && rows.length === 0) return null;
+  // A legacy Filed application (filed before filing transactions), or a closed
+  // record with nothing recorded, has nothing to show here.
+  if ((closed || application.filing_phase !== "pre_filing") && rows.length === 0) return null;
   const stage = filingStage(rows);
-  const open = application.filing_phase === "pre_filing" && stage.kind !== "accepted";
+  const open = !closed && application.filing_phase === "pre_filing" && stage.kind !== "accepted";
 
   return section(
     <>
@@ -192,9 +199,11 @@ export function IpFilingRecord({
           {open && "attemptNumber" in stage && stage.attemptNumber > 1 ? `Attempt ${stage.attemptNumber} · ` : ""}
           {stage.kind === "accepted" || open
             ? STAGE_SUMMARY[stage.kind]
-            : // Filed some other way (for example while the switch was off); the
-              // record stays readable but has no next step.
-              "Left pre-filing without a recorded acceptance"}
+            : closed
+              ? "Record closed; no filing step can be recorded"
+              : // Filed some other way (for example while the switch was off); the
+                // record stays readable but has no next step.
+                "Left pre-filing without a recorded acceptance"}
         </span>
       </div>
       <FilingLedger rows={rows} />

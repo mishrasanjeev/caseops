@@ -53,9 +53,14 @@ function readiness(prepare: Partial<IpFeatureReadiness> = {}, confirm: Partial<I
 
 const docket = {
   id: "docket-1",
+  is_active: true,
   lifecycle_version: 4,
   current_particulars: { form_key: "TM-A", form_version: "2026.1" },
 } as unknown as IpDocket;
+
+// Closing a docket clears is_active and leaves the application's filing phase
+// as it was (transition_ip_docket_lifecycle), so pre-filing stays reachable.
+const closedDocket = { ...docket, is_active: false, lifecycle_version: 5 } as IpDocket;
 
 function application(overrides: Partial<TrademarkApplication> = {}): TrademarkApplication {
   return {
@@ -107,13 +112,15 @@ function tx(kind: IpFilingTransaction["transaction_kind"], related: string | nul
   };
 }
 
-function renderRecord(props: { app?: TrademarkApplication; identifiers?: IpIdentifier[]; canWrite?: boolean } = {}) {
+function renderRecord(
+  props: { docket?: IpDocket; app?: TrademarkApplication; identifiers?: IpIdentifier[]; canWrite?: boolean } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const onChanged = vi.fn(async () => undefined);
   const view = render(
     <QueryClientProvider client={client}>
       <IpFilingRecord
-        docket={docket}
+        docket={props.docket ?? docket}
         application={props.app ?? application()}
         identifiers={props.identifiers ?? []}
         canWrite={props.canWrite ?? true}
@@ -309,5 +316,62 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
     const { container } = renderRecord({ app: application({ filing_phase: "filed" }) });
     await waitFor(() => expect(mocks.list).toHaveBeenCalled());
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  // The server refuses every step on a closed docket (ip_filing_docket_terminal)
+  // or application (ip_filing_application_terminal): keep the record readable
+  // and offer no step there.
+  it("keeps a closed docket's record readable and offers no filing step", async () => {
+    const submitted = tx("submitted");
+    mocks.list.mockResolvedValue({ application_id: "app-1", transactions: [submitted] });
+    const { findByTestId, queryAllByRole, queryByRole } = renderRecord({ docket: closedDocket });
+    expect(await findByTestId("ip-filing-entry-submitted")).toHaveTextContent(submitted.external_reference);
+    expect(await findByTestId("ip-filing-stage")).toHaveTextContent("Record closed; no filing step can be recorded");
+    expect(queryAllByRole("button")).toHaveLength(0);
+    expect(queryByRole("form")).toBeNull();
+  });
+
+  it("offers no filing step for a closed application on an open docket", async () => {
+    const submitted = tx("submitted");
+    mocks.list.mockResolvedValue({ application_id: "app-1", transactions: [submitted] });
+    const { findByTestId, queryAllByRole } = renderRecord({ app: application({ is_active: false }) });
+    expect(await findByTestId("ip-filing-stage")).toHaveTextContent("Record closed; no filing step can be recorded");
+    expect(queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("shows nothing on a closed docket with no filing recorded, never a Record submission prompt", async () => {
+    const { container, queryByText } = renderRecord({ docket: closedDocket });
+    await waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(queryByText(/Record the submission/)).toBeNull();
+  });
+
+  it("does not ask a draft application on a closed docket to move to pre-filing", async () => {
+    const { container } = renderRecord({ docket: closedDocket, app: application({ filing_phase: "draft" }) });
+    await waitFor(() => expect(mocks.readiness).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container).toBeEmptyDOMElement();
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it("removes an open form once a reload shows the docket closed", async () => {
+    const view = renderRecord();
+    fireEvent.click(await view.findByRole("button", { name: "Record submission" }));
+    expect(await view.findByRole("form", { name: "Record submission" })).toBeInTheDocument();
+    mocks.list.mockResolvedValue({ application_id: "app-1", transactions: [tx("submitted")] });
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <IpFilingRecord
+          docket={closedDocket}
+          application={application()}
+          identifiers={[]}
+          canWrite
+          onChanged={view.onChanged}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(view.queryByRole("form")).toBeNull());
+    expect(view.queryAllByRole("button")).toHaveLength(0);
+    expect(mocks.prepare).not.toHaveBeenCalled();
   });
 });
