@@ -36,19 +36,9 @@ import {
   type MatterImportRow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { saveBlob } from "@/lib/download";
 import { formatClaimAmount } from "@/lib/matter-claim";
 import { forwardRowClick } from "@/lib/row-activation";
-
-function triggerDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 function metricTone(value: number, kind: "neutral" | "good" | "bad") {
   if (kind === "good" && value > 0) return "text-[var(--color-success-600)]";
@@ -210,7 +200,7 @@ export default function BulkMatterImportPage() {
     try {
       setDownloading(format);
       const blob = await downloadMatterImportTemplate(format);
-      triggerDownload(blob, `caseops-matter-import-template.${format}`);
+      saveBlob(blob, `caseops-matter-import-template.${format}`);
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not download matter template."));
     } finally {
@@ -223,7 +213,7 @@ export default function BulkMatterImportPage() {
     try {
       setDownloading("errors");
       const blob = await downloadMatterImportErrors(job.id);
-      triggerDownload(blob, `matter-import-errors-${job.id}.csv`);
+      saveBlob(blob, `matter-import-errors-${job.id}.csv`);
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not download matter errors."));
     } finally {

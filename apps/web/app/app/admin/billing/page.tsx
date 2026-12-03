@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  Eye,
   RefreshCw,
   RotateCcw,
   ShoppingCart,
@@ -14,8 +15,10 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   Card,
@@ -222,6 +225,8 @@ export default function TenantBillingPage() {
   const [selectedAddOn, setSelectedAddOn] = useState("addon_ai_250");
   const [addOnQuantity, setAddOnQuantity] = useState("1");
   const [downloading, setDownloading] = useState<string | null>(null);
+  // Bug-005 sweep: every invoice list offers View before Download.
+  const [viewingInvoice, setViewingInvoice] = useState<{ id: string; invoice_number: string } | null>(null);
 
   const currentQuery = useQuery({
     queryKey: ["billing", "current"],
@@ -689,7 +694,7 @@ export default function TenantBillingPage() {
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Total</th>
                   <th className="py-2 pr-4">Issued</th>
-                  <th className="py-2 pr-4">Download</th>
+                  <th className="py-2 pr-4">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -701,7 +706,19 @@ export default function TenantBillingPage() {
                       {formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}
                     </td>
                     <td data-label="Issued" className="py-3 pr-4">{invoice.issued_on ?? "-"}</td>
-                    <td data-label="Download" className="py-3 pr-4">
+                    <td data-label="Actions" className="py-3 pr-4">
+                      <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setViewingInvoice({ id: invoice.id, invoice_number: invoice.invoice_number })}
+                        data-testid={`saas-invoice-view-${invoice.id}`}
+                        aria-label={`View invoice ${invoice.invoice_number}`}
+                      >
+                        <Eye className="h-4 w-4" aria-hidden />
+                        View
+                      </Button>
                       <Button
                         type="button"
                         size="sm"
@@ -730,6 +747,7 @@ export default function TenantBillingPage() {
                         <Download className="h-4 w-4" aria-hidden />
                         JSON
                       </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -747,6 +765,20 @@ export default function TenantBillingPage() {
         </CardContent>
       </Card>
 
+      <PdfPreviewDialog
+        open={viewingInvoice !== null}
+        onOpenChange={(open) => {
+          if (!open) setViewingInvoice(null);
+        }}
+        title={viewingInvoice ? `Invoice ${viewingInvoice.invoice_number}` : "Invoice"}
+        description="Preview of the CaseOps invoice. Download saves this exact document."
+        source={
+          viewingInvoice ? `/api/billing/invoices/${encodeURIComponent(viewingInvoice.id)}/download` : null
+        }
+        fallbackFileName={viewingInvoice ? `caseops-invoice-${viewingInvoice.id}.pdf` : "caseops-invoice.pdf"}
+        testId="saas-invoice-view-dialog"
+      />
+
       <Card>
         <CardHeader>
           <CardTitle as="h2">Recent credit ledger</CardTitle>
@@ -760,6 +792,16 @@ export default function TenantBillingPage() {
               onRetry={() => ledgerQuery.refetch()}
             />
           ) : ledgerQuery.isSuccess ? (
+            // The API returns the latest 500 entries (saas_billing.credit_ledger).
+            <CappedList
+              items={ledgerQuery.data.rows}
+              cap={8}
+              noun="entries"
+              serverLimit={500}
+              testId="credit-ledger-cap"
+              className="mt-2"
+            >
+              {(visibleRows) => (
             <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
@@ -772,7 +814,7 @@ export default function TenantBillingPage() {
                 </tr>
               </thead>
               <tbody>
-                {(ledgerQuery.data?.rows ?? []).slice(0, 8).map((row) => (
+                {visibleRows.map((row) => (
                   <tr key={row.id} className="border-b border-[var(--color-line-2)]">
                     <td className="py-3 pr-4">{new Date(row.created_at).toLocaleDateString()}</td>
                     <td className="py-3 pr-4">{row.credit_bucket}</td>
@@ -781,7 +823,7 @@ export default function TenantBillingPage() {
                     <td className="py-3 pr-4">{row.balance_after}</td>
                   </tr>
                 ))}
-                {(ledgerQuery.data?.rows ?? []).length === 0 ? (
+                {ledgerQuery.data.rows.length === 0 ? (
                   <tr>
                     <td className="py-4 text-[var(--color-mute)]" colSpan={5}>
                       No credit activity yet.
@@ -791,6 +833,8 @@ export default function TenantBillingPage() {
               </tbody>
             </table>
             </div>
+              )}
+            </CappedList>
           ) : null}
         </CardContent>
           </Card>

@@ -86,7 +86,14 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Content-Disposition", "X-CaseOps-Checksum", "X-Request-ID"],
+        expose_headers=[
+            "Content-Disposition",
+            "X-CaseOps-Checksum",
+            "X-Request-ID",
+            # Bug-006: an assistant transcript tells the page its cached turns
+            # are stale when sources or access changed since they were read.
+            "X-CaseOps-Access-Changed",
+        ],
         max_age=CORS_PREFLIGHT_MAX_AGE_SECONDS,
     )
     application.add_middleware(CORSMiddleware, **cors_options)

@@ -1,18 +1,66 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { Download, FileText, Loader2, Search } from "lucide-react";
-import { useState } from "react";
+import { Download, FileText, Loader2, Pencil, Search, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
-import { downloadCauseListPdf, previewCauseList, type CauseListPreviewInput } from "@/lib/api/endpoints";
+import {
+  downloadCauseListPdf,
+  previewCauseList,
+  type CauseListPreviewInput,
+  type CauseListRowOverride,
+} from "@/lib/api/endpoints";
+import type { CauseListPreviewResponse } from "@/lib/api/schemas";
+
+type CauseListRow = CauseListPreviewResponse["rows"][number];
+type RowEdit = { court_number: string; item_number: string; lawyers_appearing: string };
+
+const MISSING = "Not available";
+
+function rowKey(row: Pick<CauseListRow, "source" | "source_ref">): string {
+  return `${row.source}:${row.source_ref ?? ""}`;
+}
+
+function editable(value: string): string {
+  return value === MISSING ? "" : value;
+}
+
+/**
+ * The row's edit after this save. A field typed differently from what the row
+ * shows becomes (or replaces) an edit; a field left as shown keeps any earlier
+ * edit; a cleared field drops its edit so the matter's value returns.
+ */
+function overrideFor(
+  row: CauseListRow,
+  edit: RowEdit,
+  previous: CauseListRowOverride | undefined,
+): CauseListRowOverride | null {
+  if (row.source !== "hearings" && row.source !== "cause_list_entries") return null;
+  if (!row.source_ref) return null;
+  const changed: CauseListRowOverride = { source: row.source, source_ref: row.source_ref };
+  let any = false;
+  for (const field of ["court_number", "item_number", "lawyers_appearing"] as const) {
+    const next = edit[field].trim();
+    if (!next) continue;
+    if (next !== editable(row[field])) {
+      changed[field] = next;
+      any = true;
+    } else if (previous?.[field]) {
+      changed[field] = previous[field];
+      any = true;
+    }
+  }
+  return any ? changed : null;
+}
 
 function todayIso(): string {
   const now = new Date();
@@ -30,6 +78,9 @@ export default function CauseListPage() {
   const [includeDisposed, setIncludeDisposed] = useState(false);
   const [source, setSource] = useState<"hearings" | "cause_list_entries" | "both">("both");
   const [sort, setSort] = useState<"hearing_date" | "court" | "lawyer" | "serial">("court");
+  // BUG-004: edits for this generated list only; the Matter is never changed.
+  const [overrides, setOverrides] = useState<Record<string, CauseListRowOverride>>({});
+  const [editing, setEditing] = useState<{ key: string; values: RowEdit } | null>(null);
 
   const payload = (): CauseListPreviewInput => ({
     date_from: dateFrom,
@@ -40,16 +91,50 @@ export default function CauseListPage() {
     include_disposed: includeDisposed,
     source,
     sort,
+    overrides: Object.values(overrides),
   });
 
   const previewMutation = useMutation({
-    mutationFn: () => previewCauseList(payload()),
+    mutationFn: (input: CauseListPreviewInput) => previewCauseList(input),
     onError: (err) => toast.error(apiErrorMessage(err, "Could not load cause list.")),
   });
   const downloadMutation = useMutation({
     mutationFn: () => downloadCauseListPdf(payload()),
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not download cause list.")),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not download cause list."));
+    },
   });
+
+  // A different filter set is a different list: earlier row edits no longer
+  // apply, and the old preview (with its "Edited" markers) is cleared with them
+  // so the screen never shows edits the PDF will not carry. Sorting keeps both.
+  const resetPreview = previewMutation.reset;
+  useEffect(() => {
+    setOverrides({});
+    setEditing(null);
+    resetPreview();
+  }, [dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source, resetPreview]);
+
+  function saveEdit(row: CauseListRow, values: RowEdit) {
+    const key = rowKey(row);
+    const next = { ...overrides };
+    const change = overrideFor(row, values, overrides[key]);
+    if (change) next[key] = change;
+    else delete next[key];
+    setOverrides(next);
+    setEditing(null);
+    // The server applies the edits, so the preview shows exactly what the PDF prints.
+    previewMutation.mutate({ ...payload(), overrides: Object.values(next) });
+  }
+
+  function resetEdit(row: CauseListRow) {
+    const next = { ...overrides };
+    delete next[rowKey(row)];
+    setOverrides(next);
+    previewMutation.mutate({ ...payload(), overrides: Object.values(next) });
+  }
+
+  const editedCount = Object.keys(overrides).length;
 
   const rows = previewMutation.data?.rows ?? [];
 
@@ -122,7 +207,7 @@ export default function CauseListPage() {
             <span>Include disposed</span>
           </label>
           <div className="flex gap-2">
-            <Button type="button" onClick={() => previewMutation.mutate()} disabled={previewMutation.isPending}>
+            <Button type="button" onClick={() => previewMutation.mutate(payload())} disabled={previewMutation.isPending}>
               {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               Preview
             </Button>
@@ -139,7 +224,31 @@ export default function CauseListPage() {
           <CardTitle>Preview</CardTitle>
           <CardDescription>{rows.length} row{rows.length === 1 ? "" : "s"}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
+          {editedCount > 0 ? (
+            <div
+              role="status"
+              data-testid="cause-list-edit-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-sm text-[var(--color-ink-2)]"
+            >
+              <span>
+                {editedCount} row{editedCount === 1 ? "" : "s"} edited for this list only. The PDF
+                uses these edits; the matters are not changed.
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setOverrides({});
+                  setEditing(null);
+                  previewMutation.mutate({ ...payload(), overrides: [] });
+                }}
+              >
+                <Undo2 className="h-4 w-4" aria-hidden /> Clear edits
+              </Button>
+            </div>
+          ) : null}
           {!previewMutation.data ? (
             <EmptyState icon={FileText} title="No preview yet" description="Choose a date or range and run the preview." />
           ) : rows.length === 0 ? (
@@ -159,29 +268,40 @@ export default function CauseListPage() {
                     <th className="px-3 py-2">Lawyer</th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Warnings</th>
+                    {/* Pinned so the row's edit action stays on screen while the table scrolls. */}
+                    <th className="sticky right-0 bg-white px-3 py-2"><span className="sr-only">Edit for this list</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
-                    <tr key={`${row.source}-${row.source_ref ?? row.serial_number}`} className="border-b border-[var(--color-line-2)]">
-                      <td className="px-3 py-2">{row.serial_number}</td>
-                      <td className="px-3 py-2 font-mono text-xs">{row.file_number}</td>
-                      <td className="px-3 py-2">{row.court_name}</td>
-                      <td className="px-3 py-2">{row.case_number}</td>
-                      <td className="px-3 py-2">{row.case_title}</td>
-                      <td className="px-3 py-2">{row.judge_name}</td>
-                      <td className="px-3 py-2">{row.court_number}/{row.item_number}</td>
-                      <td className="px-3 py-2">{row.lawyers_appearing}</td>
-                      <td className="px-3 py-2">{row.hearing_date}</td>
-                      <td className="px-3 py-2">
-                        {row.missing_field_warnings.length ? (
-                          <StatusBadge status="pending" />
-                        ) : (
-                          <StatusBadge status="completed" />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {rows.map((row) => {
+                    const key = rowKey(row);
+                    const edited = new Set(row.overridden_fields);
+                    const isEditing = editing?.key === key;
+                    return (
+                      <CauseListTableRow
+                        key={`${row.source}-${row.source_ref ?? row.serial_number}`}
+                        row={row}
+                        edited={edited}
+                        isEditing={isEditing}
+                        values={isEditing ? editing.values : null}
+                        canEdit={Boolean(row.source_ref) && !previewMutation.isPending}
+                        onStart={() =>
+                          setEditing({
+                            key,
+                            values: {
+                              court_number: editable(row.court_number),
+                              item_number: editable(row.item_number),
+                              lawyers_appearing: editable(row.lawyers_appearing),
+                            },
+                          })
+                        }
+                        onChange={(values) => setEditing({ key, values })}
+                        onCancel={() => setEditing(null)}
+                        onSave={(values) => saveEdit(row, values)}
+                        onReset={() => resetEdit(row)}
+                      />
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -189,6 +309,123 @@ export default function CauseListPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function CauseListTableRow({
+  row,
+  edited,
+  isEditing,
+  values,
+  canEdit,
+  onStart,
+  onChange,
+  onCancel,
+  onSave,
+  onReset,
+}: {
+  row: CauseListRow;
+  edited: Set<string>;
+  isEditing: boolean;
+  values: RowEdit | null;
+  canEdit: boolean;
+  onStart: () => void;
+  onChange: (values: RowEdit) => void;
+  onCancel: () => void;
+  onSave: (values: RowEdit) => void;
+  onReset: () => void;
+}) {
+  const marker = (field: string) =>
+    edited.has(field) ? (
+      <span className="ml-1 text-[0.7rem] font-medium uppercase tracking-wide text-[var(--color-brand-700)]">
+        Edited
+      </span>
+    ) : null;
+  return (
+    <>
+      <tr className="border-b border-[var(--color-line-2)]" data-testid={`cause-list-row-${row.serial_number}`}>
+        <td className="px-3 py-2">{row.serial_number}</td>
+        <td className="px-3 py-2 font-mono text-xs">{row.file_number}</td>
+        <td className="px-3 py-2">{row.court_name}</td>
+        <td className="px-3 py-2">{row.case_number}</td>
+        <td className="px-3 py-2">{row.case_title}</td>
+        <td className="px-3 py-2">{row.judge_name}</td>
+        <td className="px-3 py-2" data-testid="cause-list-court-item">
+          {row.court_item}
+          {edited.has("court_number") || edited.has("item_number") ? marker("court_number") : null}
+        </td>
+        <td className="px-3 py-2" data-testid="cause-list-lawyer">
+          {row.lawyers_appearing}
+          {marker("lawyers_appearing")}
+        </td>
+        <td className="px-3 py-2">{row.hearing_date}</td>
+        <td className="px-3 py-2">
+          {row.missing_field_warnings.length ? (
+            <StatusBadge status="pending" />
+          ) : (
+            <StatusBadge status="completed" />
+          )}
+        </td>
+        <td className="sticky right-0 bg-white px-3 py-2 text-right">
+          <div className="flex justify-end gap-1">
+            {edited.size ? (
+              <IconButton variant="ghost" size="sm" onClick={onReset} disabled={!canEdit}
+                label={`Undo edits for row ${row.serial_number}`}>
+                <Undo2 className="h-4 w-4" aria-hidden />
+              </IconButton>
+            ) : null}
+            <IconButton variant="ghost" size="sm" onClick={onStart} disabled={!canEdit || isEditing}
+              label={`Edit row ${row.serial_number} for this list`}>
+              <Pencil className="h-4 w-4" aria-hidden />
+            </IconButton>
+          </div>
+        </td>
+      </tr>
+      {isEditing && values ? (
+        <tr className="border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
+          <td colSpan={11} className="px-3 py-3">
+            <form
+              className="grid gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))_auto] md:items-end"
+              aria-label={`Edit row ${row.serial_number} for this list`}
+              onSubmit={(event) => {
+                event.preventDefault();
+                onSave(values);
+              }}
+            >
+              <Field label="Court number">
+                <Input
+                  value={values.court_number}
+                  maxLength={60}
+                  onChange={(event) => onChange({ ...values, court_number: event.target.value })}
+                />
+              </Field>
+              <Field label="Item number">
+                <Input
+                  value={values.item_number}
+                  maxLength={40}
+                  onChange={(event) => onChange({ ...values, item_number: event.target.value })}
+                />
+              </Field>
+              <Field label="Lawyer appearing">
+                <Input
+                  value={values.lawyers_appearing}
+                  maxLength={255}
+                  onChange={(event) => onChange({ ...values, lawyers_appearing: event.target.value })}
+                />
+              </Field>
+              <div className="flex gap-2">
+                <Button type="submit" size="sm">Apply to this list</Button>
+                <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+              </div>
+              <p className="text-xs text-[var(--color-mute)] md:col-span-4">
+                Applies to this cause list and its PDF only. The matter record is not changed.
+                Clear a field to use the matter&apos;s value again.
+              </p>
+            </form>
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 }
 

@@ -1,15 +1,21 @@
 /**
- * BUG-001 (Ram, 2026-11-26): the research answer page showed the content on
- * the left with excessive unused space on the right, and headings, paragraphs
- * and sections did not keep consistent spacing. Each block had its own width
- * cap (65ch of three font sizes, max-w-3xl, or none) inside an uncapped
- * <main>.
+ * Research answer layout, two tester rows on the same surface:
  *
- * The tester's words become geometry on a real signed-in answer created
- * through the UI: the column is centred in <main>, every block shares the
- * column's two edges, the three parts are evenly spaced, spacing inside each
- * part is uniform, the heading sizes step down, and nothing scrolls sideways,
- * at 1280/1440/1920, at 1440 under 80-150% browser zoom, and at 375 on a phone.
+ * - BUG-001 (Ram, 2026-11-26): the answer page showed the content on the left
+ *   with unused space on the right and uneven spacing between parts.
+ * - BUG-002 (Ram, 2026-12-02): the fix for that row centred the answer in a
+ *   70ch column, which left wide empty margins on BOTH sides while the question
+ *   card above it used the full width ("too narrow, needs more width").
+ *
+ * The contract the tester actually asked for (superseding the centred 70ch
+ * column of 2026-11-26): the answer uses the available width and stays
+ * aligned. Its column shares the question card's and the page header's two
+ * edges; on wide screens (>= 1280px) the authorities sit in a rail beside the
+ * short answer and detailed research, so the width is used while prose keeps a
+ * readable line length; below that the parts stack in reading order. Every
+ * block shares its column's edges, spacing is uniform, headings step down and
+ * nothing scrolls sideways, at 1280/1366/1440/1920, at 1440 under 80-150%
+ * browser zoom, and at 375 on a phone.
  *
  * Production runs as the test-legal tester with the no-paid marker, so the
  * model call is the deterministic offline provider. Local runs seed the
@@ -31,6 +37,7 @@ const QUESTION =
 // a 1440px window at 125% lays out a 1152px viewport.
 const DESKTOP_WIDTHS: { label: string; width: number }[] = [
   { label: "1280px", width: 1280 },
+  { label: "1366px", width: 1366 },
   { label: "1440px", width: 1440 },
   { label: "1920px", width: 1920 },
   ...[0.8, 0.9, 1.1, 1.25, 1.5].map((zoom) => ({
@@ -65,18 +72,26 @@ async function answerThroughTheUi(page: Page, runtime: TesterRuntime, phone = fa
 type Box = { name: string; left: number; right: number; top: number; bottom: number };
 type Layout = {
   columnTestId: string | null;
-  columnMaxWidth: string;
   viewport: number;
   scrollWidth: number;
-  main: Box;
   mainContent: { left: number; right: number };
   column: Box;
-  blocks: Box[];
-  parts: Box[];
+  card: Box | null;
+  answerMain: Box;
+  rail: Box;
+  proseWidth: number;
+  columnBlocks: Box[];
+  mainBlocks: Box[];
+  railBlocks: Box[];
   groups: { name: string; gaps: number[] }[];
   headingSizes: { part: number[]; subSection: number[]; authority: number[] };
   timelineRows: { cells: { top: number; bottom: number }[] }[];
 };
+
+// gap-8 between parts, in CSS pixels.
+const PART_GAP = 32;
+// Wide screens put the authorities beside the prose (Tailwind `xl`).
+const RAIL_BREAKPOINT = 1280;
 
 async function measure(page: Page): Promise<Layout> {
   return page.evaluate(() => {
@@ -103,40 +118,45 @@ async function measure(page: Page): Promise<Layout> {
     // geometry (not a test id) decides whether the page is laid out right.
     const article = one('[data-testid="research-answer"]');
     const column = article.parentElement!;
-    const parts = ["research-short-answer", "research-detailed", "research-authorities"]
-      .map((id) => one(`[data-testid="${id}"]`, article));
-    const subSections = [...article.querySelectorAll('[data-testid^="research-section-"]')];
-    const cards = [...article.querySelectorAll('[data-testid="research-authority-card"]')];
-    const blocks: Element[] = [
-      ...children(column),
-      ...children(article),
-      ...parts.flatMap(children),
-      ...subSections.flatMap(children),
-      ...cards,
-    ];
+    const card = document.querySelector('[data-testid="research-answer-panel"]');
+    const answerMain = one('[data-testid="research-answer-main"]', article);
+    const rail = one('[data-testid="research-authorities"]', article);
+    const parts = ["research-short-answer", "research-detailed"].map((id) => one(`[data-testid="${id}"]`, answerMain));
+    const subSections = [...answerMain.querySelectorAll('[data-testid^="research-section-"]')];
+    const cards = [...rail.querySelectorAll('[data-testid="research-authority-card"]')];
+    const prose = answerMain.querySelector('[data-testid="research-detailed"] p') ?? answerMain.querySelector("p");
     const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
     return {
       columnTestId: column.getAttribute("data-testid"),
-      columnMaxWidth: getComputedStyle(column).maxWidth,
       viewport: document.documentElement.clientWidth,
       scrollWidth: document.documentElement.scrollWidth,
-      main: mainBox,
       mainContent: {
         left: mainBox.left + parseFloat(style.paddingLeft),
         right: mainBox.right - parseFloat(style.paddingRight),
       },
       column: box("column", column),
-      blocks: blocks.map((element, index) => box(`${index}:${label(element)}`, element)),
-      parts: parts.map((element) => box(label(element), element)),
+      card: card ? box("question-card", card) : null,
+      answerMain: box("research-answer-main", answerMain),
+      rail: box("research-authorities", rail),
+      proseWidth: prose ? prose.getBoundingClientRect().width : 0,
+      columnBlocks: children(column).map((element, index) => box(`${index}:${label(element)}`, element)),
+      mainBlocks: [
+        ...children(answerMain),
+        ...parts.flatMap(children),
+        ...subSections.flatMap(children),
+      ].map((element, index) => box(`${index}:${label(element)}`, element)),
+      railBlocks: [...children(rail), ...cards].map((element, index) => box(`${index}:${label(element)}`, element)),
       groups: [
         { name: "column", gaps: gaps(column) },
+        { name: "research-answer-main", gaps: gaps(answerMain) },
         ...parts.map((part) => ({ name: label(part), gaps: gaps(part) })),
         ...subSections.map((section) => ({ name: label(section), gaps: gaps(section) })),
+        { name: "research-authorities", gaps: gaps(rail) },
       ],
       headingSizes: {
-        part: parts.map((part) => size(one("h3", part))),
+        part: [...parts, rail].map((part) => size(one("h3", part))),
         subSection: subSections.map((section) => size(one("h4", section))),
-        authority: cards.map((card) => size(one("h4", card))),
+        authority: cards.map((authorityCard) => size(one("h4", authorityCard))),
       },
       timelineRows: [...article.querySelectorAll('[data-testid="research-timeline"] [role="row"]')]
         .filter((row) => row.getBoundingClientRect().height > 0 && row.querySelector('[role="cell"]'))
@@ -148,43 +168,59 @@ async function measure(page: Page): Promise<Layout> {
   });
 }
 
+function offEdges(blocks: Box[], edges: { left: number; right: number }): string[] {
+  return blocks
+    .filter((block) => Math.abs(block.left - edges.left) > 1 || Math.abs(block.right - edges.right) > 1)
+    .map((block) => `${block.name} [${block.left.toFixed(1)}, ${block.right.toFixed(1)}]`);
+}
+
 /** Soft assertions: one run reports every geometric defect, and any of them fails the test. */
 async function expectAnswerLayout(page: Page, at: string, options: { phone?: boolean } = {}) {
   await expect(page.getByTestId("research-answer")).toBeVisible();
   const layout = await measure(page);
   const detail = `${at} (viewport ${layout.viewport}px)`;
 
-  // Balanced margins: the column sits in the middle of <main>.
-  const leftGap = layout.column.left - layout.main.left;
-  const rightGap = layout.main.right - layout.column.right;
-  expect.soft(Math.abs(leftGap - rightGap), `${detail}: column is centred in <main> (left ${leftGap}, right ${rightGap})`)
-    .toBeLessThanOrEqual(2);
-  // One reading width: the column is as wide as its cap allows, never wider
-  // than <main>'s content box (a phone gets the full width).
-  expect.soft(layout.columnMaxWidth, `${detail}: the column has a reading-width cap`).toMatch(/^\d+(\.\d+)?px$/);
-  const available = layout.mainContent.right - layout.mainContent.left;
-  const expectedWidth = Math.min(parseFloat(layout.columnMaxWidth), available);
-  expect.soft(Math.abs(layout.column.right - layout.column.left - expectedWidth),
-    `${detail}: column width is min(cap ${layout.columnMaxWidth}, main ${available}px)`).toBeLessThanOrEqual(1);
-  if (options.phone) {
-    expect.soft(Math.abs(layout.column.left - layout.mainContent.left), `${detail}: column fills the phone width`).toBeLessThanOrEqual(1);
+  // BUG-002: the answer uses the available width. Its column is exactly
+  // <main>'s content box: no centred cap, no empty margins on either side.
+  expect.soft(Math.abs(layout.column.left - layout.mainContent.left), `${detail}: column starts at main's content edge`).toBeLessThanOrEqual(1);
+  expect.soft(Math.abs(layout.column.right - layout.mainContent.right), `${detail}: column ends at main's content edge`).toBeLessThanOrEqual(1);
+  // ...and stays aligned with the question card above it (on /app/research).
+  if (layout.card) {
+    expect.soft(Math.abs(layout.card.left - layout.column.left), `${detail}: answer and question card share the left edge`).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(layout.card.right - layout.column.right), `${detail}: answer and question card share the right edge`).toBeLessThanOrEqual(1);
   }
 
-  // One left and one right edge for every block, list, timeline, card and the actions box.
-  const offEdge = layout.blocks
-    .filter((block) => Math.abs(block.left - layout.column.left) > 1 || Math.abs(block.right - layout.column.right) > 1)
-    .map((block) => `${block.name} [${block.left.toFixed(1)}, ${block.right.toFixed(1)}]`);
-  expect.soft(offEdge, `${detail}: blocks off the column edges [${layout.column.left.toFixed(1)}, ${layout.column.right.toFixed(1)}]`).toEqual([]);
-  for (const required of ["research-answer-actions", "research-timeline", "research-authority-card", "research-law-checked"]) {
-    expect.soft(layout.blocks.some((block) => block.name.endsWith(`:${required}`)), `${detail}: measured ${required}`).toBe(true);
+  // Everything held by the column (header, document, actions) shares its edges.
+  const offColumn = offEdges(layout.columnBlocks, layout.column);
+  expect.soft(offColumn, `${detail}: blocks off the column edges`).toEqual([]);
+  for (const required of ["research-answer", "research-answer-actions"]) {
+    expect.soft(layout.columnBlocks.some((block) => block.name.endsWith(`:${required}`)), `${detail}: measured ${required}`).toBe(true);
   }
 
-  // Short answer -> detailed research -> authorities: equal vertical gaps.
-  const [short, detailed, authorities] = layout.parts;
-  const first = detailed.top - short.bottom;
-  const second = authorities.top - detailed.bottom;
-  expect.soft(first, `${detail}: parts are separated`).toBeGreaterThan(0);
-  expect.soft(Math.abs(first - second), `${detail}: part gaps ${first} and ${second} are equal`).toBeLessThanOrEqual(1);
+  const { answerMain, rail } = layout;
+  if (layout.viewport >= RAIL_BREAKPOINT) {
+    // Wide: prose on the left, authorities rail on the right, top-aligned.
+    expect.soft(Math.abs(answerMain.left - layout.column.left), `${detail}: prose starts at the column edge`).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(rail.right - layout.column.right), `${detail}: rail ends at the column edge`).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(rail.left - answerMain.right - PART_GAP), `${detail}: one part gap between prose and rail`).toBeLessThanOrEqual(1.5);
+    expect.soft(Math.abs(rail.top - answerMain.top), `${detail}: prose and rail start together`).toBeLessThanOrEqual(2);
+    expect.soft(rail.right - rail.left, `${detail}: rail is wide enough for authority cards`).toBeGreaterThanOrEqual(319);
+    expect.soft(answerMain.right - answerMain.left, `${detail}: prose column keeps a usable width`).toBeGreaterThanOrEqual(560);
+  } else {
+    // Narrower: the parts stack in reading order and share the column edges.
+    expect.soft(offEdges([answerMain, rail], layout.column), `${detail}: stacked parts share the column edges`).toEqual([]);
+    expect.soft(Math.abs(rail.top - answerMain.bottom - PART_GAP), `${detail}: one part gap before the authorities`).toBeLessThanOrEqual(1.5);
+  }
+  // Prose never runs the full width of a very wide screen.
+  expect.soft(layout.proseWidth, `${detail}: prose line length stays bounded`).toBeLessThanOrEqual(1100);
+
+  // One left and one right edge for every block inside the prose column and the rail.
+  expect.soft(offEdges(layout.mainBlocks, answerMain), `${detail}: blocks off the prose column edges`).toEqual([]);
+  expect.soft(offEdges(layout.railBlocks, rail), `${detail}: blocks off the rail edges`).toEqual([]);
+  for (const required of ["research-timeline", "research-law-checked"]) {
+    expect.soft(layout.mainBlocks.some((block) => block.name.endsWith(`:${required}`)), `${detail}: measured ${required}`).toBe(true);
+  }
+  expect.soft(layout.railBlocks.some((block) => block.name.endsWith(":research-authority-card")), `${detail}: measured authority cards`).toBe(true);
 
   // Consistent spacing inside every part and every numbered sub-section.
   for (const group of layout.groups) {
@@ -215,7 +251,7 @@ async function expectAnswerLayout(page: Page, at: string, options: { phone?: boo
   expect.soft(layout.columnTestId, `${detail}: the answer sits in the shared reading column`).toBe("research-answer-column");
 }
 
-test("BUG-001 research answer column is centred with shared edges and even spacing at 1280-1920px and 80-150% zoom", async ({ page, request, baseURL }) => {
+test("BUG-001/BUG-002 research answer uses the full width, aligned with the question card, with even spacing at 1280-1920px and 80-150% zoom", async ({ page, request, baseURL }) => {
   test.setTimeout(300_000);
   const runtime = await prepareTester(page, request, baseURL, { width: 1440, height: 900 });
   const href = await answerThroughTheUi(page, runtime);
@@ -229,7 +265,7 @@ test("BUG-001 research answer column is centred with shared edges and even spaci
   }
 });
 
-test("[mobile] BUG-001 research answer fills a 375px phone with shared edges, a stacked timeline and no sideways scroll", async ({ page, request, baseURL }) => {
+test("[mobile] BUG-001/BUG-002 research answer fills a 375px phone with shared edges, a stacked timeline and no sideways scroll", async ({ page, request, baseURL }) => {
   test.setTimeout(300_000);
   const runtime = await prepareTester(page, request, baseURL, { width: 375, height: 812 });
   const href = await answerThroughTheUi(page, runtime, true);

@@ -53,7 +53,10 @@ describe("MatterBulkUpdatePage", () => {
     });
     const createObjectURL = vi.fn((_blob: Blob) => "blob:result");
     const revokeObjectURL = vi.fn();
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const saved: { name: string; attached: boolean }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
+    });
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
     render(withClient(<MatterBulkUpdatePage />));
 
@@ -62,7 +65,9 @@ describe("MatterBulkUpdatePage", () => {
     expect(screen.getByText(/Row 3: Restricted matter — redacted/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Download results for updates\.csv uploaded / }));
     expect(createObjectURL).toHaveBeenCalledOnce();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:result");
+    // Bug-006 sweep: an attached anchor, and no revoke in the same tick as click().
+    expect(saved).toEqual([{ name: "matter-bulk-update-operation-1-results.csv", attached: true }]);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
     const report = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

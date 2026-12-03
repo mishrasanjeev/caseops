@@ -260,12 +260,19 @@ def test_scoped_qa_citations_abstention_proposals_export_and_deletion_boundary(
     assert len(exported.json()["turns"]) == 6
     assert "legal-hold-aware" in exported.json()["retention_disposition"]
 
+    # Bug-006 (2026-12-02) supersedes the always-409 boundary: deleting removes
+    # the conversation from its owner's workspace and nothing is destroyed.
     deletion = client.delete(
         f"/api/workspace-assistant/sessions/{assistant_session['id']}",
         headers=headers,
     )
-    assert deletion.status_code == 409
-    assert deletion.json()["type"] == "assistant_deletion_governance_required"
+    assert deletion.status_code == 204, deletion.text
+    assert (
+        client.get(
+            f"/api/workspace-assistant/sessions/{assistant_session['id']}", headers=headers
+        ).status_code
+        == 404
+    )
 
     with get_session_factory()() as session:
         assert session.scalar(select(func.count(AssistantTurn.id))) == 6
@@ -648,7 +655,11 @@ def test_scope_search_document_policy_work_is_bounded_without_n_plus_one(
         session.commit()
 
     many_document_queries, many = measured_search()
-    assert len([item for item in many["items"] if item["scope_type"] == "ip_document"]) == 5
+    # Bug-006 (2026-12-02): a record type used to stop at five matches without
+    # saying so. All nine fit in the requested page of 20, and the response
+    # says nothing was cut; the query bound below is unchanged.
+    assert len([item for item in many["items"] if item["scope_type"] == "ip_document"]) == 9
+    assert many["truncated"] is False
     assert many_document_queries <= one_document_queries + 1
     assert many_document_queries <= 20
 

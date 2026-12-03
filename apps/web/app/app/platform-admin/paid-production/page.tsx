@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -512,7 +513,6 @@ function MarginReadiness({ readiness }: { readiness: MarginReadinessResponse | u
 }
 
 function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
-  const visibleRows = rows.slice(0, 8);
   return (
     <Card>
       <CardHeader className="flex-row items-start justify-between gap-4">
@@ -525,6 +525,16 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
         <ReceiptText className="h-5 w-5 text-[var(--color-brand-700)]" aria-hidden />
       </CardHeader>
       <CardContent>
+        {/* The API returns the latest 500 rows (production_safety.list_finance_rows). */}
+        <CappedList
+          items={rows}
+          cap={8}
+          noun="exceptions"
+          serverLimit={500}
+          testId="finance-exceptions-cap"
+          className="mt-2"
+        >
+          {(visibleRows) => (
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
@@ -552,7 +562,7 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
                   </td>
                 </tr>
               ))}
-              {visibleRows.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td className="py-4 text-[var(--color-mute)]" colSpan={4}>
                     No open reconciliation exceptions.
@@ -562,6 +572,8 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
             </tbody>
           </table>
         </div>
+          )}
+        </CappedList>
       </CardContent>
     </Card>
   );

@@ -702,6 +702,7 @@ def _build_messages(
     statute_refs: list[dict] | None = None,
     predictive_bench_enabled: bool = False,
     reviewed_drafting_fields: list[object] | None = None,
+    matter_lawyer_name: str | None = None,
 ) -> list[LLMMessage]:
     # BAAD-001 slice 3 (Sprint P5, 2026-04-25). Per-template prompt
     # wiring + bench-strategy-context injection. Two changes vs the
@@ -823,6 +824,7 @@ def _build_messages(
         parts.append(f"Court: {matter.court_name}")
     if matter.judge_name:
         parts.append(f"Judge: {matter.judge_name}")
+    parts.extend(_recorded_matter_fact_lines(matter, lawyer_name=matter_lawyer_name))
     if matter.client_name:
         parts.append(f"Client: {matter.client_name}")
     if matter.opposing_party:
@@ -1114,6 +1116,40 @@ def _build_messages(
         LLMMessage(role="system", content=system),
         LLMMessage(role="user", content="\n".join(parts)),
     ]
+
+
+def _recorded_matter_fact_lines(matter: Matter, *, lawyer_name: str | None) -> list[str]:
+    """Case identity and lawyer the Matter records, one quoted value per line.
+
+    Drafts printed "CASE NO. [TO BE FILLED]" while the Matter recorded the case
+    number. Each value is a JSON string literal, so a newline or quote typed
+    into a field cannot start a new prompt line or block. ``getattr`` keeps the
+    duck-typed matters of the offline drafting evaluation harness working.
+    """
+
+    filing_date = getattr(matter, "filing_date", None)
+    recorded = (
+        ("Case number", getattr(matter, "case_number", None)),
+        ("CNR", getattr(matter, "cnr_number", None)),
+        ("Filing number", getattr(matter, "filing_number", None)),
+        ("Filing date", filing_date.isoformat() if filing_date else None),
+        ("Court/forum number", getattr(matter, "court_forum_number", None)),
+        ("Responsible lawyer", lawyer_name),
+    )
+    return [
+        f"{label}: {json.dumps(value.strip(), ensure_ascii=False)}"
+        for label, value in recorded
+        if value and value.strip()
+    ]
+
+
+def _matter_lawyer_name(matter: Matter) -> str | None:
+    """The Responsible lawyer the Matter overview shows, else the Matter owner."""
+
+    membership = matter.responsible_lawyer_membership or matter.assignee_membership
+    if membership is None or membership.company_id != matter.company_id:
+        return None
+    return membership.user.full_name
 
 
 def _reviewed_drafting_data_lines(
@@ -1862,6 +1898,7 @@ def generate_draft_version(
             company_id=context.company.id,
             matter_id=matter.id,
         ),
+        matter_lawyer_name=_matter_lawyer_name(matter),
     )
     prompt_hash = _prompt_hash(messages)
     # Drafting routes to the per-purpose drafting model (OpenAI reasoning-class

@@ -15109,10 +15109,10 @@
       "blockers": [
         {
           "id": "IPLF-062B-AI-GUIDE-09-DISPOSITION",
-          "summary": "AI-GUIDE-09 destructive conversation deletion remains fail-closed until IPLF-071 supplies approved legal-hold-aware disposition authority; the current DELETE request is audited and returns a typed 409 without deleting evidence.",
+          "summary": "AI-GUIDE-09 destructive conversation deletion remains fail-closed until IPLF-071 supplies approved legal-hold-aware disposition authority. Since Bug-006 (2026-12-02) DELETE only removes a conversation from its owner's workspace (status deleted, audited as workspace_assistant.session_deleted) and destroys nothing; turns, citations and model runs stay retained until retention expiry.",
           "owner": "IPLF-071 legal-hold and data-disposition owner",
           "evidence_needed": "Approve and implement the legal-hold-aware assistant disposition contract, then prove held evidence is preserved, eligible evidence is disposed, audit/export history remains complete, and exact deployed acceptance passes.",
-          "safe_fallback": "Continue returning assistant_deletion_governance_required without deleting assistant evidence; archive and governed export remain available.",
+          "safe_fallback": "Retain all assistant evidence: DELETE hides the conversation from its owner only, archive and governed export remain available, and no destructive delete path exists.",
           "milestone_impact": "Blocks complete AI-GUIDE-09 and IPLF-062 release closure but does not block the read-only IPLF-062B assistant workflow or later independent slices.",
           "next_independent_slice": "IPLF-063A safety policy foundation."
         }
@@ -24773,10 +24773,10 @@
       "blockers": [
         {
           "id": "AI-GUIDE-09-DISPOSITION",
-          "summary": "Destructive conversation deletion remains unavailable until IPLF-071 supplies approved legal-hold-aware disposition; the current DELETE request is audited and returns assistant_deletion_governance_required without deleting evidence.",
+          "summary": "Destructive conversation deletion remains unavailable until IPLF-071 supplies approved legal-hold-aware disposition. Since Bug-006 (2026-12-02) DELETE only removes a conversation from its owner's workspace (audited, status deleted) and retains every assistant record until retention expiry.",
           "owner": "IPLF-071 legal-hold and data-disposition owner",
           "evidence_needed": "Approve and implement the legal-hold-aware assistant disposition contract, then prove held evidence is preserved, eligible evidence is disposed, audit/export history remains complete, and exact deployed acceptance passes.",
-          "safe_fallback": "Retain evidence and return the typed governance conflict; do not add an ungoverned delete path.",
+          "safe_fallback": "Retain evidence; DELETE only hides the conversation from its owner. Do not add a destructive or ungoverned delete path.",
           "milestone_impact": "Keeps AI-GUIDE-09 in progress and release-blocked while its retention, archive, export, and model-metadata facets remain locally verified.",
           "next_independent_slice": "IPLF-063A safety policy foundation."
         }

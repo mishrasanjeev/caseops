@@ -554,6 +554,23 @@ _MOCK_SYNONYMS = {
     "document": {"document", "filename"},
     "section": {"section", "statute"},
     "act": {"act", "statute"},
+    # Matter tab sources (BUG-003): a question about one tab ranks its source.
+    "lawyer": {"lawyer", "counsel"},
+    "strategy": {"strategy", "plan"},
+    "plan": {"plan", "strategy"},
+    "invoice": {"invoice", "billing"},
+    "billing": {"billing", "invoice"},
+    "bill": {"billing", "invoice"},
+    "billed": {"billing", "invoice"},
+    "fee": {"billing", "invoice"},
+    "history": {"audit", "change"},
+    "changed": {"audit", "change"},
+    "prediction": {"predictive", "prediction"},
+    "predicted": {"predictive", "prediction"},
+    "communication": {"communication", "email", "phone", "meeting", "sms"},
+    "email": {"email", "communication"},
+    "call": {"phone", "communication"},
+    "timeline": {"timeline", "order", "activity"},
 }
 
 

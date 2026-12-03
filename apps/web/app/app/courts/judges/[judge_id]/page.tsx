@@ -32,6 +32,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SourceAction } from "@/components/app/SourceAction";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   fetchJudgeAuthorities,
   fetchJudgeProfile,
@@ -291,8 +292,19 @@ export default function JudgeProfilePage() {
                 <div className="mb-2 text-sm font-semibold text-[var(--color-ink)]">
                   Practice area counts by year
                 </div>
+                {/* The API returns at most 24 counts, oldest year first (courts._build_descriptive_analytics). */}
+                <CappedList
+                  items={profile.analytics.practice_area_trends}
+                  cap={8}
+                  noun="counts"
+                  serverLimit={24}
+                  limitNote="Only the first 24 year and practice-area counts are returned."
+                  testId="judge-practice-area-trends-cap"
+                  className="mt-2"
+                >
+                  {(visibleTrends) => (
                 <ul className="grid gap-2 md:grid-cols-2">
-                  {profile.analytics.practice_area_trends.slice(0, 8).map((point) => (
+                  {visibleTrends.map((point) => (
                     <li
                       key={`${point.year}-${point.area}`}
                       className="flex items-center justify-between rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm"
@@ -306,12 +318,15 @@ export default function JudgeProfilePage() {
                     </li>
                   ))}
                 </ul>
+                  )}
+                </CappedList>
               </div>
             ) : null}
 
             <AuthorityCaseList
               title="Source-backed case list"
-              items={profile.analytics.case_list.slice(0, 8)}
+              items={profile.analytics.case_list}
+              cap={8}
             />
           </CardContent>
         </Card>
@@ -727,8 +742,10 @@ function CountList({
 function AuthorityCaseList({
   title,
   items,
+  cap,
 }: {
   title: string;
+  cap: number;
   items: {
     id: string;
     title: string;
@@ -751,8 +768,11 @@ function AuthorityCaseList({
           No indexed cases are available for this profile.
         </div>
       ) : (
+        // The API returns the 25 most recent decisions (courts._ANALYTICS_CASE_LIST_LIMIT).
+        <CappedList items={items} cap={cap} noun="cases" serverLimit={25} testId="authority-case-list-cap" className="mt-2">
+          {(visibleItems) => (
         <ul className="flex flex-col gap-2">
-          {items.map((authority) => (
+          {visibleItems.map((authority) => (
             <li
               key={authority.id}
               className="rounded-md border border-[var(--color-line)] bg-white p-3"
@@ -787,6 +807,8 @@ function AuthorityCaseList({
             </li>
           ))}
         </ul>
+          )}
+        </CappedList>
       )}
     </div>
   );

@@ -32,6 +32,8 @@ from typing import Any
 
 import httpx
 
+from caseops_api.services.ocr_markup import normalise_block, plain_text
+
 PROVIDER_KEY = "sarvam"
 PROVIDER_LABEL = "Sarvam Document AI"
 MODEL_LABEL = "sarvam-document-ai/parse"
@@ -316,25 +318,32 @@ def _page_from_payload(payload: object) -> ParsedPage | None:
         confidences: list[float] = []
         low = 0
         for block in blocks:
-            text = _block_text(block).strip()
-            if not text:
-                continue
             tag = (
                 block.get("layout_tag") or block.get("tag") or block.get("type")
                 or block.get("label") or "paragraph"
             )
+            # Table blocks arrive as an HTML <table>; store readable text and
+            # the rows, never the markup (BUG-001, 2026-12-02).
+            normalised = normalise_block(_block_text(block), tag=str(tag))
+            text = normalised.text.strip()
+            if not text:
+                continue
             confidence = _block_confidence(block)
             if confidence is not None:
                 confidences.append(confidence)
                 if confidence < LOW_CONFIDENCE:
                     low += 1
             bbox = block.get("bbox") or block.get("bounding_box") or block.get("coordinates")
-            kept.append({
+            entry: dict[str, Any] = {
                 "tag": str(tag)[:40],
                 "text": text,
                 "confidence": confidence,
                 "bbox": bbox if isinstance(bbox, list | dict) else None,
-            })
+            }
+            if normalised.table:
+                entry["table"] = normalised.table
+                entry["table_header"] = normalised.header
+            kept.append(entry)
             texts.append(text)
         return ParsedPage(
             text="\n\n".join(texts),
@@ -346,7 +355,7 @@ def _page_from_payload(payload: object) -> ParsedPage | None:
         for key in ("markdown", "text", "content"):
             value = payload.get(key)
             if isinstance(value, str):
-                return ParsedPage(text=value.strip())
+                return ParsedPage(text=plain_text(value).strip())
         # A page the provider completed with no text block is an empty page
         # (reviewed as such), not a missing one; a failed page stays missing.
         status = payload.get("status")

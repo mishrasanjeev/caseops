@@ -68,13 +68,68 @@ instead of holding the tenant in memory, before that point. Status becomes
 **Implemented** only after the release's two serial maintenance executions and
 the unmodified `scheduler_inventory.py resume` pass.
 
+## December 2 - gaps found while fixing the Ram 2 Dec workbook
+
+Recorded from the `fix/bugs-lll-20261202` audit.
+
+- **Implemented (pending release)** - source audits for two mechanisms that
+  let tester rows recur: object-URL downloads outside `apps/web/lib/download.ts`
+  (`lib/download-audit.test.ts`, 16 offenders on the base commit) and silent
+  render-time list caps outside `CappedList` (`lib/list-cap-audit.test.ts`, 35
+  offenders on the base commit). Both carry reviewed allowlists with reasons.
+- **Implemented (pending release)** - Workspace Assistant matter-module
+  inventory test: a new matter tab must be an assistant source or a reasoned
+  exclusion.
+- **Partially implemented** - six lists are bounded by server limits with no
+  total (credit ledger 500, IP imports 50, IP exports 25, hearing history 100,
+  compliance runs 50, employee audit 100); the UI now states the limit, but the
+  APIs do not page. The credit-ledger CSV export reuses the 500-row query.
+- **Missing** - drafting MATTER RECORD lines for matter title, court, judge,
+  client, opposing party and background are written raw into the prompt; the
+  new fact lines are JSON-quoted. Quote the rest under prompt-injection tests.
+- **Missing** - matter access gives the owner automatic visibility of
+  restricted and team-scoped matters but not the Responsible lawyer; employee
+  deactivation reassigns owners only. Product decision.
+- **Missing** - legacy translated PDFs are redrawn on every download (no paid
+  call); persisting the redrawn file would avoid repeated rendering.
+- **Implemented (pending release)** - research answers could still idle in a
+  transaction during retrieval. `test_research_answer_idle_transaction_20261126_postgres.py`
+  failed twice in PR #714 CI (runs 46956737021 and 46977942631, shard 7/32,
+  real `terminating connection due to idle-in-transaction timeout`) after the
+  new tests moved it from shard 32 to shard 7; it passed locally, including an
+  exact replica of shard 7. Mechanism, reproduced deterministically: the job
+  pinned AUTOCOMMIT on one pooled connection, and any helper that ends its read
+  transaction (statute retrieval before it embeds the query, an authority read
+  after an error) returned that connection, so later corpus reads opened
+  ordinary transactions that idled through embedding and reranking. Retrieval
+  now reads through its own session bound to an AUTOCOMMIT engine view. New
+  test `test_a_helper_that_releases_its_read_keeps_retrieval_out_of_transactions`
+  calls the real `_release_read_transaction` and fails on the old code. Only
+  `research_answers.py` used the pinned-connection pattern. Which helper rolled
+  back on the CI runner is not proven.
+- **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
+  every `MatterAttachment` row with all columns, including extracted text, on
+  each render; an ask renders twice. Load only the listed columns.
+- **Missing** - the "Web (typecheck + vitest + build)" job has almost no
+  margin under its pinned 15-minute limit
+  (`test_web_native_worker_ci_20261114.py`). Hosted ubuntu-24.04 runners fall
+  into two speed classes: vitest takes 6.0-7.6 min on the fast one and
+  9.3-10.2 min on the slow one, where every vitest phase (environment, setup,
+  import, tests) is about 1.3x slower. On the slow class the job took 14.1 min
+  on main (run 46899880717) and 13.8-14.1 min on two other branches (runs
+  46928480955, 46907092994). PR #714
+  (395 files against 370) took 14.8 min, and one attempt was cancelled 3 s
+  past the limit (run 47005505274). Split or shard vitest so the job fits the
+  slow class with margin; do not raise the limit.
+
 ## December 2 - mobile source gate red on new tar advisories
 
-**Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,
-not yet proven on hosted CI). "Mobile source gates" failed on every main push
-from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`. Both "Installed mobile
-dependency audit" jobs stopped at `npm-tooling.mjs --audit-cli`. The check is
-not required, so releases continued, but main showed red.
+**Implemented** (PR #710, merged to main as `d0a8bd8e` on 2026-12-02 14:12
+UTC, proven on hosted CI on the PR and on main). "Mobile source gates" failed
+on every main push from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`.
+Both "Installed mobile dependency audit" jobs stopped at
+`npm-tooling.mjs --audit-cli`. The check is not required, so releases
+continued, but main showed red.
 
 Cause: 18 advisories published 2026-12-01 19:27 to 2026-12-02 01:45 UTC
 (17 high, 1 moderate) affect tar below 8.0.0 (GHSA-7c32-79xj-j3jp: below
@@ -117,10 +172,19 @@ Evidence:
 - `npm-tooling.test.mjs`: the new tests pass. The remaining local failures
   are this workstation's Windows ACL and deadline refusals, which unchanged
   main reproduces.
+- Hosted CI on the PR head `c4576d2c`: 74 checks passed and 2 were skipped,
+  including "Mobile source gates" run 46879629430.
+- Hosted CI on main `d0a8bd8e`: "Mobile source gates" run 46899880352 passed
+  all 7 jobs, including both "Installed mobile dependency audit" jobs. CI
+  46899880717, Security 46899880607 and CodeQL Advanced 46899880462 passed.
+- The web image's build stages run `npm ci`, `prune --omit=dev` and
+  `run build` through this bundle. On Linux the old and new bundles give
+  identical web trees (25,958 entries after `npm ci`, 20,701 after the
+  prune). The runner stage does not copy the vendored npm; web releases from
+  `d0a8bd8e` onward build with the new bundle.
 
-Close after "Mobile source gates" passes on the PR and on main. Re-audit when
-npm ships tar 8 or a patched tar 7, and replace this layer with the official
-npm release then.
+Re-audit when npm ships tar 8 or a patched tar 7, and replace this layer with
+the official npm release then.
 
 ## December 1 - secret-scan gate failed every deletion-only change
 

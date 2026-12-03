@@ -50,7 +50,7 @@ from caseops_api.schemas.document_renditions import (
     RenditionSummary,
     TranslationCreateRequest,
 )
-from caseops_api.services import google_translation, sarvam_document_ai
+from caseops_api.services import google_translation, ocr_markup, sarvam_document_ai
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.document_jobs import enqueue_processing_job
 from caseops_api.services.document_storage import resolve_storage_path
@@ -252,26 +252,78 @@ def load_pages(rendition: MatterAttachmentRendition) -> list[dict[str, Any]]:
     return [page for page in pages if isinstance(page, dict)] if isinstance(pages, list) else []
 
 
+def _table_fields(
+    text: object, *, kind: str, rows: object, header: object, ocr: bool,
+) -> tuple[str, list[list[str]] | None, bool]:
+    """Plain text and table rows for one stored block or paragraph side.
+
+    Rows stored since BUG-001 (2026-12-02) are used as they are. Older OCR
+    output was stored as provider HTML (``<table><tr><td>``); it is normalised
+    here on read, so existing renditions display cleanly without a new paid
+    OCR run. Native PDF text is the document's own text and is never altered.
+    """
+
+    value = text if isinstance(text, str) else ""
+    stored = ocr_markup.valid_rows(rows)
+    if stored is not None:
+        return value, stored, bool(header)
+    if not ocr:
+        return value, None, False
+    normalised = ocr_markup.normalise_block(value, tag=kind)
+    return normalised.text, normalised.table, normalised.header
+
+
+def _paragraph_model(paragraph: dict[str, Any], *, ocr: bool) -> RenditionParagraph:
+    data = dict(paragraph)
+    kind = str(data.get("kind") or "paragraph")
+    source, source_table, source_header = _table_fields(
+        data.get("source"), kind=kind, rows=data.get("source_table"),
+        header=data.get("table_header"), ocr=ocr,
+    )
+    data.update(source=source, source_table=source_table, table_header=source_header)
+    if isinstance(data.get("translated"), str):
+        translated, translated_table, translated_header = _table_fields(
+            data["translated"], kind=kind, rows=data.get("translated_table"),
+            header=data.get("table_header"), ocr=ocr,
+        )
+        data.update(translated=translated, translated_table=translated_table)
+        if source_table is None:
+            data["table_header"] = translated_header
+    else:
+        data["translated_table"] = None
+    return RenditionParagraph(**data)
+
+
 def _page_model(page: dict[str, Any]) -> RenditionPage:
+    ocr = page.get("source") == "ocr"
+    text = page.get("text")
+    if ocr and isinstance(text, str):
+        text = ocr_markup.plain_text(text)
+    blocks: list[RenditionBlock] = []
+    for block in page.get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        tag = str(block.get("tag") or "paragraph")
+        block_text, table, header = _table_fields(
+            block.get("text"), kind=tag, rows=block.get("table"),
+            header=block.get("table_header"), ocr=ocr,
+        )
+        blocks.append(RenditionBlock(
+            tag=tag, text=block_text, confidence=block.get("confidence"),
+            table=table, table_header=header if table else False,
+        ))
     return RenditionPage(
         page=int(page.get("page", 0)),
         source=page.get("source") or "none",
         status=page.get("status") or "failed",
         reasons=list(page.get("reasons") or []),
-        text=page.get("text"),
+        text=text,
         char_count=int(page.get("char_count") or 0),
         min_confidence=page.get("min_confidence"),
-        blocks=[
-            RenditionBlock(
-                tag=str(block.get("tag") or "paragraph"),
-                text=str(block.get("text") or ""),
-                confidence=block.get("confidence"),
-            )
-            for block in page.get("blocks") or []
-            if isinstance(block, dict)
-        ],
+        blocks=blocks,
+        blocks_truncated=bool(page.get("blocks_truncated")),
         paragraphs=[
-            RenditionParagraph(**paragraph)
+            _paragraph_model(paragraph, ocr=ocr)
             for paragraph in page.get("paragraphs") or []
             if isinstance(paragraph, dict)
         ],
@@ -852,6 +904,34 @@ def get_rendition_detail(
     )
 
 
+def _stored_pages_carry_markup(pages: list[dict[str, Any]]) -> bool:
+    """True when a stored translation predates the markup fix (BUG-001)."""
+
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        if ocr_markup.has_markup(str(page.get("text") or "")):
+            return True
+        for paragraph in page.get("paragraphs") or []:
+            if not isinstance(paragraph, dict):
+                continue
+            for key in ("source", "translated"):
+                if ocr_markup.has_markup(str(paragraph.get(key) or "")):
+                    return True
+    return False
+
+
+class RenditionDownload:
+    """A stored translated PDF, or one re-drawn from the stored translation."""
+
+    __slots__ = ("body", "filename", "path")
+
+    def __init__(self, *, filename: str, path: str | None = None, body: bytes | None = None):
+        self.filename = filename
+        self.path = path
+        self.body = body
+
+
 def get_rendition_download(
     session: Session,
     *,
@@ -859,7 +939,7 @@ def get_rendition_download(
     matter_id: str,
     attachment_id: str,
     rendition_id: str,
-) -> tuple[str, str]:
+) -> RenditionDownload:
     matter, attachment = _matter_and_attachment(
         session, context=context, matter_id=matter_id, attachment_id=attachment_id,
     )
@@ -877,6 +957,37 @@ def get_rendition_download(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The translated PDF is no longer available.",
         )
+    stem = Path(attachment.original_filename).stem or "document"
+    filename = f"{stem}.{rendition.target_language}.translation-v{rendition.version}.pdf"
+    try:
+        stored_pages = json.loads(rendition.pages_json or "[]")
+    except ValueError:
+        stored_pages = []
+    # BUG-001 (2026-12-02): a translation finished before the markup fix stored
+    # a PDF that prints raw <table>/<td> tags. Its translated text is kept, so
+    # the PDF is drawn again from that stored text (normalised to real tables).
+    # No provider is called and nothing is charged; the stored file is left as
+    # it was.
+    redrawn = (
+        isinstance(stored_pages, list) and _stored_pages_carry_markup(stored_pages)
+    )
+    body: bytes | None = None
+    if redrawn:
+        from caseops_api.services.rendition_pdf import render_translation_pdf
+
+        body = render_translation_pdf(
+            title=attachment.original_filename,
+            source_language=LANGUAGE_NAMES.get(
+                rendition.source_language or "", rendition.source_language or ""
+            ),
+            target_language=LANGUAGE_NAMES.get(
+                rendition.target_language or "", rendition.target_language or ""
+            ),
+            model=rendition.model or "",
+            version=rendition.version,
+            generated_at=rendition.completed_at or rendition.created_at,
+            pages=stored_pages,
+        )
     record_from_context(
         session,
         context,
@@ -884,12 +995,16 @@ def get_rendition_download(
         target_type="matter_attachment_rendition",
         target_id=rendition.id,
         matter_id=matter.id,
-        metadata={"attachment_id": attachment.id, "version": rendition.version},
+        metadata={
+            "attachment_id": attachment.id,
+            "version": rendition.version,
+            "redrawn_from_stored_translation": redrawn,
+        },
     )
     session.commit()
-    stem = Path(attachment.original_filename).stem or "document"
-    filename = f"{stem}.{rendition.target_language}.translation-v{rendition.version}.pdf"
-    return str(path), filename
+    if body is not None:
+        return RenditionDownload(filename=filename, body=body)
+    return RenditionDownload(filename=filename, path=str(path))
 
 
 __all__ = [

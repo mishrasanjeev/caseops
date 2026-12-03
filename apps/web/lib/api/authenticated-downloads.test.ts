@@ -325,7 +325,9 @@ const statusCallers: StatusCaller[] = [
     },
     type: "application/pdf",
     savedName: "cause-list-2026-07-10.pdf",
-    revokeAfterMs: 0,
+    // Bug-006 sweep: this path revoked in the same tick as click(); it now
+    // shares saveBlob's delayed revoke.
+    revokeAfterMs: 30_000,
     run: () => savedFile(() => downloadCauseListPdf({ date: "2026-07-10" })),
   },
   {
@@ -358,6 +360,7 @@ describe("status-handling downloads read the complete body inside one deadline",
     expect(fetch).toHaveBeenCalledExactlyOnceWith(caller.url, expect.objectContaining(caller.init));
     if (caller.savedName) {
       expect(savedNames).toEqual([caller.savedName]);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(caller.revokeAfterMs ?? 0);
       expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(OBJECT_URL);
     }

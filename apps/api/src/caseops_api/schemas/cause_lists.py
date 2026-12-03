@@ -4,10 +4,49 @@ from datetime import date as date_type
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 CauseListSourceLiteral = Literal["hearings", "cause_list_entries", "both"]
 CauseListSortLiteral = Literal["hearing_date", "court", "lawyer", "serial"]
+CauseListRowSourceLiteral = Literal["hearings", "cause_list_entries"]
+
+# One cause list can carry at most this many per-row edits; a single day's
+# list for a large firm stays well inside it.
+MAX_CAUSE_LIST_OVERRIDES = 500
+
+
+def _clean_override_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = " ".join(value.split())
+    return cleaned or None
+
+
+class CauseListRowOverride(BaseModel):
+    """A per-row edit that applies to one generated cause list only.
+
+    BUG-004 (Ram, 2026-12-02): users correct Court/Item and Lawyer for a
+    printed list without changing the Matter. An override names the row by
+    its source and source_ref; ``None`` leaves the derived value in place.
+    """
+
+    source: CauseListRowSourceLiteral
+    source_ref: str = Field(min_length=1, max_length=64)
+    court_number: str | None = Field(default=None, max_length=60)
+    item_number: str | None = Field(default=None, max_length=40)
+    lawyers_appearing: str | None = Field(default=None, max_length=255)
+
+    @field_validator("court_number", "item_number", "lawyers_appearing")
+    @classmethod
+    def _normalise(cls, value: str | None) -> str | None:
+        return _clean_override_text(value)
+
+    @model_validator(mode="after")
+    def _requires_a_value(self) -> CauseListRowOverride:
+        values = (self.court_number, self.item_number, self.lawyers_appearing)
+        if all(value is None for value in values):
+            raise ValueError("An edit must set a court number, item number or lawyer.")
+        return self
 
 
 class CauseListPreviewRequest(BaseModel):
@@ -21,6 +60,9 @@ class CauseListPreviewRequest(BaseModel):
     include_disposed: bool = False
     source: CauseListSourceLiteral = "both"
     sort: CauseListSortLiteral = "hearing_date"
+    overrides: list[CauseListRowOverride] = Field(
+        default_factory=list, max_length=MAX_CAUSE_LIST_OVERRIDES
+    )
 
     @model_validator(mode="after")
     def normalize_dates(self) -> CauseListPreviewRequest:
@@ -31,6 +73,9 @@ class CauseListPreviewRequest(BaseModel):
             raise ValueError("Provide date or date_from/date_to.")
         if self.date_from > self.date_to:
             raise ValueError("date_from cannot be after date_to.")
+        keys = [(item.source, item.source_ref) for item in self.overrides]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Each cause-list row can be edited only once per request.")
         return self
 
 
@@ -43,10 +88,14 @@ class CauseListRow(BaseModel):
     judge_name: str
     court_number: str
     item_number: str
+    # The one Court/Item text the preview and the PDF both print.
+    court_item: str
     lawyers_appearing: str
     hearing_date: date_type
     source: str
     source_ref: str | None = None
+    # Fields the user edited for this list only (never written to the Matter).
+    overridden_fields: list[str] = Field(default_factory=list)
     missing_field_warnings: list[str] = Field(default_factory=list)
 
 

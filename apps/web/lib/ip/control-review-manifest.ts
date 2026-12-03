@@ -1,4 +1,5 @@
 import type { IpControlReview } from "@/lib/api/endpoints";
+import { saveBlob } from "@/lib/download";
 
 /**
  * The printable control-review manifest (CAL-OPS-09).
@@ -220,15 +221,5 @@ export function downloadControlReviewManifest(review: IpControlReview): void {
   const blob = new Blob([buildControlReviewManifest(review)], {
     type: "text/html;charset=utf-8",
   });
-  const href = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = `ip-control-review-${review.id}.html`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(href);
-  }
+  saveBlob(blob, `ip-control-review-${review.id}.html`);
 }

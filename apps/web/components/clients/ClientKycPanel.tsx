@@ -37,6 +37,7 @@ import {
   type ClientRecord,
   type KycDocumentType,
 } from "@/lib/api/endpoints";
+import { nameWithExtension, saveBlob } from "@/lib/download";
 
 // BUG-003 (Nov 27 2026): a KYC pack is the client's uploaded files. The
 // submitter uploads PAN / masked Aadhaar / passport / address proof files; the
@@ -520,12 +521,7 @@ function DocumentTable({
     setDownloading(doc.id);
     try {
       const blob = await fetchClientKycDocumentBlob({ clientId, documentId: doc.id });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = doc.original_filename;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveBlob(blob, nameWithExtension(doc.original_filename, blob.type || doc.content_type, "kyc-document.bin"));
       onOpened(doc.id);
     } catch (err) {
       toast.error(apiErrorMessage(err, "Could not download the document."));

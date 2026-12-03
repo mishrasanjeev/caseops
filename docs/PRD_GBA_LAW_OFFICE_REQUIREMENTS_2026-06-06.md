@@ -1055,10 +1055,22 @@ Field mapping:
   matter code or source reference with label
 - Case Title: `Matter.title`
 - Judge Name: hearing judge, cause-list resolved bench, or matter judge
-- Court Number: `MatterCauseListEntry.courtroom`
+- Court Number: `MatterCauseListEntry.courtroom`, else the Matter's
+  `court_forum_number` (the "Court / forum number" on the Matter overview)
 - Item Number: `MatterCauseListEntry.item_number`
-- Lawyer(s) Appearing: matter assignee and/or configured advocates
+- Court/Item cell: one server-computed value printed identically in preview and
+  PDF: `04/12`, `04`, `Item 12` or `Not available`
+- Lawyer(s) Appearing: the hearing's own responsible member, else the Matter's
+  Responsible lawyer (`responsible_lawyer_membership_id`, as the overview
+  shows), else the Matter owner (`assignee_membership_id`). The lawyer filter
+  and sort use the same rule.
 - Hearing Date: selected listing/hearing date
+
+Superseded 2026-12-02 (Ram BUG-004): this mapping said Court Number came only
+from imported cause-list entries and Lawyer from the "matter assignee". Hearing
+rows therefore printed "Not available" for a Matter that recorded court number
+04 and Responsible lawyer Arjun Mehta, because the web form writes the
+Responsible lawyer, not the owner. Cancelled hearings are no longer listed.
 
 Missing-field behavior:
 
@@ -1066,7 +1078,10 @@ Missing-field behavior:
 - If a required field cannot be resolved, display `Not available` or a
   professional missing-field warning in preview.
 - Users may apply manual or derived overrides before PDF generation where the
-  source data allows it.
+  source data allows it. Implemented 2026-12-02: per-row edits of Court
+  number, Item number and Lawyer apply to that generated list (preview and PDF)
+  only, are audited with the export, never write the Matter, and are refused
+  (422) when the row is no longer in the list.
 
 Open implementation note:
 

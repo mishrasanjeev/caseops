@@ -34,6 +34,7 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -326,6 +327,41 @@ function caseTrackingHrefForMatter(matter: {
   return `/app/case-tracking?${params.toString()}`;
 }
 
+/** States how much of a capped overview summary is shown and links to the full tab. */
+function OverviewSummaryCount({
+  shown,
+  total,
+  noun,
+  href,
+  linkLabel,
+  testId,
+}: {
+  shown: number;
+  total: number;
+  noun: string;
+  href: string;
+  linkLabel: string;
+  testId: string;
+}) {
+  if (total <= shown) return null;
+  return (
+    <div
+      className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-mute)]"
+      data-testid={testId}
+    >
+      <span>
+        Showing {shown} of {total} {noun}.
+      </span>
+      <Link
+        href={href}
+        className="font-semibold text-[var(--color-ink-2)] underline-offset-2 hover:underline"
+      >
+        {linkLabel}
+      </Link>
+    </div>
+  );
+}
+
 export default function MatterOverviewPage() {
   const params = useParams<{ id: string }>();
   const queryClient = useQueryClient();
@@ -430,16 +466,16 @@ export default function MatterOverviewPage() {
 
   if (!data) return null;
 
-  const activeTasks = data.tasks
-    .filter((task) => !["completed", "cancelled"].includes(task.status))
-    .slice(0, 5);
-  const upcomingHearings = data.hearings
+  // Overview summaries: each card states "N of M" and links to its full tab.
+  const openTasks = data.tasks.filter(
+    (task) => !["completed", "cancelled"].includes(task.status),
+  );
+  const activeTasks = openTasks.slice(0, 5);
+  const scheduledHearings = data.hearings
     .filter((h) => h.status !== "completed" && h.status !== "cancelled")
-    .filter((h) => h.hearing_on || h.scheduled_for || h.listing_date)
-    .slice(0, 4);
+    .filter((h) => h.hearing_on || h.scheduled_for || h.listing_date);
+  const upcomingHearings = scheduledHearings.slice(0, 4);
   const latestOrder = data.court_orders[0];
-  const recentActivity = data.activity.slice(0, 6);
-  const recentNotes = data.notes.slice(0, 3);
 
   function beginMatterEdit(matter: Matter) {
     // Freeze both the comparison record and OCC token for the lifetime of the
@@ -1117,6 +1153,14 @@ export default function MatterOverviewPage() {
                 </li>
               ))}
             </ul>
+            <OverviewSummaryCount
+              shown={activeTasks.length}
+              total={openTasks.length}
+              noun="open tasks"
+              href={`/app/matters/${params.id}/tasks`}
+              linkLabel="View all tasks"
+              testId="matter-overview-tasks-count"
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -1160,6 +1204,14 @@ export default function MatterOverviewPage() {
                 </li>
               ))}
             </ul>
+            <OverviewSummaryCount
+              shown={upcomingHearings.length}
+              total={scheduledHearings.length}
+              noun="upcoming hearings"
+              href={`/app/matters/${params.id}/hearings`}
+              linkLabel="View all hearings"
+              testId="matter-overview-hearings-count"
+            />
           </CardContent>
         </Card>
       ) : (
@@ -1192,15 +1244,17 @@ export default function MatterOverviewPage() {
           </div>
         </CardHeader>
         <CardContent>
-          {recentActivity.length === 0 ? (
+          {data.activity.length === 0 ? (
             <EmptyState
               icon={MessageSquareText}
               title="No activity yet"
               description="As you update this matter, structured events appear here."
             />
           ) : (
+            <CappedList items={data.activity} cap={6} noun="events" testId="matter-activity-cap" className="mt-3">
+              {(visibleActivity) => (
             <ol className="relative flex flex-col gap-4 border-l border-[var(--color-line)] pl-5">
-              {recentActivity.map((event) => (
+              {visibleActivity.map((event) => (
                 <li key={event.id} className="relative">
                   <span
                     aria-hidden
@@ -1225,11 +1279,13 @@ export default function MatterOverviewPage() {
                 </li>
               ))}
             </ol>
+              )}
+            </CappedList>
           )}
         </CardContent>
       </Card>
 
-      {recentNotes.length > 0 ? (
+      {data.notes.length > 0 ? (
         <Card className="lg:col-span-3">
           <CardHeader>
             <CardTitle>Recent notes</CardTitle>
@@ -1238,8 +1294,10 @@ export default function MatterOverviewPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            <CappedList items={data.notes} cap={3} noun="notes" testId="matter-notes-cap" className="mt-3">
+              {(visibleNotes) => (
             <ul className="flex flex-col gap-4">
-              {recentNotes.map((note) => (
+              {visibleNotes.map((note) => (
                 <li
                   key={note.id}
                   className="rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4 text-sm text-[var(--color-ink-2)]"
@@ -1254,6 +1312,8 @@ export default function MatterOverviewPage() {
                 </li>
               ))}
             </ul>
+              )}
+            </CappedList>
           </CardContent>
         </Card>
       ) : null}

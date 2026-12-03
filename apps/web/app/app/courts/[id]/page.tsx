@@ -19,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { CappedList } from "@/components/ui/CappedList";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -136,7 +137,8 @@ export default function CourtProfilePage() {
 
             <AuthorityCaseList
               title="Source-backed case list"
-              items={profile.analytics.case_list.slice(0, 6)}
+              items={profile.analytics.case_list}
+              cap={6}
             />
           </CardContent>
         </Card>
@@ -320,8 +322,10 @@ function CountList({
 function AuthorityCaseList({
   title,
   items,
+  cap,
 }: {
   title: string;
+  cap: number;
   items: {
     id: string;
     title: string;
@@ -343,8 +347,11 @@ function AuthorityCaseList({
           No indexed cases are available for this profile.
         </div>
       ) : (
+        // The API returns the 25 most recent decisions (courts._ANALYTICS_CASE_LIST_LIMIT).
+        <CappedList items={items} cap={cap} noun="cases" serverLimit={25} testId="authority-case-list-cap" className="mt-2">
+          {(visibleItems) => (
         <ul className="flex flex-col gap-2">
-          {items.map((authority) => (
+          {visibleItems.map((authority) => (
             <li
               key={authority.id}
               className="rounded-md border border-[var(--color-line)] bg-white p-3"
@@ -382,6 +389,8 @@ function AuthorityCaseList({
             </li>
           ))}
         </ul>
+          )}
+        </CappedList>
       )}
     </div>
   );

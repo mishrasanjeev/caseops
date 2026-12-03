@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
   Clock,
+  Eye,
   ExternalLink,
   Loader2,
   Receipt,
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 
 import { NewInvoiceDialog } from "@/components/app/NewInvoiceDialog";
 import { NewTimeEntryDialog } from "@/components/app/NewTimeEntryDialog";
+import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -34,6 +36,7 @@ import {
   downloadMatterInvoicePdf,
   fetchPaymentConfig,
   issueMatterInvoiceDraft,
+  matterInvoicePdfPath,
   syncInvoicePaymentLink,
   voidMatterInvoiceDraft,
 } from "@/lib/api/endpoints";
@@ -92,6 +95,8 @@ export default function MatterBillingPage() {
   const canVoidInvoice = useCapability("invoices:void");
   const canSendPaymentLink = useCapability("invoices:send_payment_link");
   const canWriteTimeEntry = useCapability("time_entries:write");
+  // Bug-005: the invoice being viewed before download (same PDF, same gate).
+  const [viewingInvoice, setViewingInvoice] = useState<WorkspaceInvoice | null>(null);
   // BUG-015 Codex fix 2026-04-21: gate Pay Link on environment-
   // level gateway readiness. Pay Link only renders when Pine Labs
   // is configured; otherwise the invoice row skips that action
@@ -313,6 +318,19 @@ export default function MatterBillingPage() {
                           {canIssueInvoice ? (
                             <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setViewingInvoice(inv)}
+                              data-testid={`invoice-view-${inv.id}`}
+                              aria-label={`View invoice ${inv.invoice_number}`}
+                            >
+                              <Eye className="h-4 w-4" aria-hidden />
+                              View
+                            </Button>
+                          ) : null}
+                          {canIssueInvoice ? (
+                            <Button
+                              type="button"
                               variant="ghost"
                               size="sm"
                               disabled={downloadInvoiceMutation.isPending}
@@ -448,6 +466,22 @@ export default function MatterBillingPage() {
           )}
         </CardContent>
       </Card>
+
+      <PdfPreviewDialog
+        open={viewingInvoice !== null}
+        onOpenChange={(open) => {
+          if (!open) setViewingInvoice(null);
+        }}
+        title={viewingInvoice ? `Invoice ${viewingInvoice.invoice_number}` : "Invoice"}
+        description={
+          viewingInvoice
+            ? `${invoicePdfLabel(viewingInvoice)} preview. Download saves this exact document.`
+            : undefined
+        }
+        source={viewingInvoice ? matterInvoicePdfPath(matterId, viewingInvoice.id) : null}
+        fallbackFileName={viewingInvoice ? `${viewingInvoice.invoice_number || "invoice"}.pdf` : "invoice.pdf"}
+        testId="invoice-view-dialog"
+      />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
