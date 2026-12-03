@@ -78,6 +78,7 @@ from caseops_api.schemas.matter_document_removal import (
     MatterDocumentDependency,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.session_context import SessionContext
 
@@ -681,6 +682,28 @@ def _split(
     )
 
 
+_REDACTED_EMAIL_LABEL = "Attachment of an imported email"
+
+
+def _visible_to(
+    session: Session, context: SessionContext, rows: list[MatterDocumentDependency]
+) -> list[MatterDocumentDependency]:
+    """Hide email subjects from a deleter who may not read communications.
+
+    The dependency fingerprint is computed over the unredacted list on both the
+    preview and the delete, so redaction never changes the token.
+    """
+    if not any(row.kind == "imported_email" for row in rows):
+        return rows
+    if membership_has_capability(session, context.membership, "communications:view"):
+        return rows
+    return [
+        row.model_copy(update={"label": _REDACTED_EMAIL_LABEL})
+        if row.kind == "imported_email" else row
+        for row in rows
+    ]
+
+
 def preview_matter_document_deletion(
     session: Session, *, context: SessionContext, matter_id: str, attachment_id: str
 ) -> MatterDocumentDeletionPreview:
@@ -710,8 +733,8 @@ def preview_matter_document_deletion(
         filename=attachment.original_filename,
         already_deleted=False,
         deletable=not blocking,
-        blocking=blocking,
-        informational=informational,
+        blocking=_visible_to(session, context, blocking),
+        informational=_visible_to(session, context, informational),
         dependency_fingerprint=_fingerprint(attachment, dependencies),
         retention_note=RETENTION_NOTE,
     )
@@ -819,8 +842,13 @@ def delete_matter_document(
                     + " still depend on it."
                 ),
                 "dependency_fingerprint": current,
-                "blocking": [row.model_dump(mode="json") for row in blocking],
-                "informational": [row.model_dump(mode="json") for row in informational],
+                "blocking": [
+                    row.model_dump(mode="json") for row in _visible_to(session, context, blocking)
+                ],
+                "informational": [
+                    row.model_dump(mode="json")
+                    for row in _visible_to(session, context, informational)
+                ],
             },
         )
     if payload.expected_dependency_fingerprint != current:
@@ -834,7 +862,10 @@ def delete_matter_document(
                 ),
                 "dependency_fingerprint": current,
                 "blocking": [],
-                "informational": [row.model_dump(mode="json") for row in informational],
+                "informational": [
+                    row.model_dump(mode="json")
+                    for row in _visible_to(session, context, informational)
+                ],
             },
         )
 

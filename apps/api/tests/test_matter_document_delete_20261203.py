@@ -753,3 +753,41 @@ def test_compliance_extraction_running_across_a_deletion_writes_nothing(
             )
         ).all()
         assert runs == []
+
+
+def test_preview_shows_an_email_subject_only_to_readers_of_communications(
+    client: TestClient, tenant: dict
+) -> None:
+    """Independent review 2026-12-03: the deletion preview named the email a
+    document came from to anyone allowed to delete documents, including a custom
+    role that may not read the matter's communications."""
+    matter_id = tenant["matter_id"]
+    document_id = _upload(client, tenant["owner"], matter_id, "from-client-email.txt")
+    with get_session_factory()() as session:
+        company_id = str(tenant["boot"]["company"]["id"])
+        session.add(
+            Communication(
+                company_id=company_id, matter_id=matter_id, channel="email",
+                body="Please find attached.", subject="Settlement figures from client",
+                metadata_json={"attachment_ids": [document_id], "source": "inbound_email"},
+            )
+        )
+        session.commit()
+
+    def email_label(headers: dict[str, str]) -> str:
+        preview = _preview(client, headers, matter_id, document_id)
+        assert preview.status_code == 200, preview.text
+        rows = [row for row in preview.json()["informational"] if row["kind"] == "imported_email"]
+        assert len(rows) == 1, preview.json()
+        return rows[0]["label"]
+
+    _, deleter_only = _member_with_custom_role(
+        client, tenant["owner"], "deleter@asterlegal.in", ["documents:delete"]
+    )
+    _, deleter_reader = _member_with_custom_role(
+        client, tenant["owner"], "reader@asterlegal.in", ["documents:delete", "communications:view"]
+    )
+    assert "Settlement figures" not in email_label(deleter_only)
+    assert email_label(deleter_only) == "Attachment of an imported email"
+    assert "Settlement figures from client" in email_label(deleter_reader)
+    assert "Settlement figures from client" in email_label(tenant["owner"])
