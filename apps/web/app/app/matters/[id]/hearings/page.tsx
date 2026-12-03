@@ -969,7 +969,14 @@ export default function MatterHearingsPage() {
                       view anti-pattern (memory:
                       feedback_root_cause_patterns_2026_04_22 #5,
                       feedback_brutal_bug_fixing_2026_04_26 #2). */}
-                  {order.order_attachment_id ? (
+                  {order.order_attachment_id && order.order_attachment_removed ? (
+                    <p
+                      className="mt-3 text-xs text-[var(--color-mute)]"
+                      data-testid={`matter-court-order-document-removed-${order.id}`}
+                    >
+                      Source document removed. This order record is unchanged.
+                    </p>
+                  ) : order.order_attachment_id ? (
                     <div className="mt-3">
                       <Button
                         variant="ghost"
@@ -1324,6 +1331,7 @@ function ComplianceExtractionRuns({
         {visibleRuns.map((run) => {
           const canProcessAttachment =
             Boolean(run.attachment_id) &&
+            !run.attachment_removed &&
             canRetryAttachmentProcessing &&
             (run.status === "skipped" || run.status === "failed") &&
             (
@@ -1338,7 +1346,12 @@ function ComplianceExtractionRuns({
             >
               <div className="min-w-0">
                 <div className="font-medium text-[var(--color-ink)]">
-                  {run.attachment_id ? "Uploaded order document" : "Court order"} - {run.status}
+                  {run.attachment_id
+                    ? run.attachment_removed
+                      ? "Uploaded order document (source document removed)"
+                      : "Uploaded order document"
+                    : "Court order"}{" "}
+                  - {run.status}
                 </div>
                 <div className="text-[var(--color-mute)]">
                   {run.skip_reason ?? run.error_message_redacted ?? "Source text reviewed"}

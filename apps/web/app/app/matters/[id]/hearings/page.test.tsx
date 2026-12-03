@@ -587,6 +587,40 @@ describe("MatterHearingsPage", () => {
     );
   });
 
+  // Aishwarya 2026-12-03 (US-075): an order whose source document was deleted
+  // keeps its record and says so instead of linking to a document that is gone.
+  it("shows a court order's deleted source document as removed, not as a link", () => {
+    workspaceData.current = {
+      ...(workspaceData.current as { matter: unknown }),
+      hearings: [],
+      court_orders: [
+        {
+          id: "o-live",
+          title: "Order with its document",
+          order_date: "2026-06-01",
+          summary: "Directions.",
+          order_attachment_id: "att-live",
+          order_attachment_removed: false,
+        },
+        {
+          id: "o-removed",
+          title: "Order whose document was deleted",
+          order_date: "2026-05-01",
+          summary: "Directions.",
+          order_attachment_id: "att-deleted",
+          order_attachment_removed: true,
+        },
+      ],
+      cause_list_entries: [],
+    } as unknown;
+    render(withClient(<MatterHearingsPage />));
+    expect(screen.getByTestId("matter-court-order-view-o-live")).toBeInTheDocument();
+    expect(screen.queryByTestId("matter-court-order-view-o-removed")).toBeNull();
+    expect(screen.getByTestId("matter-court-order-document-removed-o-removed")).toHaveTextContent(
+      "Source document removed. This order record is unchanged.",
+    );
+  });
+
   it("keeps cancelled hearings out of upcoming and cancels active hearings through the update endpoint", async () => {
     useCapabilityMock.mockImplementation((cap: string) => cap === "matters:write");
     workspaceData.current = {
