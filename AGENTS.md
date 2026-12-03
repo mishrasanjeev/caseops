@@ -2286,8 +2286,10 @@ requirements when using the fallback.
   tenant isolation, and sanitized bounded error detail under regression. The
   production-verification tenant keeps every run's data and grows by hundreds of
   rows per release, so re-size from the maintenance logs before either the cap
-  or the run deadline is reached. Each batch must lock/check the shadow epoch
-  once and bulk-write
+  or the run deadline is reached. The integrity scan binds every live source id
+  in one IN list, so a cap above about 65,000 must batch those reads first
+  (PostgreSQL's 65,535-parameter limit). Each batch must lock/check the shadow
+  epoch once and bulk-write
   projections/scopes; a 10,000-row PostgreSQL regression must bound total SQL
   statements and prove a concurrent epoch writer remains responsive. Never
   silently truncate a rebuild or hold parent locks across it.

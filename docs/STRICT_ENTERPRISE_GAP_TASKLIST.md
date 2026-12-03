@@ -48,6 +48,18 @@ Regression coverage (`apps/api/tests/test_private_retrieval_workflow.py`):
   previous generation active and leaves no rows in the failed shadow.
 - The capacity pin now records the 2026-12-02 observation.
 
+Known effects of the larger bound:
+- `GET /api/private-retrieval/integrity` runs the same integrity scan
+  synchronously, and its live-source read is capped by the same constant. It
+  used to stop at 20,001 rows; it now reads a tenant fully up to 50,001.
+  Production `integrity_http_timing` scan_ms over 120 calls since 2026-11-20
+  had a median of 967 ms and a maximum of 2,366 ms at about 20k rows, so expect
+  several seconds near 50,000. The prod specs iplf-063b and
+  saved-manifest-document-proof call this route.
+- The integrity currentness reads bind every live source id of a type in one
+  IN list. 50,000 is under PostgreSQL's 65,535-parameter limit; a bound above
+  about 65,000 must batch those reads first.
+
 Open: the bound buys time, not a cure. At the observed growth the tenant
 reaches 50,000 rows in roughly two months, and a run that rebuilds it with the
 other verification tenants approaches the 900 s deadline before then. Retire
