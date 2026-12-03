@@ -158,14 +158,14 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   await rt.release();
 }
 
-test("AW6 an admin deletes a wrongly uploaded document after reviewing its dependencies; Roles lists documents:delete", async (
+test("row 6: an admin deletes a wrongly uploaded document after reviewing its dependencies; Roles lists documents:delete", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(360_000);
   await journey(page, request, baseURL, info, DESKTOP);
 });
 
-test("AW6 [mobile] document delete and the Roles permission work on a phone", async (
+test("row 6 [mobile]: document delete and the Roles permission work on a phone", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(360_000);

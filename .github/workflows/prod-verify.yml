@@ -772,6 +772,63 @@ jobs:
           bash "$RUNNER_TEMP/caseops-prod-playwright" ram-dec02-desktop --config=playwright.prod-ram.config.ts --project=ram-dec02-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/ram-dec02-desktop
           bash "$RUNNER_TEMP/caseops-prod-playwright" ram-dec02-mobile --config=playwright.prod-ram.config.ts --project=ram-dec02-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/ram-dec02-mobile
 
+      - name: Require release-owned Nova December 3 configuration
+        id: nova-dec03-prerequisites
+        if: matrix.suite == 'nova-dec03'
+        run: |
+          set -euo pipefail
+          [[ "${CASEOPS_EXPECTED_RELEASE_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CASEOPS_EXPECTED_RELEASE_SHA"
+          specs=(tests/e2e/aishwarya-2026-12-03-{hearings-past-listing,assistant-composer,team-delete-confirm,india-code-link,court-source,document-delete}.spec.ts)
+          owned=(scripts/prod_playwright_evidence.py playwright.prod-ram.config.ts "${specs[@]}")
+          git diff --quiet HEAD -- "${owned[@]}"
+          if grep -Fq 'NOVA_DEC03_MANDATORY_CASES = {' scripts/prod_playwright_evidence.py && grep -Fq 'name: "nova-dec03-prod-chromium"' playwright.prod-ram.config.ts && grep -Fq 'name: "nova-dec03-prod-mobile"' playwright.prod-ram.config.ts; then
+            for file in "${owned[@]}"; do test -f "$file" && test ! -L "$file"; done
+            git --literal-pathspecs ls-files --error-unmatch -- "${owned[@]}" >/dev/null
+            echo "state=current" >> "$GITHUB_OUTPUT"
+          else
+            # The workflow graph can be newer than the exact serving checkout.
+            # Never execute the new contract against an older helper or config.
+            for file in "${specs[@]}"; do test ! -e "$file" && test ! -L "$file"; done
+            if grep -Eq 'NOVA_DEC03_|nova-dec03-' scripts/prod_playwright_evidence.py playwright.prod-ram.config.ts; then
+              echo "::error::Partial Nova December 3 release-owned configuration."
+              exit 1
+            fi
+            git merge-base --is-ancestor HEAD ce718f420785254c26b267fb991d13c45d9b69a9
+            test -z "$(git ls-tree --name-only HEAD -- "${specs[@]}")"
+            mkdir -p test-results/prod-native-evidence
+            printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_nova_dec03_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > test-results/prod-native-evidence/nova-dec03-predates.json
+            echo "state=historical" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run release-owned Nova December 3 tester acceptance
+        if: matrix.suite == 'nova-dec03' && steps.nova-dec03-prerequisites.outputs.state == 'current'
+        env:
+          CASEOPS_RAM_PROD_SLUG: test-legal
+          CASEOPS_RAM_PROD_EMAIL: ram@testfirm.com
+          CASEOPS_RAM_PROD_PASSWORD: ${{ secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD }}
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+          PROD_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
+          CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+        run: |
+          set -euo pipefail
+          for key in CASEOPS_RAM_PROD_SLUG CASEOPS_RAM_PROD_EMAIL CASEOPS_RAM_PROD_PASSWORD CASEOPS_EXPECTED_RELEASE_SHA; do
+            value="${!key:-}"
+            if [[ -z "${value//[[:space:]]/}" ]]; then printf '::error::Missing Nova December 3 fixture key: %s\n' "$key" >&2; exit 1; fi
+          done
+          unset value
+          bash "$RUNNER_TEMP/caseops-prod-playwright" nova-dec03-desktop --config=playwright.prod-ram.config.ts --project=nova-dec03-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nova-dec03-desktop
+          bash "$RUNNER_TEMP/caseops-prod-playwright" nova-dec03-mobile --config=playwright.prod-ram.config.ts --project=nova-dec03-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nova-dec03-mobile
+
       - name: Run legacy QA production regressions
         if: matrix.suite == 'legacy'
         env:
@@ -1151,6 +1208,7 @@ jobs:
           UDAY_NOV29_STATE: ${{ steps.uday-nov29-prerequisites.outputs.state }}
           NOV27_STATE: ${{ steps.nov27-prerequisites.outputs.state }}
           RAM_DEC02_STATE: ${{ steps.ram-dec02-prerequisites.outputs.state }}
+          NOVA_DEC03_STATE: ${{ steps.nova-dec03-prerequisites.outputs.state }}
         run: |
           set -euo pipefail
           if [[ "$SUITE" == uday-nov29 ]]; then
@@ -1165,6 +1223,13 @@ jobs:
               historical) test -f test-results/prod-native-evidence/ram-dec02-predates.json; exit 0 ;;
               current) python scripts/prod_playwright_evidence.py validate --required ram-dec02-desktop ram-dec02-mobile; exit 0 ;;
               *) echo "::error::Missing Ram December 2 release-owned configuration state."; exit 1 ;;
+            esac
+          fi
+          if [[ "$SUITE" == nova-dec03 ]]; then
+            case "${NOVA_DEC03_STATE:-}" in
+              historical) test -f test-results/prod-native-evidence/nova-dec03-predates.json; exit 0 ;;
+              current) python scripts/prod_playwright_evidence.py validate --required nova-dec03-desktop nova-dec03-mobile; exit 0 ;;
+              *) echo "::error::Missing Nova December 3 release-owned configuration state."; exit 1 ;;
             esac
           fi
           if [[ "$SUITE" == batch5 ]]; then
@@ -1394,6 +1459,24 @@ jobs:
         suite: [ram-dec02]
     steps: *prod-playwright-steps
 
+  prod-nova-dec03-tester:
+    # Aishwarya workbook 3 Dec 2026 (reported in nova-legal) journeys as the
+    # test-legal tester. They write to the shared tenant, so they run last in
+    # the serial tester chain, after the Ram December 2 journeys.
+    name: Prod Playwright (${{ matrix.suite }})
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-ram-dec02-tester.result == 'success' || needs.prod-ram-dec02-tester.result == 'failure' || needs.prod-ram-dec02-tester.result == 'cancelled')
+    needs: [resolve-release, prod-ram-dec02-tester]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        suite: [nova-dec03]
+    steps: *prod-playwright-steps
+
   scheduled-statute-verification:
     name: Scheduled read-only statute verification
     if: github.event_name == 'schedule'
@@ -1555,7 +1638,7 @@ jobs:
 
   record-release-evidence:
     name: Record exact-release evidence
-    if: always() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && needs.prod-playwright-shards.result == 'success' && needs.prod-tester-index.result == 'success' && needs.prod-test-legal-write-oct13-a.result == 'success' && needs.prod-test-legal-write-oct13-b.result == 'success' && needs.prod-batch3-tester.result == 'success' && needs.prod-batch4-tester.result == 'success' && needs.prod-batch5-tester.result == 'success' && needs.prod-uday-nov29-tester.result == 'success' && needs.prod-nov27-tester.result == 'success' && needs.prod-ram-dec02-tester.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && needs.prod-playwright-shards.result == 'success' && needs.prod-tester-index.result == 'success' && needs.prod-test-legal-write-oct13-a.result == 'success' && needs.prod-test-legal-write-oct13-b.result == 'success' && needs.prod-batch3-tester.result == 'success' && needs.prod-batch4-tester.result == 'success' && needs.prod-batch5-tester.result == 'success' && needs.prod-uday-nov29-tester.result == 'success' && needs.prod-nov27-tester.result == 'success' && needs.prod-ram-dec02-tester.result == 'success' && needs.prod-nova-dec03-tester.result == 'success'
     needs:
       - resolve-release
       - prod-playwright-shards
@@ -1568,6 +1651,7 @@ jobs:
       - prod-uday-nov29-tester
       - prod-nov27-tester
       - prod-ram-dec02-tester
+      - prod-nova-dec03-tester
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1718,6 +1802,25 @@ jobs:
           fi
           grep -Fq 'RAM_DEC02_MANDATORY_CASES = {' scripts/prod_playwright_evidence.py
           python scripts/prod_playwright_evidence.py validate --required ram-dec02-desktop ram-dec02-mobile
+
+      - name: Retain Nova December 3 partition evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: prod-playwright-report-nova-dec03
+          path: test-results/prod-native-evidence
+
+      - name: Require current release-owned Nova December 3 evidence before certification
+        env:
+          CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CASEOPS_EXPECTED_RELEASE_SHA"
+          if [[ -e test-results/prod-native-evidence/nova-dec03-predates.json || -L test-results/prod-native-evidence/nova-dec03-predates.json ]]; then
+            echo "::error::Historical Nova December 3 diagnostics cannot certify a current release."
+            exit 1
+          fi
+          grep -Fq 'NOVA_DEC03_MANDATORY_CASES = {' scripts/prod_playwright_evidence.py
+          python scripts/prod_playwright_evidence.py validate --required nova-dec03-desktop nova-dec03-mobile
 
       - name: Reject historical Batch4 markers before current-release certification
         env:

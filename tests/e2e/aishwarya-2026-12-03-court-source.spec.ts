@@ -169,7 +169,7 @@ async function journey(page: Page, rt: TesterRuntime, info: TestInfo, viewport: 
   await expect(page.getByRole("heading", { level: 1, name: "Delhi High Court" })).toBeVisible();
 }
 
-test("Aishwarya row 5: a court case's Source opens that judgment in the viewer, not a court profile", async (
+test("row 5: a court case's Source document opens that judgment in the viewer, not a court profile", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(300_000);
@@ -178,7 +178,7 @@ test("Aishwarya row 5: a court case's Source opens that judgment in the viewer, 
   await rt.release();
 });
 
-test("Aishwarya row 5 [mobile]: the judgment opens readably on a phone without sideways scroll", async (
+test("row 5 [mobile]: the judgment opens readably on a phone without sideways scroll", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(300_000);

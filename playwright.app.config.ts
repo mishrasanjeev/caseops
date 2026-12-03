@@ -102,6 +102,9 @@ export default defineConfig({
     // Ram workbook 2026-12-02 (test-legal): OCR tables, Ask Workspace modules,
     // cause list, invoice View and Ask Workspace conversations.
     /ram-2026-12-02-(?:ocr-tables|ask-workspace-modules|cause-list|invoice-view|assistant-conversations)\.spec\.ts$/,
+    // Aishwarya workbook 2026-12-03 (reported in nova-legal; production runs
+    // as the test-legal tester): every row, desktop and phone.
+    /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -201,6 +204,7 @@ export default defineConfig({
         /ram-2026-11-27-invoice-branding\.spec\.ts$/,
         /nova-2026-11-27-matter\.spec\.ts$/,
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
+        /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

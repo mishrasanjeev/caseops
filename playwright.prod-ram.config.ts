@@ -53,6 +53,9 @@ const NOV27_MATTER_SPEC = /nova-2026-11-27-matter\.spec\.ts$/;
 const NOV27_KYC_SPEC = /ram-2026-11-27-kyc-documents\.spec\.ts$/;
 // Ram workbook 2 Dec 2026: run as the test-legal tester (CASEOPS_RAM_PROD_*).
 const RAM_DEC02_SPECS = /ram-2026-12-02-(?:ocr-tables|ask-workspace-modules|cause-list|invoice-view|assistant-conversations)\.spec\.ts$/;
+// Aishwarya workbook 3 Dec 2026 (reported in nova-legal): run as the test-legal
+// tester (CASEOPS_RAM_PROD_*), the account the owner named for this batch.
+const NOVA_DEC03_SPECS = /aishwarya-2026-12-03-(?:hearings-past-listing|assistant-composer|team-delete-confirm|india-code-link|court-source|document-delete)\.spec\.ts$/;
 const BATCH3_DRAFT_READONLY_SPEC = /ram-2026-10-22-drafting\.prod\.spec\.ts$/;
 const NOTES22_PROD_SPEC = /ram-2026-10-22-prod\.spec\.ts$/;
 const OFFICIAL_REFERENCE_PROD_SPEC = /ram-2026-11-14-prod\.spec\.ts$/;
@@ -386,6 +389,36 @@ export default defineConfig({
     {
       name: "ram-dec02-prod-mobile",
       testMatch: RAM_DEC02_SPECS,
+      grep: /\[mobile\]/,
+      fullyParallel: false,
+      retries: 0,
+      dependencies: [],
+      use: {
+        ...devices["Pixel 5"],
+        viewport: { width: 393, height: 851 },
+        storageState: { cookies: [], origins: [] },
+        extraHTTPHeaders: noPaidProviderHeaders,
+        trace: "off", screenshot: "off", video: "off",
+      },
+    {
+      name: "nova-dec03-prod-chromium",
+      testMatch: NOVA_DEC03_SPECS,
+      grepInvert: /\[mobile\]|\[local-only\]/,
+      fullyParallel: false,
+      retries: 0,
+      dependencies: [],
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+        storageState: { cookies: [], origins: [] },
+        extraHTTPHeaders: noPaidProviderHeaders,
+        trace: "off", screenshot: "off", video: "off",
+        launchOptions: browserExecutablePath ? { executablePath: browserExecutablePath } : undefined,
+      },
+    },
+    {
+      name: "nova-dec03-prod-mobile",
+      testMatch: NOVA_DEC03_SPECS,
       grep: /\[mobile\]/,
       fullyParallel: false,
       retries: 0,

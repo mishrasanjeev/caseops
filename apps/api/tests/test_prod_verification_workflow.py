@@ -815,11 +815,13 @@ def test_exact_release_dispatch_records_only_the_claim_proven_by_the_suite() -> 
         "prod-uday-nov29-tester",
         "prod-nov27-tester",
         "prod-ram-dec02-tester",
+        "prod-nova-dec03-tester",
     ]
     assert "needs.prod-tester-index.result == 'success'" in job["if"]
     for name in ("prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
                  "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-                 "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester"):
+                 "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
+                 "prod-nova-dec03-tester"):
         assert f"needs.{name}.result == 'success'" in job["if"]
     assert "CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET" in writer["env"]
     assert "needs.resolve-release.outputs.release_sha" in writer["env"]["SERVING_RELEASE_SHA"]
@@ -851,6 +853,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
         ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
         ("prod-ram-dec02-tester", "prod-uday-nov29-tester", "ram-dec02"),
+        ("prod-nova-dec03-tester", "prod-ram-dec02-tester", "nova-dec03"),
     ):
         job = jobs[name]
         assert job["name"] == "Prod Playwright (${{ matrix.suite }})"
@@ -860,7 +863,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         cancelled = f"needs.{predecessor}.result == 'cancelled'"
         if name in {"prod-test-legal-write-oct13-b", "prod-batch3-tester",
                     "prod-batch4-tester", "prod-batch5-tester", "prod-uday-nov29-tester",
-                    "prod-ram-dec02-tester"}:
+                    "prod-ram-dec02-tester", "prod-nova-dec03-tester"}:
             assert cancelled in job["if"]
         else:
             assert cancelled not in job["if"]
@@ -870,9 +873,11 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
     for name in ("prod-playwright-shards", "prod-tester-index", "prod-test-legal-write-oct13-a",
                  "prod-test-legal-write-oct13-b", "prod-batch3-tester", "prod-batch4-tester",
                  "prod-batch5-tester", "prod-uday-nov29-tester", "prod-nov27-tester",
-                 "prod-ram-dec02-tester"):
+                 "prod-ram-dec02-tester", "prod-nova-dec03-tester"):
         job = jobs[name]
-        assert job["timeout-minutes"] == 38
+        # The Aishwarya 3 Dec suite runs twelve UI-created journeys (three QA
+        # matters, a seven-question conversation, uploads) and owns a longer budget.
+        assert job["timeout-minutes"] == (60 if name == "prod-nova-dec03-tester" else 38)
         assert job["strategy"]["max-parallel"] == 1
         assert job["strategy"]["fail-fast"] is False
     certificate = jobs["record-release-evidence"]
@@ -903,6 +908,7 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         "prod-playwright-report-batch5", "prod-playwright-report-uday-nov29",
         "prod-playwright-report-nov27-a", "prod-playwright-report-nov27-b",
         "prod-playwright-report-ram-dec02",
+        "prod-playwright-report-nova-dec03",
     }
 
 
@@ -1457,7 +1463,7 @@ BROWSER_WORKFLOW_JOBS = {
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
         "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-        "scheduled-statute-verification",
+        "prod-nova-dec03-tester", "scheduled-statute-verification",
     ),
     "release-verify.yml": ("release-playwright",),
     "mobile-source.yml": ("source", "browser-handoff"),
@@ -1584,7 +1590,7 @@ def test_browser_runner_inventory_rejects_unreviewed_direct_or_script_callers(co
                                  "prod-test-legal-write-oct13-b", "prod-batch3-tester",
                                  "prod-batch4-tester", "prod-batch5-tester",
                                  "prod-uday-nov29-tester", "prod-nov27-tester",
-                                 "prod-ram-dec02-tester"])
+                                 "prod-ram-dec02-tester", "prod-nova-dec03-tester"])
 def test_browser_runner_inventory_keeps_both_yaml_anchor_consumers(job: str) -> None:
     workflows, scripts = _browser_workflows()
     del workflows["prod-verify.yml"]["jobs"][job]
@@ -1623,6 +1629,7 @@ SPLIT_QA_JOBS = (
     ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
     ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
     ("prod-ram-dec02-tester", "prod-uday-nov29-tester", "ram-dec02"),
+    ("prod-nova-dec03-tester", "prod-ram-dec02-tester", "nova-dec03"),
 )
 
 
@@ -1782,6 +1789,7 @@ LATE_SPLIT_LINKS = (
     ("prod-uday-nov29-tester", "prod-nov27-tester"),
     ("prod-nov27-tester", "prod-batch5-tester"),
     ("prod-ram-dec02-tester", "prod-uday-nov29-tester"),
+    ("prod-nova-dec03-tester", "prod-ram-dec02-tester"),
 )
 HISTORICAL_BATCH4_CLASSIFIER = (
     "Reject historical Batch4 markers before current-release certification"
@@ -2764,6 +2772,219 @@ def test_actual_ram_dec02_guard_never_executes_new_contract_on_old_source(tmp_pa
         assert not output.exists() and not marker.exists()
 
 
+# Aishwarya workbook 3 Dec 2026 (reported in nova-legal, run as test-legal): the
+# newest main commit before these journeys landed.
+NOVA_DEC03_BASE = "ce718f420785254c26b267fb991d13c45d9b69a9"
+NOVA_DEC03_SPECS = tuple(
+    f"tests/e2e/aishwarya-2026-12-03-{name}.spec.ts" for name in (
+        "hearings-past-listing", "assistant-composer", "team-delete-confirm",
+        "india-code-link", "court-source", "document-delete",
+    )
+)
+NOVA_DEC03_GUARD_STEP = "Require release-owned Nova December 3 configuration"
+NOVA_DEC03_RUN_STEP = "Run release-owned Nova December 3 tester acceptance"
+NOVA_DEC03_CERTIFY_STEP = (
+    "Require current release-owned Nova December 3 evidence before certification"
+)
+
+
+def test_nova_dec03_predates_anchor_is_a_main_first_parent_commit_without_its_specs() -> None:
+    if _git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        pytest.skip("Shallow or absent Git history; the anchor needs the full repository history.")
+    assert _git("cat-file", "-e", f"{NOVA_DEC03_BASE}^{{commit}}").returncode == 0
+    for spec in NOVA_DEC03_SPECS:
+        assert (REPO_ROOT / spec).is_file(), spec
+        assert _git("cat-file", "-e", f"{NOVA_DEC03_BASE}:{spec}").returncode != 0, spec
+    main = "refs/remotes/origin/main"
+    assert _git("rev-parse", "--verify", "--quiet", main).returncode == 0
+    assert NOVA_DEC03_BASE in _git("rev-list", "--first-parent", main).stdout.split()
+
+
+def test_nova_dec03_workflow_is_serial_test_legal_authenticated_and_required_for_certification():
+    import yaml
+
+    jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
+        encoding="utf-8",
+    ))["jobs"]
+    job = jobs["prod-nova-dec03-tester"]
+    assert job["needs"] == ["resolve-release", "prod-nova-dec03-tester"]
+    assert job["strategy"]["matrix"]["suite"] == ["nova-dec03"]
+    assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
+    guard = _shard_step(NOVA_DEC03_GUARD_STEP)
+    assert guard["id"] == "nova-dec03-prerequisites"
+    assert guard["if"] == "matrix.suite == 'nova-dec03'"
+    step = _shard_step(NOVA_DEC03_RUN_STEP)
+    assert step["if"] == (
+        "matrix.suite == 'nova-dec03' && "
+        "steps.nova-dec03-prerequisites.outputs.state == 'current'"
+    )
+    assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
+    assert step["env"]["CASEOPS_RAM_PROD_EMAIL"] == "ram@testfirm.com"
+    assert step["env"]["CASEOPS_RAM_PROD_PASSWORD"] == (
+        "${{ secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD }}"
+    )
+    assert step["env"]["CASEOPS_EXPECTED_RELEASE_SHA"] == (
+        "${{ needs.resolve-release.outputs.release_sha }}"
+    )
+    assert "CASEOPS_QA_PASSWORD" not in step["env"]
+    reconcile = _shard_step("Reconcile required native Playwright evidence")
+    assert reconcile["env"]["NOVA_DEC03_STATE"] == (
+        "${{ steps.nova-dec03-prerequisites.outputs.state }}"
+    )
+    claim = jobs["record-release-evidence"]
+    names = [row.get("name") for row in claim["steps"]]
+    retain = next(row for row in claim["steps"]
+                  if row.get("name") == "Retain Nova December 3 partition evidence")
+    assert retain["with"]["name"] == "prod-playwright-report-nova-dec03"
+    assert (names.index(retain["name"]) < names.index(NOVA_DEC03_CERTIFY_STEP)
+            < names.index("Record exact-release public-claims evidence"))
+
+
+def test_nova_dec03_run_step_invokes_exactly_both_reviewed_roles(tmp_path):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    result, invoked, required, recorded = _run_offline_step(
+        tmp_path, _shard_step(NOVA_DEC03_RUN_STEP)["run"], root, BATCH4_PRESENT_ENV,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert required == [] and recorded == []
+    assert invoked == [[
+        f"nova-dec03-{width}", "--config=playwright.prod-ram.config.ts",
+        f"--project=nova-dec03-prod-{project}", "--workers=1", "--retries=0",
+        "--reporter=list", f"--output=test-results/nova-dec03-{width}",
+    ] for width, project in (("desktop", "chromium"), ("mobile", "mobile"))]
+
+
+@pytest.mark.parametrize("key", [
+    "CASEOPS_RAM_PROD_SLUG", "CASEOPS_RAM_PROD_EMAIL", "CASEOPS_RAM_PROD_PASSWORD",
+    "CASEOPS_EXPECTED_RELEASE_SHA",
+])
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_nova_dec03_run_step_refuses_missing_tester_setup(tmp_path, key, value):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    env = {name: item for name, item in BATCH4_PRESENT_ENV.items() if name != key}
+    if value is not None:
+        env[key] = value
+    result, invoked, _, _ = _run_offline_step(
+        tmp_path, _shard_step(NOVA_DEC03_RUN_STEP)["run"], root, env,
+    )
+    assert result.returncode == 1 and invoked == []
+    assert f"Missing Nova December 3 fixture key: {key}" in result.stderr
+
+
+@pytest.mark.parametrize("state,code,expected", [
+    ("current", 0, ["nova-dec03-desktop", "nova-dec03-mobile"]),
+    ("historical", 0, []), ("historical-without-marker", 1, []), ("", 1, []), ("unknown", 1, []),
+])
+def test_nova_dec03_suite_owes_both_native_receipts_unless_the_release_predates_it(
+    tmp_path, state, code, expected,
+):
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    if state == "historical":
+        marker = root / "test-results/prod-native-evidence/nova-dec03-predates.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("{}\n", encoding="utf-8")
+    result, invoked, required, _ = _run_offline_step(
+        tmp_path, _shard_step("Reconcile required native Playwright evidence")["run"], root,
+        {"SUITE": "nova-dec03", "NOVA_DEC03_STATE": state.split("-")[0]},
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert invoked == [] and required == expected
+
+
+@pytest.mark.parametrize("marker,code", [(False, 0), (True, 1)])
+def test_nova_dec03_certification_rejects_historical_markers_and_requires_both_roles(
+    tmp_path, marker, code,
+):
+    import yaml
+
+    claim = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
+        encoding="utf-8",
+    ))["jobs"]["record-release-evidence"]
+    assert "prod-nova-dec03-tester" in claim["needs"]
+    assert "needs.prod-nova-dec03-tester.result == 'success'" in claim["if"]
+    step = next(row for row in claim["steps"] if row.get("name") == NOVA_DEC03_CERTIFY_STEP)
+    root = _batch4_checkout(tmp_path, specs=True, governance=False)
+    if marker:
+        path = root / "test-results/prod-native-evidence/nova-dec03-predates.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}\n", encoding="utf-8")
+    result, invoked, required, _ = _run_offline_step(
+        tmp_path, step["run"], root, {"CASEOPS_EXPECTED_RELEASE_SHA": "a" * 40},
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert invoked == []
+    assert required == ([] if marker else ["nova-dec03-desktop", "nova-dec03-mobile"])
+    if marker:
+        assert "Historical Nova December 3 diagnostics cannot certify" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "mode", ["older", "newer-missing", "partial", "current", "dirty", "wrong-sha"],
+)
+def test_actual_nova_dec03_guard_never_executes_new_contract_on_old_source(tmp_path, mode):
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, capture_output=True, check=True, encoding="utf-8",
+        ).stdout.strip()
+
+    def commit(message):
+        git("add", ".")
+        git("-c", "user.name=Offline", "-c", "user.email=offline@example.invalid",
+            "commit", "--allow-empty", "-m", message)
+
+    git("init")
+    helper = tmp_path / "scripts/prod_playwright_evidence.py"
+    helper.parent.mkdir()
+    helper.write_text("UDAY_NOV29_MANDATORY_CASES = {\n", encoding="utf-8")
+    config = tmp_path / "playwright.prod-ram.config.ts"
+    config.write_text('name: "uday-nov29-prod-chromium"\n', encoding="utf-8")
+    commit("independent pre-Ram-Dec02 boundary")
+    boundary = git("rev-parse", "HEAD")
+    if mode in {"partial", "current", "dirty"}:
+        helper.write_text("NOVA_DEC03_MANDATORY_CASES = {\n", encoding="utf-8")
+        config.write_text(
+            'name: "nova-dec03-prod-chromium"\nname: "nova-dec03-prod-mobile"\n',
+            encoding="utf-8",
+        )
+        if mode != "partial":
+            for file in NOVA_DEC03_SPECS:
+                (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+                (tmp_path / file).touch()
+    if mode != "older":
+        commit("independent later release")
+    if mode == "dirty":
+        helper.write_text(helper.read_text() + "# changed after checkout\n")
+    guard = _shard_step(NOVA_DEC03_GUARD_STEP)["run"]
+    assert guard.count(NOVA_DEC03_BASE) == 1
+    script = tmp_path / "guard.sh"
+    script.write_text(guard.replace(NOVA_DEC03_BASE, boundary), newline="\n")
+    output = tmp_path / "guard-output"
+    env = dict(
+        os.environ, GITHUB_OUTPUT=str(output),
+        CASEOPS_EXPECTED_RELEASE_SHA="f" * 40 if mode == "wrong-sha" else git("rev-parse", "HEAD"),
+    )
+    result = subprocess.run(
+        [_git_bash(), str(script)], cwd=tmp_path, env=env,
+        capture_output=True, encoding="utf-8", timeout=60, check=False,
+    )
+    marker = tmp_path / "test-results/prod-native-evidence/nova-dec03-predates.json"
+    if mode in {"older", "current"}:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert output.read_text().strip() == (
+            "state=historical" if mode == "older" else "state=current"
+        )
+        if mode == "older":
+            assert json.loads(marker.read_text()) == {
+                "release_sha": boundary, "completed": False,
+                "reason": "serving_release_predates_nova_dec03_acceptance",
+            }
+        else:
+            assert not marker.exists()
+    else:
+        assert result.returncode != 0
+        assert not output.exists() and not marker.exists()
+
+
 # November 27 workbook journeys: exact-release only, serial, as the test-legal tester.
 NOV27_ANCHOR = "48ba3235565e0433e28acb166152a83d4a7d2e1e"
 NOV27_SPECS = (
@@ -2891,10 +3112,13 @@ def test_nov27_journeys_are_exact_release_serial_test_legal_roles() -> None:
 def test_nov27_receipts_gate_release_certification() -> None:
     jobs = _nov27_jobs()
     record = jobs["record-release-evidence"]
-    assert record["needs"][-2:] == ["prod-nov27-tester", "prod-ram-dec02-tester"]
+    assert record["needs"][-3:] == [
+        "prod-nov27-tester", "prod-ram-dec02-tester", "prod-nova-dec03-tester",
+    ]
     assert record["if"].endswith(
         "&& needs.prod-nov27-tester.result == 'success'"
         " && needs.prod-ram-dec02-tester.result == 'success'"
+        " && needs.prod-nova-dec03-tester.result == 'success'"
     )
     names = [step.get("name") for step in record["steps"]]
     by_name = {step.get("name"): step for step in record["steps"]}
