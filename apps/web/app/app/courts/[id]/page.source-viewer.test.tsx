@@ -153,7 +153,7 @@ describe("Court profile: Source-backed case list opens the case document", () =>
   it("opens the viewer for that exact authority from the case list and recent authorities", async () => {
     renderPage();
     const caseList = await screen.findByTestId("court-source-case-list");
-    const open = within(caseList).getByRole("link", { name: `Open judgment ${TITLE}` });
+    const open = within(caseList).getByRole("link", { name: `Source document: ${TITLE}` });
     expect(open).toHaveAttribute(
       "href",
       "/app/research/authorities/auth-ashok?from=%2Fapp%2Fcourts%2Fdelhi-hc",
@@ -164,7 +164,7 @@ describe("Court profile: Source-backed case list opens the case document", () =>
 
     // A verified official source keeps its opaque, audited source action.
     const officialRow = within(caseList)
-      .getByRole("link", { name: /Open judgment Viewer Policy Proof/ })
+      .getByRole("link", { name: /Source document: Viewer Policy Proof/ })
       .closest("li") as HTMLElement;
     expect(within(officialRow).getByTestId("source-action-open")).toHaveAttribute(
       "href",
@@ -175,7 +175,7 @@ describe("Court profile: Source-backed case list opens the case document", () =>
 
     const recent = screen.getByTestId("court-recent-authorities");
     expect(
-      within(recent).getByRole("link", { name: `Open judgment ${TITLE}` }),
+      within(recent).getByRole("link", { name: `Source document: ${TITLE}` }),
     ).toHaveAttribute(
       "href",
       "/app/research/authorities/auth-ashok?from=%2Fapp%2Fcourts%2Fdelhi-hc",
@@ -186,7 +186,7 @@ describe("Court profile: Source-backed case list opens the case document", () =>
     mocks.canSearch = false;
     const { container } = renderPage();
     await screen.findAllByText(TITLE);
-    expect(screen.queryByRole("link", { name: /Open judgment/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Source document/ })).toBeNull();
     for (const href of everyHref(container)) {
       expect(href, href).toMatch(/^(\/(?!\/)|https?:\/\/)/);
     }

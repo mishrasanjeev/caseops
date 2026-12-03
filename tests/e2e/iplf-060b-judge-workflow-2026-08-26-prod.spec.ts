@@ -109,7 +109,7 @@ test("IPLF-060B production proves UJ-20, pilot mappings, source actions, and res
   const mappedAuthorities = page
     .getByRole("heading", { name: "Mapped authorities" })
     .locator("../..");
-  await expect(mappedAuthorities.getByRole("link", { name: "Source" }).first()).toBeVisible();
+  await expect(mappedAuthorities.getByRole("link", { name: "Source", exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /research this judge/i })).toBeVisible();
   for (const name of ["From year", "To year", "Mapping confidence"]) {
     await expect(page.getByLabel(name)).toBeVisible();

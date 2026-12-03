@@ -140,12 +140,12 @@ describe("Judge profile case lists open the judgment", () => {
 
   it("opens the viewer for that authority from both case lists", async () => {
     const { container } = renderPage();
-    const links = await screen.findAllByRole("link", { name: `Open judgment ${TITLE}` });
+    const links = await screen.findAllByRole("link", { name: `Source document: ${TITLE}` });
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute("href", VIEWER);
     expect(
       within(screen.getByTestId("judge-source-case-list")).getByRole("link", {
-        name: `Open judgment ${TITLE}`,
+        name: `Source document: ${TITLE}`,
       }),
     ).toBeInTheDocument();
     for (const anchor of Array.from(container.querySelectorAll("a[href]"))) {
@@ -159,6 +159,6 @@ describe("Judge profile case lists open the judgment", () => {
     mocks.canSearch = false;
     renderPage();
     await screen.findAllByText(TITLE);
-    expect(screen.queryByRole("link", { name: /Open judgment/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Source document/ })).toBeNull();
   });
 });

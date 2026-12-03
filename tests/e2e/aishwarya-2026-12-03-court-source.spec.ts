@@ -133,7 +133,7 @@ async function journey(page: Page, rt: TesterRuntime, info: TestInfo, viewport: 
   expect(hrefs.filter(href => !/^(\/(?!\/)|https?:\/\/|#|mailto:)/.test(href) || /\.pdf(?:$|[?#])/i.test(href)),
     "relative or file-name links on the court page").toEqual([]);
 
-  const open = list.getByRole("link", { name: `Open judgment ${target!.title}` });
+  const open = list.getByRole("link", { name: `Source document: ${target!.title}` });
   await open.scrollIntoViewIfNeeded();
   const viewerResponse = page.waitForResponse(r => new URL(r.url()).pathname === `/api/authorities/documents/${target!.id}`
     && r.request().method() === "GET", { timeout: 60_000 });

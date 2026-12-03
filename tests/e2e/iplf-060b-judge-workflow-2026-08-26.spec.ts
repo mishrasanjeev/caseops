@@ -25,7 +25,7 @@ test("IPLF-060B completes UJ-20 normal and exception paths", async ({ page }) =>
   const mappedAuthorities = page
     .getByRole("heading", { name: "Mapped authorities" })
     .locator("../..");
-  await expect(mappedAuthorities.getByRole("link", { name: "Source" }).first()).toHaveAttribute(
+  await expect(mappedAuthorities.getByRole("link", { name: "Source", exact: true }).first()).toHaveAttribute(
     "href",
     /source-actions/,
   );

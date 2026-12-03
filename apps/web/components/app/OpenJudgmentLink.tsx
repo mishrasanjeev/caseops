@@ -22,10 +22,10 @@ export function OpenJudgmentLink({
   return (
     <Link
       href={authorityViewerHref(authorityId, from)}
-      aria-label={`Open judgment ${title}`}
+      aria-label={`Source document: ${title}`}
       className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-brand-500)] hover:text-[var(--color-brand-700)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
     >
-      <FileText className="h-3.5 w-3.5" aria-hidden /> Open judgment
+      <FileText className="h-3.5 w-3.5" aria-hidden /> Source document
     </Link>
   );
 }
