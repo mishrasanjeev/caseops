@@ -4,7 +4,7 @@ import calendar
 import hashlib
 import json
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -116,6 +116,7 @@ from caseops_api.services.provider_costs import (
 )
 from caseops_api.services.provider_spend import provider_spend_rows
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_id_today, company_today, tenant_zone
 
 CATALOG_VERSION = "2026.11.v1"
 GRANDFATHERED_PLAN_CODE = "grandfathered_free"
@@ -450,17 +451,20 @@ def _membership_counts(session: Session, company_id: str) -> tuple[int, int]:
     return internal, viewers
 
 
-def _today_start() -> datetime:
-    current = _now()
-    return datetime.combine(current.date(), time.min, tzinfo=UTC)
+def _today_start(company: Company) -> datetime:
+    # The workspace's midnight, not UTC's (05:30 in India).
+    zone = tenant_zone(company.timezone)
+    day = company_today(company, at=_now())
+    return datetime.combine(day, time.min, tzinfo=zone).astimezone(UTC)
 
 
-def _manual_refreshes_today(session: Session, company_id: str) -> int:
+def _manual_refreshes_today(session: Session, company: Company) -> int:
+    company_id = company.id
     value = session.scalar(
         select(func.coalesce(func.sum(BillingUsageAttribution.provider_units), 0)).where(
             BillingUsageAttribution.company_id == company_id,
             BillingUsageAttribution.feature_key == "case_tracking_manual_refresh",
-            BillingUsageAttribution.created_at >= _today_start(),
+            BillingUsageAttribution.created_at >= _today_start(company),
             BillingUsageAttribution.tenant_visible.is_(True),
         )
     )
@@ -680,7 +684,7 @@ def _usage_snapshot(
         topup_credits_available=max(balance - (ai_included or 0), 0),
         tracked_cases_used=_tracked_case_count(session, company.id),
         tracked_cases_limit=_coerce_int(entitlements.get("tracked_cases_limit")),
-        manual_refreshes_used_today=_manual_refreshes_today(session, company.id),
+        manual_refreshes_used_today=_manual_refreshes_today(session, company),
         manual_refreshes_limit_daily=_coerce_int(entitlements.get("manual_case_refreshes_daily")),
         storage_used_bytes=_storage_used_bytes(session, company.id),
         storage_limit_bytes=_coerce_int(entitlements.get("storage_bytes_limit")),
@@ -1661,7 +1665,7 @@ def assert_manual_refresh_limit(
     _assert_trial_open(session, subscription, context=context, target_type="tracked_case")
     entitlements = resolve_entitlements(session, subscription)
     limit = _coerce_int(entitlements.get("manual_case_refreshes_daily"))
-    used = _manual_refreshes_today(session, context.company.id)
+    used = _manual_refreshes_today(session, context.company)
     if limit is not None and used + 1 > limit:
         record_from_context(
             session,
@@ -2178,7 +2182,7 @@ def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
     return _pdf_bytes(
         "CaseOps Billing Statement",
         rows,
-        document_number=f"Statement {_now().date().isoformat()}",
+        document_number=f"Statement {company_today(context.company, at=_now()).isoformat()}",
         recipient=context.company.name,
     )
 
@@ -2710,7 +2714,7 @@ def platform_create_manual_invoice(
         po_number=payload.po_number,
         amount_minor=payload.amount_minor,
         tax_amount_minor=payload.tax_amount_minor,
-        issued_on=date.today(),
+        issued_on=company_id_today(session, payload.company_id, at=_now()),
         due_on=payload.due_on,
         created_by_platform_admin_id=platform_admin.id,
         metadata_json={"reason": payload.reason},
@@ -2745,7 +2749,7 @@ def platform_mark_manual_invoice_paid(
     row.amount_received_minor = payload.amount_received_minor
     row.tds_deducted_minor = payload.tds_deducted_minor
     row.payment_reference = payload.payment_reference
-    row.paid_on = payload.paid_on or date.today()
+    row.paid_on = payload.paid_on or company_id_today(session, row.company_id, at=_now())
     row.status = "paid" if row.amount_received_minor >= row.amount_minor else "partially_paid"
     record_platform_audit(
         session,

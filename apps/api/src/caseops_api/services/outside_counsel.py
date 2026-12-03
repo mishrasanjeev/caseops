@@ -55,6 +55,7 @@ from caseops_api.services.counsel_read_pages import counsel_page_statement, sour
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 
 def _now() -> datetime:
@@ -403,6 +404,7 @@ def _serialize_spend_record(
 def _build_summary(
     *,
     company_id: str,
+    today: date,
     profiles: list[OutsideCounsel],
     assignments: list[MatterOutsideCounselAssignment],
     spend_records: list[OutsideCounselSpendRecord],
@@ -430,7 +432,6 @@ def _build_summary(
         for record in spend_records
         if record.status == OutsideCounselSpendStatus.DISPUTED
     )
-    today = date.today()
     oc_invoices = [invoice for invoice in invoices if invoice.submitted_by_portal_user_id]
     collected_invoice_minor = sum(invoice.amount_received_minor for invoice in oc_invoices)
     outstanding_invoice_minor = sum(invoice.balance_due_minor for invoice in oc_invoices)
@@ -487,13 +488,13 @@ def _build_matter_summaries(
     assignments: list[MatterOutsideCounselAssignment],
     spend_records: list[OutsideCounselSpendRecord],
     invoices: list[MatterInvoice],
+    today: date,
 ) -> list[OutsideCounselMatterSpendSummary]:
     oc_invoices = [item for item in invoices if item.submitted_by_portal_user_id]
     matter_ids = {
         item.matter_id for item in assignments
     } | {item.matter_id for item in spend_records} | {item.matter_id for item in oc_invoices}
     summaries: list[OutsideCounselMatterSpendSummary] = []
-    today = date.today()
     for matter_id in sorted(matter_ids):
         matter_assignments = [item for item in assignments if item.matter_id == matter_id]
         matter_spend = [item for item in spend_records if item.matter_id == matter_id]
@@ -797,6 +798,7 @@ def get_outside_counsel_workspace(
     return OutsideCounselWorkspaceResponse(
         summary=_build_summary(
             company_id=context.company.id,
+            today=company_today(context.company),
             profiles=profiles,
             assignments=assignments,
             spend_records=spend_records,
@@ -809,6 +811,7 @@ def get_outside_counsel_workspace(
             assignments=assignments,
             spend_records=spend_records,
             invoices=invoices,
+            today=company_today(context.company),
         ),
     )
 
