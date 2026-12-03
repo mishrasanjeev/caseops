@@ -309,11 +309,13 @@ def test_deletion_impact_requires_team_manager_and_stays_in_tenant(client: TestC
     assert client.get(f"/api/teams/{team['id']}/deletion-impact").status_code == 401
     denied = client.get(f"/api/teams/{team['id']}/deletion-impact", headers=member)
     assert denied.status_code == 403
-    assert client.delete(f"/api/teams/{team['id']}", headers=member).status_code == 403
+    member_delete = client.delete(f"/api/teams/{team['id']}", headers=member)
+    assert member_delete.status_code == 403
 
     other = _bootstrap(client, f"{slug}-other")
     other_headers = _headers(other["access_token"])
     foreign = client.get(f"/api/teams/{team['id']}/deletion-impact", headers=other_headers)
     assert foreign.status_code == 404
-    assert client.delete(f"/api/teams/{team['id']}", headers=other_headers).status_code == 404
+    foreign_delete = client.delete(f"/api/teams/{team['id']}", headers=other_headers)
+    assert foreign_delete.status_code == 404
     assert team["id"] in _team_ids(client, owner)
