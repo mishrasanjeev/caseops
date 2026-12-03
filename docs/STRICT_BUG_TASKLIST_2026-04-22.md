@@ -1,3 +1,44 @@
+## December 3 - workbook "Caseops Bugs (5)" (Aishwarya, nova-legal, 6 rows)
+
+Reconciled before triage: one sheet, 6 data rows, IDs 1-6, no screenshots.
+Production specs run as the test-legal tester (owner decision, as for the
+27 Nov nova-legal rows). Every row stays Inconclusive until its `nova-dec03`
+project passes on the deployed release. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-03_AISHWARYA.md`; PR #721.
+
+- Row 1 Ask Workspace question box out of reach - valid bug (J14/M14). Desktop
+  history scrolls in its own window-high panel above a fixed box; phones pin
+  the box to the window; opening or answering shows the latest message;
+  "Load earlier messages" above the oldest message.
+  `WorkspaceAssistant.test.tsx` (row 1 cases),
+  `aishwarya-2026-12-03-assistant-composer.spec.ts`.
+- Row 2 "Past listing date" twice - valid bug (J08/M08). One section from the
+  follow-up queue with the shared operational rule and the tenant day; the
+  portfolio reads upcoming only. `test_hearings_single_past_listing_20261203.py`,
+  hearings `page.test.tsx`, `aishwarya-2026-12-03-hearings-past-listing.spec.ts`.
+  Adjacent: tenant-day sweep (36 sites, `test_tenant_calendar_day_20261203.py`,
+  audit) and calendar candidates (`test_calendar_candidate_tenant_day_20261203.py`).
+- Row 3 team delete without confirmation - valid bug (J14/M13), plus a
+  data-loss defect: deletion widened team-scoped matters and dropped ethical
+  walls; now refused with counts. `ConfirmDialog`, 17 more destructive call
+  sites confirmed, `lib/destructive-action-audit.test.ts`,
+  `test_team_delete_confirmation_20261203.py`,
+  `aishwarya-2026-12-03-team-delete-confirm.spec.ts`.
+- Row 4 India Code Akamai error - valid bug, partial fix of 22 Nov (J05/M04).
+  Verified migration map, read-time rewrite, seeds, UI label, trust policy,
+  `lib/india-code-link-audit.test.ts`, `test_india_code_links_20261203.py`,
+  `aishwarya-2026-12-03-india-code-link.spec.ts` (rendered Act page).
+- Row 5 Source opens "Court not found" - valid bug (J05/M04, J06/M05). In-app
+  judgment viewer with licence gates; 41 raw stored-value hrefs replaced;
+  `lib/stored-href-audit.test.ts`, `test_authority_viewer_20261203.py`,
+  `aishwarya-2026-12-03-court-source.spec.ts`.
+- Row 6 document delete and `documents:delete` - valid enhancement (J04/M03,
+  J14/M13). Capability, migration `20261203_0040`, ORM visibility hook with
+  inventory, dependency preview, audited delete, UI; capabilities reload for
+  open sessions. `test_matter_document_delete_20261203.py`,
+  `test_matter_document_visibility_20261203.py`,
+  `aishwarya-2026-12-03-document-delete.spec.ts`.
+
 ## December 2 - workbook "CaseOps_Bugs (lll)" (Ram, test-legal, 6 rows)
 
 Branch `fix/bugs-lll-20261202` from `d0a8bd8ed`. Six rows reconciled (BUG-001
