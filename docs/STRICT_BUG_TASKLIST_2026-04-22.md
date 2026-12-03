@@ -58,6 +58,12 @@ follow-up and compliance task owners and the matter brief reading the
 Responsible lawyer, and research-answer retrieval that lost AUTOCOMMIT when a
 helper released its read transaction (found when PR #714 CI moved the 26 Nov
 idle-transaction test to another shard; new test fails on the old code).
+The Bug-005 View button broke the 1 Nov SaaS invoice layout spec in PR CI
+(`ram-2026-11-01-adj-layout.spec.ts`, app-mobile): its role-name locator
+`{ name: "Invoice" }` matches substrings, so it also matched "View invoice
+<number>" (strict mode, two buttons). The local Docker acceptance ran only the
+new specs. Exact names now, and both invoice journeys also keep View on
+screen (reproduced locally on the old spec, 4/4 pass after).
 Reported, not changed (product decisions): default hearing
 reminder recipients, compliance review recipients, court number absent from
 calendar/Today/mobile, matter overview missing filing number and owner.

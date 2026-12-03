@@ -122,5 +122,14 @@ pre-review code. Lesson: the parallel lanes each proved their own path; only a
 reviewer reading the integrated diff against the tester's words found the
 seams. The independent review is mandatory before release, not optional.
 
+## What CI caught after the review
+
+The Bug-005 View button broke an older layout spec: Playwright role names
+match substrings, so `{ name: "Invoice" }` on the SaaS invoice row also matched
+"View invoice <number>". Local Docker acceptance ran only the new specs, so
+only PR CI saw it. Rule: when a page gains a control, run every e2e spec that
+opens that route, and treat an existing name locator that is a substring of
+the new control's accessible name as a collision.
+
 Verdicts and evidence are recorded in `docs/STRICT_BUG_TASKLIST_2026-04-22.md`
 and the fix summary workbook beside the tester's workbook.
