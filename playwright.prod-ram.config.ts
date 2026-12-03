@@ -400,6 +400,7 @@ export default defineConfig({
         extraHTTPHeaders: noPaidProviderHeaders,
         trace: "off", screenshot: "off", video: "off",
       },
+    },
     {
       name: "nova-dec03-prod-chromium",
       testMatch: NOVA_DEC03_SPECS,

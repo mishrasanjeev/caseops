@@ -176,14 +176,14 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   await rt.release();
 }
 
-test("Bugs5 row 4: the Statutes India Code link opens the migrated Act, and section sources never use the retired host", async (
+test("row 4: the Statutes India Code link opens the migrated Act, and section sources never use the retired host", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(360_000);
   await journey(page, request, baseURL, info, DESKTOP);
 });
 
-test("Bugs5 row 4 [mobile]: the India Code link and section sources work on a phone", async (
+test("row 4 [mobile]: the India Code link and section sources work on a phone", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(360_000);

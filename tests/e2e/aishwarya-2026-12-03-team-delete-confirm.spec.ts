@@ -129,14 +129,14 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   }
 }
 
-test("Aishwarya row 3: deleting a team with members asks first, Cancel keeps it, Delete removes it", async (
+test("row 3: deleting a team with members asks first, Cancel keeps it, Delete removes it", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(240_000);
   await journey(page, request, baseURL, info, DESKTOP);
 });
 
-test("Aishwarya row 3 [mobile]: the team delete confirmation works on a phone", async (
+test("row 3 [mobile]: the team delete confirmation works on a phone", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(240_000);
