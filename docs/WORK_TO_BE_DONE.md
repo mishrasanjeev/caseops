@@ -14,15 +14,26 @@ default. The `ip_*_enabled` settings default true; production sets no override.
 Each flag stays a platform kill switch, and tenants still opt in through their
 own workspace setup. Registry sync reports `provider_not_configured` because
 the only registry adapter (`ipindia-registry`) is blocked pending a provider
-contract. Filing operations stay off: no screen records a filing transaction,
-and turning them on refuses the manual "Filed" phase.
+contract.
+
+Owner decisions (2026-12-03):
+- notification automation is in-app only, and the product-wide external email
+  switch stays untouched;
+- registry sync ships "Waiting on a provider" until the owner arranges an
+  approved IP India provider contract and licence;
+- filing operations turn on behind a filing-transaction screen.
+
+That screen is the IP docket's filing record (IPLF-039I, UJ-32). It is on a
+branch stacked on #716, and filing operations default on with it. Mobile
+shows the phase in words and points pre-filing records to the web.
 
 Remaining:
 - deploy;
 - a production readiness readback on a tenant without the add-on;
 - the owner ends any add-on item still active in production;
-- owner decisions on a registry provider contract, a filing-transaction screen
-  (before filing operations can be turned on) and external IP email delivery.
+- the IP India registry adapter, after the provider contract and licence;
+- a decision on gating "create as Filed" and Filed imports, which onboarding
+  an existing portfolio uses today.
 
 ## November24 — issue #513 public lead reconciliation (J19/M21/US-063, J14/M14)
 

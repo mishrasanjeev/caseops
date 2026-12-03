@@ -54,15 +54,10 @@ def test_ip_readiness_is_tenant_scoped_observable_and_side_effect_free(
     }
     for row in body["features"]:
         assert row["available"] is False
-        # Every plan includes IP and every IP feature except filing is on by
-        # default (2026-12-03): an unconfigured tenant waits on its own setup,
-        # and the plan is never the reason.
-        expected_reason = (
-            "rollout_disabled"
-            if row["feature_id"] in {"filing_prepare", "filing_confirm"}
-            else "workspace_not_configured"
-        )
-        assert row["reason"] == expected_reason, row
+        # Every plan includes IP and every IP feature, filing included, is on
+        # by default (2026-12-03): an unconfigured tenant waits on its own
+        # setup, and neither the plan nor a rollout switch is the reason.
+        assert row["reason"] == "workspace_not_configured", row
         assert row["entitled"] is True
         assert row["owner"]
         assert row["entitlement_key"].startswith("ip_")
@@ -173,7 +168,6 @@ def test_readiness_blocked_reasons_include_workspace_configuration_gates(
         tenant_gates = [r for r in row["blocked_reasons"] if r != "provider_not_configured"]
         assert tenant_gates[-1] == "workspace_not_configured", row
         assert "missing_entitlement" not in row["blocked_reasons"]
-        if row["feature_id"] in {"filing_prepare", "filing_confirm"}:
-            # Filing stays behind its rollout switch, a second failing gate.
-            assert "rollout_disabled" in row["blocked_reasons"], row
+        # Every rollout switch, filing's included, is on by default.
+        assert "rollout_disabled" not in row["blocked_reasons"], row
         assert row["reason"] == row["blocked_reasons"][0]

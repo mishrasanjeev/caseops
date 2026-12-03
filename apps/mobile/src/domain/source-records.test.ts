@@ -16,6 +16,8 @@ import {
   decodeIpPortfolioSource,
   decodeIpSourcePage,
   decodeSourceRef,
+  filingPhaseLabel,
+  filingPhaseNote,
   formatSourceValue,
   SOURCE_GAPS,
   sourceDateStateLabel,
@@ -494,6 +496,20 @@ test("continuation history detects non-adjacent cycles and remains bounded with 
   );
   assert.throws(() => advanceSourcePage([], "next"), ContractError);
   assert.throws(() => advanceSourcePage([null], ""), ContractError);
+});
+
+test("IP filing phase reads in words and a pre-filing record points to the web filing record (IPLF-039I)", () => {
+  assert.equal(filingPhaseLabel("pre_filing"), "Pre-filing");
+  assert.equal(filingPhaseLabel("filed"), "Filed");
+  assert.equal(filingPhaseLabel("response_filed"), "Response filed");
+  assert.equal(filingPhaseLabel("a_future_phase"), "A future phase");
+  assert.equal(filingPhaseLabel(""), "Not recorded");
+  // Only a pre-filing application has filing steps left to record; mobile
+  // stays read-only (MOB-17) and never offers a dead-end action.
+  assert.match(filingPhaseNote("pre_filing") ?? "", /CaseOps web workspace.*becomes Filed when the office's acceptance is recorded/);
+  for (const phase of ["draft", "filed", "registered", "refused"]) {
+    assert.equal(filingPhaseNote(phase), null, phase);
+  }
 });
 
 test("IP availability follows the server's workspace_core capability/entitlement/rollout decision", () => {
@@ -1117,6 +1133,8 @@ function sourceListHarness(respond: (path: string) => unknown) {
     "../../domain/repository": { readFailure },
     "../../domain/source-records": {
       advanceSourcePage,
+      filingPhaseLabel,
+      filingPhaseNote,
       formatSourceValue,
       SOURCE_GAPS,
       sourceDateStateLabel,

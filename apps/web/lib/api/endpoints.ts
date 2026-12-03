@@ -14986,6 +14986,115 @@ export async function updateTrademarkApplicationPhase(input: {
   );
 }
 
+export type IpFilingPreparationKind = "submitted" | "fee_paid" | "resubmitted";
+export type IpFilingConfirmationKind =
+  | "acknowledgement_received"
+  | "defect_recorded"
+  | "rejected"
+  | "accepted";
+export type IpFilingTransactionKind = IpFilingPreparationKind | IpFilingConfirmationKind;
+
+/** One appended filing fact (`ip_filing_transactions`); the filed phase comes only from `accepted`. */
+export type IpFilingTransaction = {
+  id: string;
+  company_id: string;
+  docket_id: string;
+  application_id: string;
+  transaction_kind: IpFilingTransactionKind;
+  attempt_key: string;
+  idempotency_key: string;
+  related_transaction_id: string | null;
+  filing_event_id: string | null;
+  external_reference: string;
+  evidence_reference: string;
+  occurred_at: string;
+  authorized_confirmation: string | null;
+  details_json: Record<string, unknown>;
+  recorded_by_membership_id: string;
+  created_at: string;
+};
+
+export type IpFilingTransactionList = {
+  application_id: string;
+  transactions: IpFilingTransaction[];
+};
+
+export type IpFilingTransactionMutation = {
+  application: TrademarkApplication;
+  transaction: IpFilingTransaction;
+  event: unknown | null;
+  idempotent_replay: boolean;
+};
+
+type IpFilingTransactionCommon = {
+  applicationId: string;
+  expectedLifecycleVersion: number;
+  expectedApplicationVersion: number;
+  attemptKey: string;
+  idempotencyKey: string;
+  relatedTransactionId: string | null;
+  externalReference: string;
+  evidenceReference: string;
+  /** ISO-8601 with an offset; the API rejects a naive time. */
+  occurredAt: string;
+};
+
+function ipFilingTransactionBody(input: IpFilingTransactionCommon) {
+  return {
+    expected_lifecycle_version: input.expectedLifecycleVersion,
+    expected_application_version: input.expectedApplicationVersion,
+    attempt_key: input.attemptKey,
+    idempotency_key: input.idempotencyKey,
+    related_transaction_id: input.relatedTransactionId,
+    external_reference: input.externalReference,
+    evidence_reference: input.evidenceReference,
+    occurred_at: input.occurredAt,
+  };
+}
+
+export async function fetchIpFilingTransactions(applicationId: string): Promise<IpFilingTransactionList> {
+  return apiRequest(`/api/ip/applications/${encodeURIComponent(applicationId)}/filing-transactions`);
+}
+
+export async function recordIpFilingPreparation(
+  input: IpFilingTransactionCommon & { transactionKind: IpFilingPreparationKind },
+): Promise<IpFilingTransactionMutation> {
+  return apiRequest(
+    `/api/ip/applications/${encodeURIComponent(input.applicationId)}/filing-transactions/preparation`,
+    {
+      method: "POST",
+      body: { ...ipFilingTransactionBody(input), transaction_kind: input.transactionKind },
+    },
+  );
+}
+
+export async function recordIpFilingConfirmation(
+  input: IpFilingTransactionCommon & {
+    transactionKind: IpFilingConfirmationKind;
+    authorizedConfirmation: string | null;
+    documentRefs: string[];
+    formRefs: string[];
+    feeEvidenceRefs: string[];
+    approvalReference: string | null;
+  },
+): Promise<IpFilingTransactionMutation> {
+  return apiRequest(
+    `/api/ip/applications/${encodeURIComponent(input.applicationId)}/filing-transactions/confirmation`,
+    {
+      method: "POST",
+      body: {
+        ...ipFilingTransactionBody(input),
+        transaction_kind: input.transactionKind,
+        authorized_confirmation: input.authorizedConfirmation,
+        document_refs: input.documentRefs,
+        form_refs: input.formRefs,
+        fee_evidence_refs: input.feeEvidenceRefs,
+        approval_reference: input.approvalReference,
+      },
+    },
+  );
+}
+
 export async function fetchIpProsecutionWorkspace(
   docketId: string,
 ): Promise<IpProsecutionWorkspace> {

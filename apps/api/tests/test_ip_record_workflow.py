@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from caseops_api.core.settings import get_settings
 from caseops_api.db.models import AuditEvent, IpDocketRecord, IpIdentifier
 from caseops_api.db.session import get_session_factory
 from tests.test_auth_company import auth_headers, bootstrap_company
@@ -102,7 +104,13 @@ def _application(
 
 def test_identifier_workflow_preserves_types_history_search_and_duplicates(
     client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The generic Filed phase (and its IP-ID-04 number check) exists only while
+    # filing operations are switched off; while on, an accepted filing
+    # transaction is required (test_ip_filing_record_20261203).
+    monkeypatch.setenv("CASEOPS_IP_FILING_OPERATIONS_ENABLED", "false")
+    get_settings.cache_clear()
     bootstrap = bootstrap_company(client)
     headers = auth_headers(str(bootstrap["access_token"]))
     company_id = str(bootstrap["company"]["id"])

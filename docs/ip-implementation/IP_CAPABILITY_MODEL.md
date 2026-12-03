@@ -67,8 +67,8 @@ usage evidence show the old names are absent.
 | Rule governance | `ip:rules_propose` | `ip_rule_governance` | `ip_rule_governance_enabled` | legal-rules | n/a |
 | Taxonomy administration | `ip:taxonomy_admin` | `ip_workspace` | `ip_workspace_enabled` | product-ip | n/a |
 
-Since the owner decision of 2026-12-03, every flag defaults to true except
-`ip_filing_operations_enabled` (see "Every IP feature on by default" below).
+Since the owner decision of 2026-12-03, every flag defaults to true (see
+"Every IP feature on by default" below).
 Every flag has a companion optional ISO-8601 expiry setting. Missing providers
 never block manual docketing: provider-backed automation is separately disabled
 with its reason and manual fallback.
@@ -125,13 +125,17 @@ after the tenant setup reason, never as `reason`, because the released mobile
 app validates `reason` strictly. The web reads it as "Waiting on a provider"
 and omits the setup step that no tenant could complete.
 
-**Still off.**
-- `ip_filing_operations_enabled`: turning it on makes the generic phase change
-  to "filed" return 409 `ip_filing_transaction_required`. No web or mobile
-  screen calls the filing-transaction routes yet, so no one could mark an
-  application filed.
-- `domain_outbox_consumers_enabled`: the outbox serves every module, not only
-  IP.
+**Filing operations.** `ip_filing_operations_enabled` also defaults on, now
+that the IP docket's filing record (`components/ip/IpFilingRecord.tsx`)
+records submission, acknowledgement and acceptance.
+- While it is on, the generic phase change to "filed" returns 409
+  `ip_filing_transaction_required`. Filed comes only from a recorded office
+  acceptance.
+- Switched off, the phase control offers "Filed" again and the filing record
+  is hidden.
+
+**Still off.** `domain_outbox_consumers_enabled`: the outbox serves every
+module, not only IP.
 
 **What the switches do today.** Turning them on starts no paid provider call,
 AI spend or external message:
