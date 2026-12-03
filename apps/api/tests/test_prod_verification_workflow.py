@@ -2807,7 +2807,7 @@ def test_nova_dec03_workflow_is_serial_test_legal_authenticated_and_required_for
         encoding="utf-8",
     ))["jobs"]
     job = jobs["prod-nova-dec03-tester"]
-    assert job["needs"] == ["resolve-release", "prod-nova-dec03-tester"]
+    assert job["needs"] == ["resolve-release", "prod-ram-dec02-tester"]
     assert job["strategy"]["matrix"]["suite"] == ["nova-dec03"]
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     guard = _shard_step(NOVA_DEC03_GUARD_STEP)
