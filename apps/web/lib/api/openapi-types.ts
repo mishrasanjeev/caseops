@@ -2069,6 +2069,23 @@ export interface paths {
         patch: operations["patch_authority_annotation_api_authorities_annotations__annotation_id__patch"];
         trace?: never;
     };
+    "/api/authorities/documents/{authority_document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one indexed authority: case metadata, judgment text and source action */
+        get: operations["get_authority_document_view_api_authorities_documents__authority_document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/authorities/documents/{authority_document_id}/legal-source-review": {
         parameters: {
             query?: never;
@@ -17137,6 +17154,19 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["AuthorityDocumentRecord"][];
         };
+        /**
+         * AuthorityDocumentPage
+         * @description One printed page of the judgment, or the whole text when pages are unknown.
+         */
+        AuthorityDocumentPage: {
+            /**
+             * Page Number
+             * @description The page number printed in the judgment ('Page N of M'); null when the extracted text kept no page boundaries.
+             */
+            page_number?: number | null;
+            /** Text */
+            text: string;
+        };
         /** AuthorityDocumentRecord */
         AuthorityDocumentRecord: {
             /** Adapter Name */
@@ -17221,6 +17251,78 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** AuthorityDocumentViewResponse */
+        AuthorityDocumentViewResponse: {
+            /** Bench Name */
+            bench_name: string | null;
+            /** Case Number */
+            case_number: string | null;
+            /** Case Reference */
+            case_reference: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Decision Date */
+            decision_date: string | null;
+            /** Document Type */
+            document_type: string;
+            /** Forum Level */
+            forum_level: string;
+            /** Id */
+            id: string;
+            /**
+             * Ingested At
+             * Format: date-time
+             */
+            ingested_at: string;
+            /** Judges */
+            judges?: string[];
+            /** Legal Review Status */
+            legal_review_status: string;
+            /** Neutral Citation */
+            neutral_citation: string | null;
+            /** Original File Retained */
+            original_file_retained: boolean;
+            /**
+             * Page Boundaries
+             * @enum {string}
+             */
+            page_boundaries: "source_page_markers" | "not_preserved";
+            /** Pages */
+            pages?: components["schemas"]["AuthorityDocumentPage"][];
+            /** Provenance Note */
+            provenance_note: string;
+            /** Retrieved At */
+            retrieved_at?: string | null;
+            /** Sections Cited */
+            sections_cited?: string[];
+            /** Source */
+            source: string;
+            source_action: components["schemas"]["SourceActionRecord"];
+            /**
+             * Source File Name
+             * @description The court PDF the text was extracted from, when that is all the record holds. Display text only; it is never a link.
+             */
+            source_file_name?: string | null;
+            /** Source Label */
+            source_label: string;
+            /** Stated Page Count */
+            stated_page_count?: number | null;
+            /** Summary */
+            summary: string | null;
+            /** Text Char Count */
+            text_char_count: number;
+            /**
+             * Text State
+             * @enum {string}
+             */
+            text_state: "available" | "withheld" | "not_extracted";
+            /** Text Truncated */
+            text_truncated: boolean;
+            /** Text Withheld Reason */
+            text_withheld_reason?: string | null;
+            /** Title */
+            title: string;
         };
         /** AuthorityIngestionRequest */
         AuthorityIngestionRequest: {
@@ -57839,6 +57941,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityAnnotationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_authority_document_view_api_authorities_documents__authority_document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authority_document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityDocumentViewResponse"];
                 };
             };
             /** @description Validation Error */

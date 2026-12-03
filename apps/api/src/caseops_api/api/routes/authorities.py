@@ -40,6 +40,7 @@ from caseops_api.schemas.authorities import (
     SavedAnnotationListResponse,
     SavedAuthorityAnnotationRecord,
 )
+from caseops_api.schemas.authority_viewer import AuthorityDocumentViewResponse
 from caseops_api.schemas.indian_kanoon import (
     AuthorityLegalSourceReviewRequest,
     AuthorityLegalSourceReviewResponse,
@@ -74,6 +75,7 @@ from caseops_api.services.authority_research_reports import (
 from caseops_api.services.authority_treatments import (
     summarize_treatments,
 )
+from caseops_api.services.authority_viewer import read_authority_document_view
 from caseops_api.services.indian_kanoon import (
     fetch_indian_kanoon_document,
     fetch_indian_kanoon_metadata,
@@ -289,6 +291,23 @@ def get_recent_authority_documents(
     limit: Annotated[int, Query(ge=1, le=20)] = 12,
 ) -> AuthorityDocumentListResponse:
     return list_recent_authority_documents(session, context=context, limit=limit)
+
+
+# Declared after the literal /documents/recent route so "recent" is never read
+# as an authority id.
+@router.get(
+    "/documents/{authority_document_id}",
+    response_model=AuthorityDocumentViewResponse,
+    summary="Read one indexed authority: case metadata, judgment text and source action",
+)
+def get_authority_document_view(
+    authority_document_id: str,
+    context: AuthoritySearcher,
+    session: DbSession,
+) -> AuthorityDocumentViewResponse:
+    return read_authority_document_view(
+        session, context=context, authority_document_id=authority_document_id
+    )
 
 
 @router.get(

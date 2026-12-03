@@ -119,6 +119,25 @@ def _permitted_uses() -> list[str]:
     )
 
 
+def licensed_document_display_permitted(now: datetime | None = None) -> bool:
+    """Whether stored licensed text may be shown to a reader right now.
+
+    Display of already-imported text needs no provider call, so the runtime
+    kill switch and cost profiles do not apply; the contracted terms do. The
+    terms must be approved, unexpired and must list ``document_display``.
+    """
+    settings = get_settings()
+    current = now or _now()
+    approved_at = _as_utc(settings.indian_kanoon_terms_approved_at)
+    expires_at = _as_utc(settings.indian_kanoon_terms_expires_at)
+    return bool(
+        "document_display" in _permitted_uses()
+        and approved_at is not None
+        and expires_at is not None
+        and approved_at <= current < expires_at
+    )
+
+
 def indian_kanoon_readiness(session: Session | None = None) -> IndianKanoonReadinessResponse:
     settings = get_settings()
     now = _now()
