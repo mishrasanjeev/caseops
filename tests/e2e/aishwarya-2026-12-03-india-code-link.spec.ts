@@ -127,6 +127,12 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   await expect.poll(() => opened.url(), { timeout: 30_000 }).toMatch(/^https:\/\/indiacode\.gov\.in\//);
   expect(new URL(opened.url()).hostname).toBe("indiacode.gov.in");
   expect([ARBITRATION_ACT_PAGE, `${INDIA_CODE}/items/${mapped.item_uuid}`]).toContain(opened.url().replace(/\/$/, ""));
+  // The tester saw a CDN error page served at a valid-looking address, so the
+  // address alone proves nothing: the opened page must render the Act itself.
+  await opened.waitForLoadState("domcontentloaded");
+  const body = opened.locator("body");
+  await expect(body, "India Code renders the Act page").toContainText(/Arbitration and Conciliation Act/i, { timeout: 90_000 });
+  await expect(body).not.toContainText(/Access Denied|An error occurred while processing your request|Reference\s*#|No item found/i);
   await opened.close();
   const item = await indiaCodeItemTitle(request, ARBITRATION_ACT_PAGE);
   expect(item.uuid).toBe(mapped.item_uuid);

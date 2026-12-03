@@ -186,6 +186,7 @@ export function WorkspaceAssistant() {
   // conversation or receiving an answer now brings the latest message and the
   // question box into view; loading earlier messages does not.
   const conversationEndRef = useRef<HTMLDivElement>(null);
+  const turnsRef = useRef<HTMLDivElement>(null);
   const [showLatest, setShowLatest] = useState(0);
   const [actionReview, setActionReview] = useState<{
     turnId: string;
@@ -195,6 +196,10 @@ export function WorkspaceAssistant() {
 
   useEffect(() => {
     if (showLatest === 0) return;
+    // Desktop: the history scrolls in its own panel, so move it to the latest
+    // message; then bring the panel's foot (the question box) into the window.
+    const turnsPanel = turnsRef.current;
+    if (turnsPanel) turnsPanel.scrollTop = turnsPanel.scrollHeight;
     conversationEndRef.current?.scrollIntoView({ block: "end" });
   }, [showLatest]);
 
@@ -850,7 +855,13 @@ export function WorkspaceAssistant() {
           ) : null}
         </aside>
 
-        <section className="flex min-h-[520px] min-w-0 flex-col" aria-label="Workspace conversation">
+        {/* Desktop: a window-high panel whose history scrolls on its own, with the
+            question box fixed beneath it (Aishwarya 2026-12-03 row 1). Phones keep
+            one page scroll with the question box pinned to the window's bottom. */}
+        <section
+          className="flex min-h-[520px] min-w-0 flex-col xl:sticky xl:top-4 xl:h-[calc(100dvh-2rem)] xl:min-h-[420px]"
+          aria-label="Workspace conversation"
+        >
           {!active ? (
             <div className="flex flex-1 flex-col items-center justify-center border-y border-[var(--color-line)] py-16 text-center">
               <Bot className="h-8 w-8 text-[var(--color-brand-600)]" aria-hidden />
@@ -865,7 +876,11 @@ export function WorkspaceAssistant() {
                   Scope permissions changed. Apply a current scope before relying on earlier answers.
                 </div>
               ) : null}
-              <div className="min-h-0 flex-1 space-y-5 border-y border-[var(--color-line)] py-5" data-testid="assistant-turns">
+              <div
+                ref={turnsRef}
+                className="min-h-0 flex-1 space-y-5 border-y border-[var(--color-line)] py-5 xl:overflow-y-auto xl:overscroll-contain xl:pr-2"
+                data-testid="assistant-turns"
+              >
                 {hasMoreHistory ? (
                   <button
                     type="button"

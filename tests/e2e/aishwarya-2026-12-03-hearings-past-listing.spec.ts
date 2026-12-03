@@ -74,6 +74,17 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   expect(before.today, "The server states the workspace calendar day").toMatch(/^\d{4}-\d{2}-\d{2}$/);
   const today = before.today!;
   const made: { id: string; title: string }[] = [];
+  if (rt.local) {
+    // Locally the past queue must cross its 50-row page, as production's can,
+    // so the journey proves every page is reachable and nothing is listed twice.
+    for (let index = 0; index < 52; index += 1) {
+      await json(await request.post(`${rt.api.origin}/api/matters/`, { headers: rt.headers, data: {
+        title: `Row2 local past listing ${index + 1}`, matter_code: stampedCode(`R2P${index}`),
+        practice_area: "Civil", forum_level: "high_court", status: "active",
+        next_hearing_on: isoPlus(today, -10 - index),
+      } }), "Seed a local past-dated matter beyond the first page");
+    }
+  }
   try {
     const intake = await createMatter(page, rt, "Row2 QA intake past listing", "QA-R2I", "Intake", isoPlus(today, -1));
     made.push(intake);
@@ -99,11 +110,21 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
     const onHoldRow = page.locator(`a[href="/app/matters/${onHold.id}/hearings"]`);
     const upcomingRow = page.locator(`a[href="/app/matters/${upcoming.id}/hearings"]`);
     // The past queue pages by 50; load it to the end before counting rows.
+    // While a page loads the button reads "Loading...", and after the last page
+    // it is removed, so wait for each page's response and for loading to clear.
     const loadMore = followUp.getByRole("button", { name: "Load more past-listing matters" });
-    while (await loadMore.isVisible()) {
+    const loading = followUp.getByRole("button", { name: "Loading..." });
+    for (let guard = 0; guard < 200 && await loadMore.isVisible(); guard += 1) {
+      const next = page.waitForResponse(r => {
+        const url = new URL(r.url());
+        return url.pathname === "/api/matters/hearing-follow-up" && url.searchParams.get("queue") === "overdue"
+          && url.searchParams.has("offset");
+      });
       await loadMore.click();
-      await expect(loadMore).toBeEnabled();
+      expect((await next).status(), "Load the next page of past listings").toBe(200);
+      await expect(loading).toHaveCount(0);
     }
+    await expect(loadMore).toHaveCount(0);
     await expect(followUp.locator(`a[href="/app/matters/${intake.id}/hearings"]`)).toHaveCount(1);
     await expect(followUp.locator(`a[href="/app/matters/${onHold.id}/hearings"]`)).toHaveCount(1);
     await expect(intakeRow).toHaveCount(1);

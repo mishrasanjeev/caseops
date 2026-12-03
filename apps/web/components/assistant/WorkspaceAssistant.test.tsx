@@ -491,6 +491,29 @@ describe("WorkspaceAssistant", () => {
       }
     });
 
+    it("scrolls the history in its own panel on desktop and opens it at the latest message", async () => {
+      // The tester asked for history that scrolls independently of the page, with
+      // the question box fixed beneath it.
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get() { return (this as HTMLElement).dataset.testid === "assistant-turns" ? 4800 : 0; },
+      });
+      try {
+        const user = userEvent.setup();
+        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        api.listAssistantTurns.mockResolvedValue({ items: historyTurns(30), limit: 50, offset: 0, has_more: false });
+        await openStoredConversation(user);
+        const turns = screen.getByTestId("assistant-turns");
+        expect(turns.className).toMatch(/(^|\s)xl:overflow-y-auto(\s|$)/);
+        const panel = screen.getByRole("region", { name: "Workspace conversation" });
+        expect(panel.className).toMatch(/(^|\s)xl:h-\[calc\(100dvh-2rem\)\](\s|$)/);
+        await waitFor(() => expect(turns.scrollTop).toBe(4800));
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, "scrollHeight", height);
+      }
+    });
+
     it("keeps the question box pinned to the bottom of the conversation panel", async () => {
       const user = userEvent.setup();
       api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });

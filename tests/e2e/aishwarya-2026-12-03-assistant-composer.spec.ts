@@ -84,8 +84,17 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
     expect((await reopened).status()).toBe(200);
     const turns = page.getByTestId("assistant-turns").locator("article[data-turn-id]");
     await expect(turns).toHaveCount(QUESTIONS.length * 2);
-    const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-    expect(scrollHeight, "The conversation is taller than the window").toBeGreaterThan(viewport.height + 200);
+    // Desktop (xl, 1280px and wider): the history scrolls in its own panel.
+    // Phones: one page scroll with the question box pinned to the window.
+    const desktop = viewport.width >= 1280;
+    const history = page.getByTestId("assistant-turns");
+    if (desktop) {
+      const panel = await history.evaluate(node => ({ scroll: node.scrollHeight, client: node.clientHeight }));
+      expect(panel.scroll, "The history is taller than its own panel").toBeGreaterThan(panel.client + 200);
+    } else {
+      const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+      expect(scrollHeight, "The conversation is taller than the window").toBeGreaterThan(viewport.height + 200);
+    }
 
     // Reopened at the latest message, with the whole question box in view.
     const composer = page.getByTestId("assistant-composer");
@@ -99,10 +108,19 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
     expect(latest!.y + latest!.height, "The latest message is on screen").toBeGreaterThan(0);
     await insideWindow(page, page.getByRole("button", { name: "Ask", exact: true }), "The Ask button");
 
-    // Scroll back to the first message: the box stays in view (sticky).
-    await turns.first().evaluate(node => node.scrollIntoView({ block: "start" }));
+    // Scroll back to the first message: the box stays in view.
+    const pageScrollBefore = await page.evaluate(() => window.scrollY);
+    if (desktop) {
+      // Independent scrolling: the history panel scrolls, the page does not.
+      await history.evaluate(node => { node.scrollTop = 0; });
+      await expect.poll(() => history.evaluate(node => node.scrollTop)).toBe(0);
+      expect(await page.evaluate(() => window.scrollY), "Reading history does not scroll the page").toBe(pageScrollBefore);
+    } else {
+      await turns.first().evaluate(node => node.scrollIntoView({ block: "start" }));
+    }
     const first = await turns.first().boundingBox();
     expect(first!.y, "The first message is on screen").toBeLessThan(viewport.height);
+    expect(first!.y + first!.height, "The first message is on screen").toBeGreaterThan(0);
     await insideWindow(page, composer, "The question box (reading the first message)");
     await expect(box).toBeEditable();
 
