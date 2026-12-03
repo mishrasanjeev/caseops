@@ -72,6 +72,20 @@ _MEASURED_CHILD_EXCHANGES = {
     ),
 }
 
+# CI46993837181 recorded 615.55 and 350.79 phase seconds in children 12 and 28.
+# Child 12 passed all 135 cases but crossed the twelve-minute job deadline.
+# Move its measured 149.43-second renewal case against a 0.026-second
+# counterpart, the opposite direction to the exchanges above, only when both
+# still belong to parent 12 in the observed children.
+_MEASURED_FIRST_CHILD_EXCHANGES = {
+    12: ((
+        "tests/test_ip_renewal_tracker_postgres_20261015.py::"
+        "test_dense_retained_history_bounds_actual_current_reads_and_catchup",
+        "tests/test_postgres_validation.py::"
+        "test_invoice_amounts_remain_updatable_on_postgres",
+    ),),
+}
+
 
 def partition(nodeids: list[str], shard: int, total: int) -> list[str]:
     if type(shard) is not int or type(total) is not int or not 1 <= shard <= total <= 32:
@@ -94,6 +108,9 @@ def partition(nodeids: list[str], shard: int, total: int) -> list[str]:
         for heavy, light in _MEASURED_CHILD_EXCHANGES.get(parent, ()):
             if children.get(heavy) == 1 and children.get(light) == 0:
                 children[heavy], children[light] = 0, 1
+        for heavy, light in _MEASURED_FIRST_CHILD_EXCHANGES.get(parent, ()):
+            if children.get(heavy) == 0 and children.get(light) == 1:
+                children[heavy], children[light] = 1, 0
         selected = [
             node for node in parent_nodes if children[node] == child
         ]

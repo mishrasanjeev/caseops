@@ -806,6 +806,55 @@ def test_measured_parent_three_exchange_preserves_every_case_and_child_count(
     assert all((actual[node]-1) % 16 == (baseline[node]-1) % 16 for node in nodes)
 
 
+@pytest.mark.parametrize(
+    ("leading", "between", "omitted", "expected_exchange"),
+    [(11, 15, None, True), (11, 47, None, False), (27, 31, None, False),
+     (11, 15, "heavy", False), (11, 15, "light", False)],
+    ids=["measured-opposite", "same-child", "already-balanced", "missing-heavy", "missing-light"],
+)
+def test_measured_parent_twelve_exchange_moves_the_heavy_case_out_of_the_first_child(
+    leading, between, omitted, expected_exchange,
+):
+    heavy = (
+        "tests/test_ip_renewal_tracker_postgres_20261015.py::"
+        "test_dense_retained_history_bounds_actual_current_reads_and_catchup"
+    )
+    light = (
+        "tests/test_postgres_validation.py::"
+        "test_invoice_amounts_remain_updatable_on_postgres"
+    )
+    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
+             + [heavy]
+             + [f"tests/test_mm.py::test_case[{i:03}]" for i in range(between)]
+             + [light]
+             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
+    if omitted is not None:
+        nodes.remove(heavy if omitted == "heavy" else light)
+    ordered = sorted(nodes)
+    baseline = {}
+    for parent in range(1, 17):
+        members = ordered[parent-1::16]
+        for index, node in enumerate(members):
+            baseline[node] = parent + (16 if index % 4 in (1, 2) else 0)
+    expected = dict(baseline)
+    if expected_exchange:
+        assert baseline[heavy] == 12 and baseline[light] == 28
+        expected[heavy], expected[light] = 28, 12
+    actual = {}
+    for child in range(1, 33):
+        selected = partition(nodes, child, 32)
+        assert len(selected) == sum(value == child for value in baseline.values())
+        assert selected == [node for node in ordered if expected[node] == child]
+        for node in selected:
+            assert node not in actual
+            actual[node] = child
+    assert actual == expected and set(actual) == set(nodes)
+    assert {node for node in actual if actual[node] != baseline[node]} == (
+        {heavy, light} if expected_exchange else set()
+    )
+    assert all((actual[node]-1) % 16 == (baseline[node]-1) % 16 for node in nodes)
+
+
 @pytest.mark.parametrize("size", [32, 33, 64, 65, 3005])
 def test_thirty_two_children_keep_every_measured_parent_and_balance_its_prefix(size):
     nodes = [f"tests/test_sample.py::test_case[{i}]" for i in range(size)] + list(MEASURED_CASES)
