@@ -1,3 +1,73 @@
+## December 3 - private projection rebuild outgrew its 20,000-row bound
+
+**Partially implemented** (landed in code on `fix/private-rebuild-limit-20261203`,
+not yet deployed). After release `78d8b50` passed prod-verify 46956815667, the
+first serial maintenance execution `caseops-private-projection-maintenance-hcm9p`
+(2026-12-02 22:39-22:43 UTC) exited 2. Tenant `b9de7c48` failed with
+`PrivateRetrievalInvariantError` ("Private rebuild exceeded its bounded
+projection limit") while two other tenants rebuilt. The guarded scheduler
+resume needs two clean executions, so the five-minute cadence stayed paused and
+the release could not close. No API source changed between `a4c8b87` and
+`78d8b50`; this is data growth.
+
+Cause: `MAX_PRIVATE_REBUILD_PROJECTIONS = 20_000` was sized on 2026-09-01 from
+9,820 rows. A read-only integrity execution (`d5nrr`) showed 19,751 live
+projections and the blocker `active_generation_manifest_mismatch`; the rebuild
+found more than 20,000 eligible rows. Maintenance logs show the tenant's
+retired generation growing from 5,511 rows (2026-11-08) to 19,051
+(2026-12-02 12:04 UTC), about 350-700 rows per post-verification rebuild, while
+the other rebuilt tenants grow about 30. The tenant is rebuilt after every
+production verification run, which writes into it and keeps its history. The
+same bound also caps the embedding-reuse read and the tombstone ledger, so the
+next rebuild of a generation above 20,000 rows would have failed again.
+
+Fix: the bound is 50,000 (at least twice the observed 20,001), sized against the
+maintenance job's 4 GiB and its 900 s deadline for a whole run of up to five
+rebuilds:
+- Local PostgreSQL 17 measurement, 49,990 matters with 4,000-character
+  descriptions (the API maximum): a first full build took 240 s, a rebuild
+  reusing that 49,990-row generation 234 s, and a traced third rebuild peaked
+  at 586.5 MiB of Python allocations. The OS working-set probe returned zero
+  and is not used as evidence.
+- Production Monitoring (read-only, 2026-11-24 to 12-02): p99 memory
+  utilization peaked at 24% of 4 GiB on every rebuild of this tenant at about
+  18-19.7k rows. A linear extrapolation gives about 61% at 50,000 rows.
+- Production time: single rebuilds of this tenant took 2m32s to 3m16s at about
+  18-19.7k rows (about 110 rows/s), and the longest run (`ds2lz`, four
+  rebuilds) took 6m32s. At 50,000 rows this tenant alone needs about 7.5 min,
+  and a run that also rebuilds the other verification tenants about 11 min,
+  inside 900 s.
+
+Regression coverage (`apps/api/tests/test_private_retrieval_workflow.py`):
+- `test_maintenance_rebuilds_a_tenant_beyond_the_previous_20000_row_bound`
+  runs `_maintain` on a tenant with 20,002 matters and the production blocker,
+  then rebuilds again so the reuse read also exceeds 20,000. On `78d8b50` it
+  returns `blocked` with `PrivateRetrievalInvariantError`.
+- `test_rebuild_above_the_bound_fails_closed_and_keeps_the_active_generation`
+  proves a tenant over the bound still raises the safe detail, keeps the
+  previous generation active and leaves no rows in the failed shadow.
+- The capacity pin now records the 2026-12-02 observation.
+
+Known effects of the larger bound:
+- `GET /api/private-retrieval/integrity` runs the same integrity scan
+  synchronously, and its live-source read is capped by the same constant. It
+  used to stop at 20,001 rows; it now reads a tenant fully up to 50,001.
+  Production `integrity_http_timing` scan_ms over 120 calls since 2026-11-20
+  had a median of 967 ms and a maximum of 2,366 ms at about 20k rows, so expect
+  several seconds near 50,000. The prod specs iplf-063b and
+  saved-manifest-document-proof call this route.
+- The integrity currentness reads bind every live source id of a type in one
+  IN list. 50,000 is under PostgreSQL's 65,535-parameter limit; a bound above
+  about 65,000 must batch those reads first.
+
+Open: the bound buys time, not a cure. At the observed growth the tenant
+reaches 50,000 rows in roughly two months, and a run that rebuilds it with the
+other verification tenants approaches the 900 s deadline before then. Retire
+production verification data from that tenant, or make the rebuild stream
+instead of holding the tenant in memory, before that point. Status becomes
+**Implemented** only after the release's two serial maintenance executions and
+the unmodified `scheduler_inventory.py resume` pass.
+
 ## December 2 - mobile source gate red on new tar advisories
 
 **Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,
