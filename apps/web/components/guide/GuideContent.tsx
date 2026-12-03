@@ -1902,11 +1902,11 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   BNSS, BNS, BSA, CrPC, IPC, CPC, major commercial and regulatory Acts,
                   and source links to{" "}
                   <a
-                    href="https://www.indiacode.nic.in"
+                    href="https://indiacode.gov.in"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    indiacode.nic.in
+                    indiacode.gov.in
                   </a>{" "}
                   — the Government of India&apos;s official Acts repository.
                 </p>

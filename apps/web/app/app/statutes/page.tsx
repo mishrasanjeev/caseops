@@ -56,6 +56,7 @@ import {
   type LegalUpdateWatchlistRecord,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { officialSourceLabel } from "@/lib/official-source-label";
 
 export default function StatutesIndexPage() {
   const query = useQuery({
@@ -150,9 +151,11 @@ export default function StatutesIndexPage() {
                       href={s.source_url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`Open ${s.short_name} on ${officialSourceLabel(s.source_url)} (new tab)`}
                       className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
+                      data-testid={`statute-tile-source-${s.id}`}
                     >
-                      indiacode.nic.in
+                      {officialSourceLabel(s.source_url)}
                       <ExternalLink className="h-3 w-3" aria-hidden />
                     </a>
                   ) : null}

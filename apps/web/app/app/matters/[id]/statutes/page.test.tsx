@@ -132,7 +132,7 @@ describe("MatterStatutesPage", () => {
           statute_short_name: "CrPC",
           section_number: "Section 482",
           section_label: "Saving of inherent powers of High Court",
-          section_url: "https://www.indiacode.nic.in/handle/123456789/15272",
+          section_url: "https://indiacode.gov.in/handle/123456789/620185",
           relevance: "cited",
           notes: null,
           created_at: "2026-04-25T12:00:00Z",
@@ -145,7 +145,7 @@ describe("MatterStatutesPage", () => {
           statute_short_name: "IPC",
           section_number: "Section 302",
           section_label: "Punishment for murder",
-          section_url: "https://www.indiacode.nic.in/handle/123456789/2263",
+          section_url: "https://indiacode.gov.in/handle/123456789/488475",
           relevance: "opposing",
           notes: null,
           created_at: "2026-04-25T12:01:00Z",
@@ -435,7 +435,7 @@ describe("MatterStatutesPage", () => {
     render(withClient(<MatterStatutesPage />));
     const source = await screen.findByRole("link", { name: "www.legislative.gov.in" });
     expect(source).toHaveAttribute("href", expect.stringContaining("#page=74"));
-    expect(screen.queryByText("indiacode.nic.in")).not.toBeInTheDocument();
+    expect(screen.queryByText(/indiacode\.nic/)).not.toBeInTheDocument();
   });
 
   it("shows an honest empty state when no Act has a verified selectable section", async () => {

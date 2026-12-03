@@ -149,7 +149,9 @@ test.describe("Ram September 10 statute reference acceptance", () => {
           await expect(page.getByText(/Historical repealed-law edition/)).toBeVisible();
         }
         const guarded = `${API}/api/source-actions/targets/statute_section/${official.id}/open?origin=statute`;
-        await expect(page.getByRole("link", { name: "Open source", exact: true })).toHaveAttribute("href", guarded);
+        // An edition India Code no longer publishes opens the Act page (bugs5 row 4).
+        const sourceLabel = pinned!.source_url.includes("/server/api/core/bitstreams/") ? "Open source" : "Open Act on India Code";
+        await expect(page.getByRole("link", { name: sourceLabel, exact: true })).toHaveAttribute("href", guarded);
         const opened = await page.request.get(guarded, { maxRedirects: 0 });
         expect(opened.status(), await opened.text()).toBe(307);
         expect(opened.headers().location).toBe(pinned!.source_url);
