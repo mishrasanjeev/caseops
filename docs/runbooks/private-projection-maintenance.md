@@ -16,7 +16,7 @@ disposition decisions.
 - Command: `caseops-private-projection-maintenance --mode maintain`
 - Tenant scan cap: 50 companies per run
 - Automatic rebuild cap: 5 companies per run
-- Per-tenant projection cap: 20,000 rows, written in batches of at most 50
+- Per-tenant projection cap: 50,000 rows, written in batches of at most 50
 - Batch work bound: one shadow epoch lock/check, one bulk projection flush and
   one bulk scope flush per batch; the 10,000-row PostgreSQL gate permits at most
   850 SQL statements and 60 seconds
@@ -94,9 +94,12 @@ An `ERROR` maintenance record means at least one of these conditions occurred:
 - a rebuild or database operation failed.
 
 The per-tenant cap is intentionally above the 9,820 eligible projections
-observed in production on 2026-09-01 while remaining finite. If production
-volume reaches the 20,000-row ceiling, the worker must report the bounded error
-detail and keep the last verified generation active; do not silently truncate.
+observed in production on 2026-09-01 and the more than 20,000 observed on
+2026-12-02, while remaining finite and inside the job's 4 GiB and 900 s for a
+whole run. If production volume reaches the 50,000-row ceiling, the worker must
+report the bounded error detail and keep the last verified generation active;
+do not silently truncate. The production-verification tenant keeps every run's
+data, so track its growth in the maintenance logs and re-size before then.
 
 A source or access mutation may deliberately fence a shadow while the worker is
 enumerating or writing it. A deploy can also place the exact-release QA bootstrap
