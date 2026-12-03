@@ -36,7 +36,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { API_BASE_URL, apiErrorMessage } from "@/lib/api/config";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   createCaseTrackingBookmark,
   fetchCaseTrackingSupportMatrix,
@@ -58,6 +58,7 @@ import {
   type MatterAwareSearchResult,
 } from "@/lib/api/case-tracking-matter-resolution";
 import { matterCaseIdentityGapMessage } from "@/lib/case-tracking-identity-gap";
+import { apiOrExternalHref } from "@/lib/safe-href";
 
 // Bookmark search and paging run on the server (Nov 27 workbook, row 6): a
 // bookmark on a page the browser has not loaded is still found, and the count
@@ -895,11 +896,8 @@ function BookmarkRow({
 }
 
 function UpdateRow({ update }: { update: CaseTrackingUpdateRecord }) {
-  const sourceHref = update.source_url
-    ? update.source_url.startsWith("/api/")
-      ? `${API_BASE_URL}${update.source_url}`
-      : update.source_url
-    : null;
+  // An authenticated /api/ path or an absolute web address; a bare reference is never a link.
+  const sourceHref = apiOrExternalHref(update.source_url);
   return (
     <div
       className="space-y-2 p-3"

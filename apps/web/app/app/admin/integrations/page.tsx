@@ -55,6 +55,7 @@ import type {
   TenantConnectorRecord,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { internalAppHref } from "@/lib/safe-href";
 
 const GOOGLE_WORKSPACE_SCOPES = [
   "openid",
@@ -182,9 +183,9 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
           {connector.error_category}
         </div>
       ) : null}
-      {connector.provider_operations_link ? (
+      {internalAppHref(connector.provider_operations_link) ? (
         <Button
-          href={connector.provider_operations_link}
+          href={internalAppHref(connector.provider_operations_link) ?? undefined}
           variant="ghost"
           size="sm"
           className="mt-3"

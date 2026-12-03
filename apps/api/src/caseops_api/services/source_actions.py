@@ -174,6 +174,17 @@ def inspect_source_action(
         )
 
     parsed = urlsplit(reference)
+    if not parsed.scheme and not reference.startswith("/"):
+        # Corpus ingest records only the court PDF's file name; a relative value
+        # must never be offered as a link (Aishwarya 2026-12-03 row 5).
+        return SourceActionRecord(
+            state="blocked",
+            source_reference=reference,
+            reason=(
+                "This source is recorded as a file name or reference, not a web link, "
+                "so there is nothing to open."
+            ),
+        )
     if parsed.scheme.lower() != "https" or not parsed.hostname:
         return SourceActionRecord(
             state="blocked",

@@ -40,6 +40,7 @@ import {
   proposeStatuteSourceVersion,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 function SourceBadge({ source }: { source: string | null | undefined }) {
   if (!source) return null;
@@ -383,15 +384,14 @@ export default function StatuteSectionDetailPage() {
             <Metadata label="Last checked" value={section.link_last_checked_at} />
           </dl>
           {statute.source_url ? (
-            <a
+            <ExternalSourceLink
               href={statute.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              fallback="Act landing page"
               className="mt-4 inline-flex max-w-full items-center rounded-md border border-[var(--color-line)] px-3 py-2 text-sm font-medium"
               data-testid="statute-act-landing-page"
             >
               Open Act landing page (not a section deep link)
-            </a>
+            </ExternalSourceLink>
           ) : null}
         </CardContent>
       </Card>

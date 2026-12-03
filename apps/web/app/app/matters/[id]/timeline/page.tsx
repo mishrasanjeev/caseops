@@ -39,6 +39,7 @@ import type { MatterTimelineItem } from "@/lib/api/schemas";
 import type { WorkspaceHearing } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import { internalAppHref } from "@/lib/safe-href";
 
 const EVENT_TYPES = [
   ["all", "All events"],
@@ -356,17 +357,17 @@ function TimelineRow({ item }: { item: MatterTimelineItem }) {
           {typeof item.metadata.sequence_index === "number" ? (
             <span>Seq {item.metadata.sequence_index}</span>
           ) : null}
-          {item.links.document ? (
+          {internalAppHref(item.links.document) ? (
             <a
-              href={item.links.document}
+              href={internalAppHref(item.links.document) ?? undefined}
               className="font-medium text-[var(--color-brand-700)] hover:underline"
             >
               Linked document
             </a>
           ) : null}
-          {item.links.ip_docket ? (
+          {internalAppHref(item.links.ip_docket) ? (
             <Link
-              href={item.links.ip_docket}
+              href={internalAppHref(item.links.ip_docket) as string}
               className="font-medium text-[var(--color-brand-700)] hover:underline"
             >
               Open IP record

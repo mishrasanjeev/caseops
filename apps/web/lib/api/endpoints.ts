@@ -3841,6 +3841,52 @@ export async function fetchCourtProfile(courtId: string): Promise<CourtProfile> 
   return apiRequest(`/api/courts/${courtId}`);
 }
 
+// Aishwarya 2026-12-03 row 5 - the in-app judgment viewer.
+export type AuthorityDocumentPage = {
+  /** The page number the judgment prints ("Page N of M"); null when pages are unknown. */
+  page_number: number | null;
+  text: string;
+};
+
+export type AuthorityDocumentView = {
+  id: string;
+  title: string;
+  court_name: string;
+  forum_level: string;
+  document_type: string;
+  bench_name: string | null;
+  judges: string[];
+  decision_date: string | null;
+  case_reference: string | null;
+  case_number: string | null;
+  neutral_citation: string | null;
+  sections_cited: string[];
+  summary: string | null;
+  source: string;
+  source_label: string;
+  /** Display text only; never a link. */
+  source_file_name: string | null;
+  original_file_retained: boolean;
+  provenance_note: string;
+  source_action: import("@/components/app/SourceAction").SourceActionContract;
+  legal_review_status: string;
+  text_state: "available" | "withheld" | "not_extracted";
+  text_withheld_reason: string | null;
+  page_boundaries: "source_page_markers" | "not_preserved";
+  stated_page_count: number | null;
+  pages: AuthorityDocumentPage[];
+  text_char_count: number;
+  text_truncated: boolean;
+  ingested_at: string;
+  retrieved_at: string | null;
+};
+
+export async function fetchAuthorityDocumentView(
+  authorityId: string,
+): Promise<AuthorityDocumentView> {
+  return apiRequest(`/api/authorities/documents/${encodeURIComponent(authorityId)}`);
+}
+
 export type JudgePracticeAreaCount = {
   area: string;
   count: number;

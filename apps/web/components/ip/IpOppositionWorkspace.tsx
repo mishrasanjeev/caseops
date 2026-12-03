@@ -33,6 +33,7 @@ import {
   type IpOppositionGround,
   type IpOppositionProfile,
 } from "@/lib/api/endpoints";
+import { externalHref } from "@/lib/safe-href";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const SELECT_CLASS =
@@ -86,16 +87,6 @@ function splitRefs(value: string): string[] {
 
 function readable(value: string): string {
   return value.replaceAll("_", " ");
-}
-
-function verifiedHttpSource(reference: string | null | undefined): string | null {
-  if (!reference) return null;
-  try {
-    const parsed = new URL(reference);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? reference : null;
-  } catch {
-    return null;
-  }
 }
 
 export function IpOppositionWorkspace({
@@ -441,8 +432,8 @@ export function IpOppositionWorkspace({
               <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Stage</div><div className="text-sm font-semibold">{readable(workspace.data.proceeding.stage)}</div></div>
               <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3"><div className="text-xs text-[var(--color-mute)]">Matter</div><div className="break-all text-sm font-semibold">{workspace.data.linked_matter_id ?? "Not linked"}</div></div>
             </div>
-            {verifiedHttpSource(workspace.data.profile_event?.source_reference) ? (
-              <a className="inline-flex w-fit items-center gap-1 break-all text-sm font-semibold text-[var(--color-primary)] underline" href={verifiedHttpSource(workspace.data.profile_event?.source_reference) ?? undefined} target="_blank" rel="noreferrer">
+            {externalHref(workspace.data.profile_event?.source_reference) ? (
+              <a className="inline-flex w-fit items-center gap-1 break-all text-sm font-semibold text-[var(--color-primary)] underline" href={externalHref(workspace.data.profile_event?.source_reference) ?? undefined} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
                 Open profile source <ExternalLink className="h-4 w-4 shrink-0" />
               </a>
             ) : null}
