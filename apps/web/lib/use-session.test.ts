@@ -62,6 +62,26 @@ describe("useSession", () => {
     window.localStorage.clear();
   });
 
+  it("Aishwarya 2026-12-03 row 6: an open session picks up capabilities granted after sign-in", async () => {
+    // Capabilities are cached at sign-in. Without a reload, an admin who was
+    // already signed in when documents:delete shipped (or whose role gained
+    // it) saw no Delete until the 45-minute token refresh or a new sign-in.
+    const stale = buildSession();
+    storeSession({ ...stale, capabilities: ["documents:upload", "documents:manage"] });
+    apiRequestMock.mockImplementation(async (path: string) => path === "/api/auth/me"
+      ? { company: stale.company, user: stale.user, membership: stale.membership,
+          capabilities: ["documents:upload", "documents:manage", "documents:delete"] }
+      : undefined);
+    const { result } = renderHook(() => useSession());
+    // Let the reload resolve without advancing the 45-minute refresh timer.
+    await act(async () => {
+      for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();
+    });
+    expect(apiRequestMock).toHaveBeenCalledWith("/api/auth/me", expect.anything());
+    expect(result.current.context?.capabilities).toContain("documents:delete");
+    expect(refreshAccessToken).not.toHaveBeenCalled();
+  });
+
   it("starts in anonymous status when storage is empty", () => {
     const { result } = renderHook(() => useSession());
     expect(result.current.status).toBe("anonymous");

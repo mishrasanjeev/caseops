@@ -7,6 +7,7 @@ import {
   type StoredContext,
   clearSession,
   getStoredContext,
+  refreshStoredContext,
   subscribeSession,
 } from "@/lib/session";
 
@@ -14,6 +15,34 @@ import {
 // Refreshing every 45 min keeps the session alive indefinitely while the
 // tab is open, and leaves a comfortable margin for clock skew + retries.
 const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
+
+// Capabilities are cached at sign-in. A role change, or a release that adds a
+// capability (Aishwarya 2026-12-03 row 6: documents:delete), must reach a tab
+// that is already open: read the context again on load and whenever the tab
+// becomes visible, at most once a minute across every hook instance.
+const CONTEXT_RELOAD_MIN_INTERVAL_MS = 60 * 1000;
+let lastContextReloadAt = Number.NEGATIVE_INFINITY;
+
+function isStoredContext(value: unknown): value is StoredContext {
+  const row = value as Partial<StoredContext> | null | undefined;
+  return Boolean(
+    row && typeof row.company?.id === "string" && typeof row.user?.id === "string"
+      && typeof row.membership?.id === "string" && Array.isArray(row.capabilities)
+      && row.capabilities.every((item) => typeof item === "string"),
+  );
+}
+
+async function reloadStoredContext(): Promise<void> {
+  const now = Date.now();
+  if (now - lastContextReloadAt < CONTEXT_RELOAD_MIN_INTERVAL_MS) return;
+  lastContextReloadAt = now;
+  try {
+    const fresh = await apiRequest<unknown>("/api/auth/me", {});
+    if (isStoredContext(fresh)) refreshStoredContext(fresh);
+  } catch {
+    // Keep the cached context; an expired session is handled by the API client.
+  }
+}
 
 export type SessionState = {
   status: "loading" | "authenticated" | "anonymous";
@@ -58,6 +87,16 @@ export function useSession(): SessionState & { signOut: () => Promise<void> } {
       void refreshAccessToken();
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
+  }, [state.status]);
+
+  useEffect(() => {
+    if (state.status !== "authenticated") return;
+    void reloadStoredContext();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void reloadStoredContext();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [state.status]);
 
   const signOut = useCallback(async () => {
