@@ -48,6 +48,7 @@ import {
   type MadridWorkspace,
   type TrademarkApplication,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { useCapability } from "@/lib/capabilities";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { useSession } from "@/lib/use-session";
@@ -552,7 +553,7 @@ function MadridActionForm({ workspace, onChanged }: { workspace: MadridWorkspace
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState("");
   const [localAgent, setLocalAgent] = useState("");
-  const [eventDate, setEventDate] = useState(new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(todayLocalDateInput());
   const [irNumber, setIrNumber] = useState("");
   const [costId, setCostId] = useState("");
   const [documentId, setDocumentId] = useState("");

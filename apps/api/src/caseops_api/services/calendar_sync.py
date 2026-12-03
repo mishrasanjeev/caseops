@@ -103,6 +103,7 @@ from caseops_api.services.notification_delivery import retry_delay_for_attempt
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.shared_work import resolve_shared_work_target
+from caseops_api.services.tenant_time import company_today
 from caseops_api.workflows.notification_intent_contracts import (
     DEFAULT_RETRY_MAXIMUM_ATTEMPTS,
     DEFAULT_RETRY_MAXIMUM_INTERVAL,
@@ -3338,8 +3339,8 @@ def _membership_context(
     )
 
 
-def _default_durable_range() -> tuple[date, date]:
-    start = date.today()
+def _default_durable_range(context: SessionContext) -> tuple[date, date]:
+    start = company_today(context.company)
     return start, start + timedelta(days=_DURABLE_OUTLOOK_SYNC_WINDOW_DAYS)
 
 
@@ -3938,7 +3939,7 @@ def process_durable_outlook_sync(
         )
 
     if range_from is None or range_to is None:
-        default_from, default_to = _default_durable_range()
+        default_from, default_to = _default_durable_range(context)
         range_from = range_from or default_from
         range_to = range_to or default_to
     if range_to < range_from:
@@ -4396,7 +4397,7 @@ def process_durable_google_calendar_sync(
         )
 
     if range_from is None or range_to is None:
-        default_from, default_to = _default_durable_range()
+        default_from, default_to = _default_durable_range(context)
         range_from = range_from or default_from
         range_to = range_to or default_to
     if range_to < range_from:

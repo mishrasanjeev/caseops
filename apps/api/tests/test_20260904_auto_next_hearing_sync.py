@@ -377,7 +377,7 @@ def test_nearest_upcoming_date_wins_and_past_dates_are_never_applied() -> None:
             ],
         }
     )
-    resolved = _validated_sync_snapshot(tracked, [raw])
+    resolved = _validated_sync_snapshot(tracked, [raw], as_of=today)
     assert resolved.next_hearing_on == today + timedelta(days=5)
     assert resolved.metadata["next_hearing_resolution"]["candidate_count"] == 3
 
@@ -388,7 +388,7 @@ def test_nearest_upcoming_date_wins_and_past_dates_are_never_applied() -> None:
             "hearings": [ProviderCaseEvent("past", "Past", today - timedelta(days=1))],
         }
     )
-    rejected = _validated_sync_snapshot(tracked, [only_past])
+    rejected = _validated_sync_snapshot(tracked, [only_past], as_of=today)
     assert rejected.next_hearing_on is None
     assert rejected.metadata["next_hearing_resolution"]["state"] == "unavailable"
 
@@ -554,7 +554,7 @@ def test_case_number_fallback_requires_exactly_one_verified_match(
         case_title="Tracked",
     )
     with pytest.raises(CaseTrackingProviderError) as raised:
-        _validated_sync_snapshot(tracked, snapshots)
+        _validated_sync_snapshot(tracked, snapshots, as_of=datetime.now(UTC).date())
     assert raised.value.response_class == response_class
 
 

@@ -30,7 +30,11 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import research_answers as service
 from caseops_api.services.llm import LLMCompletion
-from tests.test_auth_company import auth_headers, bootstrap_company
+from tests.test_auth_company import (
+    auth_headers,
+    bootstrap_company,
+    tenant_legal_today,
+)
 from tests.test_bench_strategy_context import bootstrap_company as bootstrap_named_company
 
 QUERY = (
@@ -192,7 +196,9 @@ def test_section_138_benchmark_returns_three_verified_parts(client: TestClient) 
     # Missing dates are flagged instead of an invented deadline.
     assert answer["facts_insufficient"] is True
     assert answer["missing_facts"]
-    assert answer["law_checked_as_of"] == datetime.datetime.now(datetime.UTC).date().isoformat()
+    # The workspace's calendar day, not the server's UTC day.
+    workspace_today = tenant_legal_today(client, auth_headers(token))
+    assert answer["law_checked_as_of"] == workspace_today.isoformat()
     # Part C: every inline marker resolves to a listed source, in first-cited order.
     sources = {source["number"]: source for source in record["sources"]}
     inline = [

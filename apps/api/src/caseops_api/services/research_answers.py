@@ -101,6 +101,7 @@ from caseops_api.services.statute_selection import (
     is_selectable_statute_section,
     repealed_edition_caution,
 )
+from caseops_api.services.tenant_time import company_id_today
 
 logger = logging.getLogger(__name__)
 
@@ -1361,6 +1362,7 @@ def _verify(
     query: str,
     matter_facts: list[ResearchMatterFact],
     focus: _Focus | None = None,
+    checked_on: date,
 ) -> ResearchAnswerBody | None:
     verifier = _Verifier(sources=sources, query=query)
     short = verifier.cited(parsed.short_answer, requires_source=True)
@@ -1520,7 +1522,7 @@ def _verify(
             if focus and focus.refs and key not in {section.key for section in sections}
         ],
         verification=verification,
-        law_checked_as_of=datetime.now(UTC).date(),
+        law_checked_as_of=checked_on,
         sources_retrieved_from=min(retrieved) if retrieved else None,
         sources_retrieved_to=max(retrieved) if retrieved else None,
         disclaimer=DISCLAIMER,
@@ -1950,7 +1952,12 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
         return
     answer = session.get(ResearchAnswer, answer_id)
     body = _verify(
-        parsed, sources=sources, query=answer.query, matter_facts=matter_facts, focus=focus
+        parsed,
+        sources=sources,
+        query=answer.query,
+        matter_facts=matter_facts,
+        focus=focus,
+        checked_on=company_id_today(session, answer.company_id),
     )
     run_id = _model_run(
         session,

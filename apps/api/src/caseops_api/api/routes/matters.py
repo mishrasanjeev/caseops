@@ -333,6 +333,7 @@ from caseops_api.services.next_hearing import (
     list_next_hearing_history,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 from caseops_api.services.today_view import build_matter_next_action
 
 router = APIRouter()
@@ -2018,8 +2019,6 @@ def get_current_company_matter_bench_strategy_context(
     judge_limit: int = 5,
     authority_limit: int = 12,
 ) -> BenchStrategyContextResponse:
-    from datetime import date as _date
-
     from caseops_api.db.models import Matter, MatterCauseListEntry
     from caseops_api.services.bench_strategy_context import (
         build_bench_strategy_context,
@@ -2034,7 +2033,7 @@ def get_current_company_matter_bench_strategy_context(
         .join(Matter, Matter.id == MatterCauseListEntry.matter_id)
         .where(MatterCauseListEntry.matter_id == matter_id)
         .where(Matter.company_id == context.company.id)
-        .where(MatterCauseListEntry.listing_date >= _date.today())
+        .where(MatterCauseListEntry.listing_date >= company_today(context.company))
         .order_by(MatterCauseListEntry.listing_date.asc())
         .limit(1)
     )

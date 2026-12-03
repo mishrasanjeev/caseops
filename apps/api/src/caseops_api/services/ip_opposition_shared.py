@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,6 +36,7 @@ from caseops_api.services.ip_operations import _docket_or_404
 from caseops_api.services.ip_opposition_workspace import _opposition_or_404
 from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_id_today
 
 _ACTIVE_DEADLINE_STATES = frozenset({"confirmed", "overdue"})
 _HEARING_STAGES = frozenset({"hearing_pending", "hearing_scheduled", "reserved_for_order"})
@@ -144,7 +143,7 @@ def _application_scopes(
 ) -> list[TrademarkApplicationScope]:
     if proceeding.application_id is None:
         return []
-    today = date.today()
+    today = company_id_today(session, proceeding.company_id)
     return list(
         session.scalars(
             select(TrademarkApplicationScope)

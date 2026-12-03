@@ -33,9 +33,10 @@ import {
   type IpOppositionGround,
   type IpOppositionProfile,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { externalHref } from "@/lib/safe-href";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayLocalDateInput();
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
 

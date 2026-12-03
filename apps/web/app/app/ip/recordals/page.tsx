@@ -68,6 +68,7 @@ import {
   type IpRegistryWorkspace,
   type IpTitleInterest,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
@@ -157,7 +158,7 @@ function displayDate(value: string | null) {
 }
 
 function todayInput() {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalDateInput();
 }
 
 function localDateTimeInput() {
@@ -1105,7 +1106,7 @@ function assessTitle(docket: IpDocket, allDockets: IpDocket[], documents: IpDocu
   for (let index = 1; index < ownership.length; index += 1) {
     const previous = ownership[index - 1]; const current = ownership[index];
     if (previous.effective_until) {
-      const nextDay = new Date(`${previous.effective_until}T00:00:00`); nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const nextDay = new Date(`${previous.effective_until}T00:00:00Z`); nextDay.setUTCDate(nextDay.getUTCDate() + 1);
       if (nextDay.toISOString().slice(0, 10) < current.effective_from) issues.push(`Title gap from ${nextDay.toISOString().slice(0, 10)} to ${current.effective_from}.`);
     }
   }

@@ -108,6 +108,7 @@ from caseops_api.services.private_retrieval import (
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.statute_selection import repealed_edition_caution
+from caseops_api.services.tenant_time import company_today
 
 logger = logging.getLogger(__name__)
 
@@ -1827,8 +1828,6 @@ def generate_draft_version(
     bench_context = None
     if draft.template_type in _BENCH_AWARE_TEMPLATES:
         try:
-            from datetime import date as _date
-
             from caseops_api.db.models import MatterCauseListEntry
             from caseops_api.services.bench_strategy_context import (
                 build_bench_strategy_context,
@@ -1837,7 +1836,7 @@ def generate_draft_version(
             next_listing_id = session.scalar(
                 select(MatterCauseListEntry.id)
                 .where(MatterCauseListEntry.matter_id == matter.id)
-                .where(MatterCauseListEntry.listing_date >= _date.today())
+                .where(MatterCauseListEntry.listing_date >= company_today(context.company))
                 .order_by(MatterCauseListEntry.listing_date.asc())
                 .limit(1)
             )
