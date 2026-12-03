@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   ChevronRight,
+  ChevronUp,
   Download,
   ExternalLink,
   FileSearch,
@@ -179,11 +180,22 @@ export function WorkspaceAssistant() {
   const readEpoch = useRef(0);
   const historyPending = useRef(false);
   const citationPending = useRef(false);
+  // Aishwarya 2026-12-03 row 1: a reopened conversation used to start at its
+  // oldest message with the question box below all of it. Opening a
+  // conversation or receiving an answer now brings the latest message and the
+  // question box into view; loading earlier messages does not.
+  const conversationEndRef = useRef<HTMLDivElement>(null);
+  const [showLatest, setShowLatest] = useState(0);
   const [actionReview, setActionReview] = useState<{
     turnId: string;
     action: AssistantProposedAction;
     epoch: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (showLatest === 0) return;
+    conversationEndRef.current?.scrollIntoView({ block: "end" });
+  }, [showLatest]);
 
   useEffect(() => {
     let live = true;
@@ -376,6 +388,7 @@ export function WorkspaceAssistant() {
       setTurns(mergeTurns([], history.items));
       setHasMoreHistory(hasMore);
       setSelected(sessionRecord.scopes.map(fallbackScopeOption));
+      setShowLatest((count) => count + 1);
       return epoch;
     } catch (caught) {
       if (readEpoch.current !== epoch) return null;
@@ -458,6 +471,7 @@ export function WorkspaceAssistant() {
         setActive(response.session);
         setTurns((current) => mergeTurns(current, incoming));
         setQuestion("");
+        setShowLatest((count) => count + 1);
       }
       setSessions((current) =>
         sortSessions(current.map((row) => (row.id === response.session.id ? response.session : row))),
@@ -664,7 +678,7 @@ export function WorkspaceAssistant() {
         </p>
       ) : null}
 
-      <div className="grid min-w-0 gap-8 py-6 xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-8 py-6 xl:grid-cols-[minmax(240px,320px)_minmax(0,1fr)] xl:items-start">
         <aside className="min-w-0 xl:border-r xl:border-[var(--color-line)] xl:pr-6">
           <h2 className="text-sm font-semibold text-[var(--color-ink)]">Active scope</h2>
           <div className="mt-3 flex min-w-0 flex-wrap gap-2" data-testid="assistant-active-scope">
@@ -850,7 +864,18 @@ export function WorkspaceAssistant() {
                   Scope permissions changed. Apply a current scope before relying on earlier answers.
                 </div>
               ) : null}
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto border-y border-[var(--color-line)] py-5" data-testid="assistant-turns">
+              <div className="min-h-0 flex-1 space-y-5 border-y border-[var(--color-line)] py-5" data-testid="assistant-turns">
+                {hasMoreHistory ? (
+                  <button
+                    type="button"
+                    onClick={() => void loadMoreHistory()}
+                    disabled={busy !== null || loadingHistory}
+                    className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold disabled:opacity-50"
+                  >
+                    {loadingHistory ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
+                    Load earlier messages
+                  </button>
+                ) : null}
                 {turns.length === 0 ? (
                   <div className="flex min-h-72 items-center justify-center text-sm text-[var(--color-mute)]">No questions yet</div>
                 ) : (
@@ -867,19 +892,12 @@ export function WorkspaceAssistant() {
                   ))
                 )}
               </div>
-              {hasMoreHistory ? (
-                <button
-                  type="button"
-                  onClick={() => void loadMoreHistory()}
-                  disabled={busy !== null || loadingHistory}
-                  className="mt-3 inline-flex h-9 items-center justify-center gap-2 self-start rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold disabled:opacity-50"
-                >
-                  {loadingHistory ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
-                  Load more messages
-                </button>
-              ) : null}
+              {/* Pinned to the bottom of the window while the conversation is
+                  on screen, so a long history never pushes the box out of reach. */}
               <form
-                className="mt-4 flex min-w-0 flex-col gap-2 sm:flex-row"
+                aria-label="Ask this workspace"
+                data-testid="assistant-composer"
+                className="sticky bottom-0 z-10 flex min-w-0 flex-col gap-2 border-t border-[var(--color-line)] bg-[var(--color-bg)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void submitQuestion();
@@ -913,6 +931,7 @@ export function WorkspaceAssistant() {
               <span>{error}</span>
             </div>
           ) : null}
+          <div ref={conversationEndRef} aria-hidden="true" data-testid="assistant-conversation-end" />
         </section>
       </div>
       <Dialog open={confirmingDelete && active !== null} onOpenChange={(open) => (busy === "delete" ? undefined : setConfirmingDelete(open))}>
