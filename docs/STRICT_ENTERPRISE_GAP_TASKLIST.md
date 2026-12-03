@@ -1,7 +1,13 @@
 ## December 3 - private projection rebuild outgrew its 20,000-row bound
 
-**Partially implemented** (landed in code on `fix/private-rebuild-limit-20261203`,
-not yet deployed). After release `78d8b50` passed prod-verify 46956815667, the
+**Implemented** (deployed in `2888590b0`, #715, and verified in production on
+2026-12-03; evidence in `docs/runbooks/release-signoff-2026-12-03-2888590.md`).
+prod-verify 47043109787 passed all 17 suites. Maintenance `7n78n` rebuilt four
+tenants, including `b9de7c48`, in 6m26s with no blockers; `6j5z4` then rebuilt
+none. The unmodified `scheduler_inventory.py resume` passed and the cadence is
+ENABLED.
+
+History: after release `78d8b50` passed prod-verify 46956815667, the
 first serial maintenance execution `caseops-private-projection-maintenance-hcm9p`
 (2026-12-02 22:39-22:43 UTC) exited 2. Tenant `b9de7c48` failed with
 `PrivateRetrievalInvariantError` ("Private rebuild exceeded its bounded
@@ -64,9 +70,8 @@ Open: the bound buys time, not a cure. At the observed growth the tenant
 reaches 50,000 rows in roughly two months, and a run that rebuilds it with the
 other verification tenants approaches the 900 s deadline before then. Retire
 production verification data from that tenant, or make the rebuild stream
-instead of holding the tenant in memory, before that point. Status becomes
-**Implemented** only after the release's two serial maintenance executions and
-the unmodified `scheduler_inventory.py resume` pass.
+instead of holding the tenant in memory, before that point. That follow-up is
+**Missing**; this entry's status covers the bound fix only.
 
 ## December 2 - mobile source gate red on new tar advisories
 
