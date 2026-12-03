@@ -189,3 +189,24 @@ def test_without_the_hook_the_removed_document_leaks(two_documents) -> None:
             }
     finally:
         event.listen(Session, "do_orm_execute", _hide_removed_matter_documents)
+
+
+def test_billing_and_quota_count_the_same_retained_bytes(two_documents) -> None:
+    """A deleted document is retained, so it still occupies storage.
+
+    Independent review 2026-12-03: the upload quota counted retained files while
+    the billing page did not, so billing showed free space that uploads refused.
+    """
+    from caseops_api.db.models import Matter
+    from caseops_api.services.saas_billing import _storage_used_bytes
+    from caseops_api.services.storage_governance import _used_bytes
+
+    with get_session_factory()() as session:
+        company_id = session.get(Matter, two_documents["matter_id"]).company_id
+        both = session.scalar(
+            select(func.sum(MatterAttachment.size_bytes))
+            .where(MatterAttachment.matter_id == two_documents["matter_id"])
+            .execution_options(include_removed_matter_documents=True)
+        )
+        assert _storage_used_bytes(session, company_id) == both
+        assert _used_bytes(session, company_id=company_id) >= both

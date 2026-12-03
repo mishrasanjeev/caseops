@@ -101,6 +101,9 @@ _REVIEWED_OPT_OUTS = {
     "services/storage_governance.py": (
         "the firm's used bytes include retained deleted files, which still occupy storage"
     ),
+    "services/saas_billing.py": (
+        "billing storage usage counts retained deleted files, matching the upload quota"
+    ),
 }
 
 
