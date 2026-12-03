@@ -109,18 +109,20 @@ export default function AuthorityViewerPage() {
           ) : null
         }
       />
+      {/* Text first: on a phone the judgment follows the header directly; on
+          wide screens the case details sit in a rail beside it. */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] xl:items-start">
-        <aside className="flex min-w-0 flex-col gap-4 xl:order-2" aria-label="Case details">
-          <CaseDetails doc={doc} />
-          <ProvenanceCard doc={doc} />
-        </aside>
         <article
-          className="min-w-0 xl:order-1"
+          className="min-w-0"
           aria-labelledby="authority-viewer-text-heading"
           data-testid="authority-viewer-text"
         >
           <JudgmentText doc={doc} />
         </article>
+        <aside className="flex min-w-0 flex-col gap-4" aria-label="Case details">
+          <CaseDetails doc={doc} />
+          <ProvenanceCard doc={doc} />
+        </aside>
       </div>
     </ReadingColumn>
   );
