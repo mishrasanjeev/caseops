@@ -136,14 +136,14 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   }
 }
 
-test("row 1: reopened conversation shows the latest message and a reachable question box (desktop)", async (
+test("row 1: reopened conversation shows the latest message and a reachable question box", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(600_000);
   await journey(page, request, baseURL, info, DESKTOP);
 });
 
-test("row 1: reopened conversation shows the latest message and a reachable question box (phone)", async (
+test("row 1 [mobile]: reopened conversation shows the latest message and a reachable question box on a phone", async (
   { page, request, baseURL }, info,
 ) => {
   test.setTimeout(600_000);

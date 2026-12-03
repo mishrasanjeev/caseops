@@ -130,12 +130,12 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   }
 }
 
-test("row 2: one Past listing date section, each matter once (desktop)", async ({ page, request, baseURL }, info) => {
+test("row 2: one Past listing date section, each matter once", async ({ page, request, baseURL }, info) => {
   test.setTimeout(300_000);
   await journey(page, request, baseURL, info, DESKTOP);
 });
 
-test("row 2: one Past listing date section, each matter once (phone)", async ({ page, request, baseURL }, info) => {
+test("row 2 [mobile]: one Past listing date section, each matter once on a phone", async ({ page, request, baseURL }, info) => {
   test.setTimeout(300_000);
   await journey(page, request, baseURL, info, MOBILE);
 });
