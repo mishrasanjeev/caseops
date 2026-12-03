@@ -198,6 +198,7 @@ def test_corpus_ingested_case_opens_in_the_viewer_not_a_court_profile(
     assert stored_reference.endswith(".pdf") and "/" not in stored_reference
     assert case["source_action"]["state"] == "blocked"
     assert case["source_action"]["open_url"] is None
+    assert "file name" in case["source_action"]["reason"]
 
     response = client.get(
         f"/api/authorities/documents/{authority_id}", headers=auth_headers(token)

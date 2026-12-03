@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -131,6 +132,40 @@ def _source_label(source: str) -> str:
     )
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def licensed_document_display_permitted(now: datetime | None = None) -> bool:
+    """Whether stored Indian Kanoon text may be shown to a reader right now.
+
+    Showing already-imported text makes no provider call, so the runtime kill
+    switch and cost profiles do not apply; the contracted terms do. They must
+    be approved, unexpired, and list ``document_display`` as a permitted use.
+    Settings are read through the adapter module so one configuration governs
+    both provider calls and display.
+    """
+    from caseops_api.services import indian_kanoon
+
+    settings = indian_kanoon.get_settings()
+    permitted = {
+        item.strip().lower()
+        for item in settings.indian_kanoon_permitted_uses.split(",")
+        if item.strip()
+    }
+    current = now or datetime.now(UTC)
+    approved_at = _as_utc(settings.indian_kanoon_terms_approved_at)
+    expires_at = _as_utc(settings.indian_kanoon_terms_expires_at)
+    return bool(
+        "document_display" in permitted
+        and approved_at is not None
+        and expires_at is not None
+        and approved_at <= current < expires_at
+    )
+
+
 def text_display_decision(document: AuthorityDocument) -> tuple[AuthorityTextState, str | None]:
     """Whether the stored text may be shown, applying the source rules fail-closed."""
     from caseops_api.services.authority_sources import (
@@ -158,9 +193,6 @@ def text_display_decision(document: AuthorityDocument) -> tuple[AuthorityTextSta
     if entry is not None and entry.source_type == SOURCE_TYPE_LICENSED:
         from caseops_api.services.indian_kanoon import (
             SOURCE_KEY as INDIAN_KANOON_SOURCE_KEY,
-        )
-        from caseops_api.services.indian_kanoon import (
-            licensed_document_display_permitted,
         )
 
         if document.source != INDIAN_KANOON_SOURCE_KEY or not (
@@ -324,6 +356,7 @@ def read_authority_document_view(
 
 __all__ = [
     "VIEWER_TEXT_CHAR_LIMIT",
+    "licensed_document_display_permitted",
     "read_authority_document_view",
     "split_judgment_pages",
     "text_display_decision",
