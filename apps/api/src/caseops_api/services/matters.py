@@ -6253,11 +6253,15 @@ def create_matter_attachment(
     context.native_session_id = native_session_id
     # Preflight current authority before accepting bytes. These locks are
     # released before scanning/storage, then reacquired tenant-first to publish.
+    # The preflight reads only the Matter's own columns, and the rollback below
+    # discards anything loaded, so it does not hydrate the workspace's child
+    # collections while the Company fence is held.
     matter = _get_matter_model(
         session,
         context=context,
         matter_id=matter_id,
         lock_for_share=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="upload an attachment")
     audit_matter_id = matter.id
