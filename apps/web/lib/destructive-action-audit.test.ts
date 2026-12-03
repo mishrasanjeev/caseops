@@ -40,6 +40,8 @@ type Exception = {
   reason: string;
   /** Text that must stay in the file, so the exception dies with the control it relies on. */
   evidence: string;
+  /** Unconfirmed paths this exception covers; a new one in the same file fails until reviewed. */
+  paths: number;
 };
 
 /**
@@ -51,88 +53,109 @@ const ALLOWED: Record<string, Exception> = {
   "app/app/admin/employees/page.tsx::commitEmployeeOffboarding": {
     reason: "Commit is the second step of the Offboard employee dialog and stays disabled until a preview listing every reassigned and blocked record was generated for the chosen replacement.",
     evidence: "preview?.reassign_to?.membership_id === replacementId",
+    paths: 1,
   },
   "app/app/clients/[id]/page.tsx::unassignClientFromMatter": {
     reason: "Unlink only opens an inline confirmation that states the consequence, with Keep linked and Unlink matter buttons.",
     evidence: "Keep linked",
+    paths: 1,
   },
   "app/app/matters/[id]/billing/page.tsx::voidMatterInvoiceDraft": {
     reason: "Void draft opens an inline note saying the draft is kept as void and its time can be billed again, with Confirm void and Keep draft.",
     evidence: "Confirm void",
+    paths: 1,
   },
   "components/app/MatterEthicalWallsCard.tsx::removeMatterEthicalWall": {
     reason: "Lift opens an inline group naming who regains access to which matter, with Confirm lift and Keep wall buttons.",
     evidence: "Keep wall",
+    paths: 1,
   },
   "components/assistant/WorkspaceAssistant.tsx::deleteAssistantSession": {
     reason: "Confirmed by the Delete this conversation? dialog (Ram 2026-12-02 Bug-006), which states the retention copy; it closes at once and the header reports the outcome.",
     evidence: "Delete this conversation?",
+    paths: 1,
   },
   "components/ip/IpDocumentWorkspace.tsx::retireIpDocument": {
     reason: "Retirement is its own panel: it lists every record relying on the document, blocks while any does, and needs a reason of 10+ characters; the file, versions and audit trail are kept.",
     evidence: "Reason for retiring",
+    paths: 1,
   },
   "components/ip/IpMatterLinksPanel.tsx::retireIpDocketMatterLink": {
     reason: "Retire opens an inline reason field (8+ characters, audited) with Retire and Cancel buttons before anything is sent.",
     evidence: "At least 8 characters. Recorded in the audit trail.",
+    paths: 1,
   },
   "components/matters/ManageTagsDialog.tsx::deleteMatterTag": {
     reason: "Delete opens an inline question saying the tag is removed from every matter that has it, with Delete tag and a cancel button.",
     evidence: "It is removed from every matter that has it.",
+    paths: 1,
   },
   "components/matters/MatterClientsCard.tsx::unassignClientFromMatter": {
     reason: "Unlink opens an inline question naming the client and matter, with Keep linked and Unlink client buttons.",
     evidence: "Keep linked",
+    paths: 1,
   },
   "components/teams/TeamMembersDialog.tsx::removeTeamMember": {
-    reason: "Remove opens an inline question naming the member and the team, with Remove member and a cancel button.",
+    reason: "One `change` mutation serves add, lead and remove (3 paths); only remove is destructive, and Remove first opens an inline question naming the member and the team, with Remove member and a cancel button.",
     evidence: "Remove member",
+    paths: 3,
   },
   // A deliberate typed-input form is the confirmation.
   "app/account/security/page.tsx::disableMfa": {
     reason: "Disable MFA stays disabled until the user types a current authenticator or recovery code and an audit reason of 8+ characters; MFA can be enrolled again on the same page.",
     evidence: "disableReason.trim().length < 8",
+    paths: 1,
   },
   "app/app/ip/page.tsx::releaseIpIncidentKillSwitch": {
     reason: "Release stays disabled until the incident is resolved and a release reason and evidence reference are typed; it lifts an automation stop with an audited reason and deletes nothing.",
     evidence: "releaseReason.length < 5",
+    paths: 1,
   },
   "components/ip/IpDeadlineGovernanceCard.tsx::withdrawIpWorkingCalendar": {
     reason: "Withdraw stays disabled until a 5+ character reason is typed, and the hint beside it says the version is kept as withdrawn evidence and can no longer be activated.",
     evidence: "can no longer be activated",
+    paths: 1,
   },
   "components/ip/SpecialistWorkflows.tsx::voidContractCost": {
     reason: "Voiding is a deliberate form: switch the action to void, pick the cost record, type a void reason and cite source evidence; the void is an append-only record.",
     evidence: "Void cost evidence",
+    paths: 1,
   },
   // Reversible in place: the same surface puts it back with one action.
   "app/app/admin/billing/page.tsx::cancelBillingSubscription": {
     reason: "Cancels at the end of the paid period only; the same button becomes Reactivate at once and restores the subscription before the period ends.",
     evidence: "Reactivate",
+    paths: 1,
   },
   "app/app/admin/employees/page.tsx::cancelEmployeeImport": {
     reason: "Discards an import preview that was never committed; no employee record was written and the same file can be uploaded again in the dialog.",
     evidence: "job.status === \"previewed\" && !commitResult",
+    paths: 1,
   },
   "app/app/matters/imports/page.tsx::cancelMatterImport": {
     reason: "Cancels a validated import that was never committed; no matter was written and the file can be uploaded again on the same page.",
     evidence: "job.status === \"validated\"",
+    paths: 1,
   },
   "app/app/admin/employees/page.tsx::revokeMatterAccess": {
     reason: "A per-matter Grant/Revoke toggle in the employee's access list; the same row offers Grant again at once and the revoked grant stays in the audit history.",
     evidence: "onGrant={() => grantMutation.mutate(row.matter_id)}",
+    paths: 1,
   },
   "app/app/clients/[id]/page.tsx::archiveClient": {
     reason: "The same header button becomes Restore (unarchiveClient) at once, and the client's matters and records are untouched by archiving.",
     evidence: "client-unarchive",
+    paths: 1,
   },
   "components/assistant/WorkspaceAssistant.tsx::archiveAssistantSession": {
     reason: "Clear scope archives and closes the conversation; it stays in the conversation list and opens again with one click, so nothing is lost.",
     evidence: "Clear scope",
+    paths: 1,
   },
   "components/matters/MatterTagsSection.tsx::removeMatterTag": {
     reason: "Removes one tag chip from one matter; the tag picker beside it adds the same tag back and the tag itself is not deleted.",
     evidence: "assignMutation.mutate(value)",
+    paths: 1,
   },
 };
 
@@ -210,6 +233,13 @@ function boundName(node: ts.Node): string | null {
   return null;
 }
 
+/** The function (or file) whose body can see a declaration made at `node`. */
+function enclosingScope(node: ts.Node): ts.Node {
+  let current = node.parent;
+  while (current && !ts.isSourceFile(current) && !ts.isFunctionLike(current)) current = current.parent;
+  return current ?? node.getSourceFile();
+}
+
 function isValueReference(node: ts.Identifier): boolean {
   const parent = node.parent;
   if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) return false;
@@ -221,6 +251,7 @@ function isValueReference(node: ts.Identifier): boolean {
     || (ts.isBindingElement(parent) && parent.name === node)
     || ts.isJsxAttribute(parent)
     || ts.isTypeReferenceNode(parent)
+    || ts.isTypeQueryNode(parent)
     || ts.isQualifiedName(parent)) return false;
   return true;
 }
@@ -256,21 +287,30 @@ function unconfirmedDestructiveCalls(file: string, text: string, destructive: Se
   collect(source);
 
   for (const [local, api] of imported) {
-    const queue: Array<{ name: string; kind: "function" | "mutation"; via: string }> = [
-      { name: local, kind: "function", via: api },
+    // A carrier is visible only inside the function that declares it, so two
+    // components that both name a mutation `remove` are followed separately.
+    const queue: Array<{ name: string; kind: "function" | "mutation"; via: string; scope: ts.Node }> = [
+      { name: local, kind: "function", via: api, scope: source },
     ];
     const seen = new Set<string>();
     while (queue.length > 0) {
       const carrier = queue.shift()!;
-      if (seen.has(carrier.name)) continue;
-      seen.add(carrier.name);
+      const carrierKey = `${carrier.name}@${carrier.scope.pos}`;
+      if (seen.has(carrierKey)) continue;
+      seen.add(carrierKey);
       for (const identifier of identifiers) {
         if (identifier.text !== carrier.name || !isValueReference(identifier)) continue;
+        if (identifier.pos < carrier.scope.pos || identifier.end > carrier.scope.end) continue;
         let trigger: ts.Node = identifier;
         if (carrier.kind === "mutation") {
           const access = identifier.parent;
-          if (!ts.isPropertyAccessExpression(access) || !["mutate", "mutateAsync"].includes(access.name.text)) continue;
-          trigger = access;
+          if (ts.isPropertyAccessExpression(access) && access.expression === identifier) {
+            // State reads (isPending, variables, error, reset) are not triggers.
+            if (!["mutate", "mutateAsync"].includes(access.name.text)) continue;
+            trigger = access;
+          }
+          // Any other use (passed as a prop, destructured, aliased) lets the
+          // mutation escape this file's view: it must happen inside onConfirm.
         }
         let node: ts.Node = trigger.parent;
         let resolved = false;
@@ -284,11 +324,11 @@ function unconfirmedDestructiveCalls(file: string, text: string, destructive: Se
             && ts.isVariableDeclaration(node.parent)) {
             const holder = node.parent.name;
             if (ts.isIdentifier(holder)) {
-              queue.push({ name: holder.text, kind: "mutation", via: `${carrier.via} -> ${holder.text}` });
+              queue.push({ name: holder.text, kind: "mutation", via: `${carrier.via} -> ${holder.text}`, scope: enclosingScope(node.parent) });
             } else if (ts.isObjectBindingPattern(holder)) {
               for (const element of holder.elements) {
                 if (ts.isIdentifier(element.name)) {
-                  queue.push({ name: element.name.text, kind: "function", via: `${carrier.via} -> ${element.name.text}` });
+                  queue.push({ name: element.name.text, kind: "function", via: `${carrier.via} -> ${element.name.text}`, scope: enclosingScope(node.parent) });
                 }
               }
             }
@@ -300,7 +340,7 @@ function unconfirmedDestructiveCalls(file: string, text: string, destructive: Se
                 // A component rendered the trigger outside any confirmation.
                 findings.push({ api, line: source.getLineAndCharacterOfPosition(trigger.getStart()).line + 1, via: carrier.via });
               } else {
-                queue.push({ name, kind: "function", via: `${carrier.via} -> ${name}()` });
+                queue.push({ name, kind: "function", via: `${carrier.via} -> ${name}()`, scope: enclosingScope(node) });
               }
               resolved = true;
             } else {
@@ -328,6 +368,11 @@ const callerSources = ["app", "components"]
 const findings = callerSources.flatMap(({ file, text }) =>
   unconfirmedDestructiveCalls(file, text, destructiveNames).map((finding) => ({ file, ...finding })));
 const findingKeys = [...new Set(findings.map((finding) => `${finding.file}::${finding.api}`))].sort();
+const findingCounts = new Map<string, number>();
+for (const finding of findings) {
+  const key = `${finding.file}::${finding.api}`;
+  findingCounts.set(key, (findingCounts.get(key) ?? 0) + 1);
+}
 
 const destructiveFixture = new Set(["deleteWidget", "revokeWidget"]);
 const fixture = (body: string) =>
@@ -379,6 +424,18 @@ describe("destructive action audit (Aishwarya 2026-12-03)", () => {
       const m = useMutation({ mutationFn: deleteWidget });
       return <Dialog><DialogFooter><Button onClick={() => m.mutate("w")}>Delete</Button></DialogFooter></Dialog>;
     }`)).toEqual(["deleteWidget"]);
+    // A mutation passed on as a prop or destructured escapes the audit's view: flagged.
+    expect(flagged(`export function Page() {
+      const m = useMutation({ mutationFn: deleteWidget });
+      return <Row remover={m} />;
+    }`)).toEqual(["deleteWidget"]);
+    expect(flagged(`export function Page() {
+      const m = useMutation({ mutationFn: revoke });
+      const { mutate } = m;
+      return <button onClick={() => mutate("w")}>Revoke</button>;
+    }`)).toEqual(["revokeWidget"]);
+    // A type query is not a call.
+    expect(flagged(`type Remover = typeof deleteWidget; export function Page() { return null; }`)).toEqual([]);
     // Confirmed: through onConfirm, directly or via a helper; state reads are not triggers.
     expect(flagged(`export function Page() {
       const m = useMutation({ mutationFn: (id: string) => deleteWidget(id) });
@@ -403,8 +460,15 @@ describe("destructive action audit (Aishwarya 2026-12-03)", () => {
     expect(findingKeys.filter((key) => !(key in ALLOWED))).toEqual([]);
   });
 
+  it("keeps each reviewed exception to the number of paths it was reviewed for", () => {
+    const changed = Object.entries(ALLOWED)
+      .filter(([key, { paths }]) => findingCounts.get(key) !== paths)
+      .map(([key, { paths }]) => `${key}: reviewed ${paths}, found ${findingCounts.get(key) ?? 0}`);
+    expect(changed, "a new unconfirmed path joined a reviewed exception; review it").toEqual([]);
+  });
+
   it("keeps every reviewed exception live and justified", () => {
-    for (const [key, { reason, evidence }] of Object.entries(ALLOWED)) {
+    for (const [key, { reason, evidence, paths }] of Object.entries(ALLOWED)) {
       expect(reason.length, key).toBeGreaterThan(40);
       expect(findingKeys, `${key} no longer needs an exception; remove it`).toContain(key);
       const file = key.split("::")[0];

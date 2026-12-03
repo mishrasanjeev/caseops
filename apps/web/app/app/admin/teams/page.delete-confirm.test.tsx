@@ -121,6 +121,8 @@ describe("Teams delete confirmation", () => {
     expect(dialog.getByRole("alert")).toHaveTextContent("would lift 1 ethical wall");
     expect(screen.getByRole("alertdialog")).toBeVisible();
     expect(mocks.error).not.toHaveBeenCalled();
+    // The consequences are read again, so the dialog never shows a stale list.
+    await waitFor(() => expect(mocks.getTeamDeletionImpact).toHaveBeenCalledTimes(2));
     expect(screen.getByText("Litigation Partners")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -136,7 +138,7 @@ describe("Teams delete confirmation", () => {
     const user = mount();
     const dialog = await openDeleteDialog(user);
     await dialog.findByText(/3 matters are assigned to this team/);
-    expect(dialog.getByText(/visible to everyone with matter access/)).toBeVisible();
+    expect(dialog.getByText(/open them to the rest of the firm/)).toBeVisible();
     expect(dialog.getByText(/1 ethical wall excludes this team/)).toBeVisible();
     expect(dialog.getByRole("button", { name: "Delete team" })).toBeDisabled();
     expect(mocks.deleteTeam).not.toHaveBeenCalled();

@@ -292,6 +292,8 @@ test("[local-only] row 10 delete bookmark still deletes the bookmark", async ({ 
   const archived = page.waitForResponse((response) => response.request().method() === "PATCH"
     && new URL(response.url()).pathname === `/api/case-tracking/bookmarks/${target.bookmark.id}`);
   await row.getByRole("button", { name: "Delete bookmark", exact: true }).click();
+  // Aishwarya 2026-12-03 sweep: deleting a bookmark asks first.
+  await page.getByTestId("case-tracking-bookmark-delete-dialog").getByRole("button", { name: "Delete bookmark", exact: true }).click();
   expect((await archived).status()).toBe(200);
   await expect(row).toHaveCount(0);
   await expect(page.getByTestId("case-tracking-bookmark-search-empty")).toContainText(`No bookmarks match "${code}".`);

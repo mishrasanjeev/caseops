@@ -61,7 +61,8 @@ describe("ConfirmDialog", () => {
     render(<Harness onConfirm={vi.fn()} />);
     const dialog = await open(user);
     const element = screen.getByRole("alertdialog");
-    expect(element).toHaveAccessibleDescription("Asha Rao loses access to this matter at once.");
+    // The consequences passed as children are part of the description a screen reader hears.
+    expect(element).toHaveAccessibleDescription(/loses access to this matter at once\.\s*Her open tasks stay assigned\./);
     expect(dialog.getByText("Her open tasks stay assigned.")).toBeVisible();
     expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(dialog.getByRole("button", { name: "Revoke access" })).toBeEnabled();

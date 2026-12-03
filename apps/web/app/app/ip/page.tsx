@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { InAppNotificationCenter } from "@/components/app/InAppNotificationCenter";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IpAccessWorkspace } from "@/components/ip/IpAccessWorkspace";
 import { IpDomainAvailability } from "@/components/ip/IpDomainAvailability";
 import { IpDeadlineGovernanceCard } from "@/components/ip/IpDeadlineGovernanceCard";
@@ -1565,6 +1566,8 @@ function HearingWorkflowCard({
   const [inAppReminder, setInAppReminder] = useState(true);
   const [previewing, setPreviewing] = useState(false);
   const [rescheduleDates, setRescheduleDates] = useState<Record<string, string>>({});
+  // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first.
+  const [cancellingHearing, setCancellingHearing] = useState<IpSharedHearing | null>(null);
   const [confirmationTimes, setConfirmationTimes] = useState<Record<string, string>>({});
   const parsedOffsets = parseReminderOffsetsHours(offsets);
   const offsetValues = parsedOffsets.ok ? parsedOffsets.hours : [];
@@ -1641,6 +1644,14 @@ function HearingWorkflowCard({
       toast.success("Hearing updated; dependent reminders were superseded.");
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not update hearing.")),
+  });
+  const cancelHearing = useMutation({
+    mutationFn: (hearingId: string) =>
+      updateIpSharedHearing({ docketId: docket.id, hearingId, status: "cancelled" }),
+    onSuccess: (hearing) => {
+      cacheHearing(hearing);
+      toast.success("Hearing cancelled; dependent reminders were superseded.");
+    },
   });
   const sync = useMutation({
     mutationFn: ({ provider, hearingId }: { provider: string; hearingId: string }) =>
@@ -1836,7 +1847,7 @@ function HearingWorkflowCard({
                   ) : null}
                   <Input aria-label={`Reschedule ${hearing.purpose}`} className="w-full min-w-0 max-w-full sm:w-52 sm:shrink-0" type="date" value={rescheduleDates[hearing.id] ?? hearing.hearing_on} onChange={(event) => setRescheduleDates((current) => ({ ...current, [hearing.id]: event.target.value }))} />
                   <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => update.mutate({ hearingId: hearing.id, hearingOn: rescheduleDates[hearing.id] ?? hearing.hearing_on })}>Reschedule</Button>
-                  <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => update.mutate({ hearingId: hearing.id, status: "cancelled" })}>Cancel hearing</Button>
+                  <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => setCancellingHearing(hearing)}>Cancel hearing</Button>
                   {connectedProviders.has("outlook") ? <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => sync.mutate({ provider: "outlook", hearingId: hearing.id })}>Sync Outlook</Button> : null}
                   {connectedProviders.has("google_calendar") ? <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => sync.mutate({ provider: "google_calendar", hearingId: hearing.id })}>Sync Google Calendar</Button> : null}
                 </div>
@@ -1844,6 +1855,22 @@ function HearingWorkflowCard({
             );
           })}
         </div>
+        {cancellingHearing ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setCancellingHearing(null);
+            }}
+            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${cancellingHearing.hearing_on}?`}
+            description="It is marked cancelled and its pending reminders are cancelled with it. Record a new hearing if the matter is listed again."
+            confirmLabel="Cancel hearing"
+            cancelLabel="Keep hearing"
+            pendingLabel="Cancelling…"
+            onConfirm={() => cancelHearing.mutateAsync(cancellingHearing.id)}
+            errorFallback="Could not cancel hearing."
+            testId="ip-hearing-cancel-dialog"
+          />
+        ) : null}
       </CardContent>
     </Card>
   );

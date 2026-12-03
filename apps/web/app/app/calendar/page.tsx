@@ -1303,12 +1303,12 @@ const REVOKE_COPY = {
   outlook: {
     provider: "Outlook calendar",
     consequence:
-      "Hearings stop syncing to Outlook. Events already in Outlook stay there. Connecting again needs a new Microsoft sign-in.",
+      "Hearings stop syncing to Outlook, and CaseOps removes the hearing events it added to your Outlook calendar. Connecting again needs a new Microsoft sign-in.",
   },
   google: {
     provider: "Google Calendar",
     consequence:
-      "Hearings stop syncing to Google Calendar. Events already there stay. Connecting again needs a new Google sign-in.",
+      "Hearings stop syncing to Google Calendar, and CaseOps removes the hearing events it added to your Google calendar. Connecting again needs a new Google sign-in.",
   },
   gmail: {
     provider: "Gmail",

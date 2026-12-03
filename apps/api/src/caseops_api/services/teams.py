@@ -835,11 +835,13 @@ def _refuse_widening_delete(impact: TeamDeletionImpact) -> None:
     steps: list[str] = []
     if scoped:
         reasons.append(
-            f"make {_plural(scoped, 'matter')} visible to everyone with matter access"
+            f"open {_plural(scoped, 'matter')} that only its members can see to the "
+            "rest of the firm"
         )
         steps.append("move those matters to another team or firm-wide")
     if walls:
-        reasons.append(f"lift {_plural(walls, 'ethical wall')} that exclude this team")
+        verb = "excludes" if walls == 1 else "exclude"
+        reasons.append(f"lift {_plural(walls, 'ethical wall')} that {verb} this team")
         steps.append("revoke those walls")
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,

@@ -191,8 +191,8 @@ function BrandingImage({
           title={`Remove the ${IMAGE_COPY[kind].title.toLowerCase()}?`}
           description={
             kind === "logo"
-              ? "Invoices and receipts printed from now on carry no logo. Documents already issued keep theirs. To use it again, upload the file again."
-              : "Invoices and receipts issued from now on carry no signature. Documents already issued keep theirs. To use it again, upload the file again."
+              ? "Every invoice and receipt downloaded from now on prints without a logo, including ones already issued: their PDFs are drawn with the current branding. To use it again, upload the file again."
+              : "Issued invoices and receipts downloaded from now on print without a signature, including ones issued before today: their PDFs are drawn with the current branding. To use it again, upload the file again."
           }
           confirmLabel={`Remove ${kind}`}
           pendingLabel="Removing…"

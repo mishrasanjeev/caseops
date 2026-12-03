@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Search,
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -29,6 +30,8 @@ export default function AccessReviewsPage() {
   const [query, setQuery] = useState("");
   const [targetPages, setTargetPages] = useState<(string | null)[]>([null]);
   const [pages, setPages] = useState<(string | null)[]>([null]);
+  // Aishwarya 2026-12-03 sweep: finalizing applies the revocations, so it asks first.
+  const [confirmingFinalize, setConfirmingFinalize] = useState(false);
   const [targetId, setTargetId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [title, setTitle] = useState("");
@@ -51,7 +54,7 @@ export default function AccessReviewsPage() {
   const verify = useMutation({ mutationFn: () => completeMfaStepUp({ code, purpose: "record_access_change", method: "totp" }), onSuccess: () => { setCode(""); setError(null); setNotice("Identity verified for access changes."); }, onError: fail });
   const create = useMutation({ mutationFn: () => createAccessReview(scope.data!, title.trim(), reason.trim(), trigger), onSuccess: async (campaign) => { await saved(campaign); setPages([null]); setTitle(""); setReason(""); setNotice("Access review opened."); }, onError: fail });
   const decision = useMutation({ mutationFn: ({ grantId, outcome, note }: { grantId: string; outcome: "keep" | "revoke"; note: string }) => decideAccessReview(detail.data!, grantId, outcome, note), onSuccess: async (campaign) => { await saved(campaign); setNotice("Independent decision recorded."); }, onError: fail });
-  const finalize = useMutation({ mutationFn: () => finalizeAccessReview(detail.data!), onSuccess: async (campaign) => { await saved(campaign); setNotice("Review finalized. Requested revocations applied."); }, onError: fail });
+  const finalize = useMutation({ mutationFn: () => finalizeAccessReview(detail.data!), onSuccess: async (campaign) => { await saved(campaign); setNotice("Review finalized. Requested revocations applied."); } });
   const busy = create.isPending || decision.isPending || finalize.isPending;
   const campaign = detail.data;
   if (!allowed) return <p role="alert">Access administration is required.</p>;
@@ -97,8 +100,24 @@ export default function AccessReviewsPage() {
           {recorded ? <p className="mt-2 break-words text-sm">Decision: {recorded.decision}. {recorded.reason}</p> : <DecisionForm key={`${campaign.id}:${grant.id}`} disabled={busy || campaign.status !== "open" || campaign.creator_user_id === context?.user.id || (grant.subject_type === "membership" && grant.subject_id === context?.membership.id)} save={(outcome, note) => decision.mutate({ grantId: grant.id, outcome, note })} />}
         </li>;
       })}</ul>
-      {campaign.status === "open" && <Button className="mt-4" disabled={busy || campaign.decisions.length !== campaign.snapshot.grants.length || campaign.decisions.some((row) => row.reviewer_user_id === context?.user.id)} onClick={() => finalize.mutate()}><ShieldCheck size={16} />Finalize review</Button>}
+      {campaign.status === "open" && <Button className="mt-4" disabled={busy || campaign.decisions.length !== campaign.snapshot.grants.length || campaign.decisions.some((row) => row.reviewer_user_id === context?.user.id)} onClick={() => setConfirmingFinalize(true)}><ShieldCheck size={16} />Finalize review</Button>}
       {campaign.finalized_at && <p className="mt-4 text-sm">Finalized {new Date(campaign.finalized_at).toLocaleString()}</p>}
+      {confirmingFinalize && campaign.status === "open" ? <ConfirmDialog
+        open
+        onOpenChange={(open) => { if (!open) setConfirmingFinalize(false); }}
+        title={`Finalize the review "${campaign.title}"?`}
+        description={(() => {
+          const revokes = campaign.decisions.filter((row) => row.decision === "revoke").length;
+          return revokes === 0
+            ? "Every grant in this review is kept. The review is closed and its decisions can no longer change."
+            : `${revokes} access grant${revokes === 1 ? " is" : "s are"} revoked at once, as decided. The review is closed and its decisions can no longer change.`;
+        })()}
+        confirmLabel="Finalize review"
+        pendingLabel="Finalizing…"
+        onConfirm={() => finalize.mutateAsync()}
+        errorFallback="The access review could not be finalized."
+        testId="access-review-finalize-dialog"
+      /> : null}
     </section>}
   </div>;
 }

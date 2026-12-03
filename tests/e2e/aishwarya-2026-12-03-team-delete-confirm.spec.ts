@@ -118,8 +118,12 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
     teamId = undefined;
   } finally {
     if (teamId) {
-      // Retire the QA team only if an assertion failed before the journey deleted it.
-      await request.delete(`${rt.api.origin}/api/teams/${teamId}`, { headers: rt.headers });
+      // Retire the QA team only if an assertion failed before the journey deleted it;
+      // a cleanup that could not delete it is recorded, never silent.
+      const cleanup = await request.delete(`${rt.api.origin}/api/teams/${teamId}`, { headers: rt.headers });
+      if (![204, 404].includes(cleanup.status())) {
+        info.annotations.push({ type: "residue", description: `QA team ${teamId} left behind: cleanup returned ${cleanup.status()}` });
+      }
     }
     await rt.release();
   }

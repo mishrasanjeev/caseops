@@ -112,11 +112,15 @@ export function ConfirmDialog({
       >
         <DialogHeader>
           <DialogTitle className="break-words pr-6">{title}</DialogTitle>
-          <DialogDescription className="text-[var(--color-ink-2)]">{description}</DialogDescription>
         </DialogHeader>
-        {children ? (
-          <div className="flex flex-col gap-2 text-sm text-[var(--color-ink-2)]">{children}</div>
-        ) : null}
+        {/* The whole consequence block is the dialog's accessible description,
+            so a screen reader hears the counts and blockers, not only the lead. */}
+        <DialogDescription asChild className="flex flex-col gap-2 text-[var(--color-ink-2)]">
+          <div>
+            <p>{description}</p>
+            {children}
+          </div>
+        </DialogDescription>
         {error ? (
           <p
             role="alert"

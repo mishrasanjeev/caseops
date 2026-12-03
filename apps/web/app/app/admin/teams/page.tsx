@@ -193,7 +193,9 @@ function plural(count: number, noun: string): string {
 function DeleteTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const queryClient = useQueryClient();
   // Read fresh on every open: the dialog states what the DELETE will do, from
-  // the same predicate the server uses to allow or refuse it.
+  // the impact read the server uses to refuse a delete that widens access. The
+  // DELETE can still refuse (IP responsibility, or a change since the read); the
+  // refusal shows in the dialog and the impact is read again.
   const impactQuery = useQuery({
     queryKey: ["teams", "deletion-impact", team.id],
     queryFn: ({ signal }) => getTeamDeletionImpact(team.id, { signal }),
@@ -205,6 +207,9 @@ function DeleteTeamDialog({ team, onClose }: { team: Team; onClose: () => void }
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["teams", "list"] });
       toast.success("Team deleted.");
+    },
+    onError: () => {
+      void impactQuery.refetch();
     },
   });
   const impact = impactQuery.data;
@@ -277,7 +282,7 @@ function TeamDeletionConsequences({
         ? {
             key: "matters",
             blocks: true,
-            text: `${plural(impact.scoped_matter_count, "matter")} ${impact.scoped_matter_count === 1 ? "is" : "are"} assigned to this team and team scoping is on, so only its members can see them. Deleting the team would make them visible to everyone with matter access. Move them to another team or firm-wide first.`,
+            text: `${plural(impact.scoped_matter_count, "matter")} ${impact.scoped_matter_count === 1 ? "is" : "are"} assigned to this team and team scoping is on, so only its members can see them. Deleting the team would open them to the rest of the firm. Move them to another team or firm-wide first.`,
           }
         : {
             key: "matters",
@@ -298,11 +303,14 @@ function TeamDeletionConsequences({
       text: `${plural(impact.live_access_grant_count, "access grant")} given to this team will be removed, and its members lose that access.`,
     });
   }
-  const shared = impact.shared_ip_queue_count + impact.shared_ip_view_count;
-  if (shared > 0) {
+  const shared = [
+    impact.shared_ip_queue_count > 0 ? plural(impact.shared_ip_queue_count, "IP docket queue") : null,
+    impact.shared_ip_view_count > 0 ? plural(impact.shared_ip_view_count, "saved portfolio view") : null,
+  ].filter((part): part is string => part !== null);
+  if (shared.length > 0) {
     lines.push({
       key: "shared",
-      text: `${plural(impact.shared_ip_queue_count, "IP docket queue")} and ${plural(impact.shared_ip_view_count, "saved portfolio view")} shared with this team will be deleted.`,
+      text: `${shared.join(" and ")} shared with this team will be deleted.`,
     });
   }
   if (lines.length === 0) {

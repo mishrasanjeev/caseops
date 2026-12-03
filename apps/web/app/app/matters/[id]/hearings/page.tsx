@@ -29,6 +29,7 @@ import { OrderBadges } from "@/components/matters/OrderBadges";
 import { AddCourtOrderDialog } from "@/components/matters/AddCourtOrderDialog";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CappedList } from "@/components/ui/CappedList";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -127,6 +128,8 @@ export default function MatterHearingsPage() {
   const canManageDocuments = useCapability("documents:manage");
   const canManageHearings = useCapability("matters:write");
   const [lastJob, setLastJob] = useState<MatterCourtSyncJob | null>(null);
+  // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first; it cannot be restored here.
+  const [cancellingHearingId, setCancellingHearingId] = useState<string | null>(null);
   const [orderSort, setOrderSort] = useState<"latest" | "oldest">("latest");
   const [mockResponseDraft, setMockResponseDraft] = useState("");
   const [coachAcknowledged, setCoachAcknowledged] = useState(false);
@@ -409,9 +412,6 @@ export default function MatterHearingsPage() {
       await queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
       toast.success("Hearing cancelled. Queued reminders and provider calendar events were removed where connected.");
     },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not cancel hearing."));
-    },
   });
 
   if (!data) return null;
@@ -422,6 +422,7 @@ export default function MatterHearingsPage() {
     (hearing) => hearing.status !== "completed" && hearing.status !== "cancelled",
   );
   const sortedOrders = sortOrders(data.court_orders, orderSort);
+  const cancellingHearing = upcomingHearings.find((hearing) => hearing.id === cancellingHearingId) ?? null;
 
   // Courts with a live court-sync adapter wired on the backend. Must
   // stay in sync with `court_sync_sources._COURT_NAME_TO_SOURCE`.
@@ -643,7 +644,7 @@ export default function MatterHearingsPage() {
                             cancelHearingMutation.isPending &&
                             cancelHearingMutation.variables === h.id
                           }
-                          onClick={() => cancelHearingMutation.mutate(h.id)}
+                          onClick={() => setCancellingHearingId(h.id)}
                           data-testid={`hearing-cancel-${h.id}`}
                         >
                           {cancelHearingMutation.isPending &&
@@ -717,6 +718,23 @@ export default function MatterHearingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {cancellingHearing ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setCancellingHearingId(null);
+          }}
+          title={`Cancel the hearing listed for ${formatDateTime(hearingDate(cancellingHearing))}?`}
+          description="It moves to Cancelled hearings and cannot be restored here. Its queued reminders are removed, and so are the events CaseOps added to connected Outlook or Google calendars. Record a new hearing if the matter is listed again."
+          confirmLabel="Cancel hearing"
+          cancelLabel="Keep hearing"
+          pendingLabel="Cancelling…"
+          onConfirm={() => cancelHearingMutation.mutateAsync(cancellingHearing.id)}
+          errorFallback="Could not cancel hearing."
+          testId="hearing-cancel-dialog"
+        />
+      ) : null}
 
       <Card>
         <CardHeader>
