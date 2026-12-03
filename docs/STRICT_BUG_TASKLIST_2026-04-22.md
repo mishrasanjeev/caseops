@@ -228,6 +228,14 @@ flaky; API caseops-api-00544-n87, web caseops-web-00520-n28):
   need a signed-in owner OCR run.
 Recorded by Sanjeev Kumar.
 
+2026-12-03 update, ENH-001: PR #694 (merge ef80e1636) is live in 2888590b0
+(API caseops-api-00549-m7p, web caseops-web-00525-vjt). prod-verify
+47043109787 on 2888590b0 passed `ram-2026-11-27-invoice-branding.spec.ts:302`
+and mobile `:309`, 0 skipped, 0 flaky. Verdict: Properly fixed. The #694
+writer fences (stale admin, lost commit acknowledgement) are race paths a
+production spec cannot drive; their proof is the PostgreSQL CI tests in
+`test_enh001_branding_writer_fences_postgres.py`. Recorded by Sanjeev Kumar.
+
 ## November 26 - BUG-001 research answer layout (Ram, Medium)
 
 Report: /app/research/answers/<id> shows the content on the left with
