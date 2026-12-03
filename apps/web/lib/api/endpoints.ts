@@ -3129,6 +3129,75 @@ export async function updateMatterAttachmentMetadata(input: {
   return data as MatterAttachmentRecord;
 }
 
+/** One record linked to a matter document, from the deletion preview. */
+export type MatterDocumentDependency = {
+  kind: string;
+  /** True when it prevents deletion until resolved. */
+  blocking: boolean;
+  label: string;
+  /** How to resolve a blocker, or what deleting does to the record. */
+  detail: string;
+  record_id?: string | null;
+  count: number;
+  href?: string | null;
+};
+
+export type MatterDocumentDeletionPreview = {
+  matter_id: string;
+  attachment_id: string;
+  filename: string;
+  already_deleted: boolean;
+  deletable: boolean;
+  blocking: MatterDocumentDependency[];
+  informational: MatterDocumentDependency[];
+  /** Echoed on delete; a changed set of dependencies is refused (409). */
+  dependency_fingerprint: string;
+  retention_note: string;
+};
+
+export type MatterDocumentDeletionResult = {
+  matter_id: string;
+  attachment_id: string;
+  filename: string;
+  deleted_at: string;
+  deleted_by_membership_id: string | null;
+  reason: string;
+  already_deleted: boolean;
+  retention_note: string;
+};
+
+export async function fetchMatterDocumentDeletionPreview(input: {
+  matterId: string;
+  attachmentId: string;
+}): Promise<MatterDocumentDeletionPreview> {
+  return apiRequest<MatterDocumentDeletionPreview>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/attachments/${encodeURIComponent(
+      input.attachmentId,
+    )}/deletion-preview`,
+  );
+}
+
+/** Delete a matter document: it is hidden everywhere and retained, never destroyed. */
+export async function deleteMatterDocument(input: {
+  matterId: string;
+  attachmentId: string;
+  reason: string;
+  expectedDependencyFingerprint: string;
+}): Promise<MatterDocumentDeletionResult> {
+  return apiRequest<MatterDocumentDeletionResult>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/attachments/${encodeURIComponent(
+      input.attachmentId,
+    )}`,
+    {
+      method: "DELETE",
+      body: {
+        reason: input.reason,
+        expected_dependency_fingerprint: input.expectedDependencyFingerprint,
+      },
+    },
+  );
+}
+
 export async function retryMatterAttachment(input: {
   matterId: string;
   attachmentId: string;
@@ -5233,6 +5302,9 @@ export type CapabilityRecord = {
   // `null` (or absent) when the capability can be assigned via a
   // custom role.
   protected_reason?: string | null;
+  // What the capability lets a member do, where the label alone is
+  // ambiguous (for example documents:delete).
+  description?: string | null;
 };
 
 export type CapabilityCatalogResult = {

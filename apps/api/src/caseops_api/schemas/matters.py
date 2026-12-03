@@ -1063,6 +1063,8 @@ class MatterCourtOrderRecord(BaseModel):
     bench_name: str | None = None
     judge_names: list[str] | None = None
     order_attachment_id: str | None = None
+    # The order's source document was deleted (US-075): show it as removed.
+    order_attachment_removed: bool = False
     order_kind: MatterCourtOrderKindLiteral | None = None
     is_interim_order: bool = False
     stay_status: MatterStayStatusLiteral | None = None

@@ -719,6 +719,15 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     server-side access restrictions. They are never pooled across tenants
                     or used for cross-tenant training.
                   </li>
+                  <li>
+                    <strong>Delete.</strong> Members with <code>documents:delete</code>{" "}
+                    (Owner and Admin by default; other employees only through a custom role
+                    in Admin → Roles) see Delete on the document row and in the viewer. The
+                    dialog lists every linked record first and asks for a reason. A notice
+                    with a reply or an open reply deadline must be resolved first. Deleting
+                    hides the document everywhere and retains it for audit; linked records
+                    keep their own data and show the source as removed.
+                  </li>
                 </ul>
                 <h3 className="mt-8 font-display text-lg text-[var(--color-ink)]">
                   Court-order uploads

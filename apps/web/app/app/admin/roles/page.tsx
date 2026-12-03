@@ -426,6 +426,14 @@ export default function RolesAdminPage() {
                                   <span className="block font-mono text-xs text-[var(--color-mute)]">
                                     {capability.capability}
                                   </span>
+                                  {capability.description ? (
+                                    <span
+                                      className="block text-xs text-[var(--color-mute)]"
+                                      data-testid={`capability-${capability.capability}-description`}
+                                    >
+                                      {capability.description}
+                                    </span>
+                                  ) : null}
                                   {protectedCapability && reason ? (
                                     <span
                                       id={`capability-${capability.capability}-reason`}

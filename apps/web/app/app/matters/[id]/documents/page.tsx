@@ -19,6 +19,7 @@ import {
   ScanText,
   Search,
   Send,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { SourceAction } from "@/components/app/SourceAction";
+import { DeleteDocumentDialog } from "@/components/document/DeleteDocumentDialog";
 import {
   OcrTranslateDialog,
   matterRenditionsQueryKey,
@@ -463,6 +465,9 @@ export default function MatterDocumentsPage() {
   const { data } = useMatterWorkspace(matterId);
   const canUpload = useCapability("documents:upload");
   const canManage = useCapability("documents:manage");
+  // Aishwarya 2026-12-03: Delete is offered only to a member holding
+  // documents:delete (owner and admin by default, or a custom role).
+  const canDelete = useCapability("documents:delete");
   const canAnalyzeAffidavit = useCapability("hearing_packs:generate");
   const canAskCaseFile = useCapability("ai:generate");
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -495,6 +500,8 @@ export default function MatterDocumentsPage() {
   const [googleDriveMessage, setGoogleDriveMessage] = useState<string | null>(null);
   const [googleDriveFiles, setGoogleDriveFiles] = useState<GoogleDriveFileRecord[]>([]);
   const [ocrTarget, setOcrTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deletedStatus, setDeletedStatus] = useState<string | null>(null);
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
@@ -743,6 +750,47 @@ export default function MatterDocumentsPage() {
 
   if (!data) return null;
   const attachments = data.attachments;
+  // A closed matter refuses document edits, deletion included.
+  const matterOperational = !["closed", "disposed"].includes(
+    (data.matter.status ?? "").toLowerCase(),
+  );
+  const showDelete = canDelete && matterOperational;
+  const deletedStatusRegion = (
+    <p
+      role="status"
+      aria-live="polite"
+      className={
+        deletedStatus
+          ? "rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-sm text-[var(--color-ink-2)]"
+          : "sr-only"
+      }
+      data-testid="matter-document-deleted-status"
+    >
+      {deletedStatus ?? ""}
+    </p>
+  );
+  const deleteDialog = (
+    <DeleteDocumentDialog
+      matterId={matterId}
+      document={deleteTarget}
+      onClose={() => setDeleteTarget(null)}
+      onDeleted={async (result) => {
+        setDeleteTarget(null);
+        setSelectedAttachmentIds((current) =>
+          current.filter((attachmentId) => attachmentId !== result.attachment_id),
+        );
+        setDeletedStatus(
+          `Deleted ${result.filename}. It is hidden everywhere and retained for audit.`,
+        );
+        toast.success(`Deleted ${result.filename}.`);
+        await Promise.all([
+          invalidate(),
+          queryClient.invalidateQueries({ queryKey: matterRenditionsQueryKey(matterId) }),
+          queryClient.invalidateQueries({ queryKey: ["matters", matterId, "affidavit-intelligence"] }),
+        ]);
+      }}
+    />
+  );
   const courtOrders = data.court_orders ?? [];
   const hearings: WorkspaceHearing[] = data.hearings ?? [];
   const sortedHearings = [...hearings].sort((a, b) => {
@@ -1051,6 +1099,7 @@ export default function MatterDocumentsPage() {
   if (attachments.length === 0) {
     return (
       <div className="flex flex-col gap-6">
+        {deletedStatusRegion}
         {uploader}
         {googleDrivePanel}
         {askCaseFileSection}
@@ -1064,12 +1113,14 @@ export default function MatterDocumentsPage() {
               : "Nothing has been uploaded to this matter yet. Ask a team member with document-manage access to add files."
           }
         />
+        {deleteDialog}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
+      {deletedStatusRegion}
       {uploader}
       {googleDrivePanel}
       {askCaseFileSection}
@@ -1423,6 +1474,20 @@ export default function MatterDocumentsPage() {
                                   Reindex
                                 </Button>
                               ) : null}
+                              {showDelete ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setDeleteTarget({ id: doc.id, name: docName })}
+                                  aria-label={`Delete ${docName}`}
+                                  className="text-[var(--color-danger-text)]"
+                                  data-testid={`matter-attachment-delete-${doc.id}`}
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                  Delete
+                                </Button>
+                              ) : null}
                             </div>
                           </td>
                         </tr>
@@ -1593,6 +1658,7 @@ export default function MatterDocumentsPage() {
         attachment={ocrTarget}
         onClose={() => setOcrTarget(null)}
       />
+      {deleteDialog}
     </div>
   );
 }
