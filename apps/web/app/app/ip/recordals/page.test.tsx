@@ -393,7 +393,9 @@ describe("post-registration workspace", () => {
     // Parsing a date as local midnight and stepping it in UTC lost a day east of
     // UTC: contiguous ownership was reported as a gap, and a real gap started a
     // day early.
-    const previousZone = process.env.TZ;
+    // Restore the zone this worker actually used: on Windows, deleting TZ does
+    // not return Node to the system zone, which shifted later tests' dates.
+    const previousZone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     process.env.TZ = "Asia/Kolkata";
     try {
       const [registered, pending] = DOCKET.title_interests;
@@ -411,8 +413,7 @@ describe("post-registration workspace", () => {
       const gaps = screen.queryAllByText(/^Title gap from/);
       expect(gaps.map((node) => node.textContent)).toEqual(gap ? [gap] : []);
     } finally {
-      if (previousZone === undefined) delete process.env.TZ;
-      else process.env.TZ = previousZone;
+      process.env.TZ = previousZone;
     }
   });
 
