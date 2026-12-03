@@ -16,12 +16,13 @@ import type { IpFeatureBlockedReason, IpFeatureReadiness } from "@/lib/api/endpo
  * plan", "needs setup" or "your role cannot".
  */
 
-export type IpReadinessGroup = "rollout" | "entitlement" | "configuration" | "capability" | "incident";
+export type IpReadinessGroup = "rollout" | "provider" | "entitlement" | "configuration" | "capability" | "incident";
 
 const GROUP_OF: Record<IpFeatureBlockedReason, IpReadinessGroup> = {
   unknown_feature: "rollout",
   rollout_disabled: "rollout",
   rollout_expired: "rollout",
+  provider_not_configured: "provider",
   missing_entitlement: "entitlement",
   workspace_not_configured: "configuration",
   tenant_disabled: "configuration",
@@ -30,10 +31,11 @@ const GROUP_OF: Record<IpFeatureBlockedReason, IpReadinessGroup> = {
   incident_kill_switch: "incident",
 };
 
-const GROUP_ORDER: IpReadinessGroup[] = ["rollout", "entitlement", "configuration", "capability", "incident"];
+const GROUP_ORDER: IpReadinessGroup[] = ["rollout", "provider", "entitlement", "configuration", "capability", "incident"];
 
 const GROUP_TITLE: Record<IpReadinessGroup, string> = {
   rollout: "Paused by CaseOps",
+  provider: "Waiting on a provider",
   entitlement: "Not in your plan",
   configuration: "Needs setup",
   capability: "Your role cannot use it",
@@ -44,19 +46,23 @@ const REASON_DETAIL: Record<IpFeatureBlockedReason, string> = {
   unknown_feature: "CaseOps has not released this feature.",
   rollout_disabled: "CaseOps has not switched this feature on yet. Nothing in your workspace needs to change.",
   rollout_expired: "The CaseOps pilot window for this feature has ended. CaseOps reopens it.",
-  // No self-serve plan carries IP features today; CaseOps adds them on request.
+  // Every plan includes the IP features since 2026-12-03, so only an API revision
+  // from before then still reports this reason.
   missing_entitlement: "Your workspace plan does not include it. A workspace admin can ask CaseOps to add it to the plan.",
   workspace_not_configured: "The IP workspace settings have not been saved. An IP workspace admin saves them in Workspace configuration.",
   tenant_disabled: "It is switched off in your workspace settings. An IP workspace admin can switch it on in Workspace configuration.",
   readiness_test_failed: "Its latest readiness test has not passed. An IP workspace admin re-runs the test in Workspace configuration.",
   missing_capability: "Your role does not include it. Ask a workspace admin for a role that does.",
   incident_kill_switch: "An open risk incident stopped it. It resumes when the incident owner releases the stop.",
+  provider_not_configured: "CaseOps has no approved provider connection for it yet, so it cannot be switched on in your workspace. Nothing in your workspace needs to change.",
 };
 
 function countPhrase(group: IpReadinessGroup, count: number): string {
   switch (group) {
     case "rollout":
       return `${count} paused by CaseOps`;
+    case "provider":
+      return `${count} waiting on a provider`;
     case "entitlement":
       return `${count} not in your plan`;
     case "configuration":
@@ -74,8 +80,24 @@ export function featureBlockedReasons(feature: IpFeatureReadiness): IpFeatureBlo
   return feature.reason === "available" ? [] : [feature.reason];
 }
 
+/**
+ * The reasons shown to a reader, in group order. While a feature waits on a
+ * provider, its tenant setup reasons are left out: setup cannot be completed
+ * until CaseOps connects a provider, so "switch it on" would be a dead end.
+ */
+export function displayedBlockedReasons(feature: IpFeatureReadiness): IpFeatureBlockedReason[] {
+  const reasons = featureBlockedReasons(feature);
+  const waitingOnProvider = reasons.some((reason) => GROUP_OF[reason] === "provider");
+  return reasons
+    .filter((reason) => !(waitingOnProvider && GROUP_OF[reason] === "configuration"))
+    .map((reason, index) => ({ reason, index }))
+    .sort((left, right) =>
+      GROUP_ORDER.indexOf(GROUP_OF[left.reason]) - GROUP_ORDER.indexOf(GROUP_OF[right.reason]) || left.index - right.index)
+    .map(({ reason }) => reason);
+}
+
 export function featureGroups(feature: IpFeatureReadiness): IpReadinessGroup[] {
-  const groups = new Set(featureBlockedReasons(feature).map((reason) => GROUP_OF[reason]));
+  const groups = new Set(displayedBlockedReasons(feature).map((reason) => GROUP_OF[reason]));
   return GROUP_ORDER.filter((group) => groups.has(group));
 }
 
@@ -181,7 +203,7 @@ export function IpAutomationReadiness({
               >
                 <div className="break-words font-semibold">{featureName(feature.feature_id)}</div>
                 <ul className="mt-1 flex min-w-0 flex-col gap-1">
-                  {featureBlockedReasons(feature).map((reason) => (
+                  {displayedBlockedReasons(feature).map((reason) => (
                     <li key={reason} className="break-words text-xs text-[var(--color-mute)]" data-reason={reason}>
                       <span className="font-semibold text-[var(--color-ink-2)]">{GROUP_TITLE[GROUP_OF[reason]]}.</span>{" "}
                       {REASON_DETAIL[reason]}
@@ -220,7 +242,7 @@ export function IpAutomationReadiness({
 
 /** Per-gate sentence for the readiness gate shown before the workspace opens. */
 export function readinessReasonText(feature: IpFeatureReadiness): string {
-  return featureBlockedReasons(feature)
+  return displayedBlockedReasons(feature)
     .map((reason) => `${GROUP_TITLE[GROUP_OF[reason]]}. ${REASON_DETAIL[reason]}`)
     .join(" ");
 }

@@ -516,6 +516,7 @@ from caseops_api.services.matter_access import (
     reconcile_record_access,
     record_access_foundation_contract,
 )
+from caseops_api.services.provider_adapter_catalog import ip_registry_provider_available
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.shared_work import (
@@ -1557,6 +1558,7 @@ def get_ip_workspace_readiness(
     incident_kill_switches = active_ip_incident_kill_switches(
         session, company_id=context.company.id
     )
+    registry_provider_available = ip_registry_provider_available()
     features: list[dict[str, object]] = []
     for decision in decisions:
         blocked_by_incident_id = incident_kill_switches.get(decision.feature_id)
@@ -1585,6 +1587,15 @@ def get_ip_workspace_readiness(
                     for blocker in configuration_status.enablement_blockers
                 ):
                     blocked_reasons.append("readiness_test_failed")
+        if decision.feature_id == "registry_sync" and not registry_provider_available:
+            # No IP office registry provider can pass the connection test, so a
+            # tenant cannot switch registry sync on. The provider gap is listed
+            # after the tenant reasons so ``reason`` keeps the value set that
+            # the released mobile app validates. A retained configuration that
+            # still lists registry sync has a failing connection test.
+            if not blocked_reasons:
+                blocked_reasons.append("readiness_test_failed")
+            blocked_reasons.append("provider_not_configured")
         blocked_reasons = list(dict.fromkeys(blocked_reasons))
         available = not blocked_reasons
         reason = blocked_reasons[0] if blocked_reasons else "available"

@@ -49,7 +49,7 @@ export const marketingFaqs = [
   },
   {
     q: "Does the IP workspace connect to IP India or WIPO?",
-    a: "No. There is no live IP India or WIPO feed. Your team enters or imports registry data and records the evidence behind it, and journal watch compares the journal entries you record; it does not fetch journals. The IP workspace is not part of the self-serve plans: CaseOps adds it to a workspace's plan on request.",
+    a: "No. There is no live IP India or WIPO feed. Your team enters or imports registry data and records the evidence behind it, and journal watch compares the journal entries you record; it does not fetch journals. The IP workspace is included in every plan; a workspace admin completes its setup.",
   },
   {
     q: "Which courts does court sync cover?",

@@ -32,6 +32,7 @@ from caseops_api.services.ip_documents import (
     ip_document_taxonomy_counts,
 )
 from caseops_api.services.provider_adapter_catalog import (
+    ip_registry_adapter_blocker,
     provider_adapter_contracts,
     provider_adapter_definition,
 )
@@ -417,15 +418,16 @@ def _execute_safe_test(
                 "dry_run": True,
                 "external_call": False,
             }
-        if adapter.domain != "ip_office_registry":
+        required_capability = (
+            "health" if payload.test_kind == "connection" else "document_fetch"
+        )
+        blocker = ip_registry_adapter_blocker(adapter, capability=required_capability)
+        if blocker == "provider_domain_mismatch":
             return False, "provider_domain_mismatch", {
                 "dry_run": True,
                 "external_call": False,
             }
-        if (
-            adapter.adapter_status != "implemented"
-            or adapter.commercial_terms_status == "not_approved"
-        ):
+        if blocker == "provider_contract_not_approved":
             return False, "provider_contract_not_approved", {
                 "dry_run": True,
                 "external_call": False,
@@ -433,10 +435,7 @@ def _execute_safe_test(
                 "commercial_terms_status": adapter.commercial_terms_status,
                 "activation_blockers": list(adapter.activation_blockers),
             }
-        required_capability = (
-            "health" if payload.test_kind == "connection" else "document_fetch"
-        )
-        if required_capability not in adapter.implemented_capabilities:
+        if blocker == "provider_capability_missing":
             return False, "provider_capability_missing", {
                 "dry_run": True,
                 "external_call": False,

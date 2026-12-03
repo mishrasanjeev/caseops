@@ -188,15 +188,16 @@ def test_runtime_setting_changes_do_not_leak_across_the_a0_fence(
     monkeypatch.setenv("CASEOPS_IP_RULE_GOVERNANCE_ENABLED", "true")
     get_settings.cache_clear()
     enabled_session = _NoDatabaseAccess()
-    # With the fence open, the next gate is the company entitlement read.
-    with pytest.raises(_DatabaseAccessAttempted, match="scalars"):
+    # With the fence open, the first database access is the rule-version read:
+    # every plan includes IP (2026-12-03), so the entitlement gate reads nothing.
+    with pytest.raises(_DatabaseAccessAttempted, match="execute"):
         ip_deadline_workflow.activate_rule_version(
             enabled_session,
             context=SimpleNamespace(company=SimpleNamespace(id="company")),
             rule_version_id="rule-version",
             payload=object(),
         )
-    assert enabled_session.accesses == ["scalars"]
+    assert enabled_session.accesses == ["execute"]
 
     monkeypatch.setenv("CASEOPS_IP_RULE_GOVERNANCE_ENABLED", "false")
     get_settings.cache_clear()

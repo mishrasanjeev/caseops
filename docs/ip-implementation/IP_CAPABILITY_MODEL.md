@@ -8,7 +8,10 @@ An IP operation is available only when three independently observable gates
 pass:
 
 1. the authenticated membership has every required server-side capability;
-2. the tenant's effective billing subscription contains an enabled entitlement;
+2. the tenant holds an enabled entitlement. Since the owner decision of
+   2026-12-03 every plan includes the IP module, so every company holds every
+   IP entitlement key (`included_ip_entitlements`) whatever its plan or
+   subscription status, and this gate no longer refuses any company;
 3. the environment rollout flag is enabled and its optional pilot expiry has
    not elapsed.
 
@@ -64,9 +67,11 @@ usage evidence show the old names are absent.
 | Rule governance | `ip:rules_propose` | `ip_rule_governance` | `ip_rule_governance_enabled` | legal-rules | n/a |
 | Taxonomy administration | `ip:taxonomy_admin` | `ip_workspace` | `ip_workspace_enabled` | product-ip | n/a |
 
-Every flag defaults to false. Every flag has a companion optional ISO-8601
-expiry setting. Missing providers never block manual docketing: provider-backed
-automation is separately disabled with its reason and manual fallback.
+Since the owner decision of 2026-12-03, every flag defaults to true except
+`ip_filing_operations_enabled` (see "Every IP feature on by default" below).
+Every flag has a companion optional ISO-8601 expiry setting. Missing providers
+never block manual docketing: provider-backed automation is separately disabled
+with its reason and manual fallback.
 
 ## Rollout and rollback
 
@@ -76,6 +81,66 @@ enable a feature only after its behavior, provider/policy readiness, tenant
 allowlist, and dated acceptance evidence pass. Immediate rollback is the
 feature's flag; code rollback is safe because existing aliases remain and no
 persisted representation changed.
+
+## Every plan includes IP (2026-12-03)
+
+The owner decision of 2026-12-03 supersedes the paid `addon_ip_workspace`
+of 2026-11-22. The IP gates read `included_ip_entitlements()` instead of
+the company's billing subscription, so `missing_entitlement` is no longer
+reported by a current API. The gate stays in the evaluation order so that
+the readiness contract and the writer fences keep their shape.
+
+Capability, tenant workspace setup and record access are unchanged.
+Workspace Assistant private retrieval keeps its explicit billing
+`ip_workspace` grant. The add-on is no longer listed or sold.
+
+## Every IP feature on by default (2026-12-03)
+
+A second owner decision on 2026-12-03 turns on every IP and trade mark
+feature by default.
+
+**On by default (code default true).** Production sets no override for
+these, so the code default applies:
+- workspace and manual docketing
+- registry sync
+- deadline automation
+- notification automation
+- trademark watch
+- the public Trade Marks Journal feed (`ip_journal_feed_enabled`)
+- costs
+- versioned IP workflow commands
+
+Rule governance also defaults to true. In production it still follows
+`deploy/ip-rule-governance-state.json` and that file's approved expiry.
+
+**Each flag is now a kill switch.** Setting a flag to false, or giving it an
+expiry that has passed, turns the feature off for every tenant. Tenants still
+opt in through their own IP workspace setup.
+
+**Waiting on a provider.** Registry sync needs an IP office registry provider
+that can pass the workspace connection test. The only adapter today,
+`ipindia-registry`, is `blocked_pending_provider_contract`, so readiness adds
+`provider_not_configured` to registry sync's `blocked_reasons`. It is listed
+after the tenant setup reason, never as `reason`, because the released mobile
+app validates `reason` strictly. The web reads it as "Waiting on a provider"
+and omits the setup step that no tenant could complete.
+
+**Still off.**
+- `ip_filing_operations_enabled`: turning it on makes the generic phase change
+  to "filed" return 409 `ip_filing_transaction_required`. No web or mobile
+  screen calls the filing-transaction routes yet, so no one could mark an
+  application filed.
+- `domain_outbox_consumers_enabled`: the outbox serves every module, not only
+  IP.
+
+**What the switches do today.** Turning them on starts no paid provider call,
+AI spend or external message:
+- The registry, deadline-automation, notification-automation and cost flags
+  change only readiness.
+- External IP email still needs `notification_external_delivery_enabled` and
+  SendGrid.
+- The journal feed fetches the public, unauthenticated IP India journal only
+  for workspaces that opt in.
 
 ## Tenant readiness API and user-visible gate
 

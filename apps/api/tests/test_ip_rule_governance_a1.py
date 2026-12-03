@@ -272,14 +272,17 @@ class _NoDatabaseAccess:
 # --------------------------------------------------------------------------- decision
 
 
-def test_a1_decision_01_unentitled_company_is_refused_before_governance_access(
+def test_a1_decision_01_company_without_a_plan_grant_reaches_governance(
     client: TestClient,
 ) -> None:
-    """Flag on, company not entitled: every governance writer refuses first."""
+    """Flag on, no plan grant: no governance writer refuses for the plan.
+
+    Every plan includes IP since 2026-12-03, so the entitlement gate admits a
+    company that holds no billing grant. (The A1 decision originally refused it.)
+    """
 
     company = _company(client, "a1-unentitled", entitled=False)
     headers = company["headers"]
-    before = _governance_snapshot()
     rule_version_id = "00000000-0000-4000-8000-000000000001"
     calls: list[tuple[str, Callable[[], object]]] = [
         (
@@ -326,20 +329,26 @@ def test_a1_decision_01_unentitled_company_is_refused_before_governance_access(
         ),
     ]
     for label, call in calls:
-        with _recorded_sql() as statements:
-            response = call()
-        assert response.status_code == 403, (label, response.text)
+        response = call()
         body = response.json()
-        assert body["code"] == "ip_feature_unavailable", label
-        assert body["reason"] == "missing_entitlement", label
-        assert body["feature_id"] == "rule_governance", label
-        assert body["entitlement_key"] == "ip_rule_governance", label
-        assert _governance_statements(statements) == [], label
-    assert _governance_snapshot() == before
+        assert body.get("code") != "ip_feature_unavailable", (label, response.text)
+        assert body.get("reason") != "missing_entitlement", (label, response.text)
 
-    # The same refusal is what readiness already reports for this workspace.
+    proposed = client.post(
+        "/api/ip/deadline-rules",
+        headers=headers,
+        json=rule_payload_for_company(client, headers, _rule_payload()),
+    )
+    assert proposed.status_code == 201, proposed.text
+
+    # Readiness agrees: the plan is not a reason for rule governance.
     readiness = client.get("/api/ip/readiness", headers=headers)
     assert readiness.status_code == 200, readiness.text
+    governance = next(
+        row for row in readiness.json()["features"] if row["feature_id"] == "rule_governance"
+    )
+    assert governance["entitled"] is True
+    assert "missing_entitlement" not in governance["blocked_reasons"]
 
 
 _RULE_WRITERS: tuple[tuple[str, Callable[[_NoDatabaseAccess], object]], ...] = (
@@ -427,56 +436,43 @@ def test_a1_decision_02_expired_rollout_api_writes_nothing_for_an_entitled_compa
     assert allowed.status_code == 201, allowed.text
 
 
-def test_a1_decision_03_calendar_writers_need_entitlement_but_not_rollout(
+def test_a1_decision_03_calendar_writers_need_neither_plan_grant_nor_rollout(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Calendars stay outside the A0 drain, and every plan includes IP (2026-12-03)."""
+
     monkeypatch.setenv("CASEOPS_IP_RULE_GOVERNANCE_ENABLED", "false")
     get_settings.cache_clear()
 
-    unentitled = _company(client, "a1-calendar-unentitled", entitled=False)
-    refused = client.post(
-        "/api/ip/working-calendars", headers=unentitled["headers"], json=_calendar_payload()
-    )
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["reason"] == "missing_entitlement"
-
-    entitled = _company(client, "a1-calendar-entitled")
-    approver = _user(client, entitled, name="Calendar Approver")
-    # Rollout closed, entitlement present: calendars are outside the A0 drain.
+    ungranted = _company(client, "a1-calendar-unentitled", entitled=False)
+    approver = _user(client, ungranted, name="Calendar Approver")
+    # Rollout closed, no plan grant: a calendar can still be proposed.
     proposed = client.post(
-        "/api/ip/working-calendars", headers=entitled["headers"], json=_calendar_payload()
+        "/api/ip/working-calendars", headers=ungranted["headers"], json=_calendar_payload()
     )
     assert proposed.status_code == 201, proposed.text
     rule_refused = client.post(
-        "/api/ip/deadline-rules", headers=entitled["headers"], json=_rule_payload()
+        "/api/ip/deadline-rules", headers=ungranted["headers"], json=_rule_payload()
     )
     assert rule_refused.status_code == 503
     assert rule_refused.json()["code"] == "ip_rule_governance_quiesced"
 
-    # Losing the entitlement stops activation of an already proposed calendar.
+    # A billing override can no longer take IP away from a company.
     with get_session_factory()() as session:
         from caseops_api.db.models import BillingSubscription
 
-        subscription = session.scalar(
-            select(BillingSubscription).where(
-                BillingSubscription.company_id == entitled["company_id"]
+        session.add(
+            BillingSubscription(
+                company_id=ungranted["company_id"],
+                status="manual_active",
+                segment="law_firm",
+                source="ip-rule-governance-test",
+                externally_billable=False,
+                entitlement_overrides_json={"ip_rule_governance": False},
             )
         )
-        assert subscription is not None
-        subscription.entitlement_overrides_json = {"ip_rule_governance": False}
         session.commit()
-    revoked = client.post(
-        f"/api/ip/working-calendars/{proposed.json()['id']}/activate",
-        headers=approver["headers"],
-        json={"reason": "Independent calendar review is complete."},
-    )
-    assert revoked.status_code == 403, revoked.text
-    with get_session_factory()() as session:
-        row = session.get(LegalWorkingCalendarVersion, proposed.json()["id"])
-        assert row is not None and row.status == "candidate"
-
-    grant_ip_rule_governance_entitlement(entitled["company_id"])
     activated = client.post(
         f"/api/ip/working-calendars/{proposed.json()['id']}/activate",
         headers=approver["headers"],
@@ -484,6 +480,9 @@ def test_a1_decision_03_calendar_writers_need_entitlement_but_not_rollout(
     )
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "active"
+    with get_session_factory()() as session:
+        row = session.get(LegalWorkingCalendarVersion, proposed.json()["id"])
+        assert row is not None and row.status == "active"
 
 
 # --------------------------------------------------------------------------- ownership

@@ -680,12 +680,14 @@ def test_setting_requires_watch_operations_and_versions(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bootstrap, headers, _, _ = _fixture(client, "FEEDGATE")
+    monkeypatch.setenv("CASEOPS_IP_WATCH_ENABLED", "false")
+    get_settings.cache_clear()
+    paused = _set_feed(client, headers, True)
+    assert paused.status_code == 503, paused.text
+    # Every plan includes IP (2026-12-03): once watch operations are rolled out
+    # the feed setting needs no plan grant, only the watch-management role.
     monkeypatch.setenv("CASEOPS_IP_WATCH_ENABLED", "true")
     get_settings.cache_clear()
-    refused = _set_feed(client, headers, True)
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["feature_id"] == "watch_operations"
-    _grant_watch(bootstrap["company"]["id"])
     first = _set_feed(client, headers, True)
     assert first.status_code == 200, first.text
     setting = first.json()["setting"]

@@ -410,6 +410,7 @@ const BLOCKED_REASON_TEXT: Record<BlockedReason, string> = {
   readiness_test_failed: "The latest IP readiness test has not passed.",
   missing_capability: "Your role does not include journal-watch management.",
   unknown_feature: "Automated journal polling is not in the approved catalogue.",
+  provider_not_configured: "No automated journal provider is connected to CaseOps yet.",
 };
 
 const BLOCKED_CATEGORY: Record<BlockedReason, string> = {
@@ -422,11 +423,13 @@ const BLOCKED_CATEGORY: Record<BlockedReason, string> = {
   readiness_test_failed: "Needs setup",
   missing_capability: "Your role cannot",
   unknown_feature: "Unavailable",
+  provider_not_configured: "Waiting on a provider",
 };
 
 /** What the reader can do about each gate (who to ask, or that nothing is needed). */
 const BLOCKED_CATEGORY_PATH: Record<string, string> = {
   "Paused by CaseOps": "CaseOps controls this switch; nothing needs to change in your workspace.",
+  "Waiting on a provider": "CaseOps connects the provider; nothing needs to change in your workspace.",
   "Not in your plan": "A workspace owner can ask CaseOps to add journal watch to the plan.",
   "Your role cannot": "Ask a workspace owner or admin for journal-watch management access.",
   Unavailable: "Contact CaseOps support if you expected automated polling here.",

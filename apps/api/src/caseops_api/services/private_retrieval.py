@@ -207,6 +207,11 @@ def private_retrieval_activation(
     activate private retrieval. ``workspace_core`` is the existing canonical
     IP entitlement/rollout owner; the tenant AI policy remains the independent
     consent boundary for sending workspace content to an assistant.
+
+    The entitlement here is the company's explicit billing ``ip_workspace``
+    grant, not ``included_ip_entitlements``: since 2026-12-03 every plan
+    includes the IP module, but private retrieval (and the private-index builds
+    and AI spend it implies) still needs that explicit grant.
     """
 
     current = _refreshed_context(

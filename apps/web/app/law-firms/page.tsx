@@ -108,7 +108,7 @@ const platformMoves = [
   {
     icon: Lock,
     title: "IP workspace availability",
-    body: "The IP workspace is not part of the self-serve plans; CaseOps adds it to a workspace's plan on request. Registry data is entered or imported by your team with its evidence. There is no live IP India or WIPO feed.",
+    body: "The IP workspace is included in every CaseOps plan; a workspace admin completes its setup. Registry data is entered or imported by your team with its evidence. There is no live IP India or WIPO feed.",
   },
   {
     icon: Gavel,

@@ -1,8 +1,10 @@
 """Create the isolated, entitled tenant used by production IP canaries.
 
-The normal CaseOps QA tenant intentionally remains unentitled so production
-regressions can prove fail-closed behavior. This command creates a separate
-synthetic tenant and grants only the ``ip_workspace`` entitlement override.
+Every plan includes the IP workspace (2026-12-03). The normal CaseOps QA tenant
+is left without a completed IP workspace setup, so production regressions can
+prove fail-closed behavior. This command creates a separate synthetic tenant and
+grants only the ``ip_workspace`` entitlement override, which Workspace
+Assistant private retrieval still requires.
 Credentials are read from the configured secret environment and are never
 printed. Re-running the command is idempotent.
 """

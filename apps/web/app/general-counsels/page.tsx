@@ -212,7 +212,7 @@ export default function GeneralCounselsPage() {
             <PitchCard
               icon={Landmark}
               title="Trade mark and patent portfolio"
-              body="List, grid, family and deadline-tracker views, renewals chased against recorded client instructions, and client-safe IP reports. Registry data is entered or imported; there is no live IP India or WIPO feed. Added to a plan on request."
+              body="List, grid, family and deadline-tracker views, renewals chased against recorded client instructions, and client-safe IP reports. Registry data is entered or imported; there is no live IP India or WIPO feed. Included in every plan."
             />
             <PitchCard
               icon={MessageSquare}

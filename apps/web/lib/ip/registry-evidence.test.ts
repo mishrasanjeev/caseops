@@ -168,4 +168,19 @@ describe("registrySyncSentence", () => {
     expect(registrySyncSentence({ reason: "missing_capability" })).toBe("Your role cannot run automated registry sync.");
     expect(registrySyncSentence(undefined)).toBeNull();
   });
+
+  it("December 3: a missing registry provider wins over the setup reason the server lists first", () => {
+    const waiting = "Automated registry sync is waiting on a provider: CaseOps has no approved IP office registry connection yet.";
+    expect(registrySyncSentence({
+      reason: "tenant_disabled",
+      blocked_reasons: ["tenant_disabled", "provider_not_configured"],
+    })).toBe(waiting);
+    expect(registrySyncSentence({
+      reason: "workspace_not_configured",
+      blocked_reasons: ["workspace_not_configured", "provider_not_configured"],
+    })).toBe(waiting);
+    // Without the provider gap the setup sentence still applies.
+    expect(registrySyncSentence({ reason: "tenant_disabled", blocked_reasons: ["tenant_disabled"] }))
+      .toBe("Automated registry sync needs setup by an IP workspace admin.");
+  });
 });
