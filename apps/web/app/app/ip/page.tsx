@@ -754,7 +754,7 @@ function IpReadinessGate({
       <PageHeader
         eyebrow="Intellectual property"
         title="IP workspace setup"
-        description="Operational records stay hidden until server capability, plan entitlement, and safety rollout are all ready."
+        description="Operational records stay hidden until your role, the CaseOps rollout and this workspace's IP setup are all ready."
       />
       <Card className="min-w-0">
         <CardHeader><CardTitle as="h2">Readiness checks</CardTitle></CardHeader>

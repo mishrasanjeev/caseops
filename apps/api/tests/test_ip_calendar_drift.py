@@ -1261,10 +1261,10 @@ def test_uj62_exc03c_a_finding_names_no_record_the_caller_cannot_open(
     ("enabled", "expires_at", "grant_entitlement", "expected_reason"),
     [
         (False, "2099-01-01T00:00:00Z", True, "rollout_disabled"),
-        (True, "2099-01-01T00:00:00Z", False, "missing_entitlement"),
+        (False, "2099-01-01T00:00:00Z", False, "rollout_disabled"),
         (True, "2020-01-01T00:00:00Z", True, "rollout_expired"),
     ],
-    ids=["disabled", "unentitled", "expired"],
+    ids=["disabled", "disabled-ungranted", "expired"],
 )
 def test_drift_route_fails_closed_before_provider_access(
     client: TestClient,
@@ -1299,6 +1299,29 @@ def test_drift_route_fails_closed_before_provider_access(
     assert response.json()["detail"] == "Service unavailable"
     assert reader.calls == []
     assert _drift_status(seeded["sync_id"]) == ("unchecked", None)
+
+
+def test_drift_route_needs_no_plan_entitlement(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every plan includes IP (2026-12-03): the route runs with no plan grant."""
+
+    seeded = _seed(client)
+    _set_ip_workspace_entitlement(seeded["context_ids"][0], enabled=False)
+    _set_workspace_rollout(
+        monkeypatch,
+        enabled=True,
+        expires_at="2099-01-01T00:00:00Z",
+    )
+    calendar_sync.set_google_calendar_provider_for_tests(_Reader(None))
+    assert _manual_docketing_reason(seeded["context_ids"]) == "available"
+
+    response = client.post(
+        "/api/ip/calendar-projections/drift-check", headers=seeded["headers"]
+    )
+    assert response.status_code == 200, response.text
+    assert [row["drift_status"] for row in response.json()["findings"]] == ["missing"]
 
 
 def test_uj62_exc03_the_drift_check_route_reports_findings(

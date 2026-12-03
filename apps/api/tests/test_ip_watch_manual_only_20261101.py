@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from caseops_api.db.models import (
-    BillingSubscription,
     IpJournalIngestionRun,
     IpWatchProfile,
 )
@@ -221,21 +220,6 @@ def _set_watch_rollout(monkeypatch, enabled: bool) -> None:
     get_settings.cache_clear()
 
 
-def _grant_ip_watch(company_id: str) -> None:
-    with get_session_factory()() as session:
-        session.add(
-            BillingSubscription(
-                company_id=company_id,
-                status="manual_active",
-                segment="law_firm",
-                source="b4_adj20_test",
-                externally_billable=False,
-                entitlement_overrides_json={"ip_workspace": True, "ip_watch": True},
-            )
-        )
-        session.commit()
-
-
 def _external_profile(client, headers, docket_id, recipient_id):
     return client.post(
         "/api/ip/watch/profiles",
@@ -269,14 +253,16 @@ def test_automated_watch_paths_need_watch_operations_manual_paths_do_not(
             publication=_publication(application_id=application["id"]),
         )
 
-        # A profile that claims an automated source is refused: no ip_watch plan.
+        # A profile that claims an automated source is refused while the watch
+        # rollout is off. Every plan includes IP (2026-12-03), so the refusal
+        # names the rollout, never the plan, and needs no ip_watch grant.
         refused = _external_profile(client, headers, docket["id"], recipient)
-        assert refused.status_code == 403, refused.text
+        assert refused.status_code == 503, refused.text
         detail = refused.json()
         assert detail["code"] == "ip_feature_unavailable"
         assert detail["feature_id"] == "watch_operations"
-        assert detail["reason"] == "missing_entitlement"
-        assert detail["entitlement_key"] == "ip_watch"
+        assert detail["reason"] == "rollout_disabled"
+        assert detail["rollout_flag"] == "ip_watch_enabled"
 
         external_capture = client.post(
             "/api/ip/watch/journal-ingestions",
@@ -290,15 +276,8 @@ def test_automated_watch_paths_need_watch_operations_manual_paths_do_not(
                 "publications": [_publication(application_id=application["id"])],
             },
         )
-        assert external_capture.status_code == 403, external_capture.text
+        assert external_capture.status_code == 503, external_capture.text
         assert external_capture.json()["feature_id"] == "watch_operations"
-
-        # Entitled, but the rollout is off: a 503 naming the rollout.
-        _grant_ip_watch(bootstrap["company"]["id"])
-        rollout_off = _external_profile(client, headers, docket["id"], recipient)
-        assert rollout_off.status_code == 503, rollout_off.text
-        assert rollout_off.json()["reason"] == "rollout_disabled"
-        assert rollout_off.json()["rollout_flag"] == "ip_watch_enabled"
 
         with get_session_factory()() as session:
             assert (
@@ -310,7 +289,7 @@ def test_automated_watch_paths_need_watch_operations_manual_paths_do_not(
                 == 1
             )
 
-        # Entitled and rolled out: the automated profile is accepted.
+        # Rolled out: the automated profile is accepted.
         _set_watch_rollout(monkeypatch, True)
         accepted = _external_profile(client, headers, docket["id"], recipient)
         assert accepted.status_code == 201, accepted.text

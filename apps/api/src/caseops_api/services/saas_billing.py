@@ -128,6 +128,14 @@ TERMINAL_ORDER_STATUSES = {
 PLAN_CHECKOUT_TYPES = {"new_subscription", "renewal", "upgrade"}
 TOPUP_CHECKOUT_TYPES = {"topup", "addon"}
 SEGMENT_LABELS = {"solo": "Solo", "firm": "Firm", "gc": "GC"}
+# Add-ons no longer sold. The catalog omits them and checkout and platform
+# activation refuse them; a platform admin can still end one already active.
+# ``addon_ip_workspace``: owner decision 2026-12-03, every plan includes the IP
+# module (``ip_capability_catalog.included_ip_entitlements``).
+RETIRED_ADD_ON_CODES = frozenset({"addon_ip_workspace"})
+RETIRED_ADD_ON_DETAIL = {
+    "addon_ip_workspace": "The IP workspace is now included in every CaseOps plan.",
+}
 FREE_TRIAL_DOMAIN_EXEMPTIONS = {
     "gmail.com",
     "googlemail.com",
@@ -244,7 +252,11 @@ def list_plan_catalog(session: Session, *, public_only: bool = True) -> BillingP
         )
     )
     plans = [_plan_record(row) for row in rows if row.segment != "add_on"]
-    add_ons = [_plan_record(row) for row in rows if row.segment == "add_on"]
+    add_ons = [
+        _plan_record(row)
+        for row in rows
+        if row.segment == "add_on" and row.plan_code not in RETIRED_ADD_ON_CODES
+    ]
     return BillingPlansResponse(version=CATALOG_VERSION, plans=plans, add_ons=add_ons)
 
 
@@ -286,6 +298,21 @@ def _assert_add_on_allowed(add_on: BillingPlanVersion, subscription: BillingSubs
             "code": "add_on_not_available_on_plan",
             "add_on_code": add_on.plan_code,
             "detail": f"{add_on.display_name} is available only on {allowed} plans.",
+        },
+    )
+
+
+def _assert_add_on_on_sale(add_on: BillingPlanVersion) -> None:
+    if add_on.plan_code not in RETIRED_ADD_ON_CODES:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "add_on_retired",
+            "add_on_code": add_on.plan_code,
+            "detail": RETIRED_ADD_ON_DETAIL.get(
+                add_on.plan_code, f"{add_on.display_name} is no longer sold."
+            ),
         },
     )
 
@@ -845,6 +872,7 @@ def create_checkout(
         one_time = any(price.interval == "one_time" for price in plan.prices)
         price = _select_price(plan, "one_time" if one_time else interval)
         checkout_type = "topup" if price.interval == "one_time" else "addon"
+        _assert_add_on_on_sale(plan)
         _assert_add_on_allowed(plan, subscription)
         if _is_feature_add_on(plan):
             if quantity != 1:
@@ -2602,6 +2630,7 @@ def platform_set_subscription_add_on(
         )
     active = _active_add_on_items(session, subscription=subscription, add_on_code=add_on.plan_code)
     if payload.status == "active":
+        _assert_add_on_on_sale(add_on)
         _assert_add_on_allowed(add_on, subscription)
         price = _select_price(add_on, payload.billing_interval)
         if active:

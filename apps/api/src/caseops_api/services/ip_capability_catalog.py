@@ -174,6 +174,28 @@ LEGACY_IP_CAPABILITY_ALIASES: dict[str, str] = {
     "ip:finance": "ip:fees_view",
 }
 
+# Owner decision 2026-12-03: every CaseOps plan includes the IP module, so every
+# IP entitlement key is held by every company, whatever its plan or subscription
+# status (an expired trial or a company with no subscription included). This
+# supersedes the 2026-11-22 paid ``addon_ip_workspace`` decision. Capability,
+# rollout flags, tenant workspace setup and record access are unchanged.
+IP_ENTITLEMENT_KEYS: tuple[str, ...] = tuple(
+    sorted({feature.entitlement_key for feature in IP_FEATURES})
+)
+
+
+def included_ip_entitlements() -> dict[str, bool]:
+    """The IP entitlements every company holds: every IP key, enabled.
+
+    The IP gates read this instead of the company's billing subscription. It is
+    deliberately not merged into billing entitlement resolution: the Workspace
+    Assistant's private retrieval (``private_retrieval_activation``) keeps its
+    own explicit ``ip_workspace`` billing grant, so including IP in every plan
+    starts no private-index builds and no new AI or embedding spend.
+    """
+
+    return {key: True for key in IP_ENTITLEMENT_KEYS}
+
 
 def _entitlement_enabled(value: Any) -> bool:
     """Interpret billing entitlement values without truthy-string surprises."""
@@ -328,13 +350,16 @@ def assert_ip_rollout_enabled(
 
 
 def ip_feature_entitled(session: Session, *, company_id: str, feature_id: str) -> bool:
-    """The company-entitlement gate alone, shared by writers and read projections."""
+    """The company-entitlement gate alone, shared by writers and read projections.
 
-    from caseops_api.services.saas_billing import current_entitlements_for_company
+    Every company holds every IP entitlement (``included_ip_entitlements``), so
+    this no longer reads billing state; ``session`` and ``company_id`` stay in
+    the signature because the gate's position in each writer is part of its
+    contract.
+    """
 
     feature = IP_FEATURE_BY_ID[feature_id]
-    entitlements = current_entitlements_for_company(session, company_id)
-    return _entitlement_enabled(entitlements.get(feature.entitlement_key))
+    return _entitlement_enabled(included_ip_entitlements().get(feature.entitlement_key))
 
 
 def assert_ip_feature_entitled(
@@ -382,12 +407,11 @@ def assert_ip_feature_available(
     """Enforce capability, entitlement, and rollout at an IP writer boundary."""
 
     from caseops_api.services.capabilities import resolve_membership_capabilities
-    from caseops_api.services.saas_billing import current_entitlements_for_company
 
     decision = evaluate_ip_feature(
         feature_id,
         granted_capabilities=resolve_membership_capabilities(session, context.membership),
-        entitlements=current_entitlements_for_company(session, context.company.id),
+        entitlements=included_ip_entitlements(),
         settings=settings or get_settings(),
         now=now,
     )
@@ -419,13 +443,12 @@ def ip_workspace_readiness(
     settings: Settings,
     now: datetime | None = None,
 ) -> tuple[IPFeatureDecision, ...]:
-    """Return tenant/member-specific readiness without mutating billing state."""
+    """Return tenant/member-specific readiness without reading billing state."""
 
     from caseops_api.services.capabilities import resolve_membership_capabilities
-    from caseops_api.services.saas_billing import current_entitlements_for_company
 
     capabilities = resolve_membership_capabilities(session, context.membership)
-    entitlements = current_entitlements_for_company(session, context.company.id)
+    entitlements = included_ip_entitlements()
     return tuple(
         evaluate_ip_feature(
             feature.feature_id,

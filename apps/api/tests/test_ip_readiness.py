@@ -54,7 +54,9 @@ def test_ip_readiness_is_tenant_scoped_observable_and_side_effect_free(
     }
     for row in body["features"]:
         assert row["available"] is False
-        assert row["reason"] in {"missing_entitlement", "rollout_disabled"}
+        # Every plan includes IP (2026-12-03): the plan is never the reason.
+        assert row["reason"] == "rollout_disabled"
+        assert row["entitled"] is True
         assert row["owner"]
         assert row["entitlement_key"].startswith("ip_")
         assert row["rollout_flag"].startswith("ip_")
@@ -95,23 +97,30 @@ def _configured_workspace(client: TestClient) -> tuple[dict[str, str], str]:
 
 
 @pytest.mark.parametrize(
-    ("entitled", "rollout", "reason", "blocked_reasons"),
+    ("granted", "rollout", "reason", "blocked_reasons"),
     [
-        (False, False, "missing_entitlement", ["missing_entitlement", "rollout_disabled"]),
+        # Every plan includes IP (2026-12-03): an explicit grant changes nothing.
+        (False, False, "rollout_disabled", ["rollout_disabled"]),
         (True, False, "rollout_disabled", ["rollout_disabled"]),
         (True, True, "available", []),
+        (False, True, "available", []),
     ],
-    ids=["unentitled-rollout-off", "entitled-rollout-off", "entitled-rollout-on"],
+    ids=[
+        "ungranted-rollout-off",
+        "granted-rollout-off",
+        "granted-rollout-on",
+        "ungranted-rollout-on",
+    ],
 )
 def test_readiness_reports_every_failing_gate_not_only_the_first(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    entitled: bool,
+    granted: bool,
     rollout: bool,
     reason: str,
     blocked_reasons: list[str],
 ) -> None:
-    """A plan refusal must not hide a platform rollout pause (and vice versa)."""
+    """Every failing gate is reported, and the plan is never one of them."""
 
     from tests.ip_rule_governance_support import grant_ip_rule_governance_entitlement
 
@@ -119,7 +128,7 @@ def test_readiness_reports_every_failing_gate_not_only_the_first(
     monkeypatch.delenv("CASEOPS_IP_RULE_GOVERNANCE_ROLLOUT_EXPIRES_AT", raising=False)
     get_settings.cache_clear()
     headers, company_id = _configured_workspace(client)
-    if entitled:
+    if granted:
         grant_ip_rule_governance_entitlement(company_id)
 
     response = client.get("/api/ip/readiness", headers=headers)
@@ -129,7 +138,7 @@ def test_readiness_reports_every_failing_gate_not_only_the_first(
     assert governance["reason"] == reason
     assert governance["blocked_reasons"] == blocked_reasons
     assert governance["available"] is (blocked_reasons == [])
-    assert governance["entitled"] is entitled
+    assert governance["entitled"] is True
     assert governance["rollout_enabled"] is rollout
 
     # The compatibility contract holds for every feature in the response.
@@ -154,6 +163,6 @@ def test_readiness_blocked_reasons_include_workspace_configuration_gates(
     for row in response.json()["features"]:
         assert row["available"] is False
         assert row["blocked_reasons"][-1] == "workspace_not_configured", row
-        assert "missing_entitlement" in row["blocked_reasons"]
+        assert "missing_entitlement" not in row["blocked_reasons"]
         assert "rollout_disabled" in row["blocked_reasons"]
         assert row["reason"] == row["blocked_reasons"][0]

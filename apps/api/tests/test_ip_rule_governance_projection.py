@@ -32,7 +32,6 @@ from caseops_api.core.settings import get_settings
 from caseops_api.db.models import AuditEvent, CompanyMembership, LegalWorkingCalendarVersion
 from caseops_api.db.session import get_session_factory
 from tests.ip_rule_governance_support import (
-    grant_ip_rule_governance_entitlement,
     rule_payload_for_company,
 )
 from tests.test_clients import _mk_matter
@@ -71,15 +70,17 @@ def _record(workspace: dict, kind: str, record_id: str) -> dict:
 @pytest.mark.parametrize(
     ("entitled", "rollout", "expired", "calendar_reasons", "rule_reasons"),
     [
-        (False, False, False, ["missing_entitlement"], ["rollout_disabled", "missing_entitlement"]),
-        (False, True, False, ["missing_entitlement"], ["missing_entitlement"]),
+        # Every plan includes IP (2026-12-03): without a plan grant the gates
+        # answer exactly as with one, and the plan is never a reason.
+        (False, False, False, [], ["rollout_disabled"]),
+        (False, True, False, [], []),
         (True, False, False, [], ["rollout_disabled"]),
         (True, True, True, [], ["rollout_expired"]),
         (True, True, False, [], []),
     ],
     ids=[
-        "unentitled-rollout-off",
-        "unentitled-rollout-on",
+        "ungranted-rollout-off",
+        "ungranted-rollout-on",
         "entitled-rollout-off",
         "entitled-rollout-expired",
         "entitled-rollout-on",
@@ -336,12 +337,13 @@ def test_gov_proj_07_another_tenant_never_sees_versions_members_or_entitlement(
         "/api/ip/working-calendars", headers=tenant_a["headers"], json=_calendar_payload()
     ).json()
 
-    # Tenant B is not entitled: its own decision, never tenant A's.
+    # Tenant B holds no plan grant. Every plan includes IP (2026-12-03), so its
+    # own decision is open, and it still never sees tenant A's records.
     tenant_b = _with_docket(client, _company(client, "gov-proj-tenant-b", entitled=False))
     b_approver = _user(client, tenant_b, name="Tenant B Approver")
     b_view = _workspace(client, tenant_b, b_approver["headers"])
     assert b_view["rules"] == [] and b_view["calendars"] == []
-    assert b_view["governance"]["calendar_proposal"]["reasons"] == ["missing_entitlement"]
+    assert b_view["governance"]["calendar_proposal"]["reasons"] == []
     serialized = json.dumps(b_view)
     for foreign in (
         a_rule["id"],
@@ -353,9 +355,8 @@ def test_gov_proj_07_another_tenant_never_sees_versions_members_or_entitlement(
     ):
         assert foreign not in serialized
 
-    # Entitled, tenant B proposes the same key and sees only its own version
-    # and its own reviewers.
-    grant_ip_rule_governance_entitlement(tenant_b["company_id"])
+    # Tenant B proposes the same key and sees only its own version and its own
+    # reviewers.
     b_reviewer = _user(client, tenant_b, name="Tenant B Reviewer")
     b_rule = _propose(client, tenant_b["headers"])
     assert b_rule["version"] == 1 and b_rule["rule_set_id"] != a_rule["rule_set_id"]
@@ -505,9 +506,10 @@ def test_gov_proj_10_only_the_proposer_withdraws_a_candidate_calendar(
 
     other = _company(client, "gov-proj-withdraw-other")
     assert client.post(url, headers=other["headers"], json=reason).status_code == 404
-    unentitled = _company(client, "gov-proj-withdraw-plain", entitled=False)
-    refused = client.post(url, headers=unentitled["headers"], json=reason)
-    assert refused.status_code == 403, refused.text
+    # A tenant without a plan grant is refused by tenant isolation, not by plan.
+    ungranted = _company(client, "gov-proj-withdraw-plain", entitled=False)
+    refused = client.post(url, headers=ungranted["headers"], json=reason)
+    assert refused.status_code == 404, refused.text
 
     withdrawn = client.post(url, headers=company["headers"], json=reason)
     assert withdrawn.status_code == 200, withdrawn.text

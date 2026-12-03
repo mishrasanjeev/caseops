@@ -8,7 +8,10 @@ An IP operation is available only when three independently observable gates
 pass:
 
 1. the authenticated membership has every required server-side capability;
-2. the tenant's effective billing subscription contains an enabled entitlement;
+2. the tenant holds an enabled entitlement. Since the owner decision of
+   2026-12-03 every plan includes the IP module, so every company holds every
+   IP entitlement key (`included_ip_entitlements`) whatever its plan or
+   subscription status, and this gate no longer refuses any company;
 3. the environment rollout flag is enabled and its optional pilot expiry has
    not elapsed.
 
@@ -76,6 +79,18 @@ enable a feature only after its behavior, provider/policy readiness, tenant
 allowlist, and dated acceptance evidence pass. Immediate rollback is the
 feature's flag; code rollback is safe because existing aliases remain and no
 persisted representation changed.
+
+## Every plan includes IP (2026-12-03)
+
+The owner decision of 2026-12-03 supersedes the paid `addon_ip_workspace`
+of 2026-11-22. The IP gates read `included_ip_entitlements()` instead of
+the company's billing subscription, so `missing_entitlement` is no longer
+reported by a current API. The gate stays in the evaluation order so that
+the readiness contract and the writer fences keep their shape.
+
+Capability, rollout flags, tenant workspace setup and record access are
+unchanged. Workspace Assistant private retrieval keeps its explicit billing
+`ip_workspace` grant. The add-on is no longer listed or sold.
 
 ## Tenant readiness API and user-visible gate
 

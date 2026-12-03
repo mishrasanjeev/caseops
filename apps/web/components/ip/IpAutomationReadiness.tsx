@@ -44,7 +44,8 @@ const REASON_DETAIL: Record<IpFeatureBlockedReason, string> = {
   unknown_feature: "CaseOps has not released this feature.",
   rollout_disabled: "CaseOps has not switched this feature on yet. Nothing in your workspace needs to change.",
   rollout_expired: "The CaseOps pilot window for this feature has ended. CaseOps reopens it.",
-  // No self-serve plan carries IP features today; CaseOps adds them on request.
+  // Every plan includes the IP features since 2026-12-03, so only an API revision
+  // from before then still reports this reason.
   missing_entitlement: "Your workspace plan does not include it. A workspace admin can ask CaseOps to add it to the plan.",
   workspace_not_configured: "The IP workspace settings have not been saved. An IP workspace admin saves them in Workspace configuration.",
   tenant_disabled: "It is switched off in your workspace settings. An IP workspace admin can switch it on in Workspace configuration.",

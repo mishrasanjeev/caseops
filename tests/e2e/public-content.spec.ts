@@ -310,7 +310,7 @@ test.describe("Public landing page and user guide", () => {
       await ipCard.scrollIntoViewIfNeeded();
       await expect(ipCard).toBeVisible();
       await expect(ipCard).toContainText("there is no live IP India or WIPO feed");
-      await expect(ipCard).toContainText("Added to a plan on request.");
+      await expect(ipCard).toContainText("Included in every plan.");
       await expect(page.locator("#product")).toContainText("opening a citation rechecks access and is audited");
       await expect(page.locator("#product")).toContainText("Madras and Telangana High Courts");
       await expect(page.locator("#product")).not.toContainText(/realization|realisation/i);
@@ -334,9 +334,21 @@ test.describe("Public landing page and user guide", () => {
       await availability.scrollIntoViewIfNeeded();
       await expect(availability).toBeVisible();
       await expect(availability).toContainText("there is no live IP India or WIPO feed");
+      await expect(availability).toContainText("The IP workspace is included in every CaseOps plan");
       await expect(page.locator("#contracts")).toContainText("It does not compare two separate files");
       await expect(page.locator("#getting-started")).toContainText("The Android app is on Google Play");
       await expect(page.locator("#getting-started")).toContainText("The iOS app is not yet in the App Store");
+
+      // December 3: every plan includes the IP workspace and its add-on is not sold.
+      await page.goto("/pricing", { waitUntil: "domcontentloaded" });
+      const included = page.locator("section").filter({
+        has: page.getByRole("heading", { name: "Included in every plan", exact: true }),
+      });
+      const ipItem = included.getByText(/^IP workspace: trade mark and patent dockets/);
+      await ipItem.scrollIntoViewIfNeeded();
+      await expect(ipItem).toBeVisible();
+      await expect(page.getByTestId("addon-addon_ip_workspace")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Request add-on" })).toHaveCount(0);
 
       // /third-party-notices is excluded: it reproduces upstream license texts,
       // including their authors' addresses, byte for byte.

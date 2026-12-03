@@ -175,7 +175,7 @@ Every public claim is classified as one of: live, review-first, provider-gated, 
 
 ### 8A. IP workspace
 
-- Availability: not part of the self-serve plans; CaseOps adds it to a workspace's plan on request and a workspace admin completes setup
+- Availability: included in every plan; a workspace admin completes setup
 - Registry data is entered or imported by the team; there is no live IP India or WIPO feed, and curated IP India source links are references, not live records
 - Trade mark docket and portfolio: one-at-a-time creation or CSV/XLSX import with validation and duplicate decisions; list, grid, family and deadline-tracker views with saved views
 - Deadline control: team workload, escalations, acknowledgement, calendar-copy drift checks and signed control reviews

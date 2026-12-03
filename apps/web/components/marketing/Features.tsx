@@ -68,7 +68,7 @@ const features = [
   {
     icon: Landmark,
     title: "IP Workspace",
-    body: "Trade mark and patent docket, portfolio views, renewals with recorded client instructions, journal watch, Madrid, recordals, controlled documents and client reports. Registry data is entered or imported; there is no live IP India or WIPO feed. Added to a plan on request.",
+    body: "Trade mark and patent docket, portfolio views, renewals with recorded client instructions, journal watch, Madrid, recordals, controlled documents and client reports. Registry data is entered or imported; there is no live IP India or WIPO feed. Included in every plan.",
   },
   {
     icon: Users,

@@ -322,7 +322,9 @@ def test_filing_chain_keeps_pre_filing_until_accepted_and_is_idempotent(client, 
         session.rollback()
 
 
-def test_filing_writer_enforces_entitlement_and_rollout(client, monkeypatch) -> None:
+def test_filing_writer_enforces_rollout_but_no_plan_entitlement(client, monkeypatch) -> None:
+    """Every plan includes IP (2026-12-03): the rollout switch gates, the plan never does."""
+
     bootstrap = bootstrap_company(client)
     headers = auth_headers(str(bootstrap["access_token"]))
     _docket, application = _application(client, headers)
@@ -336,15 +338,6 @@ def test_filing_writer_enforces_entitlement_and_rollout(client, monkeypatch) -> 
         "evidence_reference": "document:gated",
         "occurred_at": "2026-09-13T10:00:00Z",
     }
-    missing_entitlement = client.post(
-        f"/api/ip/applications/{application['id']}/filing-transactions/preparation",
-        headers=headers,
-        json=request,
-    )
-    assert missing_entitlement.status_code == 403
-    assert missing_entitlement.json()["reason"] == "missing_entitlement"
-
-    _enable_filing(str(bootstrap["company"]["id"]), monkeypatch)
     monkeypatch.setenv("CASEOPS_IP_FILING_OPERATIONS_ENABLED", "false")
     get_settings.cache_clear()
     disabled = client.post(
@@ -354,3 +347,25 @@ def test_filing_writer_enforces_entitlement_and_rollout(client, monkeypatch) -> 
     )
     assert disabled.status_code == 503
     assert disabled.json()["reason"] == "rollout_disabled"
+
+    # No subscription and no entitlement override: the rollout alone opens it.
+    with get_session_factory()() as session:
+        assert (
+            session.scalar(
+                select(BillingSubscription).where(
+                    BillingSubscription.company_id == str(bootstrap["company"]["id"])
+                )
+            )
+            is None
+        )
+    monkeypatch.setenv("CASEOPS_IP_FILING_OPERATIONS_ENABLED", "true")
+    monkeypatch.setenv(
+        "CASEOPS_IP_FILING_OPERATIONS_ROLLOUT_EXPIRES_AT", "2030-01-01T00:00:00Z"
+    )
+    get_settings.cache_clear()
+    prepared = client.post(
+        f"/api/ip/applications/{application['id']}/filing-transactions/preparation",
+        headers=headers,
+        json=request,
+    )
+    assert prepared.status_code == 201, prepared.text

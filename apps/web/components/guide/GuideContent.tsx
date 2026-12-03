@@ -742,9 +742,8 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   when a user opens it.
                 </Callout>
                 <Callout tone="warn" title="IP workspace availability and registry data">
-                  The IP workspace is not part of the self-serve plans; CaseOps adds it to
-                  a workspace&apos;s plan on request, and a workspace admin then completes
-                  setup. Registry data is entered or imported by your team: there is no
+                  The IP workspace is included in every CaseOps plan; a workspace admin
+                  completes setup before the team adds records. Registry data is entered or imported by your team: there is no
                   live IP India or WIPO feed, and journal watch compares the journal
                   entries you record rather than fetching journals. Curated links to
                   official IP India pages and forms are references, not live records.
