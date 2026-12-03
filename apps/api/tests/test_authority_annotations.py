@@ -328,7 +328,7 @@ def test_saved_annotation_preserves_source_contract(
 ) -> None:
     boot = bootstrap_company(client)
     token = str(boot["access_token"])
-    source_reference = "https://www.indiacode.nic.in/document.pdf"
+    source_reference = "https://indiacode.gov.in/document.pdf"
     authority_id = _seed_authority(
         "Source-backed saved authority",
         # 2026-08-16 (FMB-01): was source="official", a value no ingest path

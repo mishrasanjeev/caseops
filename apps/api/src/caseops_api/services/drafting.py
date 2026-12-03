@@ -79,6 +79,7 @@ from caseops_api.services.drafting_targets import (
     compatible_trademark_templates,
     load_ip_drafting_target,
 )
+from caseops_api.services.india_code_links import normalise_india_code_url
 from caseops_api.services.ip_draft_validation import (
     IpDraftValidationReport,
     evaluate_ip_draft_version,
@@ -963,7 +964,7 @@ def _build_messages(
                 parts.append(
                     f"  bare text not yet indexed; verify at: {url}"
                     if url
-                    else "  bare text not yet indexed; refer to indiacode.nic.in"
+                    else "  bare text not yet indexed; refer to indiacode.gov.in"
                 )
         parts.append(
             "\nREQUIRED PHRASING when quoting: 'Section X of the <long "
@@ -1771,7 +1772,7 @@ def _attached_statute_refs(session: Session, matter_id: str) -> list[dict]:
             "section_number": section.section_number,
             "section_label": section.section_label,
             "section_text": section.section_text,
-            "section_url": section.section_url,
+            "section_url": normalise_india_code_url(section.section_url, statute_id=statute.id),
             "relevance": ref.relevance,
             "legal_status": section.legal_status,
         }

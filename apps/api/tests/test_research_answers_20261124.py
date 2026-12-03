@@ -94,7 +94,7 @@ def _seed_sources() -> tuple[str, str]:
         section.exact_source_version = "consolidated-2026-11-01"
         section.source_locator_type = "section_deep_link"
         section.link_health_status = "available"
-        section.section_url = "https://www.indiacode.nic.in/show-data?actid=ni&orderno=138"
+        section.section_url = "https://indiacode.gov.in/show-data?actid=ni&orderno=138"
         section.is_active = True
         document = AuthorityDocument(
             source="test_research_answer_source",

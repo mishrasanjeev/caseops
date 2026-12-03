@@ -303,7 +303,7 @@ def test_ft_s4_4_drafting_prompt_includes_statutory_text_block(
                     "Nothing in this Code shall be deemed to limit or "
                     "affect the inherent powers of the High Court..."
                 ),
-                "section_url": "https://www.indiacode.nic.in/handle/123456789/15272",
+                "section_url": "https://indiacode.gov.in/handle/123456789/15272",
                 "relevance": "cited",
             },
             {
@@ -311,7 +311,7 @@ def test_ft_s4_4_drafting_prompt_includes_statutory_text_block(
                 "section_number": "Section 302",
                 "section_label": "Punishment for murder",
                 "section_text": None,
-                "section_url": "https://www.indiacode.nic.in/handle/123456789/2263",
+                "section_url": "https://indiacode.gov.in/handle/123456789/2263",
                 "relevance": "opposing",
             },
         ]
@@ -332,7 +332,7 @@ def test_ft_s4_4_drafting_prompt_includes_statutory_text_block(
     # Bare text rendered when present.
     assert "inherent powers of the High Court" in full_prompt
     # Fallback to source URL when section_text is NULL.
-    assert "verify at:" in full_prompt or "indiacode.nic.in" in full_prompt
+    assert "verify at:" in full_prompt or "indiacode.gov.in" in full_prompt
     # Required-phrasing instruction present.
     assert "verbatim" in full_prompt.lower()
     assert "NEVER" in full_prompt and "paraphrase" in full_prompt

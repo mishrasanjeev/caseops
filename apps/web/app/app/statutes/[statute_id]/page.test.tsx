@@ -44,7 +44,7 @@ describe("StatuteDetailPage", () => {
         long_name: "Code of Criminal Procedure, 1973",
         enacted_year: 1973,
         jurisdiction: "india",
-        source_url: "https://www.indiacode.nic.in/handle/123456789/15272",
+        source_url: "https://indiacode.gov.in/handle/123456789/620185",
       },
       sections: [
         {
@@ -128,7 +128,7 @@ describe("StatuteDetailPage", () => {
         long_name: "Code of Criminal Procedure, 1973",
         enacted_year: 1973,
         jurisdiction: "india",
-        source_url: "https://www.indiacode.nic.in/handle/123456789/15272",
+        source_url: "https://indiacode.gov.in/handle/123456789/620185",
       },
       sections: [],
       catalog_sections: [
