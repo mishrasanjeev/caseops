@@ -310,12 +310,18 @@ def test_team_work_scope_preserves_linked_and_unlinked_responsibilities(
             task_before.updated_at,
         )
 
-    deletion_makes_matter_firmwide = mutation == "delete" and access_path == "matter_team"
+    # Aishwarya 2026-12-03: deleting the team would make its matter firm-wide
+    # (scoping is on), so the delete is refused before the IP fence decides.
+    deletion_would_widen = mutation == "delete" and access_path == "matter_team"
     with factory() as session:
         context = _ip_race_context(session, company_id=company_id, membership_id=actor_id)
-        if deletion_makes_matter_firmwide:
-            assert _mutate(session, context, team_fixture, mutation) is None
-            session.commit()
+        if deletion_would_widen:
+            with pytest.raises(HTTPException) as rejected:
+                _mutate(session, context, team_fixture, mutation)
+            session.rollback()
+            assert rejected.value.status_code == 409
+            assert rejected.value.detail["code"] == "team_delete_would_widen_access"
+            assert rejected.value.detail["scoped_matter_count"] == 1
         else:
             with pytest.raises(HTTPException) as rejected:
                 _mutate(session, context, team_fixture, mutation)
@@ -326,19 +332,16 @@ def test_team_work_scope_preserves_linked_and_unlinked_responsibilities(
             assert rejected.value.detail["blocked_ip_docket_ids"] == [docket_id]
 
     with factory() as read:
-        if deletion_makes_matter_firmwide:
-            assert read.get(Team, team_id) is None
-            assert read.get(TeamMembership, row_id) is None
-            assert read.get(Matter, matter_id).team_id is None
+        assert read.get(Team, team_id).is_active is True
+        assert read.get(TeamMembership, row_id).membership_id == member_id
+        if deletion_would_widen:
+            assert read.get(Matter, matter_id).team_id == team_id
             context = _ip_race_context(read, company_id=company_id, membership_id=member_id)
             assert can_stably_access_ip_docket(
                 read,
                 context=context,
                 docket=read.get(IpDocketRecord, docket_id),
             )
-        else:
-            assert read.get(Team, team_id).is_active is True
-            assert read.get(TeamMembership, row_id).membership_id == member_id
         task = read.get(MatterTask, task_id)
         assert (task.owner_membership_id, task.status, task.updated_at) == retained_task
         docket = read.get(IpDocketRecord, docket_id)
@@ -353,7 +356,7 @@ def test_team_work_scope_preserves_linked_and_unlinked_responsibilities(
                 AuditEvent.action.in_(["team_membership.removed", "team.updated", "team.deleted"]),
                 AuditEvent.target_id.in_([row_id, team_id]),
             )
-        ) == int(deletion_makes_matter_firmwide)
+        ) == 0
 
 
 def _seed_unlinked_role_dockets(session, identity, *, count):
@@ -442,8 +445,18 @@ def test_historical_and_future_unlinked_acl_dependencies_keep_the_full_fence(
     with factory() as session:
         context = _ip_race_context(session, company_id=company_id, membership_id=actor_id)
         assert teams._team_has_access_dependencies(session, company_id=company_id, team_id=team_id)
-        _mutate(session, context, team_fixture, mutation)
-        session.commit()
+        if mutation == "delete" and kind == "wall" and state == "future":
+            # Aishwarya 2026-12-03: a scheduled wall is live; deleting the team
+            # would lift it, so the delete is refused after the full fence ran.
+            with pytest.raises(HTTPException) as rejected:
+                _mutate(session, context, team_fixture, mutation)
+            session.rollback()
+            assert rejected.value.status_code == 409
+            assert rejected.value.detail["code"] == "team_delete_would_widen_access"
+            assert rejected.value.detail["ethical_wall_count"] == 1
+        else:
+            _mutate(session, context, team_fixture, mutation)
+            session.commit()
     # Any dependency preserves the original tenant-wide pipeline, including
     # the second docket with no dependency on this team, at all three stages.
     assert visited == sorted(docket_ids) * 3
