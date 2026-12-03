@@ -2837,7 +2837,7 @@ def test_actual_ram_dec02_guard_never_executes_new_contract_on_old_source(tmp_pa
 
 # Aishwarya workbook 3 Dec 2026 (reported in nova-legal, run as test-legal): the
 # newest main commit before these journeys landed.
-NOVA_DEC03_BASE = "ce718f420785254c26b267fb991d13c45d9b69a9"
+NOVA_DEC03_BASE = "9c99f650a4a7c86d08728e09cc6d61aef50795ca"
 NOVA_DEC03_SPECS = tuple(
     f"tests/e2e/aishwarya-2026-12-03-{name}.spec.ts" for name in (
         "hearings-past-listing", "assistant-composer", "team-delete-confirm",

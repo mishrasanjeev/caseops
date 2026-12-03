@@ -794,7 +794,7 @@ jobs:
               echo "::error::Partial Nova December 3 release-owned configuration."
               exit 1
             fi
-            git merge-base --is-ancestor HEAD ce718f420785254c26b267fb991d13c45d9b69a9
+            git merge-base --is-ancestor HEAD 9c99f650a4a7c86d08728e09cc6d61aef50795ca
             test -z "$(git ls-tree --name-only HEAD -- "${specs[@]}")"
             mkdir -p test-results/prod-native-evidence
             printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_nova_dec03_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > test-results/prod-native-evidence/nova-dec03-predates.json
