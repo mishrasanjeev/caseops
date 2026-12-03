@@ -11,6 +11,7 @@ import { IpDocketPicker } from "@/components/ip/IpDocketPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -67,6 +68,7 @@ export default function IpClientPortalPage() {
   const [documentTitle, setDocumentTitle] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
   const [reasonById, setReasonById] = useState<Record<string, string>>({});
+  const [revokingGrantId, setRevokingGrantId] = useState<string | null>(null);
   const [shareNoDocuments, setShareNoDocuments] = useState(false);
 
   const grants = useQuery({ queryKey: ["ip", "portal", "grants"], queryFn: fetchAdminPortalIpGrants, enabled: canManage });
@@ -117,8 +119,8 @@ export default function IpClientPortalPage() {
       return revokePortalIpGrant({ grantId, rowVersion: grant.row_version, reason: reasonById[grantId] ?? "Client access removed by the firm." });
     },
     onSuccess: async () => { toast.success("Grant revoked and active portal sessions invalidated."); await refresh(); },
-    onError: (error) => toast.error(apiErrorMessage(error, "Could not revoke the grant.")),
   });
+  const revokingGrant = activeGrants.find((row) => row.id === revokingGrantId) ?? null;
   const publishDocument = useMutation({
     mutationFn: () => {
       const [documentId, versionText] = documentChoice.split(":");
@@ -194,7 +196,7 @@ export default function IpClientPortalPage() {
       <div className="flex items-end"><Button className="w-full" type="submit" disabled={invite.isPending || !name.trim() || !email.includes("@") || !docketId || (!chosenCategories.length && !shareNoDocuments) || taxonomy.isPending}><MailPlus className="h-4 w-4" />Grant access</Button></div>
     </form></CardContent></Card> : null}
 
-    <Card><CardHeader><CardTitle as="h2">Active and historical grants</CardTitle></CardHeader><CardContent>{grants.isError ? <QueryErrorState error={grants.error} title="Could not load grants" onRetry={() => grants.refetch()} /> : grants.isPending && canManage ? <p role="status" className="text-sm text-[var(--color-mute)]">Loading grants…</p> : !grants.data?.grants.length ? <EmptyState title="No IP portal grants" description={canInvite ? "Grant a client access to one docket above." : undefined} /> : <div className="space-y-3">{grants.data.grants.map((grant) => <div key={grant.id} className="grid min-w-0 gap-3 border-b border-[var(--color-line)] pb-3 lg:grid-cols-[1fr_1fr_auto]"><div className="min-w-0"><p className="break-words text-sm font-semibold">{grant.portal_user_name} · {grant.docket_title}</p><p className="break-words text-xs text-[var(--color-mute)]">{grant.portal_user_email}{grant.expires_at ? ` · expires ${new Date(grant.expires_at).toLocaleString("en-IN")}` : " · no expiry"}</p></div><Input aria-label={`Revocation reason for ${grant.portal_user_name}`} value={reasonById[grant.id] ?? ""} onChange={(event) => setReasonById((current) => ({ ...current, [grant.id]: event.target.value }))} placeholder="Reason for revocation" disabled={!grant.active} /><div className="flex items-center gap-2"><Badge tone={grantStatus(grant).tone}>{grantStatus(grant).label}</Badge>{grant.active ? <Button variant="outline" size="sm" onClick={() => revoke.mutate(grant.id)}><ShieldX className="h-4 w-4" />Revoke</Button> : null}</div></div>)}</div>}</CardContent></Card>
+    <Card><CardHeader><CardTitle as="h2">Active and historical grants</CardTitle></CardHeader><CardContent>{grants.isError ? <QueryErrorState error={grants.error} title="Could not load grants" onRetry={() => grants.refetch()} /> : grants.isPending && canManage ? <p role="status" className="text-sm text-[var(--color-mute)]">Loading grants…</p> : !grants.data?.grants.length ? <EmptyState title="No IP portal grants" description={canInvite ? "Grant a client access to one docket above." : undefined} /> : <div className="space-y-3">{grants.data.grants.map((grant) => <div key={grant.id} className="grid min-w-0 gap-3 border-b border-[var(--color-line)] pb-3 lg:grid-cols-[1fr_1fr_auto]"><div className="min-w-0"><p className="break-words text-sm font-semibold">{grant.portal_user_name} · {grant.docket_title}</p><p className="break-words text-xs text-[var(--color-mute)]">{grant.portal_user_email}{grant.expires_at ? ` · expires ${new Date(grant.expires_at).toLocaleString("en-IN")}` : " · no expiry"}</p></div><Input aria-label={`Revocation reason for ${grant.portal_user_name}`} value={reasonById[grant.id] ?? ""} onChange={(event) => setReasonById((current) => ({ ...current, [grant.id]: event.target.value }))} placeholder="Reason for revocation" disabled={!grant.active} /><div className="flex items-center gap-2"><Badge tone={grantStatus(grant).tone}>{grantStatus(grant).label}</Badge>{grant.active ? <Button variant="outline" size="sm" onClick={() => setRevokingGrantId(grant.id)}><ShieldX className="h-4 w-4" />Revoke</Button> : null}</div></div>)}</div>}</CardContent></Card>
 
     {canApprove ? <Card><CardHeader><CardTitle as="h2">Publish approved document</CardTitle><CardDescription>Only versions this client&apos;s grant may receive are listed: approved, non-privileged, on the granted docket and in a granted category.</CardDescription></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); publishDocument.mutate(); }}>
       <div className="min-w-0 space-y-1.5">
@@ -213,6 +215,17 @@ export default function IpClientPortalPage() {
     </form></CardContent></Card> : null}
 
     {canWrite ? <Card><CardHeader><CardTitle as="h2">Client instructions</CardTitle><CardDescription>Instructions stay pending until the firm acknowledges them; they never change legal state by themselves.</CardDescription></CardHeader><CardContent>{instructions.isError ? <QueryErrorState error={instructions.error} title="Could not load client instructions" onRetry={() => instructions.refetch()} /> : instructions.isPending ? <p role="status" className="text-sm text-[var(--color-mute)]">Loading client instructions…</p> : !instructions.data.instructions.length ? <EmptyState title="No client instructions" /> : <div className="space-y-4">{instructions.data.total > instructions.data.instructions.length ? <p role="status" data-testid="portal-instructions-cap" className="text-sm text-[var(--color-mute)]">Showing the newest {instructions.data.instructions.length} of {instructions.data.total} client instructions you can see; older ones are not listed here.</p> : null}{instructions.data.instructions.map((instruction) => <div key={instruction.id} className="grid min-w-0 gap-3 border-b border-[var(--color-line)] pb-4 lg:grid-cols-[1fr_1fr_auto]"><div className="min-w-0"><p className="break-words text-sm font-semibold">{instruction.docket_title} · {instruction.decision.replaceAll("_", " ")}</p><p className="break-words text-sm text-[var(--color-ink-2)]">{instruction.note}</p><Badge tone={instruction.status === "pending" ? "warning" : "neutral"}>{instruction.status.replaceAll("_", " ")}</Badge></div><Textarea aria-label={`Acknowledgement reason for ${instruction.docket_title}`} value={reasonById[instruction.id] ?? ""} onChange={(event) => setReasonById((current) => ({ ...current, [instruction.id]: event.target.value }))} disabled={instruction.status !== "pending"} />{instruction.status === "pending" ? <div className="flex flex-wrap items-start gap-2"><Button size="sm" onClick={() => acknowledge.mutate({ id: instruction.id, status: "accepted" })}>Accept</Button><Button size="sm" variant="outline" onClick={() => acknowledge.mutate({ id: instruction.id, status: "clarification_required" })}>Clarify</Button><Button size="sm" variant="outline" onClick={() => acknowledge.mutate({ id: instruction.id, status: "rejected" })}>Reject</Button></div> : null}</div>)}</div>}</CardContent></Card> : null}
+    {revokingGrant ? <ConfirmDialog
+      open
+      onOpenChange={(open) => { if (!open) setRevokingGrantId(null); }}
+      title={`Revoke ${revokingGrant.portal_user_name}'s portal access?`}
+      description={`${revokingGrant.portal_user_name} (${revokingGrant.portal_user_email}) loses access to ${revokingGrant.docket_title} in the client portal at once, and their open portal sessions end. Granting access again needs a new invitation.`}
+      confirmLabel="Revoke access"
+      pendingLabel="Revoking…"
+      onConfirm={() => revoke.mutateAsync(revokingGrant.id)}
+      errorFallback="Could not revoke the grant."
+      testId="ip-portal-revoke-dialog"
+    ><p>Reason recorded: {reasonById[revokingGrant.id]?.trim() || "Client access removed by the firm."}</p></ConfirmDialog> : null}
   </div>;
 }
 

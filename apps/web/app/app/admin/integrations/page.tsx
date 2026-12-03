@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -848,6 +849,7 @@ export default function TenantIntegrationsPage() {
   const canAdmin = useCapability("workspace:admin");
   const queryClient = useQueryClient();
   const [driveMessage, setDriveMessage] = useState<string | null>(null);
+  const [revokingDriveId, setRevokingDriveId] = useState<string | null>(null);
   const [driveFiles, setDriveFiles] = useState<GoogleDriveFileRecord[]>([]);
   const [googleForm, setGoogleForm] =
     useState<GoogleWorkspaceTenantConfigurationInput>({
@@ -980,7 +982,6 @@ export default function TenantIntegrationsPage() {
       void queryClient.invalidateQueries({ queryKey: ["drive", "google", "status"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "integrations"] });
     },
-    onError: (error) => setDriveMessage(String(error)),
   });
   const checkHealthMutation = useMutation({
     mutationFn: checkTenantConnectorHealth,
@@ -1149,8 +1150,23 @@ export default function TenantIntegrationsPage() {
             isDriveBusy={isDriveBusy}
             onDriveConnect={() => startDriveMutation.mutate()}
             onDriveList={() => listDriveMutation.mutate()}
-            onDriveRevoke={(connectionId) => revokeDriveMutation.mutate(connectionId)}
+            onDriveRevoke={(connectionId) => setRevokingDriveId(connectionId)}
           />
+          {revokingDriveId ? (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setRevokingDriveId(null);
+              }}
+              title="Revoke the Google Drive connection?"
+              description={`CaseOps stops reading files from ${driveConnection?.display_email ?? "this Google Drive account"}. Files already imported into matters stay. Connecting again needs a new Google sign-in.`}
+              confirmLabel="Revoke connection"
+              pendingLabel="Revoking…"
+              onConfirm={() => revokeDriveMutation.mutateAsync(revokingDriveId)}
+              errorFallback="Could not revoke the Google Drive connection."
+              testId="drive-revoke-dialog"
+            />
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle as="h2">Connector registry</CardTitle>

@@ -272,6 +272,8 @@ async function removeReference(page: Page, matterId: string, ref: StatuteRef, ph
   const removed = page.waitForResponse(isRequest("DELETE",
     new RegExp(`^/api/matters/${matterId}/statute-references/${ref.id}$`)));
   await press(page.getByRole("button", { name: new RegExp(`^Remove .*${ref.section_number}$`) }), phone);
+  // Aishwarya 2026-12-03 sweep: removal asks first.
+  await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove reference" }), phone);
   expect((await removed).status(), "Remove the reference").toBe(204);
   await expect(page.getByTestId(`matter-statute-ref-${ref.id}`)).toHaveCount(0);
 }

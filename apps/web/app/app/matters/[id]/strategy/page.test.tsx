@@ -305,6 +305,10 @@ describe("MatterStrategyPage", () => {
     );
 
     fireEvent.click(screen.getByTestId("strategy-entry-delete"));
+    // Aishwarya 2026-12-03 sweep: deleting asks first.
+    await screen.findByTestId("strategy-entry-delete-dialog");
+    expect(deleteStrategyEntryMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
     await waitFor(() =>
       expect(deleteStrategyEntryMock).toHaveBeenCalledWith({
         matterId: "m-1",

@@ -501,6 +501,9 @@ describe("CalendarPage", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByTestId("calendar-google-revoke"));
+    // Aishwarya 2026-12-03 sweep: revoking asks first.
+    await screen.findByTestId("calendar-revoke-dialog");
+    await user.click(screen.getByRole("button", { name: "Revoke connection" }));
     await waitFor(() =>
       expect(revokeCalendarConnectionMock).toHaveBeenCalledWith(
         "google-conn-1",
@@ -581,6 +584,9 @@ describe("CalendarPage", () => {
     expect(await screen.findByText("Gmail webhook watch started.")).toBeInTheDocument();
 
     await user.click(screen.getByTestId("calendar-gmail-revoke"));
+    // Aishwarya 2026-12-03 sweep: revoking asks first.
+    await screen.findByTestId("calendar-revoke-dialog");
+    await user.click(screen.getByRole("button", { name: "Revoke connection" }));
     await waitFor(() =>
       expect(revokeGmailMailboxConnectionMock).toHaveBeenCalledWith(
         "gmail-conn-1",

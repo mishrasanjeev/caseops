@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
 import { CappedList } from "@/components/ui/CappedList";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
@@ -171,6 +172,8 @@ export default function CalendarPage() {
     setCursor((current) => (isoDate(current) === isoDate(urlDate) ? current : urlDate));
   }, [searchKey]);
   const [outlookMessage, setOutlookMessage] = useState<string | null>(null);
+  // Aishwarya 2026-12-03 sweep: revoking a provider connection asks first.
+  const [revoking, setRevoking] = useState<{ kind: "outlook" | "google" | "gmail"; connectionId: string } | null>(null);
   const [googleMessage, setGoogleMessage] = useState<string | null>(null);
   const [gmailMessage, setGmailMessage] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -304,7 +307,6 @@ export default function CalendarPage() {
       void queryClient.invalidateQueries({ queryKey: ["calendar", "connections"] });
       void queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
     },
-    onError: (error) => setOutlookMessage(String(error)),
   });
   const revokeGoogleMutation = useMutation({
     mutationFn: revokeCalendarConnection,
@@ -313,7 +315,6 @@ export default function CalendarPage() {
       void queryClient.invalidateQueries({ queryKey: ["calendar", "connections"] });
       void queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
     },
-    onError: (error) => setGoogleMessage(String(error)),
   });
   const startGmailMutation = useMutation({
     mutationFn: startGmailMailboxConnection,
@@ -357,7 +358,6 @@ export default function CalendarPage() {
       setGmailMessage("Gmail connection revoked.");
       void queryClient.invalidateQueries({ queryKey: ["mailbox", "gmail", "status"] });
     },
-    onError: (error) => setGmailMessage(String(error)),
   });
 
   // BUG-039 (Hari 2026-05-09) — bounded manual bulk sync of the
@@ -1019,7 +1019,7 @@ export default function CalendarPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      revokeOutlookMutation.mutate(connectedOutlookConnection.id);
+                      setRevoking({ kind: "outlook", connectionId: connectedOutlookConnection.id });
                     }}
                     disabled={revokeOutlookMutation.isPending}
                     className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
@@ -1141,7 +1141,7 @@ export default function CalendarPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      revokeGoogleMutation.mutate(connectedGoogleConnection.id);
+                      setRevoking({ kind: "google", connectionId: connectedGoogleConnection.id });
                     }}
                     disabled={revokeGoogleMutation.isPending}
                     className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
@@ -1251,7 +1251,7 @@ export default function CalendarPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => revokeGmailMutation.mutate(connectedGmailConnection.id)}
+                    onClick={() => setRevoking({ kind: "gmail", connectionId: connectedGmailConnection.id })}
                     disabled={revokeGmailMutation.isPending}
                     className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
                     data-testid="calendar-gmail-revoke"
@@ -1274,9 +1274,48 @@ export default function CalendarPage() {
           ) : null}
         </div>
       </section>
+      {revoking ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRevoking(null);
+          }}
+          title={`Revoke the ${REVOKE_COPY[revoking.kind].provider} connection?`}
+          description={REVOKE_COPY[revoking.kind].consequence}
+          confirmLabel="Revoke connection"
+          pendingLabel="Revoking…"
+          onConfirm={() =>
+            revoking.kind === "gmail"
+              ? revokeGmailMutation.mutateAsync(revoking.connectionId)
+              : revoking.kind === "outlook"
+                ? revokeOutlookMutation.mutateAsync(revoking.connectionId)
+                : revokeGoogleMutation.mutateAsync(revoking.connectionId)
+          }
+          errorFallback="Could not revoke the connection."
+          testId="calendar-revoke-dialog"
+        />
+      ) : null}
     </div>
   );
 }
+
+const REVOKE_COPY = {
+  outlook: {
+    provider: "Outlook calendar",
+    consequence:
+      "Hearings stop syncing to Outlook. Events already in Outlook stay there. Connecting again needs a new Microsoft sign-in.",
+  },
+  google: {
+    provider: "Google Calendar",
+    consequence:
+      "Hearings stop syncing to Google Calendar. Events already there stay. Connecting again needs a new Google sign-in.",
+  },
+  gmail: {
+    provider: "Gmail",
+    consequence:
+      "CaseOps stops importing email and invitations from this mailbox. Messages already imported stay. Connecting again needs a new Google sign-in.",
+  },
+} as const;
 // --- views ----------------------------------------------------------
 
 function MonthView({

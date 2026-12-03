@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
@@ -74,6 +75,7 @@ function BrandingImage({
   const inputId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const present = kind === "logo" ? record.has_logo : record.has_signature;
   const fingerprint = kind === "logo" ? record.logo_sha256 : record.signature_sha256;
   const preview = useQuery({
@@ -110,7 +112,6 @@ function BrandingImage({
       onChanged(next);
       toast.success(`${IMAGE_COPY[kind].title} removed.`);
     },
-    onError: (error) => toast.error(apiErrorMessage(error, `Could not remove the ${kind}.`)),
   });
 
   function onFile(event: ChangeEvent<HTMLInputElement>) {
@@ -168,7 +169,7 @@ function BrandingImage({
             variant="ghost"
             size="sm"
             disabled={busy}
-            onClick={() => remove.mutate()}
+            onClick={() => setConfirmingRemove(true)}
             data-testid={`branding-${kind}-remove`}
           >
             <Trash2 className="h-4 w-4" />
@@ -180,6 +181,25 @@ function BrandingImage({
         <span id={`${inputId}-error`} role="alert" className="text-xs text-[var(--color-danger)]">
           {problem}
         </span>
+      ) : null}
+      {confirmingRemove ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirmingRemove(false);
+          }}
+          title={`Remove the ${IMAGE_COPY[kind].title.toLowerCase()}?`}
+          description={
+            kind === "logo"
+              ? "Invoices and receipts printed from now on carry no logo. Documents already issued keep theirs. To use it again, upload the file again."
+              : "Invoices and receipts issued from now on carry no signature. Documents already issued keep theirs. To use it again, upload the file again."
+          }
+          confirmLabel={`Remove ${kind}`}
+          pendingLabel="Removing…"
+          onConfirm={() => remove.mutateAsync()}
+          errorFallback={`Could not remove the ${kind}.`}
+          testId={`branding-${kind}-remove-dialog`}
+        />
       ) : null}
     </div>
   );

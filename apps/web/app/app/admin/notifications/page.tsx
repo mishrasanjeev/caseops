@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/Badge";
 import { PersonName, PersonPicker } from "@/components/ui/PersonPicker";
 import { Label } from "@/components/ui/Label";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Card, CardContent } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -115,6 +116,7 @@ export default function AdminNotificationsPage() {
   const canManageNotifications = useCapability("notifications:manage");
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [deletingRule, setDeletingRule] = useState<NotificationRuleRecord | null>(null);
   const [recoveryAction, setRecoveryAction] = useState("");
   const [replacementMembershipId, setReplacementMembershipId] = useState("");
   const [previewedIntentId, setPreviewedIntentId] = useState<string | null>(null);
@@ -179,7 +181,6 @@ export default function AdminNotificationsPage() {
       toast.success("Notification rule deleted.");
       await queryClient.invalidateQueries({ queryKey: ["notification-rules"] });
     },
-    onError: (error) => toast.error(String(error)),
   });
   const testMutation = useMutation({
     mutationFn: testCurrentUserNotification,
@@ -453,12 +454,27 @@ export default function AdminNotificationsPage() {
                       input: { enabled: !rule.enabled },
                     })
                   }
-                  onDelete={() => deleteRuleMutation.mutate(rule.id)}
+                  onDelete={() => setDeletingRule(rule)}
                   disabled={updateRuleMutation.isPending || deleteRuleMutation.isPending}
                 />
               ))}
             </ul>
           )}
+          {deletingRule ? (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setDeletingRule(null);
+              }}
+              title={`Delete the ${deletingRule.event_type.replaceAll("_", " ")} rule?`}
+              description={`Its ${deletingRule.channels.join(", ").replaceAll("_", "-")} notifications stop. Turn it off with Disable instead if you may want it back; a deleted rule has to be set up again.`}
+              confirmLabel="Delete rule"
+              pendingLabel="Deleting…"
+              onConfirm={() => deleteRuleMutation.mutateAsync(deletingRule.id)}
+              errorFallback="Could not delete the notification rule."
+              testId="notification-rule-delete-dialog"
+            />
+          ) : null}
         </CardContent>
       </Card>
 

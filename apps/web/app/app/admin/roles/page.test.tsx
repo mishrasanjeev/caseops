@@ -202,6 +202,10 @@ describe("RolesAdminPage", () => {
     });
 
     await user.click(screen.getByTestId("custom-role-revoke"));
+    // Aishwarya 2026-12-03 sweep: revoking asks first; nothing is sent until confirmed.
+    await screen.findByTestId("custom-role-revoke-dialog");
+    expect(deleteCustomRoleMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Revoke role" }));
     await waitFor(() => expect(deleteCustomRoleMock).toHaveBeenCalledWith("role-1"));
   });
 
