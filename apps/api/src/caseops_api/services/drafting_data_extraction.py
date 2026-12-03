@@ -31,6 +31,7 @@ from caseops_api.schemas.drafting_data import (
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access
+from caseops_api.services.matter_document_removal import matter_document_was_removed
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
 
@@ -618,6 +619,7 @@ def _record(field: DraftingDataExtractionField) -> DraftingDataFieldRecord:
         id=field.id,
         matter_id=field.matter_id,
         source_attachment_id=field.source_attachment_id,
+        source_attachment_removed=matter_document_was_removed(field, field.source_attachment_id),
         field_key=field.field_key,
         label=field.label,
         proposed_value=field.proposed_value,

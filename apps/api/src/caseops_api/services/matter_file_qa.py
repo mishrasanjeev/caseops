@@ -45,6 +45,7 @@ from caseops_api.services.llm import (
     generate_structured,
 )
 from caseops_api.services.llm_http import provider_failure_http_exception
+from caseops_api.services.matter_document_removal import removed_matter_document_ids
 from caseops_api.services.matters import (
     _append_activity,
     _assert_matter_not_disposed,
@@ -370,6 +371,12 @@ def list_matter_file_qa_history(
         .order_by(MatterFileQAEntry.created_at.desc())
         .limit(max(1, min(limit, 50)))
     ).all()
+    # An answer that cites a deleted document (US-075) is withheld, like a
+    # saved Ask Workspace answer whose source is gone; it is retained.
+    removed = removed_matter_document_ids(
+        session, {source for row in rows for source in entry_document_ids(row)}
+    )
+    rows = [row for row in rows if not (entry_document_ids(row) & removed)]
     record_from_context(
         session,
         context,
@@ -405,7 +412,7 @@ def export_matter_file_qa_note(
             MatterFileQAEntry.matter_id == matter.id,
         )
     )
-    if entry is None:
+    if entry is None or removed_matter_document_ids(session, entry_document_ids(entry)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Matter File Q&A entry not found.",
@@ -1291,6 +1298,16 @@ def _persist_history_entry(
     session.add(entry)
     session.flush()
     return entry
+
+
+def entry_document_ids(entry: MatterFileQAEntry) -> set[str]:
+    """Matter documents an answer cites (its saved sources)."""
+
+    return {
+        str(raw["attachment_id"])
+        for raw in (entry.sources_json or [])
+        if isinstance(raw, dict) and raw.get("attachment_id")
+    }
 
 
 def _history_entry_record(entry: MatterFileQAEntry) -> MatterFileQAHistoryEntry:

@@ -161,6 +161,7 @@ from caseops_api.services.matter_billing import (
     render_invoice_pdf,
     resolve_time_entry_rate,
 )
+from caseops_api.services.matter_document_removal import matter_document_was_removed
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.matter_tags import slugify_tag
 from caseops_api.services.matter_write_fence import (
@@ -880,6 +881,7 @@ def _court_order_record(order: MatterCourtOrder) -> MatterCourtOrderRecord:
         bench_name=order.bench_name,
         judge_names=judge_names,
         order_attachment_id=order.order_attachment_id,
+        order_attachment_removed=matter_document_was_removed(order, order.order_attachment_id),
         order_kind=order.order_kind,
         is_interim_order=bool(order.is_interim_order),
         stay_status=order.stay_status,

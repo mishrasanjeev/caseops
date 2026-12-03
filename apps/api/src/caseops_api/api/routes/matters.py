@@ -94,6 +94,11 @@ from caseops_api.schemas.matter_bulk_updates import (
     MatterBulkUpdateHistoryResponse,
     MatterBulkUpdatePreviewResponse,
 )
+from caseops_api.schemas.matter_document_removal import (
+    MatterDocumentDeleteRequest,
+    MatterDocumentDeletionPreview,
+    MatterDocumentDeletionResult,
+)
 from caseops_api.schemas.matter_imports import (
     BulkMatterImportDryRunResponse,
     MatterImportCommitResponse,
@@ -249,6 +254,10 @@ from caseops_api.services.matter_bulk_updates import (
     matter_bulk_update_template,
     preview_matter_bulk_update,
 )
+from caseops_api.services.matter_document_removal import (
+    delete_matter_document,
+    preview_matter_document_deletion,
+)
 from caseops_api.services.matter_imports import (
     MATTER_IMPORT_DOCUMENT_ARCHIVE_MAX_BYTES,
     MATTER_IMPORT_DOCUMENT_MANIFEST_MAX_BYTES,
@@ -353,6 +362,7 @@ InvoiceVoider = Annotated[SessionContext, Depends(require_capability("invoices:v
 TimeEntryWriter = Annotated[SessionContext, Depends(require_capability("time_entries:write"))]
 DocumentUploader = Annotated[SessionContext, Depends(require_capability("documents:upload"))]
 DocumentManager = Annotated[SessionContext, Depends(require_capability("documents:manage"))]
+DocumentDeleter = Annotated[SessionContext, Depends(require_capability("documents:delete"))]
 MatterAccessManager = Annotated[SessionContext, Depends(require_capability("matter_access:manage"))]
 MatterAuditExporter = Annotated[SessionContext, Depends(require_capability("audit:export"))]
 MatterBulkImporter = Annotated[
@@ -3018,6 +3028,43 @@ async def reindex_current_company_matter_attachment(
         job_id=job_id,
     )
     return attachment
+
+
+@router.get(
+    "/{matter_id}/attachments/{attachment_id}/deletion-preview",
+    response_model=MatterDocumentDeletionPreview,
+    summary="List what depends on a matter document before deleting it",
+)
+def get_current_company_matter_attachment_deletion_preview(
+    matter_id: str,
+    attachment_id: str,
+    context: DocumentDeleter,
+    session: DbSession,
+) -> MatterDocumentDeletionPreview:
+    return preview_matter_document_deletion(
+        session, context=context, matter_id=matter_id, attachment_id=attachment_id
+    )
+
+
+@router.delete(
+    "/{matter_id}/attachments/{attachment_id}",
+    response_model=MatterDocumentDeletionResult,
+    summary="Delete a matter document (retained and hidden, never destroyed)",
+)
+def delete_current_company_matter_attachment(
+    matter_id: str,
+    attachment_id: str,
+    payload: MatterDocumentDeleteRequest,
+    context: DocumentDeleter,
+    session: DbSession,
+) -> MatterDocumentDeletionResult:
+    return delete_matter_document(
+        session,
+        context=context,
+        matter_id=matter_id,
+        attachment_id=attachment_id,
+        payload=payload,
+    )
 
 
 @router.get(

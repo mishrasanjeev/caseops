@@ -62,6 +62,7 @@ from caseops_api.services.llm import (
     generate_structured,
 )
 from caseops_api.services.matter_access import assert_access
+from caseops_api.services.matter_document_removal import matter_document_was_removed
 from caseops_api.services.matter_operational_guard import (
     MatterNotOperationalError,
     assert_operational_matter,
@@ -169,6 +170,7 @@ def _run_record(run: MatterComplianceExtractionRun) -> ComplianceExtractionRunRe
         matter_id=run.matter_id,
         court_order_id=run.court_order_id,
         attachment_id=run.attachment_id,
+        attachment_removed=matter_document_was_removed(run, run.attachment_id),
         source_type=run.source_type,
         trigger=run.trigger,
         status=run.status,
@@ -190,6 +192,7 @@ def _item_record(item: MatterComplianceItem) -> ComplianceItemRecord:
         matter_id=item.matter_id,
         court_order_id=item.court_order_id,
         attachment_id=item.attachment_id,
+        attachment_removed=matter_document_was_removed(item, item.attachment_id),
         extraction_run_id=item.extraction_run_id,
         description=item.description,
         responsible_party=item.responsible_party,
