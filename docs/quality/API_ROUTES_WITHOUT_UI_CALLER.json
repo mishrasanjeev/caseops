@@ -137,16 +137,6 @@
       "class": "internal-worker",
       "reason": "Called by a scheduled job or worker with machine credentials."
     },
-    "POST /api/ip/applications/{application_id}/filing-transactions/confirmation": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
-    "POST /api/ip/applications/{application_id}/filing-transactions/preparation": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
     "POST /api/ip/deadline-coverages/reassign-preview": {
       "class": "user-facing-gap",
       "reason": "Writes data a user may need; no screen calls it yet.",

@@ -13,6 +13,8 @@ import { displayDay } from "../../domain/contracts";
 import { readFailure } from "../../domain/repository";
 import {
   advanceSourcePage,
+  filingPhaseLabel,
+  filingPhaseNote,
   formatSourceValue,
   SOURCE_GAPS,
   sourceDateStateLabel,
@@ -554,7 +556,18 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
       />
       <Fact label="Office" value={record.office} />
       <Fact label="Jurisdiction" value={record.jurisdiction} />
-      <Fact label="Filing phase" value={record.filing_phase} />
+      <Fact
+        label="Filing phase"
+        value={filingPhaseLabel(record.filing_phase)}
+        testID="source-filing-phase"
+      />
+      {filingPhaseNote(record.filing_phase) ? (
+        <Fact
+          label="Filing steps"
+          value={filingPhaseNote(record.filing_phase)}
+          testID="source-filing-steps"
+        />
+      ) : null}
       <DateFact
         label="Source application date"
         value={record.source_application_on}

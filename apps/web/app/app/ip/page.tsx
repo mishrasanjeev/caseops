@@ -32,6 +32,7 @@ import { IP_NEW_TRADEMARK_PANEL_ID, IpTrademarkCreatePanel } from "@/components/
 import { IpBillingRecordSelect } from "@/components/ip/IpBillingRecordSelect";
 import { IpDocketClassScope } from "@/components/ip/IpDocketClassScope";
 import { IpDocketPicker } from "@/components/ip/IpDocketPicker";
+import { IpFilingRecord, useIpFilingOperations } from "@/components/ip/IpFilingRecord";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -1159,7 +1160,7 @@ const IDENTIFIER_LABEL: Record<IpIdentifier["identifier_kind"], string> = {
   court: "Court reference",
 };
 
-function IdentityCard({ docket, enabled }: { docket: IpDocket; enabled: boolean }) {
+function IdentityCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: boolean; onChanged: () => Promise<void> }) {
   const queryClient = useQueryClient();
   const core = useQuery({
     queryKey: ["ip", "core-records", docket.id],
@@ -1175,13 +1176,21 @@ function IdentityCard({ docket, enabled }: { docket: IpDocket; enabled: boolean 
         {core.isPending ? <Skeleton className="h-24 w-full" /> : null}
         {core.isError ? <QueryErrorState error={core.error} title="Could not load application identity" onRetry={() => core.refetch()} /> : null}
         {core.data?.applications.map((application) => (
-          <ApplicationPhaseControl
-            key={application.id}
-            application={application}
-            identifiers={core.data.identifiers}
-            enabled={enabled}
-            onChanged={refresh}
-          />
+          <div key={application.id} className="flex min-w-0 flex-col gap-3">
+            <ApplicationPhaseControl
+              application={application}
+              identifiers={core.data.identifiers}
+              enabled={enabled}
+              onChanged={refresh}
+            />
+            <IpFilingRecord
+              docket={docket}
+              application={application}
+              identifiers={core.data.identifiers}
+              canWrite={enabled}
+              onChanged={onChanged}
+            />
+          </div>
         ))}
         {core.data && core.data.identifiers.length === 0 ? (
           <p className="text-sm text-[var(--color-mute)]">No registry identifier has been allocated yet.</p>
@@ -1209,6 +1218,10 @@ function ApplicationPhaseControl({ application, identifiers, enabled, onChanged 
   const [phase, setPhase] = useState<"draft" | "pre_filing" | "filed">(
     application.filing_phase as "draft" | "pre_filing" | "filed",
   );
+  // While filing operations are on, Filed comes only from a recorded office
+  // acceptance (IpFilingRecord); the server refuses it here.
+  const filing = useIpFilingOperations();
+  const offerFiled = !filing.on || application.filing_phase === "filed";
   const [pendingAllocation, setPendingAllocation] = useState(
     application.source_pending_identifier_allocation,
   );
@@ -1244,7 +1257,7 @@ function ApplicationPhaseControl({ application, identifiers, enabled, onChanged 
         <select className={FORM_SELECT_CLASS} value={phase} disabled={!enabled} onChange={(event) => setPhase(event.target.value as typeof phase)}>
           <option value="draft">Draft</option>
           <option value="pre_filing">Pre-filing</option>
-          <option value="filed">Filed</option>
+          {offerFiled ? <option value="filed">Filed</option> : null}
         </select>
       </Field>
       <Button size="sm" disabled={!canApply || mutation.isPending} onClick={() => mutation.mutate()}>Update phase</Button>
@@ -1435,7 +1448,7 @@ function DocketWorkspace({
         </TabsList>
         <TabsContent value="overview">
           <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <IdentityCard docket={docket} enabled={canWrite} />
+            <IdentityCard docket={docket} enabled={canWrite} onChanged={onChanged} />
             <LifecycleCard docket={docket} enabled={canReview} onChanged={onChanged} />
             <EvidenceCard docket={docket} enabled={canReview} onChanged={onChanged} />
             <CoverageCard docket={docket} enabled={canReview} onChanged={onChanged} />

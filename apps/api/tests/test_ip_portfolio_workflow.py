@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -18,6 +18,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_clients import _mk_matter
+from tests.test_ip_filing_transactions import accept_filing
 from tests.test_ip_portfolio_listing import _application, _asset, _portfolio
 
 
@@ -100,6 +101,7 @@ def _rich_portfolio_fixture(client: TestClient) -> tuple[dict[str, str], dict, d
         headers,
         docket_id=docket["id"],
         asset_id=asset["id"],
+        filing_phase="pre_filing",
     )
     _identifier(
         client,
@@ -109,12 +111,16 @@ def _rich_portfolio_fixture(client: TestClient) -> tuple[dict[str, str], dict, d
         value="TM / 2026 / 00421",
         application_id=application["id"],
     )
-    filed = client.patch(
-        f"/api/ip/applications/{application['id']}/filing-phase",
-        headers=headers,
-        json={"expected_version": 1, "filing_phase": "filed"},
+    # Filed comes from the office's recorded acceptance (filing operations are
+    # on by default since 2026-12-03).
+    accept_filing(
+        client,
+        headers,
+        application_id=application["id"],
+        expected_application_version=1,
+        expected_lifecycle_version=docket["lifecycle_version"],
+        prefix="port-030b",
     )
-    assert filed.status_code == 200, filed.text
     proceeding_response = client.post(
         f"/api/ip/dockets/{docket['id']}/proceedings",
         headers=headers,
@@ -195,11 +201,20 @@ def test_portfolio_filters_and_stale_registry_state_use_canonical_owners(
         docket_row = session.get(IpDocketRecord, docket["id"])
         assert docket_row is not None and docket_row.created_by_membership_id
         created_by = docket_row.created_by_membership_id
+        # The fixture's accepted filing already appended event 1.
+        next_sequence = (
+            session.scalar(
+                select(func.max(IpDocketEvent.sequence)).where(
+                    IpDocketEvent.docket_id == docket["id"]
+                )
+            )
+            or 0
+        ) + 1
         session.add(
             IpDocketEvent(
                 company_id=docket_row.company_id,
                 docket_id=docket["id"],
-                sequence=1,
+                sequence=next_sequence,
                 application_id=application["id"],
                 event_kind="registry_snapshot_accepted",
                 source="registry_sync",

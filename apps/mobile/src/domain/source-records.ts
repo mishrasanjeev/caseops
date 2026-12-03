@@ -305,6 +305,45 @@ export type IpPortfolioSource = {
   provenance: string[];
   updated_at: string;
 };
+const FILING_PHASE_LABELS: Record<string, string> = {
+  draft: "Draft",
+  pre_filing: "Pre-filing",
+  filed: "Filed",
+  formalities: "Formalities",
+  examination: "Examination",
+  response_filed: "Response filed",
+  hearing: "Hearing",
+  accepted: "Accepted",
+  published: "Published",
+  registered: "Registered",
+  renewed: "Renewed",
+  refused: "Refused",
+  abandoned: "Abandoned",
+  withdrawn: "Withdrawn",
+  closed: "Closed",
+  transferred: "Transferred",
+  restored: "Restored",
+};
+
+/** A trademark application's filing phase in words, never its storage key. */
+export function filingPhaseLabel(phase: string): string {
+  const known = FILING_PHASE_LABELS[phase];
+  if (known) return known;
+  const words = phase.replaceAll("_", " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Not recorded";
+}
+
+/**
+ * Where a pre-filing application's filing is recorded. The mobile app shows
+ * IP records read-only (MOB-17); the filing steps live in the web filing
+ * record, and only the office's recorded acceptance makes it Filed.
+ */
+export function filingPhaseNote(phase: string): string | null {
+  return phase === "pre_filing"
+    ? "Record the submission, office acknowledgement and acceptance in the CaseOps web workspace. It becomes Filed when the office's acceptance is recorded."
+    : null;
+}
+
 export function decodeIpPortfolioSource(value: unknown): IpPortfolioSource {
   const row = object(value, "IP portfolio source");
   const applicationDate = nullable(row.source_application_on, dateOnly);

@@ -7173,6 +7173,9 @@ user-facing routes without a web or mobile caller.
 - **Fixed in this change:** tag create/attach/remove/rename/delete, claim
   edit, responsible lawyer, and the client and contract fields listed in the
   Nov 29 bug ledger entry.
+- **Fixed 2026-12-03:** IP filing-transaction preparation and confirmation
+  now have a web caller (the filing record on the IP docket overview,
+  `components/ip/IpFilingRecord.tsx`); both waivers were removed.
 - **Open:** every `user-facing-gap` entry in
   `docs/quality/API_ROUTES_WITHOUT_UI_CALLER.json` (contract clause and
   playbook-rule manual create, judgment alerts, court-order corrections, IP

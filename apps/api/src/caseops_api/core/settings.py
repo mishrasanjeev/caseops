@@ -240,8 +240,9 @@ class Settings(BaseSettings):
     # past) still turns the feature off for every tenant. Tenants still opt in
     # through their own IP workspace setup, and features that need an outside
     # provider report `provider_not_configured` until one is connected.
-    # Filing operations stay off: no web or mobile screen records a filing
-    # transaction yet, and turning them on refuses the manual "Filed" phase.
+    # Filing operations joined them once the web filing record could append
+    # submission, acknowledgement and acceptance; while on, "Filed" comes only
+    # from a recorded office acceptance and the manual "Filed" phase is refused.
     ip_workspace_enabled: bool = Field(default=True)
     ip_workspace_rollout_expires_at: datetime | None = Field(default=None)
     ip_registry_sync_enabled: bool = Field(default=True)
@@ -250,7 +251,7 @@ class Settings(BaseSettings):
     ip_deadline_automation_rollout_expires_at: datetime | None = Field(default=None)
     ip_notification_automation_enabled: bool = Field(default=True)
     ip_notification_automation_rollout_expires_at: datetime | None = Field(default=None)
-    ip_filing_operations_enabled: bool = Field(default=False)
+    ip_filing_operations_enabled: bool = Field(default=True)
     ip_filing_operations_rollout_expires_at: datetime | None = Field(default=None)
     ip_watch_enabled: bool = Field(default=True)
     ip_watch_rollout_expires_at: datetime | None = Field(default=None)
