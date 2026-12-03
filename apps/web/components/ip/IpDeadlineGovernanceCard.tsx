@@ -33,6 +33,7 @@ import {
   type IpGovernanceBlockReason,
   type IpWorkingCalendarVersion,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import {
   RULE_SCOPES,
   activeCalendarsForJurisdiction,
@@ -54,7 +55,7 @@ import {
   type RuleScopeId,
 } from "@/lib/ip/governance";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayLocalDateInput();
 const FORM_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3";
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";

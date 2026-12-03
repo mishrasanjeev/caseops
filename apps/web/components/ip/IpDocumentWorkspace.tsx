@@ -38,6 +38,7 @@ import {
   type IpDocumentRetirementBlocker,
   type IpDocumentState,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import { useSession } from "@/lib/use-session";
 
@@ -92,7 +93,7 @@ export function IpDocumentWorkspace({
   const [applicationNo, setApplicationNo] = useState("");
   const [proceedingType, setProceedingType] = useState("");
   const [proceedingNo, setProceedingNo] = useState("");
-  const [documentDate, setDocumentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [documentDate, setDocumentDate] = useState(() => todayLocalDateInput());
   const [taxonomyKey, setTaxonomyKey] = useState("");
   const [chosenDocketId, setDocketId] = useState(() => preferredDocketId ?? "");
   const docketId = scopeDocketId ?? chosenDocketId;
@@ -383,7 +384,7 @@ export function IpDocumentWorkspace({
           client_code: clientCode || null,
           asset_type: assetType,
           document_type: bulkTaxonomyKey,
-          document_date: new Date().toISOString().slice(0, 10),
+          document_date: todayLocalDateInput(),
           version: row.current_version,
           extension: row.versions[0]?.original_filename.split(".").pop() ?? null,
         },

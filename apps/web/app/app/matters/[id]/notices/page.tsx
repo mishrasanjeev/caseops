@@ -330,7 +330,8 @@ export default function MatterNoticesPage() {
   );
   const sevenDaysFromNow = new Date();
   sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-  const weekEnd = sevenDaysFromNow.toISOString().slice(0, 10);
+  // The browser's own calendar day, not UTC's (a day behind in India until 05:30).
+  const weekEnd = todayLocalDateInput(sevenDaysFromNow);
   const dueThisWeekGlobalReplies = pendingGlobalReplies.filter((notice) => {
     const due = notice.reply_due_on?.slice(0, 10);
     return Boolean(due && due >= todayIso() && due <= weekEnd);

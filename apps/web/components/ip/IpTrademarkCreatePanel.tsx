@@ -21,6 +21,7 @@ import {
   type IpDocket,
   type TrademarkMarkKind,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import type { Matter } from "@/lib/api/schemas";
 
 /**
@@ -39,7 +40,7 @@ const SPECIFICATION_MIN = 3;
 const MARK_MIN = 2;
 const SPECIFICATION_MAX = 4000;
 const MATTER_PAGE = 50;
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayLocalDateInput();
 const SELECT_CLASS = "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
 const ERROR_CLASS = "break-words text-xs text-[var(--color-danger-text)]";
 
