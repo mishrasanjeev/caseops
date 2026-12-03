@@ -86,8 +86,13 @@ async function rolesTab(page: Page, rt: TesterRuntime, info: TestInfo, viewport:
 
   const revoked = page.waitForResponse(r => new URL(r.url()).pathname === `/api/companies/current/roles/${role.id}`
     && r.request().method() === "DELETE");
+  // Revoking a role is confirmed first (row 3's product-wide confirmation sweep).
   await page.getByTestId("custom-role-revoke").click();
+  const confirmRevoke = page.getByRole("alertdialog", { name: `Revoke the role "${roleName}"?` });
+  await expect(confirmRevoke).toBeVisible();
+  await confirmRevoke.getByRole("button", { name: "Revoke role", exact: true }).click();
   expect((await revoked).status()).toBe(200);
+  await expect(confirmRevoke).toBeHidden();
   await expect(page.getByTestId(`custom-role-${role.slug}`)).toHaveCount(0);
 }
 

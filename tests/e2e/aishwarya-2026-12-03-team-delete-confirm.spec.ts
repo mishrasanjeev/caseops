@@ -54,6 +54,9 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
       && r.request().method() === "POST");
     await members.getByRole("button", { name: "Add member", exact: true }).click();
     expect((await json<{ member_count: number }>(await added, "Add the tester to the QA team")).member_count).toBe(1);
+    // The dialog refuses to close while the save is still settling; wait for it
+    // to finish, as a user sees the busy state clear, then close it.
+    await expect(members.locator("[aria-busy]")).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("Escape");
     await expect(members).toBeHidden();
     const row = page.getByTestId("teams-list").locator("li").filter({ hasText: slug });
