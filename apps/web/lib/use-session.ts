@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { whenApiQuiet } from "@/lib/api/activity";
 import { apiRequest, refreshAccessToken } from "@/lib/api/client";
 import {
   type StoredContext,
@@ -18,9 +19,12 @@ const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
 
 // Capabilities are cached at sign-in. A role change, or a release that adds a
 // capability (Aishwarya 2026-12-03 row 6: documents:delete), must reach a tab
-// that is already open: read the context again on load and whenever the tab
-// becomes visible, at most once a minute across every hook instance.
+// that is already open: read the context again after load and whenever the tab
+// becomes visible, at most once a minute across every hook instance. The read
+// waits until the page's own API reads have been quiet, so it never joins a
+// first-load burst (IPLF-063B allows at most two reads in flight).
 const CONTEXT_RELOAD_MIN_INTERVAL_MS = 60 * 1000;
+const CONTEXT_RELOAD_QUIET_MS = 2_000;
 let lastContextReloadAt = Number.NEGATIVE_INFINITY;
 
 function isStoredContext(value: unknown): value is StoredContext {
@@ -34,7 +38,9 @@ function isStoredContext(value: unknown): value is StoredContext {
 
 async function reloadStoredContext(): Promise<void> {
   const now = Date.now();
-  if (now - lastContextReloadAt < CONTEXT_RELOAD_MIN_INTERVAL_MS) return;
+  const sinceLast = now - lastContextReloadAt;
+  // A clock set backwards never blocks the reload.
+  if (sinceLast >= 0 && sinceLast < CONTEXT_RELOAD_MIN_INTERVAL_MS) return;
   lastContextReloadAt = now;
   try {
     const fresh = await apiRequest<unknown>("/api/auth/me", {});
@@ -91,12 +97,21 @@ export function useSession(): SessionState & { signOut: () => Promise<void> } {
 
   useEffect(() => {
     if (state.status !== "authenticated") return;
-    void reloadStoredContext();
+    const unmounted = new AbortController();
+    const reloadWhenQuiet = () => {
+      void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+        if (quiet) void reloadStoredContext();
+      });
+    };
+    reloadWhenQuiet();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void reloadStoredContext();
+      if (document.visibilityState === "visible") reloadWhenQuiet();
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    return () => {
+      unmounted.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [state.status]);
 
   const signOut = useCallback(async () => {
