@@ -210,3 +210,38 @@ def test_billing_and_quota_count_the_same_retained_bytes(two_documents) -> None:
         )
         assert _storage_used_bytes(session, company_id) == both
         assert _used_bytes(session, company_id=company_id) >= both
+
+
+def test_citing_rows_read_removed_documents_once_per_matter(two_documents) -> None:
+    """Independent review 2026-12-03: every court order, compliance row and
+    drafting field ran its own query to ask whether its source was removed."""
+    from types import SimpleNamespace
+
+    from caseops_api.services import matter_document_removal as removal
+
+    with get_session_factory()() as session:
+        statements: list[str] = []
+
+        def count(conn, cursor, statement, *args):
+            if "matter_attachments" in statement:
+                statements.append(statement)
+
+        engine = session.get_bind()
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            original = removal.object_session
+            removal.object_session = lambda row: session  # type: ignore[assignment]
+            try:
+                flags = [
+                    removal.matter_document_was_removed(
+                        SimpleNamespace(matter_id=two_documents["matter_id"]),
+                        two_documents["removed"] if index % 2 else two_documents["kept"],
+                    )
+                    for index in range(25)
+                ]
+            finally:
+                removal.object_session = original
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert flags == [bool(index % 2) for index in range(25)]
+        assert len(statements) == 1, statements

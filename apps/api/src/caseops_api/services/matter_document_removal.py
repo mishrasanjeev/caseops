@@ -137,12 +137,17 @@ def removed_matter_document_ids(session: Session, ids: Iterable[str | None]) -> 
     )
 
 
+_REMOVED_BY_MATTER = "caseops.removed_matter_documents_by_matter"
+
+
 def matter_document_was_removed(row: object, document_id: str | None) -> bool:
     """True when ``row`` cites a matter document that was deleted.
 
     Serializers of citing records (court orders, compliance, mock hearing,
     drafting fields) report this so the page shows "Source document removed"
-    instead of a link or action that can only fail.
+    instead of a link or action that can only fail. A matter's deleted
+    documents are read once per session (they are few), not once per row;
+    ``delete_matter_document`` clears the cache it invalidates.
     """
 
     if not document_id:
@@ -150,7 +155,24 @@ def matter_document_was_removed(row: object, document_id: str | None) -> bool:
     session = object_session(row)
     if session is None:
         return False
-    return bool(removed_matter_document_ids(session, [document_id]))
+    matter_id = getattr(row, "matter_id", None)
+    if not matter_id:
+        return bool(removed_matter_document_ids(session, [document_id]))
+    cache: dict[str, set[str]] = session.info.setdefault(_REMOVED_BY_MATTER, {})
+    removed = cache.get(matter_id)
+    if removed is None:
+        removed = set(
+            session.scalars(
+                select(MatterAttachment.id)
+                .where(
+                    MatterAttachment.matter_id == matter_id,
+                    MatterAttachment.removed_at.is_not(None),
+                )
+                .execution_options(**_INCLUDE_REMOVED)
+            )
+        )
+        cache[matter_id] = removed
+    return document_id in removed
 
 
 def _plural(count: int, singular: str, plural: str | None = None) -> str:
@@ -871,6 +893,7 @@ def delete_matter_document(
 
     now = datetime.now(UTC)
     attachment.removed_at = now
+    session.info.pop(_REMOVED_BY_MATTER, None)
     attachment.removed_by_membership_id = context.membership.id
     attachment.removal_reason = payload.reason
     session.add(attachment)
