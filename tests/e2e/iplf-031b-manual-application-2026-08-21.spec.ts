@@ -2,7 +2,7 @@
 
 import path from "node:path";
 
-import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 import { apiBaseUrl, e2eEnv, repoRoot } from "./support/env";
 import { runLocalPythonFixture } from "./support/local-python-fixture";
@@ -137,6 +137,33 @@ async function signIn(page: Page, slug: string, email: string): Promise<void> {
   await page.waitForURL(/\/app(?:[/?]|$)/);
 }
 
+/**
+ * Records one filing step through the filing record (IpFilingRecord) and
+ * returns the API acknowledgement the browser received.
+ */
+async function recordFilingStep(
+  page: Page,
+  filing: Locator,
+  action: string,
+  fields: Record<string, string>,
+) {
+  await filing.getByRole("button", { name: action, exact: true }).click();
+  const form = filing.getByRole("form", { name: action });
+  await expect(form).toBeVisible();
+  for (const [label, value] of Object.entries(fields)) {
+    await form.getByLabel(label, { exact: true }).fill(value);
+  }
+  const posted = page.waitForResponse((response) =>
+    /\/filing-transactions\/(preparation|confirmation)$/.test(new URL(response.url()).pathname)
+    && response.request().method() === "POST",
+  );
+  await form.getByRole("button", { name: action, exact: true }).click();
+  const response = await posted;
+  expect(response.status(), await response.text()).toBe(201);
+  await expect(form).toHaveCount(0);
+  return response.json();
+}
+
 async function chooseNiceClass(page: Page, row: number, query: string, option: RegExp): Promise<void> {
   const input = page.getByRole("combobox", { name: `Nice class, row ${row}` });
   await expect(input).toBeEnabled();
@@ -198,8 +225,44 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
   await identity.getByLabel("Decision reason").fill("Registry evidence confirms a separate application.");
   await identity.getByRole("button", { name: "Confirm separate filing" }).click();
   await expect(identity.getByText("confirmed")).toBeVisible();
-  await identity.getByLabel("Filing phase").selectOption("filed");
+  // 2026-12-03: filing operations are on, so Filed is never a phase choice;
+  // it comes from the office's acceptance recorded in the filing record.
+  const phase = identity.getByLabel("Filing phase");
+  await expect(phase.locator('option[value="filed"]')).toHaveCount(0);
+  await phase.selectOption("pre_filing");
+  const phaseSaved = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/ip/applications/${created.application.id}/filing-phase`)
+    && response.request().method() === "PATCH",
+  );
   await identity.getByRole("button", { name: "Update phase" }).click();
+  expect((await phaseSaved).status()).toBe(200);
+
+  const filing = page.getByTestId(`ip-filing-record-${created.application.id}`);
+  const stage = filing.getByTestId("ip-filing-stage");
+  await expect(stage).toHaveText("Not yet submitted");
+  await recordFilingStep(page, filing, "Record submission", {
+    "Office filing reference": "TMR/EFILE/2026/00421",
+    Evidence: "e-filing receipt PDF in matter documents",
+  });
+  await expect(stage).toHaveText("Awaiting the office acknowledgement");
+  await expect(filing.getByTestId("ip-filing-entry-submitted")).toContainText("TMR/EFILE/2026/00421");
+  await recordFilingStep(page, filing, "Record acknowledgement", {
+    "Acknowledgement reference": "TMR/ACK/2026/00421",
+    Evidence: "Office acknowledgement email",
+  });
+  await expect(stage).toHaveText("Acknowledged; acceptance not yet recorded");
+  const accepted = await recordFilingStep(page, filing, "Record acceptance", {
+    "Office acceptance reference": "TMR/ACCEPT/2026/00421",
+    Evidence: "Office acceptance notice",
+    "Authorised confirmation": "Accepted by the office on the recorded date.",
+    "Filing documents (one per line)": "Filed TM-A form PDF",
+    "Fee evidence or no-fee basis (one per line)": "Fee receipt TMR/FEE/00421",
+    "Approval reference": "Partner approval memo 42",
+  });
+  expect(accepted.transaction.transaction_kind).toBe("accepted");
+  expect(accepted.application.filing_phase).toBe("filed");
+  await expect(stage).toHaveText("Filed");
+  await expect(filing.getByRole("button", { name: /^Record / })).toHaveCount(0);
 
   const proceeding = await api.post(
     `${apiBaseUrl}/api/ip/dockets/${created.docket.id}/proceedings`,
@@ -236,6 +299,10 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
 
   await page.goto(`/app/ip?docket=${created.docket.id}`);
   await page.getByRole("tab", { name: "Overview" }).click();
+  // The accepted filing persists after a reload.
+  await expect(
+    page.getByTestId(`ip-filing-record-${created.application.id}`).getByTestId("ip-filing-stage"),
+  ).toHaveText("Filed");
   await expect(page.getByTestId("ip-identity-workspace").getByText("Opposition no.")).toBeVisible();
   await expect(page.getByTestId("ip-identity-workspace").getByText("OPP / 88 / 2026")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

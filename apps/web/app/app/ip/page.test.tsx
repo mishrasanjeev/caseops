@@ -64,6 +64,9 @@ const {
   previewIpIdentifierDuplicatesMock,
   resolveIpIdentifierDuplicateMock,
   updateTrademarkApplicationPhaseMock,
+  fetchIpFilingTransactionsMock,
+  recordIpFilingPreparationMock,
+  recordIpFilingConfirmationMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   addIpCostItemMock: vi.fn(),
@@ -111,10 +114,16 @@ const {
   previewIpIdentifierDuplicatesMock: vi.fn(),
   resolveIpIdentifierDuplicateMock: vi.fn(),
   updateTrademarkApplicationPhaseMock: vi.fn(),
+  fetchIpFilingTransactionsMock: vi.fn(),
+  recordIpFilingPreparationMock: vi.fn(),
+  recordIpFilingConfirmationMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
+  fetchIpFilingTransactions: fetchIpFilingTransactionsMock,
+  recordIpFilingPreparation: recordIpFilingPreparationMock,
+  recordIpFilingConfirmation: recordIpFilingConfirmationMock,
   TRADEMARK_MARK_KINDS: ["word", "device", "composite", "label", "colour", "shape", "sound", "other"],
   fetchMatterWorkspace: fetchMatterWorkspaceMock,
   fetchIpNiceClasses: fetchIpNiceClassesMock,
@@ -473,6 +482,10 @@ describe("IpDocketPage", () => {
     previewIpIdentifierDuplicatesMock.mockReset();
     resolveIpIdentifierDuplicateMock.mockReset();
     updateTrademarkApplicationPhaseMock.mockReset();
+    fetchIpFilingTransactionsMock.mockReset();
+    fetchIpFilingTransactionsMock.mockResolvedValue({ application_id: "app-1", transactions: [] });
+    recordIpFilingPreparationMock.mockReset();
+    recordIpFilingConfirmationMock.mockReset();
     fetchIpCoverageTransfersAwaitingMeMock.mockResolvedValue({ transfers: [] });
     decideIpCoverageTransferMock.mockResolvedValue({});
     correctIpCostItemMock.mockResolvedValue({});
@@ -713,6 +726,62 @@ describe("IpDocketPage", () => {
     render(withClient(<IpDocketPage />));
     expect(await screen.findByTestId("ip-docket-ip-1")).toHaveTextContent("TM-1 · Record: particulars draft · v1");
     expect(screen.getByTestId("ip-docket-ip-2")).toHaveTextContent("TM-2 · Record: active · v1");
+  });
+
+  it("IPLF-039I offers Filed only through the filing record while filing operations are on", async () => {
+    window.history.replaceState(null, "", "/app/ip?docket=ip-1");
+    const filingFeature = (featureId: string, rolloutEnabled: boolean) => ({
+      feature_id: featureId,
+      available: rolloutEnabled,
+      reason: rolloutEnabled ? "available" : "rollout_disabled",
+      blocked_reasons: rolloutEnabled ? [] : ["rollout_disabled"],
+      owner: "product-ip",
+      required_capabilities: [],
+      missing_capabilities: [],
+      entitlement_key: "ip_filing_operations",
+      entitled: true,
+      rollout_flag: "ip_filing_operations_enabled",
+      rollout_enabled: rolloutEnabled,
+      rollout_expires_at: null,
+      manual_fallback_feature_id: null,
+    });
+    const readinessWithFiling = (on: boolean) => ({
+      timezone: "Asia/Calcutta",
+      workspace_available: true,
+      manual_docketing_available: true,
+      features: [filingFeature("filing_prepare", on), filingFeature("filing_confirm", on)],
+    });
+    fetchIpCoreRecordsMock.mockResolvedValue({
+      assets: [],
+      applications: [{
+        id: "app-1", docket_id: "ip-1", asset_id: "asset-1", office: "IP India", jurisdiction: "IN",
+        filing_phase: "pre_filing", is_active: true, lifecycle_version: 0,
+        source_pending_identifier_allocation: false, version: 2,
+        created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+      }],
+      proceedings: [],
+      identifiers: [],
+    });
+    fetchIpFilingTransactionsMock.mockResolvedValue({ application_id: "app-1", transactions: [] });
+
+    fetchIpWorkspaceReadinessMock.mockResolvedValue(readinessWithFiling(true));
+    const on = render(withClient(<IpDocketPage />));
+    const identity = await screen.findByTestId("ip-identity-workspace");
+    const record = await within(identity).findByTestId("ip-filing-record-app-1");
+    expect(await within(record).findByRole("button", { name: "Record submission" })).toBeInTheDocument();
+    const phase = within(identity).getByLabelText("Filing phase");
+    expect(within(phase).queryByRole("option", { name: "Filed" })).toBeNull();
+    expect(within(phase).getByRole("option", { name: "Pre-filing" })).toBeInTheDocument();
+    on.unmount();
+
+    // The platform switch is still a kill switch: with it off, the phase
+    // control offers Filed again and the filing record is not shown.
+    fetchIpWorkspaceReadinessMock.mockResolvedValue(readinessWithFiling(false));
+    render(withClient(<IpDocketPage />));
+    const legacy = await screen.findByTestId("ip-identity-workspace");
+    const legacyPhase = await within(legacy).findByLabelText("Filing phase");
+    expect(await within(legacyPhase).findByRole("option", { name: "Filed" })).toBeInTheDocument();
+    expect(within(legacy).queryByTestId("ip-filing-record-app-1")).toBeNull();
   });
 
   it("BUG-012 links a national trademark docket to its registry reconciliation", async () => {

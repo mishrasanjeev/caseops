@@ -15,10 +15,10 @@ settings therefore default true, and production sets no override:
 Each flag is still a platform kill switch, and tenants still opt in through
 their own IP workspace setup.
 
-Two flags stay off:
-- filing operations, because no screen records a filing transaction and turning
-  them on refuses the manual "Filed" phase;
-- the outbox consumers, which serve every module.
+Filing operations joined them once the web filing record could append the
+office's submission, acknowledgement and acceptance (owner decision
+2026-12-03). Only the outbox consumers stay off, because they serve every
+module.
 
 Registry sync has no connectable provider yet, so readiness lists
 ``provider_not_configured`` in ``blocked_reasons``. It is never ``reason``,
@@ -62,9 +62,9 @@ ON_BY_DEFAULT = (
     "ip_costs_enabled",
     "ip_rule_governance_enabled",
     "ip_workflow_commands_enabled",
+    "ip_filing_operations_enabled",
 )
-OFF_BY_DEFAULT = ("ip_filing_operations_enabled", "domain_outbox_consumers_enabled")
-FILING_FEATURES = {"filing_prepare", "filing_confirm"}
+OFF_BY_DEFAULT = ("domain_outbox_consumers_enabled",)
 
 # The exact `reason` values the released mobile app accepts
 # (apps/mobile/src/domain/source-records.ts). A value outside this set makes the
@@ -108,7 +108,7 @@ def _assert_mobile_safe(features: dict[str, dict]) -> None:
         assert row["reason"] == expected_first, feature_id
 
 
-def test_every_ip_flag_defaults_on_except_filing_and_the_shared_outbox(
+def test_every_ip_flag_defaults_on_except_the_shared_outbox(
     platform_defaults: None,
 ) -> None:
     settings = Settings(_env_file=None)
@@ -139,7 +139,7 @@ def test_each_flag_is_still_a_kill_switch(
         entitlements=entitlements,
         settings=Settings(_env_file=None),
     )
-    assert default.rollout_enabled is (feature.feature_id not in FILING_FEATURES)
+    assert default.rollout_enabled is True
 
     monkeypatch.setenv(f"CASEOPS_{feature.rollout_flag.upper()}", "false")
     switched_off = evaluate_ip_feature(
@@ -164,14 +164,14 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
     _assert_mobile_safe(before)
     for feature_id, row in before.items():
         assert row["entitled"] is True, feature_id
-        assert row["rollout_enabled"] is (feature_id not in FILING_FEATURES), feature_id
+        assert row["rollout_enabled"] is True, feature_id
     assert before["registry_sync"]["blocked_reasons"] == [
         "workspace_not_configured",
         "provider_not_configured",
     ]
     assert before["registry_sync"]["reason"] == "workspace_not_configured"
-    for feature_id in FILING_FEATURES:
-        assert "rollout_disabled" in before[feature_id]["blocked_reasons"]
+    for feature_id in ("filing_prepare", "filing_confirm"):
+        assert before[feature_id]["blocked_reasons"] == ["workspace_not_configured"]
     for feature_id, row in before.items():
         if feature_id != "registry_sync":
             assert "provider_not_configured" not in row["blocked_reasons"], feature_id
@@ -204,7 +204,14 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
 
     after = _readiness(client, headers)
     _assert_mobile_safe(after)
-    for feature_id in ("workspace_core", "manual_docketing", "watch_operations", "cost_operations"):
+    for feature_id in (
+        "workspace_core",
+        "manual_docketing",
+        "watch_operations",
+        "cost_operations",
+        "filing_prepare",
+        "filing_confirm",
+    ):
         assert after[feature_id]["available"] is True, (feature_id, after[feature_id])
     assert after["registry_sync"]["blocked_reasons"] == [
         "tenant_disabled",
@@ -212,8 +219,6 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
     ]
     for feature_id in ("deadline_automation", "notification_automation"):
         assert after[feature_id]["blocked_reasons"] == ["tenant_disabled"], feature_id
-    for feature_id in FILING_FEATURES:
-        assert after[feature_id]["blocked_reasons"] == ["rollout_disabled"], feature_id
 
 
 def test_a_retained_registry_automation_still_reports_a_mobile_reason(
@@ -325,5 +330,4 @@ def test_production_configuration_sets_no_ip_feature_off() -> None:
     example = (REPO_ROOT / "apps" / "api" / ".env.example").read_text(encoding="utf-8")
     documented = dict(re.findall(r"^CASEOPS_(IP_[A-Z_]+_ENABLED)=(\w+)", example, re.MULTILINE))
     expected = {name.upper(): "true" for name in ON_BY_DEFAULT}
-    expected["IP_FILING_OPERATIONS_ENABLED"] = "false"
     assert documented == expected

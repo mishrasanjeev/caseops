@@ -119,6 +119,67 @@ def _tx(client, headers, application_id: str, endpoint: str, **body):
     )
 
 
+def accept_filing(
+    client,
+    headers: dict[str, str],
+    *,
+    application_id: str,
+    expected_application_version: int,
+    expected_lifecycle_version: int = 0,
+    prefix: str = "fixture",
+) -> dict:
+    """Record submission, acknowledgement and acceptance; return the Filed application.
+
+    This is the only path to Filed while filing operations are on (the
+    default since 2026-12-03). The application must be in pre-filing and
+    already have a confirmed application number or a pending allocation.
+    """
+
+    def post(endpoint: str, **body):
+        response = client.post(
+            _TRANSACTION_PATHS[endpoint].format(application_id=application_id),
+            headers=headers,
+            json={
+                "expected_lifecycle_version": expected_lifecycle_version,
+                "expected_application_version": expected_application_version,
+                "attempt_key": "attempt-1",
+                "external_reference": f"office:{prefix}",
+                "evidence_reference": f"evidence:{prefix}",
+                **body,
+            },
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    submitted = post(
+        "preparation",
+        transaction_kind="submitted",
+        idempotency_key=f"{prefix}-submit",
+        occurred_at="2026-09-13T09:01:00Z",
+    )
+    acknowledged = post(
+        "confirmation",
+        transaction_kind="acknowledgement_received",
+        idempotency_key=f"{prefix}-ack",
+        related_transaction_id=submitted["transaction"]["id"],
+        occurred_at="2026-09-13T09:02:00Z",
+    )
+    accepted = post(
+        "confirmation",
+        transaction_kind="accepted",
+        idempotency_key=f"{prefix}-accept",
+        related_transaction_id=acknowledged["transaction"]["id"],
+        occurred_at="2026-09-13T09:03:00Z",
+        authorized_confirmation="Accepted by the office as recorded.",
+        document_refs=[f"document:{prefix}-filing"],
+        form_refs=["TM-A 2026.1"],
+        fee_evidence_refs=[f"fee:{prefix}"],
+        approval_reference=f"approval:{prefix}",
+    )
+    assert accepted["application"]["filing_phase"] == "filed"
+    return accepted["application"]
+
+
 def test_acceptance_requires_complete_immutable_evidence() -> None:
     with pytest.raises(ValidationError, match="immutable filing evidence"):
         IpFilingConfirmationTransactionRequest.model_validate(
