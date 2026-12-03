@@ -37,10 +37,11 @@ export function checkExternalHref(value: unknown): ExternalHrefCheck {
   }
   if (!parsed.hostname) return { href: null, reason: NOT_WEB_ADDRESS };
   if (parsed.username || parsed.password) return { href: null, reason: CREDENTIALS };
-  return { href: parsed.href, reason: null };
+  // The validated value as stored: browsers resolve it exactly as the parsed URL.
+  return { href: raw, reason: null };
 }
 
-/** The normalised absolute http(s) URL, or null when the value must not be a link. */
+/** The absolute http(s) URL (trimmed), or null when the value must not be a link. */
 export function externalHref(value: unknown): string | null {
   return checkExternalHref(value).href;
 }
