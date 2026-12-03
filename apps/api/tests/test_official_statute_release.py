@@ -277,7 +277,9 @@ def test_official_documents_and_every_provision_have_complete_pinned_evidence():
                 assert len(parts) == len(fragments)
                 assert fragments[0]["page"] == policy["official_pdf_page"]
                 assert fragments[-1]["page"] == policy["official_pdf_end_page"]
-                assert row["source_url"].endswith(f"#page={fragments[0]['page']}")
+                assert row["source_url"] == release.provision_source_url(
+                    document, fragments[0]["page"]
+                )
                 for fragment, part in zip(fragments, parts, strict=True):
                     assert hashlib.sha256(part.encode()).hexdigest() == fragment["text_sha256"]
                     if fragment.get("region") == "publisher_notes":
@@ -350,7 +352,11 @@ def test_official_documents_and_every_provision_have_complete_pinned_evidence():
                 local_previous = end
                 if not parent_number:
                     previous = end
-            assert row["source_url"].endswith(f"#page={fragments[0]['page']}")
+            # A page of the pinned PDF, or the Act page when India Code no
+            # longer publishes the pinned edition (the page stays in the policy).
+            assert row["source_url"] == release.provision_source_url(
+                document, fragments[0]["page"]
+            )
             assert len(row["section_text"]) > 20 or (
                 # An omitted entry may print only its identity and an elision mark.
                 row["verification_status"] == "retired"
@@ -669,7 +675,11 @@ def test_release_admission_rejects_tampered_or_incomplete_evidence(tmp_path, mon
     elif defect == "duplicate":
         rows[-1] = deepcopy(rows[0])
     elif defect == "wrong_act_url":
-        rows[0]["source_url"] = rows[110]["source_url"]
+        # A provision bound to another page of its republished PDF.
+        pages = [row for row in rows if row["statute_id"] == "bns-2023"]
+        pages[0]["source_url"] = next(
+            row["source_url"] for row in pages if row["source_url"] != pages[0]["source_url"]
+        )
     elif defect == "wrong_document":
         rows[0]["source_document_sha256"] = "0" * 64
     elif defect == "text":
