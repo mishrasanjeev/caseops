@@ -279,7 +279,15 @@ def _overlap(engine, monkeypatch, autoflush, same_actor, mutation, producer, fir
             second = "matter" if first == "producer" else "producer"
             waiter = by_pid.get(pids.get(second), {})
             if pids.get(first) in waiter.get("blockers", []):
+                # pg_stat_activity caches query and state once per observer
+                # transaction, while pg_blocking_pids() reads live, so this row's
+                # query can predate the wait. The paused first service keeps the
+                # waiter blocked, so a fresh snapshot names the waiting statement.
+                last = snapshot()
+                waiter = {row["pid"]: row for row in last["activity"]}.get(pids.get(second), {})
                 record("waiting_company", first=first, second=second, **last)
+                assert pids.get(first) in waiter.get("blockers", [])
+                assert waiter["state"] == "active"
                 assert "FROM companies" in waiter["query"]
                 assert "FOR NO KEY UPDATE" in waiter["query"]
                 # A waiter must not retain the actor or Matter row while it
@@ -485,3 +493,58 @@ def _overlap(engine, monkeypatch, autoflush, same_actor, mutation, producer, fir
 
     assert errors == [], f"Real services failed; exact graph retained: {errors}"
     assert outcomes == ["returned", "returned"]
+
+
+def test_activity_query_snapshot_can_predate_a_live_blocker(pg_engine):
+    """pg_stat_activity query text is a per-transaction snapshot; blockers are live.
+
+    await_graph() re-reads activity after it sees the blocker because of this.
+    """
+    table = f"actor_snapshot_{uuid4().hex[:10]}"
+    with pg_engine.begin() as setup:
+        setup.execute(text(f"CREATE TABLE {table} (id integer PRIMARY KEY)"))
+        setup.execute(text(f"INSERT INTO {table} VALUES (1)"))
+    observer_engine = create_engine(pg_engine.url, poolclass=NullPool)
+    holder = observer_engine.connect()
+    waiter = observer_engine.connect()
+    observer = observer_engine.connect()
+    pool = ThreadPoolExecutor(max_workers=1)
+    activity = text(
+        "SELECT query, state, pg_blocking_pids(pid) AS blockers "
+        "FROM pg_stat_activity WHERE pid = :pid"
+    )
+    try:
+        holder_pid = holder.scalar(text("SELECT pg_backend_pid()"))
+        holder.execute(text(f"SELECT id FROM {table} WHERE id = 1 FOR NO KEY UPDATE"))
+        waiter_pid = waiter.scalar(text("SELECT pg_backend_pid()"))
+        waiter.execute(text("SELECT 'statement before the wait'"))
+        observer.execute(text("SET lock_timeout = '10s'"))
+        cached = observer.execute(activity, {"pid": waiter_pid}).mappings().one()
+        assert cached["blockers"] == []
+        blocked = pool.submit(
+            waiter.execute,
+            text(f"SELECT id FROM {table} WHERE id = 1 FOR NO KEY UPDATE"),
+        )
+        deadline = monotonic() + 10
+        with observer_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as fresh:
+            while True:
+                live = fresh.execute(activity, {"pid": waiter_pid}).mappings().one()
+                if holder_pid in live["blockers"]:
+                    break
+                assert monotonic() < deadline, "waiter never blocked"
+                sleep(0.01)
+        stale = observer.execute(activity, {"pid": waiter_pid}).mappings().one()
+        assert holder_pid in stale["blockers"]
+        assert stale["query"] == "SELECT 'statement before the wait'"
+        assert stale["state"] == "idle in transaction"
+        assert live["state"] == "active"
+        assert "FOR NO KEY UPDATE" in live["query"]
+        holder.rollback()
+        blocked.result(timeout=10)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+        for connection in (observer, waiter, holder):
+            connection.close()
+        observer_engine.dispose()
+        with pg_engine.begin() as cleanup:
+            cleanup.execute(text(f"DROP TABLE IF EXISTS {table}"))
