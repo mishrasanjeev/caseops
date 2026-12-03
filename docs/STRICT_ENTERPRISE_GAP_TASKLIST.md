@@ -70,11 +70,12 @@ the unmodified `scheduler_inventory.py resume` pass.
 
 ## December 2 - mobile source gate red on new tar advisories
 
-**Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,
-not yet proven on hosted CI). "Mobile source gates" failed on every main push
-from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`. Both "Installed mobile
-dependency audit" jobs stopped at `npm-tooling.mjs --audit-cli`. The check is
-not required, so releases continued, but main showed red.
+**Implemented** (PR #710, merged to main as `d0a8bd8e` on 2026-12-02 14:12
+UTC, proven on hosted CI on the PR and on main). "Mobile source gates" failed
+on every main push from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`.
+Both "Installed mobile dependency audit" jobs stopped at
+`npm-tooling.mjs --audit-cli`. The check is not required, so releases
+continued, but main showed red.
 
 Cause: 18 advisories published 2026-12-01 19:27 to 2026-12-02 01:45 UTC
 (17 high, 1 moderate) affect tar below 8.0.0 (GHSA-7c32-79xj-j3jp: below
@@ -117,10 +118,19 @@ Evidence:
 - `npm-tooling.test.mjs`: the new tests pass. The remaining local failures
   are this workstation's Windows ACL and deadline refusals, which unchanged
   main reproduces.
+- Hosted CI on the PR head `c4576d2c`: 74 checks passed and 2 were skipped,
+  including "Mobile source gates" run 46879629430.
+- Hosted CI on main `d0a8bd8e`: "Mobile source gates" run 46899880352 passed
+  all 7 jobs, including both "Installed mobile dependency audit" jobs. CI
+  46899880717, Security 46899880607 and CodeQL Advanced 46899880462 passed.
+- The web image's build stages run `npm ci`, `prune --omit=dev` and
+  `run build` through this bundle. On Linux the old and new bundles give
+  identical web trees (25,958 entries after `npm ci`, 20,701 after the
+  prune). The runner stage does not copy the vendored npm; web releases from
+  `d0a8bd8e` onward build with the new bundle.
 
-Close after "Mobile source gates" passes on the PR and on main. Re-audit when
-npm ships tar 8 or a patched tar 7, and replace this layer with the official
-npm release then.
+Re-audit when npm ships tar 8 or a patched tar 7, and replace this layer with
+the official npm release then.
 
 ## December 1 - secret-scan gate failed every deletion-only change
 
