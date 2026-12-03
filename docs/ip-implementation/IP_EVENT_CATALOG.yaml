@@ -445,12 +445,25 @@
       "owner": "drafting-ai",
       "scope": "company",
       "envelope": "company_audit_v1",
-      "emission_status": "runtime_emitted",
+      "emission_status": "catalogued_not_emitted",
       "confidentiality": "privileged",
       "idempotency_key": "company_id:target_id:occurred_at",
       "consumers": ["audit-evidence", "security-review"],
       "retention": "security and assistant access-decision retention policy",
       "payload_schema": {"required": ["reason", "retention_expires_at"]}
+    },
+    {
+      "name": "workspace_assistant.session_deleted",
+      "version": 1,
+      "owner": "drafting-ai",
+      "scope": "company",
+      "envelope": "company_audit_v1",
+      "emission_status": "runtime_emitted",
+      "confidentiality": "privileged",
+      "idempotency_key": "company_id:target_id:occurred_at",
+      "consumers": ["audit-evidence", "ai-governance-review"],
+      "retention": "assistant legal-work-product retention plus company litigation-hold policy",
+      "payload_schema": {"required": ["previous_status", "disposition", "retention_expires_at"]}
     },
     {
       "name": "workspace_assistant.action_previewed",

@@ -351,6 +351,7 @@ def test_cause_list_pdf_numbers_every_page_with_the_total(client: TestClient, mo
             judge_name="Hon'ble Justice",
             court_number="1",
             item_number=str(index),
+            court_item=f"1/{index}",
             lawyers_appearing="Counsel",
             hearing_date=date(2026, 9, 25),
             source="hearings",

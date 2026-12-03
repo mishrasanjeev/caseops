@@ -2278,9 +2278,18 @@ requirements when using the fallback.
   older serving release. Canonical deploy dispatch still requires current main.
 - Private-projection rebuild bounds must be derived from observed production
   tenant volume, not small fixture assumptions. The 2026-09-01 production
-  baseline was 9,820 eligible projections; keep the 20,000-row cap, 50-row
-  commit batches, tenant isolation, and sanitized bounded error detail under
-  regression. Each batch must lock/check the shadow epoch once and bulk-write
+  baseline was 9,820 eligible projections; on 2026-12-02 one tenant held 19,751
+  live projections and more than 20,000 eligible rows, and the old 20,000-row
+  cap blocked the post-release repair and the guarded cadence resume. Keep the
+  50,000-row cap, sized against the maintenance job's 4 GiB and its 900 s
+  deadline for a whole run of up to five rebuilds, plus 50-row commit batches,
+  tenant isolation, and sanitized bounded error detail under regression. The
+  production-verification tenant keeps every run's data and grows by hundreds of
+  rows per release, so re-size from the maintenance logs before either the cap
+  or the run deadline is reached. The integrity scan binds every live source id
+  in one IN list, so a cap above about 65,000 must batch those reads first
+  (PostgreSQL's 65,535-parameter limit). Each batch must lock/check the shadow
+  epoch once and bulk-write
   projections/scopes; a 10,000-row PostgreSQL regression must bound total SQL
   statements and prove a concurrent epoch writer remains responsive. Never
   silently truncate a rebuild or hold parent locks across it.
@@ -3481,6 +3490,40 @@ requirements when using the fallback.
   run in PR CI; when a request gains query parameters, update every
   `page.route` glob that matched the bare path, or the mock silently stops
   applying. (Nov 28 workbook, #678: 16 app-suite failures went unread.)
+- A house style rule never outranks the tester's layout complaint. The 26 Nov
+  research-answer fix centred a 70ch column to honour the 65-75ch measure; the
+  tester had complained about unused width, and on 2 Dec reported empty space
+  on both sides. Turn the tester's words into the geometry they asked for (the
+  answer uses the question card's width and edges), reconcile any style rule
+  inside it, and never pin your own interpretation as the test contract.
+- Every printed or exported value names the form field that writes it and
+  reads that field; a placeholder prints only when that field is empty. The
+  cause list printed "Not available" for Court/Item and Lawyer while the Matter
+  overview showed court number 04 and Responsible lawyer Arjun Mehta: hearing
+  rows hard-coded the placeholder and Lawyer read the owner, which only import
+  writes. Fixtures fill those fields through the form the tester uses.
+- A fail-closed server boundary is never offered as a normal action. Ask
+  Workspace showed Delete while the API refused every delete with 409 and the
+  page ignored success. Design a contract that can succeed for the user
+  (delete from my workspace, retain for governed disposition) or render no
+  control.
+- A user download is a readable document with an extension, saved through
+  `apps/web/lib/download.ts`. The assistant's Download saved the versioned JSON
+  integration export; JSON stays an explicitly labelled option.
+- A rule that can be checked from source needs a guard test. "Lists page to the
+  end or state their cap" existed since 25 Nov, yet `slice(0, 8)` and twelve
+  other silent caps survived, and seventeen downloads were hand-built. Source
+  audits now fail on render-time caps outside `CappedList` and on object-URL
+  downloads outside `lib/download.ts`, each shown to fail on the pre-fix commit.
+- A feature that claims to cover "the matter" is checked against the inventory
+  of matter modules. The workspace assistant read five record types while
+  twelve modules shipped later; an inventory test now fails when a matter tab
+  is neither an assistant source nor a reasoned exclusion.
+- Provider fakes reproduce the provider's documented output, markup included.
+  The OCR fake returned plain paragraphs while Sarvam returns HTML tables, so
+  raw `<td>` tags reached the screen, the translator and the translated PDF.
+  Normalise on read as well as on write, so rows the defective version stored
+  are cleaned without paying for OCR again.
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

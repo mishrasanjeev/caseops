@@ -25,6 +25,7 @@ import { RoadmapStub } from "@/components/app/RoadmapStub";
 import { TenantAIPolicyCard } from "@/components/app/TenantAIPolicyCard";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -49,6 +50,7 @@ import {
 } from "@/lib/api/portal";
 import type { TenantEnterpriseReadinessResponse } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 
 function sinceIsoOrNull(local: string): string | null {
   if (!local) return null;
@@ -305,18 +307,10 @@ export default function AdminPage() {
         }
         throw new Error(detail);
       }
-      const downloadName =
-        resp.headers
-          .get("content-disposition")
-          ?.match(/filename="([^"]+)"/)?.[1] ?? `audit-export.${format}`;
-      const href = URL.createObjectURL(resp.blob);
-      const a = document.createElement("a");
-      a.href = href;
-      a.download = downloadName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(href);
+      saveBlob(
+        resp.blob,
+        fileNameFromDisposition(resp.headers.get("content-disposition"), `audit-export.${format}`),
+      );
       toast.success("Audit trail downloaded.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Download failed.");
@@ -594,8 +588,19 @@ export default function AdminPage() {
                     <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                       Usage by matter
                     </h3>
+                    {/* The API returns the 25 largest matters (storage_governance). */}
+                    <CappedList
+                      items={storageQuery.data.usage_by_matter}
+                      cap={5}
+                      noun="matters"
+                      serverLimit={25}
+                      limitNote="Only the 25 largest matters are returned."
+                      testId="storage-usage-by-matter-cap"
+                      className="mt-1"
+                    >
+                      {(visibleMatters) => (
                     <div className="mt-2 overflow-hidden rounded-md border border-[var(--color-line)]">
-                      {(storageQuery.data.usage_by_matter.slice(0, 5)).map((matter) => (
+                      {visibleMatters.map((matter) => (
                         <div
                           key={matter.matter_id}
                           className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
@@ -614,13 +619,26 @@ export default function AdminPage() {
                         </div>
                       ) : null}
                     </div>
+                      )}
+                    </CappedList>
                   </div>
                   <div>
                     <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                       Largest files
                     </h3>
+                    {/* The API returns the 10 largest files (storage_governance). */}
+                    <CappedList
+                      items={storageQuery.data.largest_files}
+                      cap={5}
+                      noun="files"
+                      serverLimit={10}
+                      limitNote="Only the 10 largest files are returned."
+                      testId="storage-largest-files-cap"
+                      className="mt-1"
+                    >
+                      {(visibleFiles) => (
                     <div className="mt-2 overflow-hidden rounded-md border border-[var(--color-line)]">
-                      {(storageQuery.data.largest_files.slice(0, 5)).map((file) => (
+                      {visibleFiles.map((file) => (
                         <div
                           key={file.attachment_id}
                           className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
@@ -639,6 +657,8 @@ export default function AdminPage() {
                         </div>
                       ) : null}
                     </div>
+                      )}
+                    </CappedList>
                   </div>
                 </div>
               </div>

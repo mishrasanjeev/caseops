@@ -8,6 +8,7 @@ document-processing worker; these routes record and queue work.
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from fastapi.responses import FileResponse
@@ -193,19 +194,29 @@ def download_attachment_rendition(
     rendition_id: str,
     context: CurrentContext,
     session: DbSession,
-) -> FileResponse:
-    path, filename = service.get_rendition_download(
+) -> Response:
+    download = service.get_rendition_download(
         session, context=context, matter_id=matter_id, attachment_id=attachment_id,
         rendition_id=rendition_id,
     )
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store, max-age=0",
+        "Pragma": "no-cache",
+    }
+    if download.body is not None:
+        # Same Content-Disposition rule as FileResponse (RFC 6266 for non-ASCII).
+        quoted = quote(download.filename)
+        headers["Content-Disposition"] = (
+            f"attachment; filename*=utf-8''{quoted}"
+            if quoted != download.filename
+            else f'attachment; filename="{download.filename}"'
+        )
+        return Response(content=download.body, media_type="application/pdf", headers=headers)
     return FileResponse(
-        path=path,
+        path=download.path,
         media_type="application/pdf",
-        filename=filename,
+        filename=download.filename,
         content_disposition_type="attachment",
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store, max-age=0",
-            "Pragma": "no-cache",
-        },
+        headers=headers,
     )

@@ -14,6 +14,13 @@ vi.mock("@/lib/capabilities", () => ({
   useCapability: (capability: string) => capabilityMock(capability),
 }));
 
+// Bug-005 sweep: the View dialog is tested on its own; the stub records the
+// PDF source the invoice row asked it to show.
+vi.mock("@/components/document/PdfPreviewDialog", () => ({
+  PdfPreviewDialog: (props: { open: boolean; title: string; source: string | null }) =>
+    props.open ? <div role="dialog" aria-label={props.title} data-source={props.source ?? ""} /> : null,
+}));
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -234,5 +241,16 @@ describe("TenantBillingPage", () => {
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(2);
     expect(screen.queryByText("No SaaS invoices yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("No credit activity yet.")).not.toBeInTheDocument();
+  });
+
+  it("Bug-005 sweep: each subscription invoice can be viewed before it is downloaded", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<TenantBillingPage />);
+    const view = await screen.findByTestId("saas-invoice-view-inv-1");
+    expect(view).toHaveAccessibleName(/^View invoice /);
+    const downloadsBefore = fetchMock.mock.calls.filter(([input]) => String(input).includes("/download")).length;
+    await user.click(view);
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-source", "/api/billing/invoices/inv-1/download");
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/download")).length).toBe(downloadsBefore);
   });
 });

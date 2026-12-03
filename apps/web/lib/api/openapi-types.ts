@@ -15447,7 +15447,7 @@ export interface paths {
         get: operations["get_assistant_session_route_api_workspace_assistant_sessions__session_id__get"];
         put?: never;
         post?: never;
-        /** Apply the governed assistant-session deletion boundary. */
+        /** Delete a conversation from its owner's workspace (content stays retained). */
         delete: operations["delete_assistant_session_api_workspace_assistant_sessions__session_id__delete"];
         options?: never;
         head?: never;
@@ -15546,7 +15546,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export a retained session after current permission checks. */
+        /**
+         * Export a retained session after current permission checks.
+         * @description `format=json` (default) returns the versioned export object for integrations. `format=txt` and `format=pdf` return a readable transcript of the same, equally redacted content as a file download.
+         */
         get: operations["get_assistant_session_export_api_workspace_assistant_sessions__session_id__export_get"];
         put?: never;
         post?: never;
@@ -16780,6 +16783,8 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+            /** Total */
+            total: number;
         };
         /** AssistantSessionRecord */
         AssistantSessionRecord: {
@@ -20300,6 +20305,8 @@ export interface components {
             lawyer_membership_id?: string | null;
             /** Matter Status */
             matter_status?: string | null;
+            /** Overrides */
+            overrides?: components["schemas"]["CauseListRowOverride"][];
             /** Practice Area */
             practice_area?: string | null;
             /**
@@ -20335,6 +20342,8 @@ export interface components {
             case_number: string;
             /** Case Title */
             case_title: string;
+            /** Court Item */
+            court_item: string;
             /** Court Name */
             court_name: string;
             /** Court Number */
@@ -20354,12 +20363,37 @@ export interface components {
             lawyers_appearing: string;
             /** Missing Field Warnings */
             missing_field_warnings?: string[];
+            /** Overridden Fields */
+            overridden_fields?: string[];
             /** Serial Number */
             serial_number: number;
             /** Source */
             source: string;
             /** Source Ref */
             source_ref?: string | null;
+        };
+        /**
+         * CauseListRowOverride
+         * @description A per-row edit that applies to one generated cause list only.
+         *
+         *     BUG-004 (Ram, 2026-12-02): users correct Court/Item and Lawyer for a
+         *     printed list without changing the Matter. An override names the row by
+         *     its source and source_ref; ``None`` leaves the derived value in place.
+         */
+        CauseListRowOverride: {
+            /** Court Number */
+            court_number?: string | null;
+            /** Item Number */
+            item_number?: string | null;
+            /** Lawyers Appearing */
+            lawyers_appearing?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "hearings" | "cause_list_entries";
+            /** Source Ref */
+            source_ref: string;
         };
         /** ClauseExtractionResponse */
         ClauseExtractionResponse: {
@@ -49581,6 +49615,13 @@ export interface components {
         RenditionBlock: {
             /** Confidence */
             confidence?: number | null;
+            /** Table */
+            table?: string[][] | null;
+            /**
+             * Table Header
+             * @default false
+             */
+            table_header: boolean;
             /** Tag */
             tag: string;
             /** Text */
@@ -49699,6 +49740,11 @@ export interface components {
             /** Blocks */
             blocks?: components["schemas"]["RenditionBlock"][];
             /**
+             * Blocks Truncated
+             * @default false
+             */
+            blocks_truncated: boolean;
+            /**
              * Char Count
              * @default 0
              */
@@ -49742,13 +49788,22 @@ export interface components {
             missing_numbers?: string[];
             /** Source */
             source: string;
+            /** Source Table */
+            source_table?: string[][] | null;
             /**
              * Source Unavailable
              * @default false
              */
             source_unavailable: boolean;
+            /**
+             * Table Header
+             * @default false
+             */
+            table_header: boolean;
             /** Translated */
             translated?: string | null;
+            /** Translated Table */
+            translated_table?: string[][] | null;
         };
         /** RenditionReviewRequest */
         RenditionReviewRequest: {
@@ -85954,7 +86009,9 @@ export interface operations {
     };
     get_assistant_session_export_api_workspace_assistant_sessions__session_id__export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                format?: "json" | "txt" | "pdf";
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -85970,6 +86027,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantSessionExportResponse"];
+                    "application/pdf": unknown;
+                    "text/plain": unknown;
                 };
             };
             /** @description Validation Error */

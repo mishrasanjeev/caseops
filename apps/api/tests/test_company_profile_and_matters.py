@@ -2272,7 +2272,7 @@ def test_ai_hearing_prep_brief_flags_missing_workspace_data(client: TestClient) 
     assert brief_response.status_code == 200
     payload = brief_response.json()
     assert payload["brief_type"] == "hearing_prep"
-    assert any("No assignee" in risk for risk in payload["risks"])
+    assert any("No responsible lawyer" in risk for risk in payload["risks"])
     assert any("No source documents" in risk for risk in payload["risks"])
     assert any("No synced court order" in risk for risk in payload["risks"])
     assert any("No synced cause list" in risk for risk in payload["risks"])

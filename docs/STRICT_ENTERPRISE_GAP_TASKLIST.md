@@ -1,10 +1,135 @@
+## December 3 - private projection rebuild outgrew its 20,000-row bound
+
+**Partially implemented** (landed in code on `fix/private-rebuild-limit-20261203`,
+not yet deployed). After release `78d8b50` passed prod-verify 46956815667, the
+first serial maintenance execution `caseops-private-projection-maintenance-hcm9p`
+(2026-12-02 22:39-22:43 UTC) exited 2. Tenant `b9de7c48` failed with
+`PrivateRetrievalInvariantError` ("Private rebuild exceeded its bounded
+projection limit") while two other tenants rebuilt. The guarded scheduler
+resume needs two clean executions, so the five-minute cadence stayed paused and
+the release could not close. No API source changed between `a4c8b87` and
+`78d8b50`; this is data growth.
+
+Cause: `MAX_PRIVATE_REBUILD_PROJECTIONS = 20_000` was sized on 2026-09-01 from
+9,820 rows. A read-only integrity execution (`d5nrr`) showed 19,751 live
+projections and the blocker `active_generation_manifest_mismatch`; the rebuild
+found more than 20,000 eligible rows. Maintenance logs show the tenant's
+retired generation growing from 5,511 rows (2026-11-08) to 19,051
+(2026-12-02 12:04 UTC), about 350-700 rows per post-verification rebuild, while
+the other rebuilt tenants grow about 30. The tenant is rebuilt after every
+production verification run, which writes into it and keeps its history. The
+same bound also caps the embedding-reuse read and the tombstone ledger, so the
+next rebuild of a generation above 20,000 rows would have failed again.
+
+Fix: the bound is 50,000 (at least twice the observed 20,001), sized against the
+maintenance job's 4 GiB and its 900 s deadline for a whole run of up to five
+rebuilds:
+- Local PostgreSQL 17 measurement, 49,990 matters with 4,000-character
+  descriptions (the API maximum): a first full build took 240 s, a rebuild
+  reusing that 49,990-row generation 234 s, and a traced third rebuild peaked
+  at 586.5 MiB of Python allocations. The OS working-set probe returned zero
+  and is not used as evidence.
+- Production Monitoring (read-only, 2026-11-24 to 12-02): p99 memory
+  utilization peaked at 24% of 4 GiB on every rebuild of this tenant at about
+  18-19.7k rows. A linear extrapolation gives about 61% at 50,000 rows.
+- Production time: single rebuilds of this tenant took 2m32s to 3m16s at about
+  18-19.7k rows (about 110 rows/s), and the longest run (`ds2lz`, four
+  rebuilds) took 6m32s. At 50,000 rows this tenant alone needs about 7.5 min,
+  and a run that also rebuilds the other verification tenants about 11 min,
+  inside 900 s.
+
+Regression coverage (`apps/api/tests/test_private_retrieval_workflow.py`):
+- `test_maintenance_rebuilds_a_tenant_beyond_the_previous_20000_row_bound`
+  runs `_maintain` on a tenant with 20,002 matters and the production blocker,
+  then rebuilds again so the reuse read also exceeds 20,000. On `78d8b50` it
+  returns `blocked` with `PrivateRetrievalInvariantError`.
+- `test_rebuild_above_the_bound_fails_closed_and_keeps_the_active_generation`
+  proves a tenant over the bound still raises the safe detail, keeps the
+  previous generation active and leaves no rows in the failed shadow.
+- The capacity pin now records the 2026-12-02 observation.
+
+Known effects of the larger bound:
+- `GET /api/private-retrieval/integrity` runs the same integrity scan
+  synchronously, and its live-source read is capped by the same constant. It
+  used to stop at 20,001 rows; it now reads a tenant fully up to 50,001.
+  Production `integrity_http_timing` scan_ms over 120 calls since 2026-11-20
+  had a median of 967 ms and a maximum of 2,366 ms at about 20k rows, so expect
+  several seconds near 50,000. The prod specs iplf-063b and
+  saved-manifest-document-proof call this route.
+- The integrity currentness reads bind every live source id of a type in one
+  IN list. 50,000 is under PostgreSQL's 65,535-parameter limit; a bound above
+  about 65,000 must batch those reads first.
+
+Open: the bound buys time, not a cure. At the observed growth the tenant
+reaches 50,000 rows in roughly two months, and a run that rebuilds it with the
+other verification tenants approaches the 900 s deadline before then. Retire
+production verification data from that tenant, or make the rebuild stream
+instead of holding the tenant in memory, before that point. Status becomes
+**Implemented** only after the release's two serial maintenance executions and
+the unmodified `scheduler_inventory.py resume` pass.
+
+## December 2 - gaps found while fixing the Ram 2 Dec workbook
+
+Recorded from the `fix/bugs-lll-20261202` audit.
+
+- **Implemented (pending release)** - source audits for two mechanisms that
+  let tester rows recur: object-URL downloads outside `apps/web/lib/download.ts`
+  (`lib/download-audit.test.ts`, 16 offenders on the base commit) and silent
+  render-time list caps outside `CappedList` (`lib/list-cap-audit.test.ts`, 35
+  offenders on the base commit). Both carry reviewed allowlists with reasons.
+- **Implemented (pending release)** - Workspace Assistant matter-module
+  inventory test: a new matter tab must be an assistant source or a reasoned
+  exclusion.
+- **Partially implemented** - six lists are bounded by server limits with no
+  total (credit ledger 500, IP imports 50, IP exports 25, hearing history 100,
+  compliance runs 50, employee audit 100); the UI now states the limit, but the
+  APIs do not page. The credit-ledger CSV export reuses the 500-row query.
+- **Missing** - drafting MATTER RECORD lines for matter title, court, judge,
+  client, opposing party and background are written raw into the prompt; the
+  new fact lines are JSON-quoted. Quote the rest under prompt-injection tests.
+- **Missing** - matter access gives the owner automatic visibility of
+  restricted and team-scoped matters but not the Responsible lawyer; employee
+  deactivation reassigns owners only. Product decision.
+- **Missing** - legacy translated PDFs are redrawn on every download (no paid
+  call); persisting the redrawn file would avoid repeated rendering.
+- **Implemented (pending release)** - research answers could still idle in a
+  transaction during retrieval. `test_research_answer_idle_transaction_20261126_postgres.py`
+  failed twice in PR #714 CI (runs 46956737021 and 46977942631, shard 7/32,
+  real `terminating connection due to idle-in-transaction timeout`) after the
+  new tests moved it from shard 32 to shard 7; it passed locally, including an
+  exact replica of shard 7. Mechanism, reproduced deterministically: the job
+  pinned AUTOCOMMIT on one pooled connection, and any helper that ends its read
+  transaction (statute retrieval before it embeds the query, an authority read
+  after an error) returned that connection, so later corpus reads opened
+  ordinary transactions that idled through embedding and reranking. Retrieval
+  now reads through its own session bound to an AUTOCOMMIT engine view. New
+  test `test_a_helper_that_releases_its_read_keeps_retrieval_out_of_transactions`
+  calls the real `_release_read_transaction` and fails on the old code. Only
+  `research_answers.py` used the pinned-connection pattern. Which helper rolled
+  back on the CI runner is not proven.
+- **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
+  every `MatterAttachment` row with all columns, including extracted text, on
+  each render; an ask renders twice. Load only the listed columns.
+- **Missing** - the "Web (typecheck + vitest + build)" job has almost no
+  margin under its pinned 15-minute limit
+  (`test_web_native_worker_ci_20261114.py`). Hosted ubuntu-24.04 runners fall
+  into two speed classes: vitest takes 6.0-7.6 min on the fast one and
+  9.3-10.2 min on the slow one, where every vitest phase (environment, setup,
+  import, tests) is about 1.3x slower. On the slow class the job took 14.1 min
+  on main (run 46899880717) and 13.8-14.1 min on two other branches (runs
+  46928480955, 46907092994). PR #714
+  (395 files against 370) took 14.8 min, and one attempt was cancelled 3 s
+  past the limit (run 47005505274). Split or shard vitest so the job fits the
+  slow class with margin; do not raise the limit.
+
 ## December 2 - mobile source gate red on new tar advisories
 
-**Partially implemented** (landed in code on `fix/npm-tar8-rebundle-20261202`,
-not yet proven on hosted CI). "Mobile source gates" failed on every main push
-from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`. Both "Installed mobile
-dependency audit" jobs stopped at `npm-tooling.mjs --audit-cli`. The check is
-not required, so releases continued, but main showed red.
+**Implemented** (PR #710, merged to main as `d0a8bd8e` on 2026-12-02 14:12
+UTC, proven on hosted CI on the PR and on main). "Mobile source gates" failed
+on every main push from `0f5c32034` (2026-12-01 22:45 UTC) to `a4c8b872`.
+Both "Installed mobile dependency audit" jobs stopped at
+`npm-tooling.mjs --audit-cli`. The check is not required, so releases
+continued, but main showed red.
 
 Cause: 18 advisories published 2026-12-01 19:27 to 2026-12-02 01:45 UTC
 (17 high, 1 moderate) affect tar below 8.0.0 (GHSA-7c32-79xj-j3jp: below
@@ -47,10 +172,19 @@ Evidence:
 - `npm-tooling.test.mjs`: the new tests pass. The remaining local failures
   are this workstation's Windows ACL and deadline refusals, which unchanged
   main reproduces.
+- Hosted CI on the PR head `c4576d2c`: 74 checks passed and 2 were skipped,
+  including "Mobile source gates" run 46879629430.
+- Hosted CI on main `d0a8bd8e`: "Mobile source gates" run 46899880352 passed
+  all 7 jobs, including both "Installed mobile dependency audit" jobs. CI
+  46899880717, Security 46899880607 and CodeQL Advanced 46899880462 passed.
+- The web image's build stages run `npm ci`, `prune --omit=dev` and
+  `run build` through this bundle. On Linux the old and new bundles give
+  identical web trees (25,958 entries after `npm ci`, 20,701 after the
+  prune). The runner stage does not copy the vendored npm; web releases from
+  `d0a8bd8e` onward build with the new bundle.
 
-Close after "Mobile source gates" passes on the PR and on main. Re-audit when
-npm ships tar 8 or a patched tar 7, and replace this layer with the official
-npm release then.
+Re-audit when npm ships tar 8 or a patched tar 7, and replace this layer with
+the official npm release then.
 
 ## December 1 - secret-scan gate failed every deletion-only change
 

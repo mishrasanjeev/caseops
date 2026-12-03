@@ -53,7 +53,7 @@ from caseops_api.db.models import (
     utcnow,
 )
 from caseops_api.db.session import get_session_factory, serialize_sqlite_writer
-from caseops_api.services import google_translation, sarvam_document_ai
+from caseops_api.services import google_translation, ocr_markup, sarvam_document_ai
 from caseops_api.services.audit import record_audit
 from caseops_api.services.document_jobs import (
     _ClaimLost,
@@ -1308,27 +1308,59 @@ def _ocr_failure_message(code: str) -> str:
 # ------------------------------------------------------------- translation
 
 
+def _paragraph_source(
+    kind: str, text: str, *, rows: object = None, header: object = False, ocr: bool,
+) -> dict[str, Any]:
+    """Plain source text of one translation paragraph, plus its table rows.
+
+    OCR stored before BUG-001 (2026-12-02) can still hold provider HTML; it is
+    normalised here so no markup is ever sent for translation. Native PDF text
+    is the document's own text and is used as it is.
+    """
+
+    stored = ocr_markup.valid_rows(rows)
+    if stored is not None:
+        return {"source": text, "source_table": stored, "table_header": bool(header)}
+    if not ocr:
+        return {"source": text}
+    normalised = ocr_markup.normalise_block(text, tag=kind)
+    entry: dict[str, Any] = {"source": normalised.text.strip()}
+    if normalised.table:
+        entry.update(source_table=normalised.table, table_header=normalised.header)
+    return entry
+
+
 def _translation_pages(ocr_pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for page in sorted(ocr_pages, key=lambda item: int(item.get("page", 0))):
         paragraphs: list[dict[str, Any]] = []
-        if page.get("status") == "failed" or not (page.get("text") or "").strip():
+        units: list[tuple[str, dict[str, Any]]] = []
+        if page.get("status") != "failed" and (page.get("text") or "").strip():
+            ocr = page.get("source") == "ocr"
+            blocks = [block for block in page.get("blocks") or [] if block.get("text")]
+            if blocks and not page.get("blocks_truncated"):
+                candidates = [
+                    (str(block.get("tag") or "paragraph"), str(block["text"]),
+                     block.get("table"), block.get("table_header"))
+                    for block in blocks
+                ]
+            else:
+                text = ocr_markup.plain_text(page["text"]) if ocr else page["text"]
+                candidates = [("paragraph", part, None, False) for part in split_paragraphs(text)]
+            for kind, text, rows, header in candidates:
+                entry = _paragraph_source(kind, text, rows=rows, header=header, ocr=ocr)
+                if entry["source"].strip():
+                    units.append((kind, entry))
+        if not units:
             paragraphs.append({
                 "index": 0, "kind": "unavailable", "source": "", "translated": None,
                 "source_unavailable": True, "flags": ["source_page_unreadable"],
             })
         else:
-            blocks = [block for block in page.get("blocks") or [] if block.get("text")]
-            if blocks and not page.get("blocks_truncated"):
-                units = [
-                    (str(block.get("tag") or "paragraph"), str(block["text"])) for block in blocks
-                ]
-            else:
-                units = [("paragraph", text) for text in split_paragraphs(page["text"])]
-            for index, (kind, text) in enumerate(units):
+            for index, (kind, entry) in enumerate(units):
                 flags = ["source_needs_review"] if page.get("status") == "review" else []
                 paragraphs.append({
-                    "index": index, "kind": kind[:40], "source": text, "translated": None,
+                    "index": index, "kind": kind[:40], **entry, "translated": None,
                     "source_unavailable": False, "flags": flags,
                 })
         result.append({
@@ -1476,24 +1508,66 @@ def _translate_paragraphs(
     requester: str | None,
     usage: _Usage,
 ) -> bool:
-    """Translate untranslated paragraphs. Returns True if work remains."""
+    """Translate untranslated paragraphs. Returns True if work remains.
+
+    A table paragraph is translated cell by cell and reassembled with the same
+    rows and columns; empty and numeric-only cells are kept as they are. Only
+    plain text is ever sent, counted, reserved or billed (BUG-001, 2026-12-02).
+    """
 
     deadline = _monotonic() + TRANSLATION_WORK_SECONDS
     keys: list[tuple[int, int]] = []
+    # One request unit per plain paragraph or per table cell needing translation.
+    unit_owner: list[int] = []
+    unit_cell: list[tuple[int, int] | None] = []
     texts: list[str] = []
     for page_index, page in enumerate(pages):
+        ocr = page.get("source") == "ocr"
         for paragraph_index, paragraph in enumerate(page.get("paragraphs") or []):
-            if paragraph.get("translated") is None and not paragraph.get("source_unavailable"):
-                keys.append((page_index, paragraph_index))
-                texts.append(paragraph["source"])
+            if paragraph.get("translated") is not None or paragraph.get("source_unavailable"):
+                continue
+            if ocr and ocr_markup.valid_rows(paragraph.get("source_table")) is None:
+                # A run resumed from before BUG-001 may still hold provider HTML.
+                paragraph.update(_paragraph_source(
+                    str(paragraph.get("kind") or "paragraph"), str(paragraph.get("source") or ""),
+                    ocr=True,
+                ))
+            key = len(keys)
+            keys.append((page_index, paragraph_index))
+            rows = ocr_markup.valid_rows(paragraph.get("source_table"))
+            if rows is None:
+                if paragraph["source"].strip():
+                    unit_owner.append(key)
+                    unit_cell.append(None)
+                    texts.append(paragraph["source"])
+                continue
+            for row_index, row in enumerate(rows):
+                for column, cell in enumerate(row):
+                    if ocr_markup.needs_translation(cell):
+                        unit_owner.append(key)
+                        unit_cell.append((row_index, column))
+                        texts.append(cell)
     segments = segment_paragraphs(texts, limit=TRANSLATION_REQUEST_CHARS)
     pieces_needed = Counter(segment.paragraph_index for segment in segments)
+    units_left = Counter(unit_owner)
     done: dict[int, list[str]] = {}
+    plain: dict[int, str] = {}
+    cells: dict[int, dict[tuple[int, int], str]] = {}
 
     def complete(index: int) -> None:
         page_index, paragraph_index = keys[index]
         paragraph = pages[page_index]["paragraphs"][paragraph_index]
-        translated = " ".join(done.pop(index)).strip()
+        rows = ocr_markup.valid_rows(paragraph.get("source_table"))
+        if rows is None:
+            translated = plain.pop(index, "")
+        else:
+            done_cells = cells.pop(index, {})
+            table = [
+                [done_cells.get((row_index, column), cell) for column, cell in enumerate(row)]
+                for row_index, row in enumerate(rows)
+            ]
+            paragraph["translated_table"] = table
+            translated = ocr_markup.table_text(table)
         paragraph["translated"] = translated
         flags = [
             flag for flag in paragraph.get("flags", [])
@@ -1502,6 +1576,22 @@ def _translate_paragraphs(
         flags.extend(check_translation(paragraph["source"], translated))
         paragraph["flags"] = sorted(set(flags))
         paragraph.update(missing_details(paragraph["source"], translated))
+
+    def unit_done(unit: int) -> None:
+        translated = " ".join(done.pop(unit)).strip()
+        owner, cell = unit_owner[unit], unit_cell[unit]
+        if cell is None:
+            plain[owner] = translated
+        else:
+            cells.setdefault(owner, {})[cell] = translated
+        units_left[owner] -= 1
+        if units_left[owner] == 0:
+            complete(owner)
+
+    # A table whose every cell is empty or numeric needs no provider call.
+    for index in range(len(keys)):
+        if units_left[index] == 0:
+            complete(index)
 
     def checkpoint() -> None:
         for page in pages:
@@ -1553,7 +1643,7 @@ def _translate_paragraphs(
         for segment, translated in zip(batch, result.texts, strict=True):
             done.setdefault(segment.paragraph_index, []).append(translated)
             if len(done[segment.paragraph_index]) == pieces_needed[segment.paragraph_index]:
-                complete(segment.paragraph_index)
+                unit_done(segment.paragraph_index)
         checkpoint()
     for page in pages:
         _apply_translation_page_status(page)

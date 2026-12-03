@@ -35,7 +35,8 @@ const unmockedRequest = vi.hoisted(() => vi.fn(() => {
   throw new Error("Epoch tests must not make an unmocked API request.");
 }));
 
-vi.mock("@/lib/api/client", () => ({ apiRequest: unmockedRequest }));
+const blobRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/client", () => ({ apiRequest: unmockedRequest, apiBlobDataRequest: blobRequest }));
 vi.mock("@/lib/api/workspace-assistant", async (importOriginal) => ({
   ...await importOriginal<AssistantApi>(),
   ...api,
@@ -246,7 +247,8 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
   beforeEach(() => {
     for (const mock of Object.values(api)) mock.mockReset();
     unmockedRequest.mockClear();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION_A, SESSION_B], limit: 25, offset: 0, has_more: false });
+    blobRequest.mockReset();
+    api.listAssistantSessions.mockResolvedValue({ items: [SESSION_A, SESSION_B], limit: 25, offset: 0, has_more: false, total: 2 });
     api.getAssistantSession.mockImplementation(async (id) => {
       if (id === SESSION_A.id) return SESSION_A;
       if (id === SESSION_B.id) return SESSION_B;
@@ -322,12 +324,12 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     expect(api.archiveAssistantSession).toHaveBeenCalledExactlyOnceWith(SESSION_A.id, 7);
   });
 
-  it("cannot overwrite a fresh redacted export version with an old action confirmation", async () => {
+  it("cannot overwrite a fresh redacted transcript reload with an old action confirmation", async () => {
     const user = userEvent.setup();
     const confirmation = deferred<AssistantActionPreview>();
-    const exported = deferred<AssistantSessionExport>();
+    const transcript = deferred<{ blob: Blob; status: number; headers: Headers }>();
     api.confirmAssistantAction.mockReturnValue(confirmation.promise);
-    api.exportAssistantSession.mockReturnValue(exported.promise);
+    blobRequest.mockReturnValue(transcript.promise);
     const originals = new Map(["createObjectURL", "revokeObjectURL"].map((key) => [key, Object.getOwnPropertyDescriptor(URL, key)]));
     const create = vi.fn((_blob: Blob) => "blob:epoch-export");
     const revoke = vi.fn();
@@ -343,19 +345,37 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     };
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     await openA(user);
-    await user.click(screen.getByRole("button", { name: "Export conversation" }));
-    expect(api.exportAssistantSession).toHaveBeenCalledExactlyOnceWith(SESSION_A.id);
+    await user.click(screen.getByRole("button", { name: "Download conversation as PDF" }));
+    expect(blobRequest).toHaveBeenCalledExactlyOnceWith(
+      `/api/workspace-assistant/sessions/${SESSION_A.id}/export?format=pdf`,
+      expect.objectContaining({ headers: { Accept: "application/pdf" } }),
+    );
     expect(screen.getByRole("button", { name: SESSION_B.title })).toBeDisabled();
-    // Action review has its own busy state and is still reachable during export.
+    // Action review has its own busy state and is still reachable during the download.
     await beginConfirmation(user);
-    await act(async () => exported.resolve(SAFE_EXPORT));
+    // The server redacted the transcript for changed access; the page reloads
+    // the conversation's current (redacted) state, version 23.
+    api.getAssistantSession.mockImplementation(async (id) => (id === SESSION_A.id ? SAFE_EXPORT.session : SESSION_B));
+    api.listAssistantTurns.mockImplementation(async (id) => (
+      id === SESSION_A.id ? { items: REDACTED_PAGE.items, limit: 50, offset: 0, has_more: false } : B_PAGE
+    ));
+    await act(async () => transcript.resolve({
+      blob: new Blob(["%PDF-1.7"], { type: "application/pdf" }),
+      status: 200,
+      headers: new Headers({
+        "content-type": "application/pdf",
+        "content-disposition": 'attachment; filename="caseops-conversation-a.pdf"',
+        "x-caseops-access-changed": "1",
+      }),
+    }));
+    await waitFor(() => expect(screen.getByText(REDACTED_PAGE.items[1].content)).toBeVisible());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByText(PREFIX[1].content)).not.toBeInTheDocument();
-    expect(screen.getByText(REDACTED_PAGE.items[1].content)).toBeVisible();
     expect(screen.getByTestId("assistant-active-scope")).toHaveTextContent("No scope selected");
     expect(create).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalledTimes(1);
-    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:epoch-export");
+    // The object URL outlives the click; it is revoked later, not in the same tick.
+    expect(revoke).not.toHaveBeenCalled();
     await act(async () => confirmation.resolve(CONFIRMED));
     expect(screen.getByRole("alert")).toHaveTextContent("Cached messages and scope labels were cleared");
     api.archiveAssistantSession.mockResolvedValue({ ...SAFE_EXPORT.session, status: "archived", version: 24 });
@@ -401,6 +421,7 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     await user.click(screen.getByRole("button", { name: "Load more messages" }));
     expect(api.listAssistantTurns).toHaveBeenLastCalledWith(SESSION_A.id, { snapshot: true });
     await user.click(screen.getByRole("button", { name: "Delete conversation" }));
+    await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
     expect(api.deleteAssistantSession).toHaveBeenCalledExactlyOnceWith(SESSION_A.id);
     expect(screen.getByRole("button", { name: SESSION_B.title })).toBeDisabled();
     await finishRedaction(page);

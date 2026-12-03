@@ -22608,6 +22608,10 @@ class PrivateSavedOutputAccess(Base):
 class AssistantSessionStatus(StrEnum):
     ACTIVE = "active"
     ARCHIVED = "archived"
+    # Removed from its creator's workspace (Bug-006, 2026-12-02). The row and
+    # its turns stay retained until retention_expires_at; destruction remains
+    # the governed disposition workflow's decision, never this status.
+    DELETED = "deleted"
 
 
 class AssistantScopeType(StrEnum):
@@ -22652,7 +22656,7 @@ class AssistantSession(Base):
         ),
         UniqueConstraint("id", "company_id", name="uq_assistant_session_id_company"),
         CheckConstraint(
-            "status IN ('active', 'archived')",
+            "status IN ('active', 'archived', 'deleted')",
             name="ck_assistant_session_status",
         ),
         CheckConstraint("version > 0", name="ck_assistant_session_version_positive"),

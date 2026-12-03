@@ -89,6 +89,33 @@ const selectClass =
 
 type MobilePane = "original" | "processed";
 
+// BUG-001 (2026-12-02): OCR tables arrive as rows of cell text. Typed locally
+// so the page compiles before and after the OpenAPI client is regenerated.
+type TableRows = string[][];
+type RenditionBlockView = NonNullable<RenditionPage["blocks"]>[number] & {
+  table?: TableRows | null;
+  table_header?: boolean;
+};
+type RenditionParagraphView = NonNullable<RenditionPage["paragraphs"]>[number] & {
+  source_table?: TableRows | null;
+  translated_table?: TableRows | null;
+  table_header?: boolean;
+};
+type RenditionPageView = RenditionPage & { blocks_truncated?: boolean };
+
+function tableRows(value: TableRows | null | undefined): TableRows | null {
+  return Array.isArray(value) && value.some((row) => Array.isArray(row) && row.length > 0)
+    ? value
+    : null;
+}
+
+/** Readable copy of a table: one line per row, a tab between cells. */
+function tableCopyText(rows: TableRows): string {
+  return rows
+    .map((row) => row.map((cell) => cell.replace(/\s+/g, " ").trim()).join("\t"))
+    .join("\n");
+}
+
 function dateLabel(value: string | null | undefined): string {
   return formatLegalDate(value ?? null, DATE_OPTIONS);
 }
@@ -113,7 +140,11 @@ function pageCopyText(rendition: RenditionDetail, page: RenditionPage | undefine
   if (!page) return "";
   if (rendition.kind === "translation") {
     return (page.paragraphs ?? [])
-      .map((paragraph) => paragraph.translated ?? "")
+      .map((item) => {
+        const paragraph = item as RenditionParagraphView;
+        const rows = tableRows(paragraph.translated_table);
+        return rows ? tableCopyText(rows) : (paragraph.translated ?? "");
+      })
       .filter((text) => text.trim().length > 0)
       .join("\n\n");
   }
@@ -744,6 +775,8 @@ function ProcessedPage({ detail, pageNumber }: { detail: RenditionDetail; pageNu
           </p>
         ) : detail.kind === "translation" ? (
           <TranslationParagraphs detail={detail} page={page} />
+        ) : hasTableBlocks(page) ? (
+          <OcrBlocks page={page} language={detail.source_language} />
         ) : page.text && page.text.trim() ? (
           <div
             className="max-w-[70ch] whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-[var(--color-ink)] [overflow-wrap:anywhere]"
@@ -763,6 +796,104 @@ function ProcessedPage({ detail, pageNumber }: { detail: RenditionDetail; pageNu
   );
 }
 
+/** Blocks are complete (not capped) and at least one of them is a table. */
+function hasTableBlocks(page: RenditionPage): boolean {
+  const view = page as RenditionPageView;
+  return (
+    !view.blocks_truncated &&
+    (view.blocks ?? []).some((block) => tableRows((block as RenditionBlockView).table) !== null)
+  );
+}
+
+function OcrBlocks({ page, language }: { page: RenditionPage; language: string }) {
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-3 text-[0.9375rem] leading-relaxed text-[var(--color-ink)]"
+      lang={language}
+      dir="auto"
+      data-testid="renditions-ocr-text"
+    >
+      {(page.blocks ?? []).map((item, index) => {
+        const block = item as RenditionBlockView;
+        const rows = tableRows(block.table);
+        return rows ? (
+          <RenditionTable
+            key={index}
+            rows={rows}
+            header={Boolean(block.table_header)}
+            label={`Table ${index + 1} on page ${page.page}`}
+            testId="renditions-ocr-table"
+          />
+        ) : (
+          <p key={index} className="max-w-[70ch] whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {block.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function RenditionTable({
+  rows,
+  header,
+  label,
+  testId,
+  className,
+}: {
+  rows: TableRows;
+  header: boolean;
+  label: string;
+  testId: string;
+  className?: string;
+}) {
+  const width = Math.max(...rows.map((row) => row.length));
+  const padded = rows.map((row) => [...row, ...Array<string>(width - row.length).fill("")]);
+  const head = header ? padded[0] : null;
+  const body = header ? padded.slice(1) : padded;
+  // Inner rules only; the wrapper draws the outer edge so scrolling never clips it.
+  const cellClass =
+    "border-b border-r border-[var(--color-line)] px-2 py-1.5 text-left align-top whitespace-pre-wrap [overflow-wrap:break-word] last:border-r-0";
+  return (
+    // Wide tables scroll inside the pane, never the page (narrow screens).
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className={cn(
+        "max-w-full overflow-x-auto rounded-md border border-[var(--color-line)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]",
+        className,
+      )}
+      data-testid={testId}
+    >
+      <table className="min-w-full border-collapse text-sm tabular-nums">
+        {head ? (
+          <thead className="bg-[var(--color-bg)]">
+            <tr>
+              {head.map((cell, index) => (
+                <th key={index} scope="col" className={cn(cellClass, "font-semibold")}>
+                  {cell}
+                </th>
+              ))}
+            </tr>
+          </thead>
+        ) : null}
+        <tbody>
+          {body.map((row, rowIndex) => (
+            <tr key={rowIndex} className="last:[&>td]:border-b-0">
+              {row.map((cell, index) => (
+                <td key={index} className={cellClass}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page: RenditionPage }) {
   if (!page.paragraphs?.length) {
     return <p className="text-sm text-[var(--color-mute)]">No text on this page to translate.</p>;
@@ -771,7 +902,11 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
   const targetName = languageLabel(detail.target_language);
   return (
     <ol className="flex flex-col gap-4" data-testid="renditions-paragraphs">
-      {page.paragraphs.map((paragraph) => {
+      {page.paragraphs.map((item) => {
+        const paragraph = item as RenditionParagraphView;
+        const sourceRows = tableRows(paragraph.source_table);
+        const translatedRows = tableRows(paragraph.translated_table);
+        const header = Boolean(paragraph.table_header);
         const details = [
           ["Missing numbers", paragraph.missing_numbers ?? []],
           ["Added numbers", paragraph.added_numbers ?? []],
@@ -800,6 +935,16 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
                 </p>
                 {paragraph.source_unavailable ? (
                   <p className="mt-1 text-sm text-[var(--color-mute)]">Source page unreadable.</p>
+                ) : sourceRows ? (
+                  <div lang={detail.source_language} className="text-[var(--color-ink-2)]">
+                    <RenditionTable
+                      rows={sourceRows}
+                      header={header}
+                      label={`Source table, paragraph ${paragraph.index + 1}`}
+                      testId="renditions-source-table"
+                      className="mt-1"
+                    />
+                  </div>
                 ) : (
                   <p
                     className="mt-1 max-w-[70ch] whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-ink-2)] [overflow-wrap:anywhere]"
@@ -813,14 +958,26 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
                 <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
                   Translation ({targetName})
                 </p>
-                <p
-                  className="mt-1 max-w-[70ch] whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-[var(--color-ink)] [overflow-wrap:anywhere]"
-                  lang={detail.target_language ?? undefined}
-                >
-                  {paragraph.translated ?? (
-                    <span className="text-sm text-[var(--color-mute)]">Not translated.</span>
-                  )}
-                </p>
+                {translatedRows ? (
+                  <div lang={detail.target_language ?? undefined} className="text-[var(--color-ink)]">
+                    <RenditionTable
+                      rows={translatedRows}
+                      header={header}
+                      label={`Translated table, paragraph ${paragraph.index + 1}`}
+                      testId="renditions-translated-table"
+                      className="mt-1"
+                    />
+                  </div>
+                ) : (
+                  <p
+                    className="mt-1 max-w-[70ch] whitespace-pre-wrap text-[0.9375rem] leading-relaxed text-[var(--color-ink)] [overflow-wrap:anywhere]"
+                    lang={detail.target_language ?? undefined}
+                  >
+                    {paragraph.translated ?? (
+                      <span className="text-sm text-[var(--color-mute)]">Not translated.</span>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
             {details.some(([, values]) => values.length > 0) ? (

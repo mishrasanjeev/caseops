@@ -736,7 +736,7 @@ export default function ResearchPage() {
                   ...contextualPlan.key_facts,
                   ...contextualPlan.timing_signals,
                 ]
-                  .slice(0, 8)
+                  // Every extracted item is shown (list-cap audit, 2026-12-02).
                   .map((item) => (
                     <span
                       key={item}
@@ -1319,7 +1319,7 @@ function AuthorityCard({
           )}
           {result.matched_terms.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1">
-              {result.matched_terms.slice(0, 8).map((term) => (
+              {result.matched_terms.map((term) => (
                 <span
                   key={term}
                   className="inline-flex items-center rounded-full bg-[var(--color-brand-50)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)]"

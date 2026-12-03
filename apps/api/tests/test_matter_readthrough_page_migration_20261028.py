@@ -64,8 +64,12 @@ OUTBOXES = (
     "notification_delivery_events",
 )
 
-# Current head 20261129_0001 (contract value BIGINT) refuses downgrade first.
-HEAD_REFUSAL = "Contract values above the 32-bit range are retained; restore-forward only."
+# Current head 20261202_0001 (assistant conversation deleted status) refuses
+# downgrade first.
+HEAD_REFUSAL = (
+    "Assistant conversation deletion is restore-forward only; narrowing the status "
+    "constraint would refuse or resurrect conversations their owners deleted."
+)
 
 
 def identity(number):
@@ -551,7 +555,7 @@ def test_actual_current_head_restore_refusal_preserves_rows_classifications_cata
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
         current = ScriptDirectory.from_config(config).get_current_head()
-        assert current == "20261129_0001"
+        assert current == "20261202_0001"
         # The current head refuses on its retained contract values
         # before touching any row. The named retained-read migration is
         # rehearsed separately above.

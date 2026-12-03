@@ -44,6 +44,7 @@ import {
   validateIpPleadingDraft,
 } from "@/lib/api/endpoints";
 import type { Draft } from "@/lib/api/schemas";
+import { safeDownloadName, saveBlob } from "@/lib/download";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
@@ -55,13 +56,10 @@ function statusTone(status: Draft["status"]): "neutral" | "brand" | "success" | 
   return "neutral";
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+/** A draft title is free text: keep it file-system safe and its suffix intact. */
+function pleadingFileName(title: string | undefined, suffix: string): string {
+  const stem = (title ?? "").trim().slice(0, 120) || "trademark-pleading";
+  return safeDownloadName(`${stem}${suffix}`, `trademark-pleading${suffix}`);
 }
 
 export function IpPleadingWorkspace({
@@ -212,12 +210,12 @@ export function IpPleadingWorkspace({
   });
   const download = useMutation({
     mutationFn: downloadIpPleadingDraft,
-    onSuccess: (blob) => downloadBlob(blob, `${selected?.title ?? "trademark-pleading"}.docx`),
+    onSuccess: (blob) => saveBlob(blob, pleadingFileName(selected?.title, ".docx")),
     onError: (error) => toast.error(apiErrorMessage(error, "Could not export the pleading.")),
   });
   const bundle = useMutation({
     mutationFn: downloadIpPleadingFilingBundle,
-    onSuccess: (blob) => downloadBlob(blob, `${selected?.title ?? "trademark-pleading"}-filing-bundle.zip`),
+    onSuccess: (blob) => saveBlob(blob, pleadingFileName(selected?.title, "-filing-bundle.zip")),
     onError: (error) => toast.error(apiErrorMessage(error, "Could not create the filing bundle.")),
   });
   const lifecycle = useMutation({

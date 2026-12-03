@@ -259,12 +259,19 @@ describe("research answer layout contract", () => {
   it("spaces parts, blocks and lines with one gap scale and no vertical sibling margins", () => {
     const { container } = render(<ResearchAnswerView record={record()} />);
     const article = screen.getByTestId("research-answer");
-    expect(article).toHaveClass("flex", "flex-col", "gap-8");
-    for (const id of ["research-short-answer", "research-detailed", "research-authorities"]) {
+    const main = screen.getByTestId("research-answer-main");
+    // BUG-002: one gap-8 between the parts whether they stack or sit side by side.
+    expect(article).toHaveClass("grid", "grid-cols-1", "gap-8");
+    expect(main.parentElement).toBe(article);
+    expect(main).toHaveClass("flex", "flex-col", "gap-8");
+    for (const id of ["research-short-answer", "research-detailed"]) {
       const part = screen.getByTestId(id);
-      expect(part.parentElement).toBe(article);
+      expect(part.parentElement).toBe(main);
       expect(part).toHaveClass("flex", "flex-col", "gap-4");
     }
+    const authorities = screen.getByTestId("research-authorities");
+    expect(authorities.parentElement).toBe(article);
+    expect(authorities).toHaveClass("flex", "flex-col", "gap-4");
     for (const section of ["applicable_law", "time_limits", "ingredients", "procedure"]) {
       expect(screen.getByTestId(`research-section-${section}`)).toHaveClass("flex", "flex-col", "gap-2");
     }
@@ -291,7 +298,9 @@ describe("research answer layout contract", () => {
     render(withClient(<ResearchAnswerPage />));
     const column = await screen.findByTestId("research-answer-column");
     await waitFor(() => expect(within(column).getByTestId("research-answer")).toBeVisible());
-    expect(column).toHaveClass("mx-auto", "w-full", "max-w-[70ch]", "flex", "flex-col", "gap-8");
+    // BUG-002: the column fills the page width (the header's edges), uncapped.
+    expect(column).toHaveClass("w-full", "flex", "flex-col", "gap-8");
+    expect(classes(column).filter((name) => name.startsWith("max-w-") || name === "mx-auto")).toEqual([]);
     expect(within(column).getByRole("heading", { level: 1, name: "Research answer" })).toBeVisible();
     expect(within(column).getByTestId("research-answer-actions")).toBeVisible();
     expect(cappedIn(within(column).getByTestId("research-answer"))).toEqual([]);
@@ -310,7 +319,21 @@ describe("research answer layout contract", () => {
     expect(card).not.toContainElement(screen.getByTestId("research-answer-actions"));
     const column = screen.getByTestId("research-answer-column");
     expect(column).toContainElement(document);
-    expect(column).toHaveClass("mx-auto", "max-w-[70ch]");
+    // BUG-002: same edges as the question card above it, no centred cap.
+    expect(column).toHaveClass("w-full");
+    expect(classes(column).filter((name) => name.startsWith("max-w-") || name === "mx-auto")).toEqual([]);
+  });
+
+  it("puts the authorities in a rail beside the prose on wide screens, stacked in reading order below xl", () => {
+    render(<ResearchAnswerView record={record()} />);
+    const article = screen.getByTestId("research-answer");
+    expect(classes(article)).toContain("xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]");
+    const order = [...article.children].map((child) => child.getAttribute("data-testid"));
+    expect(order).toEqual(["research-answer-main", "research-authorities"]);
+    // Authority facts follow the card's own width, not the viewport's.
+    const card = screen.getAllByTestId("research-authority-card")[0];
+    expect(card).toHaveClass("@container");
+    expect(card.querySelector("dl")).toHaveClass("@md:grid-cols-[10rem_1fr]");
   });
 });
 

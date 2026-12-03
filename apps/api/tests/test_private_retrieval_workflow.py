@@ -6,10 +6,12 @@ import logging
 import threading
 import time
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, insert, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 
 from caseops_api.core.observability import JsonLogFormatter
@@ -66,6 +68,7 @@ from caseops_api.services.private_retrieval_jobs import (
     MAX_PRIVATE_PROVIDER_BATCH,
     MAX_PRIVATE_REBUILD_PROJECTIONS,
     MAX_PRIVATE_WRITE_BATCH,
+    PRIVATE_REBUILD_LIMIT_DETAIL,
     PrivateMaintenanceCandidates,
     inspect_private_index_integrity,
     list_private_maintenance_companies,
@@ -965,10 +968,138 @@ def test_private_rebuild_capacity_covers_observed_production_scale_but_stays_bou
     # The 2026-09-01 production incident contained 8,411 active matters,
     # 1,406 indexed attachment chunks, two dockets and one eligible document
     # chunk. The old 2,000-row ceiling made the automatic repair impossible.
-    observed_production_projection_count = 9_820
+    # On 2026-12-02 one tenant held 19,751 projections and more than 20,000
+    # eligible rows, so the 20,000-row bound stopped the post-release repair.
+    observed_production_projection_count = 20_001
 
     assert MAX_PRIVATE_REBUILD_PROJECTIONS >= observed_production_projection_count * 2
-    assert MAX_PRIVATE_REBUILD_PROJECTIONS == 20_000
+    assert MAX_PRIVATE_REBUILD_PROJECTIONS == 50_000
+
+
+def _clone_matter(company_id: str, template_id: str, count: int) -> None:
+    """Bulk-insert canonical copies of one API-created matter in committed chunks."""
+
+    with get_session_factory()() as session:
+        template = session.get(Matter, template_id)
+        assert template is not None
+        assert template.company_id == company_id
+        values = {attr.key: getattr(template, attr.key) for attr in sa_inspect(Matter).column_attrs}
+        for start in range(0, count, 1_000):
+            session.execute(
+                insert(Matter),
+                [
+                    {**values, "id": str(uuid4()), "matter_code": f"SCALE-{index:05d}"}
+                    for index in range(start, min(start + 1_000, count))
+                ],
+            )
+            session.commit()
+
+
+def test_maintenance_rebuilds_a_tenant_beyond_the_previous_20000_row_bound(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    """2026-12-02: the post-release maintenance rebuild of a tenant with more
+    than 20,000 eligible rows stopped at the bound, so the guarded cadence
+    resume could not pass. The next rebuild also reuses a generation of that
+    size, so both the enumeration and the reuse read must clear it."""
+
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    company_id = str(bootstrap["company"]["id"])
+    template = _matter(client, token, "SCALE-TEMPLATE")
+    with get_session_factory()() as session:
+        rebuild_private_index(session, company_id=company_id, activate=True)
+        session.commit()
+    _clone_matter(company_id, str(template["id"]), 20_001)
+    with get_session_factory()() as session:
+        active = session.scalar(
+            select(PrivateIndexGeneration).where(
+                PrivateIndexGeneration.company_id == company_id,
+                PrivateIndexGeneration.state == "active",
+            )
+        )
+        assert active is not None
+        # The production blocker: the active manifest no longer matches.
+        active.expected_projection_count = None
+        active.verified_projection_count = None
+        active.verification_sha256 = None
+        session.commit()
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "list_private_maintenance_companies",
+        lambda _session, *, limit: PrivateMaintenanceCandidates(
+            company_ids=(company_id,),
+            truncated=False,
+        ),
+    )
+
+    result = private_projection_integrity._maintain(
+        max_companies=1,
+        max_rebuilds=1,
+        event_lag_slo_seconds=300,
+    )
+
+    assert result["status"] == "ok", result
+    assert result["release_blocked"] is False
+    company_result = result["companies"][0]
+    assert "error_code" not in company_result
+    assert company_result["rebuilt"] is True
+    assert company_result["blockers_after"] == []
+    with get_session_factory()() as session:
+        rebuilt = rebuild_private_index(session, company_id=company_id, activate=True)
+        session.commit()
+        live_matter_projections = session.scalar(
+            select(func.count(PrivateIndexProjection.id)).where(
+                PrivateIndexProjection.company_id == company_id,
+                PrivateIndexProjection.generation_id == rebuilt.generation_id,
+                PrivateIndexProjection.source_type == "matter",
+                PrivateIndexProjection.is_tombstoned.is_(False),
+            )
+        )
+        after = inspect_private_index_integrity(session, company_id=company_id)
+    assert live_matter_projections == 20_002
+    assert rebuilt.projection_count > 20_000
+    assert after.blockers == ()
+
+
+def test_rebuild_above_the_bound_fails_closed_and_keeps_the_active_generation(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    company_id = str(bootstrap["company"]["id"])
+    _matter(client, token, "BOUND-1")
+    _matter(client, token, "BOUND-2")
+    with get_session_factory()() as session:
+        active = rebuild_private_index(session, company_id=company_id, activate=True)
+        session.commit()
+    _matter(client, token, "BOUND-3")
+    monkeypatch.setattr(private_retrieval_jobs, "MAX_PRIVATE_REBUILD_PROJECTIONS", 2)
+
+    with get_session_factory()() as session:
+        with pytest.raises(PrivateRetrievalInvariantError) as raised:
+            rebuild_private_index(session, company_id=company_id, activate=True)
+        assert str(raised.value) == PRIVATE_REBUILD_LIMIT_DETAIL
+        generations = {
+            row.id: row.state
+            for row in session.scalars(
+                select(PrivateIndexGeneration).where(
+                    PrivateIndexGeneration.company_id == company_id
+                )
+            ).all()
+        }
+        failed_ids = [key for key, state in generations.items() if state == "failed"]
+        failed_rows = session.scalar(
+            select(func.count(PrivateIndexProjection.id)).where(
+                PrivateIndexProjection.company_id == company_id,
+                PrivateIndexProjection.generation_id.in_(failed_ids),
+            )
+        )
+    assert generations[active.generation_id] == "active"
+    assert len(failed_ids) == 1
+    assert failed_rows == 0
 
 
 def test_pending_event_worker_can_release_generation_locks_after_each_event(

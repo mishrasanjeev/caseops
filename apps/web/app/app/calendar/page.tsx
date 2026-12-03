@@ -24,6 +24,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
+import { CappedList } from "@/components/ui/CappedList";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
@@ -856,8 +857,16 @@ export default function CalendarPage() {
                   </div>
                 ) : null}
                 {conflictCandidates.length > 0 ? (
+                  <CappedList
+                    items={conflictCandidates}
+                    cap={3}
+                    noun="candidates"
+                    testId="calendar-conflict-candidates-cap"
+                    className="mt-1"
+                  >
+                    {(visibleConflicts) => (
                   <ul className="mt-1 space-y-1">
-                    {conflictCandidates.slice(0, 3).map((candidate) => (
+                    {visibleConflicts.map((candidate) => (
                       <li key={candidate.id}>
                         {candidate.duplicate_count} CaseOps items reference Outlook
                         event {candidate.provider_event_id}; review before another
@@ -865,6 +874,8 @@ export default function CalendarPage() {
                       </li>
                     ))}
                   </ul>
+                    )}
+                  </CappedList>
                 ) : null}
               </div>
             ) : null}
@@ -902,8 +913,19 @@ export default function CalendarPage() {
                   : `${pendingEmailCandidateCount} needs review, ${duplicateEmailCandidateCount} duplicate skipped.`}
               </div>
               {emailCandidates.length > 0 ? (
+                // The page asks for 20 candidates, earliest detected start first.
+                <CappedList
+                  items={emailCandidates}
+                  cap={4}
+                  noun="candidates"
+                  serverLimit={20}
+                  limitNote="Only the 20 earliest candidates are loaded."
+                  testId="calendar-email-candidates-cap"
+                  className="mt-1"
+                >
+                  {(visibleCandidates) => (
                 <ul className="mt-2 divide-y divide-[var(--color-line-2)]">
-                  {emailCandidates.slice(0, 4).map((candidate) => (
+                  {visibleCandidates.map((candidate) => (
                     <li key={candidate.id} className="py-2">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -963,6 +985,8 @@ export default function CalendarPage() {
                     </li>
                   ))}
                 </ul>
+                  )}
+                </CappedList>
               ) : !emailCandidatesQuery.isPending ? (
                 <div className="mt-2 text-[var(--color-mute)]">
                   No imported email invitation candidates are waiting.

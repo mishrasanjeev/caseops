@@ -323,8 +323,8 @@ const nov26LayoutFile = "research-answer-layout-2026-11-26.spec.ts";
 const nov26ResearchFile = "research-answer-2026-11-26.spec.ts";
 const nov26ResearchTitle = "BUG-002/003 an unnamed-Act cheque question is researched on Section 138 only, once, inside the promised time";
 const nov26Cases = [
-  ["app-chromium", nov26LayoutFile, "BUG-001 research answer column is centred with shared edges and even spacing at 1280-1920px and 80-150% zoom"],
-  ["app-mobile", nov26LayoutFile, "[mobile] BUG-001 research answer fills a 375px phone with shared edges, a stacked timeline and no sideways scroll"],
+  ["app-chromium", nov26LayoutFile, "BUG-001/BUG-002 research answer uses the full width, aligned with the question card, with even spacing at 1280-1920px and 80-150% zoom"],
+  ["app-mobile", nov26LayoutFile, "[mobile] BUG-001/BUG-002 research answer fills a 375px phone with shared edges, a stacked timeline and no sideways scroll"],
   ["app-chromium", nov26ResearchFile, nov26ResearchTitle],
   ["app-mobile", nov26ResearchFile, `[mobile] ${nov26ResearchTitle}`],
   ["app-chromium", nov26ResearchFile, "BUG-004 a vague question asks for detail without a matter and is researched from the matter record"],
@@ -380,6 +380,25 @@ const dec02Cases = [
 ] as const;
 const dec02Keys = new Set(dec02Cases.map(([project, titles]) => JSON.stringify([project, titles])));
 const isDec02 = (row: Case) => dec02Keys.has(JSON.stringify([row.project, row.titles]));
+// Ram workbook 2 Dec 2026 (test-legal), matched by exact identity. The cause-list
+// production case lists here and skips at run time against a local app.
+const ramDec02DesktopCases = [
+  ["ram-2026-12-02-ocr-tables.spec.ts", "BUG-001 OCR tables render as tables in OCR, translation and the translated PDF, never as tags"],
+  ["ram-2026-12-02-ask-workspace-modules.spec.ts", "BUG-003 Ask Workspace answers the recorded litigation strategy and billing from the cited Matter tabs"],
+  ["ram-2026-12-02-cause-list.spec.ts", "BUG-004 the cause list prints the matter's court number and responsible lawyer, and edits stay on the list"],
+  ["ram-2026-12-02-cause-list.spec.ts", "BUG-004 production: the tester's own matter 9587 shows its recorded court number and lawyer on 01-12-2026"],
+  ["ram-2026-12-02-invoice-view.spec.ts", "Bug-005 View opens the invoice in the app before download, and Download saves the viewed PDF"],
+  ["ram-2026-12-02-assistant-conversations.spec.ts", "Bug-006 conversations download as readable PDF/TXT, all are reachable, and delete removes and resets"],
+] as const;
+const ramDec02MobileCases = [
+  ["ram-2026-12-02-invoice-view.spec.ts", "Bug-005 [mobile] View opens the invoice on a phone without sideways scroll"],
+] as const;
+const ramDec02Cases = [
+  ...ramDec02DesktopCases.map(([file, title]) => ["app-chromium", [file, title]] as const),
+  ...ramDec02MobileCases.map(([file, title]) => ["app-mobile", [file, title]] as const),
+] as const;
+const ramDec02Keys = new Set(ramDec02Cases.map(([project, titles]) => JSON.stringify([project, titles])));
+const isRamDec02 = (row: Case) => row.file.startsWith("ram-2026-12-02-");
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -505,6 +524,7 @@ describe("complete independent App CI project inventory", () => {
   let nov27Invoice: Case[];
   let nov27Kyc: Case[];
   let dec02: Case[];
+  let ramDec02: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -523,10 +543,11 @@ describe("complete independent App CI project inventory", () => {
     nov27Invoice = all.filter(isNov27Invoice);
     nov27Kyc = all.filter(isNov27Kyc);
     dec02 = all.filter(isDec02);
+    ramDec02 = all.filter(isRamDec02);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row));
+      && !isDec02(row) && !isRamDec02(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -563,7 +584,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row),
+          && !isDec02(row) && !isRamDec02(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -614,10 +635,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 832, "app-mobile": 80 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 838, "app-mobile": 81 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -690,6 +711,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(dec02.map(row => row.id)).size).toBe(dec02Cases.length);
     expect(dec02.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(dec02.map(row => row.project))).toEqual({ "app-chromium": 1 });
+  });
+
+  it("requires every exact Ram Dec02 workbook identity outside the prior cohorts", () => {
+    expect(ramDec02.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...ramDec02Keys].sort());
+    expect(new Set(ramDec02.map(row => row.id)).size).toBe(ramDec02Cases.length);
+    expect(ramDec02.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(ramDec02.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 1 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
@@ -1171,6 +1200,30 @@ describe("separate mandatory Uday November 29 production source inventory", () =
     expect(new Set(cases.map(row => row.id)).size).toBe(11);
     for (const [project, titles] of [
       ["uday-nov29-prod-chromium", udayNov29DesktopCases], ["uday-nov29-prod-mobile", udayNov29MobileCases],
+    ] as const) {
+      expect(cases.filter(row => row.project === project).map(row => JSON.stringify(row.titles)).sort())
+        .toEqual(titles.map(([file, title]) => JSON.stringify([file, title])).sort());
+    }
+    for (const row of cases) {
+      expect(row.titles.at(-1)!.includes("[mobile]"), row.project).toBe(row.project.endsWith("-mobile"));
+    }
+    expect(cases.every(row => !row.titles.some(title => title.includes("[local-only]")))).toBe(true);
+  });
+});
+
+const ramDec02Projects = { "ram-dec02-prod-chromium": 6, "ram-dec02-prod-mobile": 1 };
+
+describe("separate mandatory Ram December 2 production source inventory", () => {
+  let cases: Case[];
+
+  beforeAll(() => { cases = collectProjects(ramDec02Projects); });
+
+  it("collects every production case per role exactly and splits desktop from mobile", () => {
+    expect(counts(cases.map(row => row.project))).toEqual(ramDec02Projects);
+    expect(cases.every(row => row.results.length === 0 && row.retries === 0 && row.repeat === 0)).toBe(true);
+    expect(new Set(cases.map(row => row.id)).size).toBe(7);
+    for (const [project, titles] of [
+      ["ram-dec02-prod-chromium", ramDec02DesktopCases], ["ram-dec02-prod-mobile", ramDec02MobileCases],
     ] as const) {
       expect(cases.filter(row => row.project === project).map(row => JSON.stringify(row.titles)).sort())
         .toEqual(titles.map(([file, title]) => JSON.stringify([file, title])).sort());

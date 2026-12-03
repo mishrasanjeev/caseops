@@ -559,6 +559,7 @@ def test_mandatory_titles_survive_both_redactors_unchanged():
     cases += [case for _, rows in evidence.BATCH4_MANDATORY_CASES.values() for case in rows]
     cases += [case for _, rows in evidence.UDAY_NOV29_MANDATORY_CASES.values() for case in rows]
     cases += [case for _, rows in evidence.NOV27_MANDATORY_CASES.values() for case in rows]
+    cases += [case for _, rows in evidence.RAM_DEC02_MANDATORY_CASES.values() for case in rows]
     browser_redacted = re.compile(
         r"https?://|\S*\?\S+|\bBearer\s|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
         r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
@@ -1116,6 +1117,164 @@ def test_nov27_contract_requires_every_owned_source_and_project(tmp_path, damage
         evidence.nov27_contract(root)
 
 
+RAM_DEC02_ROLES = {
+    "ram-dec02-desktop": "ram-dec02-prod-chromium",
+    "ram-dec02-mobile": "ram-dec02-prod-mobile",
+}
+RAM_DEC02_FILES = {
+    "ram-2026-12-02-ask-workspace-modules.spec.ts",
+    "ram-2026-12-02-assistant-conversations.spec.ts",
+    "ram-2026-12-02-cause-list.spec.ts",
+    "ram-2026-12-02-invoice-view.spec.ts",
+    "ram-2026-12-02-ocr-tables.spec.ts",
+}
+RAM_DEC02_PRODUCTION_ONLY = (
+    "ram-2026-12-02-cause-list.spec.ts",
+    "BUG-004 production: the tester's own matter 9587 shows its recorded court number and "
+    "lawyer on 01-12-2026",
+)
+
+
+def _ram_dec02_source_cases():
+    """Derive every production Ram Dec02 case per role from the spec sources."""
+    roles = {invocation: Counter() for invocation in RAM_DEC02_ROLES}
+    # The same files the prod-ram RAM_DEC02_SPECS pattern selects.
+    paths = sorted((ROOT / "tests/e2e").glob("ram-2026-12-02-*.spec.ts"))
+    assert {path.name for path in paths} == RAM_DEC02_FILES
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        # Top-level tests only: a describe() title would change the evidence title path.
+        assert "test(`" not in source and "test.describe(" not in source, path.name
+        titles = re.findall(r'(?<![.\w])test\(\s*"((?:[^"\\]|\\.)*)"', source)
+        assert titles, path.name
+        for title in titles:
+            assert "[local-only]" not in title, (path.name, title)
+            role = "ram-dec02-mobile" if "[mobile]" in title else "ram-dec02-desktop"
+            roles[role][(path.name, title)] += 1
+    return roles
+
+
+def test_ram_dec02_mandatory_inventory_is_every_production_case_in_the_specs():
+    derived = _ram_dec02_source_cases()
+    assert set(evidence.RAM_DEC02_MANDATORY_CASES) == set(RAM_DEC02_ROLES)
+    for invocation, (project, cases) in evidence.RAM_DEC02_MANDATORY_CASES.items():
+        assert project == RAM_DEC02_ROLES[invocation]
+        assert Counter(cases) == derived[invocation], invocation
+        assert len(set(cases)) == len(cases)
+        assert all(("[mobile]" in title) is invocation.endswith("-mobile") for _, title in cases)
+    assert {
+        file for _, cases in evidence.RAM_DEC02_MANDATORY_CASES.values() for file, _ in cases
+    } == RAM_DEC02_FILES
+    assert {key: len(cases) for key, (_, cases) in evidence.RAM_DEC02_MANDATORY_CASES.items()} == {
+        "ram-dec02-desktop": 6, "ram-dec02-mobile": 1,
+    }
+    # The same journeys are pinned for the App CI projects; the one production-only
+    # case skips against a local app and is pinned as an App expected skip instead.
+    app = {(project, file, titles[-1]) for project, file, titles in evidence.APP_REQUIRED_CASES}
+    skips = {(project, file, titles[-1]) for project, file, titles in evidence.APP_EXPECTED_SKIPS}
+    for invocation, (_, cases) in evidence.RAM_DEC02_MANDATORY_CASES.items():
+        project = "app-mobile" if invocation.endswith("-mobile") else "app-chromium"
+        for file, title in cases:
+            local_skip = (file, title) == RAM_DEC02_PRODUCTION_ONLY
+            assert ((project, file, title) in app) is not local_skip, (file, title)
+            assert ((project, file, title) in skips) is local_skip, (file, title)
+    source = (ROOT / "tests/e2e" / RAM_DEC02_PRODUCTION_ONLY[0]).read_text(encoding="utf-8")
+    body = source.split(RAM_DEC02_PRODUCTION_ONLY[1], 1)[1]
+    assert "test.skip(rt.local," in body.split("\ntest(", 1)[0]
+
+
+@pytest.mark.parametrize("invocation", list(RAM_DEC02_ROLES))
+def test_ram_dec02_full_envelope_requires_every_owned_case_to_actually_pass(capture, invocation):
+    table = evidence.RAM_DEC02_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    project, cases = table[invocation]
+    assert state.run() == 0
+    evidence.validate(state.root, [invocation], BASE)
+    completion = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))
+    assert completion["completed"] is True and completion["test_count"] == len(cases)
+    assert not list(ET.parse(state.path / "results.xml").iter("skipped"))
+    rows = json.loads((state.path / "results.json").read_text(encoding="utf-8"))["tests"]
+    assert Counter((row["file"], row["title_path"][-1]) for row in rows) == Counter(cases)
+    assert all(
+        row["project_name"] == project and row["status"] == "expected"
+        and [result["status"] for result in row["results"]] == ["passed"]
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invocation", list(RAM_DEC02_ROLES))
+@pytest.mark.parametrize("damage", [
+    "expected_failure", "skipped", "missing_case", "duplicate", "extra_case", "substitution",
+    "wrong_title", "wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag",
+])
+@pytest.mark.parametrize("phase", ["run", "validate"])
+def test_ram_dec02_full_envelope_rejects_nonpositive_partial_or_substituted_evidence(
+    capture, monkeypatch, invocation, damage, phase,
+):
+    table = evidence.RAM_DEC02_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    if damage == "missing_case" and len(table[invocation][1]) == 1:
+        # Dropping a one-case role's only case leaves no inventory at all; the
+        # generic producer refuses that before any role check can accept it.
+        _damage_batch4_capture(state, invocation, damage, table)
+        with monkeypatch.context() as producer:
+            if phase == "validate":
+                producer.setattr(evidence, "_check_ram_dec02_evidence", lambda *a, **kw: None)
+            assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["incomplete_reason"] == "empty_or_duplicate_inventory"
+        return
+    if damage in {"expected_failure", "skipped"}:
+        reason = "mandatory_ram_dec02_case_not_passed"
+    elif damage in {"wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag"}:
+        reason = "ram_dec02_role_binding_mismatch"
+    else:
+        reason = "mandatory_ram_dec02_case_inventory_mismatch"
+    _damage_batch4_capture(state, invocation, damage, table)
+    if phase == "run":
+        assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["completed"] is False
+        assert exit_marker["incomplete_reason"] == reason
+        if damage not in {"expected_failure", "skipped"}:
+            assert all("--list" in command for command, _ in state.calls)
+        return
+    # An older producer accepting a malformed but internally consistent envelope
+    # must still be refused by the independent final validation.
+    with monkeypatch.context() as producer:
+        producer.setattr(evidence, "_check_ram_dec02_evidence", lambda *a, **kw: None)
+        assert state.run() == 0
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.validate(state.root, [invocation], BASE)
+
+
+def test_ram_dec02_validation_rejects_a_missing_required_role(capture):
+    state = _batch4_capture(capture, "ram-dec02-desktop", evidence.RAM_DEC02_MANDATORY_CASES)
+    assert state.run() == 0
+    evidence.validate(state.root, ["ram-dec02-desktop"], BASE)
+    with pytest.raises(evidence.EvidenceError, match="^missing_or_oversized_report$"):
+        evidence.validate(state.root, ["ram-dec02-desktop", "ram-dec02-mobile"], BASE)
+
+
+@pytest.mark.parametrize("invocation,role", [
+    ("ram-dec02-tablet", "ram-dec02-desktop"),
+    ("legacy", "ram-dec02-desktop"),
+    ("legacy", "ram-dec02-mobile"),
+])
+def test_ram_dec02_reserved_roles_refuse_unreviewed_invocations(capture, invocation, role):
+    # A generic or unknown invocation bound to a reserved Ram Dec02 project is never accepted.
+    state = _batch4_capture(capture, role, evidence.RAM_DEC02_MANDATORY_CASES)
+    state.path = state.root / evidence.EVIDENCE / invocation
+    assert evidence.run(
+        state.root, invocation, state.args, env=state.env, launch=state.launch,
+    ) == 1
+    exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+    assert exit_marker["incomplete_reason"] == "unreviewed_ram_dec02_invocation"
+    assert all("--list" in command for command, _ in state.calls)
+
+
 def _damage_stored_mandatory_rows(document, damage):
     """Per-row and execution damage that leaves the role binding untouched."""
     row = document["tests"][-1]
@@ -1146,6 +1305,7 @@ def _damage_stored_mandatory_rows(document, damage):
 
 @pytest.mark.parametrize("invocation", [
     *BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES, *evidence.UDAY_NOV29_MANDATORY_CASES,
+    *evidence.RAM_DEC02_MANDATORY_CASES,
 ])
 @pytest.mark.parametrize(("damage", "kind"), [
     ("row_project", "inventory"), ("row_retries", "inventory"), ("row_repeat", "inventory"),
@@ -1159,9 +1319,12 @@ def test_mandatory_case_checker_pins_row_and_execution_rules_of_stored_evidence(
     # The generic producer rejects these today; the mandatory policy must reject
     # them on its own, against the stored (validate-phase) receipt.
     batch = ("batch3" if invocation.startswith("batch3-")
-             else "uday_nov29" if invocation.startswith("uday-nov29-") else "batch4")
+             else "uday_nov29" if invocation.startswith("uday-nov29-")
+             else "ram_dec02" if invocation.startswith("ram-dec02-") else "batch4")
     if batch == "uday_nov29":
         state = _batch4_capture(capture, invocation, evidence.UDAY_NOV29_MANDATORY_CASES)
+    elif batch == "ram_dec02":
+        state = _batch4_capture(capture, invocation, evidence.RAM_DEC02_MANDATORY_CASES)
     else:
         state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
     assert state.run() == 0
@@ -2237,7 +2400,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 832, "app-mobile": 80}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 838, "app-mobile": 81}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -2912,7 +3075,8 @@ def _assert_native_manifest(workflow):
         "prod-playwright-shards", "prod-tester-index",
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "prod-uday-nov29-tester", "prod-nov27-tester", "scheduled-statute-verification",
+        "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
+        "scheduled-statute-verification",
     ):
         job = workflow["jobs"][job_name]
         steps = {step.get("name"): step for step in job["steps"]}
@@ -2983,6 +3147,8 @@ def test_all_production_invocations_have_native_capture_and_success_artifacts():
         "uday-nov29-desktop",
         "uday-nov29-mobile",
         *NOV27_REVIEWED_ROLES,
+        "ram-dec02-desktop",
+        "ram-dec02-mobile",
         "legacy",
         "test-legal-readonly",
         "ip-a0",
@@ -3386,7 +3552,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 815, "app-mobile": 70}
+APP_COUNTS = {"app-chromium": 821, "app-mobile": 71}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3450,6 +3616,11 @@ NOV27_INVOICE_FILE = "ram-2026-11-27-invoice-branding.spec.ts"
 NOV27_MATTER_FILE = "nova-2026-11-27-matter.spec.ts"
 # November 27 workbook BUG-003 (test-legal): KYC documents are uploaded files.
 NOV27_KYC_FILE = "ram-2026-11-27-kyc-documents.spec.ts"
+RAM_DEC02_OCR_FILE = "ram-2026-12-02-ocr-tables.spec.ts"
+RAM_DEC02_ASK_FILE = "ram-2026-12-02-ask-workspace-modules.spec.ts"
+RAM_DEC02_CAUSE_LIST_FILE = "ram-2026-12-02-cause-list.spec.ts"
+RAM_DEC02_INVOICE_FILE = "ram-2026-12-02-invoice-view.spec.ts"
+RAM_DEC02_ASSISTANT_FILE = "ram-2026-12-02-assistant-conversations.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -3715,13 +3886,13 @@ APP_REQUIRED_NATIVE_CASES = (
     )),
     ("app-chromium", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
-        "BUG-001 research answer column is centred with shared edges and even spacing at "
-        "1280-1920px and 80-150% zoom",
+        "BUG-001/BUG-002 research answer uses the full width, aligned with the question card, "
+        "with even spacing at 1280-1920px and 80-150% zoom",
     )),
     ("app-mobile", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
-        "[mobile] BUG-001 research answer fills a 375px phone with shared edges, a stacked "
-        "timeline and no sideways scroll",
+        "[mobile] BUG-001/BUG-002 research answer fills a 375px phone with shared edges, a "
+        "stacked timeline and no sideways scroll",
     )),
     ("app-chromium", NOV26_RESEARCH_FILE, (
         NOV26_RESEARCH_FILE,
@@ -3856,6 +4027,36 @@ APP_REQUIRED_NATIVE_CASES = (
         "public-content.spec.ts", "Public landing page and user guide",
         "homepage links the Android app on Google Play with a scannable QR code",
     )),
+    # Ram workbook 2 Dec 2026; its production-only cause-list case is an expected skip.
+    ("app-chromium", RAM_DEC02_OCR_FILE, (
+        RAM_DEC02_OCR_FILE,
+        "BUG-001 OCR tables render as tables in OCR, translation and the translated PDF, "
+        "never as tags",
+    )),
+    ("app-chromium", RAM_DEC02_ASK_FILE, (
+        RAM_DEC02_ASK_FILE,
+        "BUG-003 Ask Workspace answers the recorded litigation strategy and billing from the "
+        "cited Matter tabs",
+    )),
+    ("app-chromium", RAM_DEC02_CAUSE_LIST_FILE, (
+        RAM_DEC02_CAUSE_LIST_FILE,
+        "BUG-004 the cause list prints the matter's court number and responsible lawyer, and "
+        "edits stay on the list",
+    )),
+    ("app-chromium", RAM_DEC02_INVOICE_FILE, (
+        RAM_DEC02_INVOICE_FILE,
+        "Bug-005 View opens the invoice in the app before download, and Download saves the "
+        "viewed PDF",
+    )),
+    ("app-chromium", RAM_DEC02_ASSISTANT_FILE, (
+        RAM_DEC02_ASSISTANT_FILE,
+        "Bug-006 conversations download as readable PDF/TXT, all are reachable, and delete "
+        "removes and resets",
+    )),
+    ("app-mobile", RAM_DEC02_INVOICE_FILE, (
+        RAM_DEC02_INVOICE_FILE,
+        "Bug-005 [mobile] View opens the invoice on a phone without sideways scroll",
+    )),
 )
 
 
@@ -3868,18 +4069,23 @@ def _app_specs(document):
     return visit(document["suites"])
 
 
+RAM_DEC02_APP_SKIP = ("app-chromium", RAM_DEC02_PRODUCTION_ONLY[0], RAM_DEC02_PRODUCTION_ONLY)
+
+
 def test_app_existing_skip_registry_matches_the_retained_native21_identities():
     # Independent pin of ci-4dea-app-native-review01/SKIPPED_ROWS.json identities,
     # projected as (project, relative file, full title path) in native order.
-    payload = json.dumps(
-        evidence.APP_EXPECTED_SKIPS, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
+    # The one reviewed addition since is the Ram Dec02 production-only case.
+    assert evidence.APP_EXPECTED_SKIPS.count(RAM_DEC02_APP_SKIP) == 1
+    retained = tuple(row for row in evidence.APP_EXPECTED_SKIPS if row != RAM_DEC02_APP_SKIP)
+    payload = json.dumps(retained, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     assert (
         hashlib.sha256(payload).hexdigest()
         == "dc0b6429606c655e67dfe82e8f9cae29a1472a73a67405e2f2021a2c83d1e738"
     )
+    assert Counter(row[0] for row in retained) == {"app-chromium": 20, "app-mobile": 1}
     assert Counter(row[0] for row in evidence.APP_EXPECTED_SKIPS) == {
-        "app-chromium": 20,
+        "app-chromium": 21,
         "app-mobile": 1,
     }
 
@@ -4166,15 +4372,15 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all885_native_json_xml_progress_and_preserved21_skips(
+def test_app_capture_and_union_bind_all892_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 885
+    assert sum(APP_COUNTS.values()) == 892
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
-    assert receipt["expected_skip_count"] == 21
+    assert receipt["expected_skip_count"] == 22
     shards = {
         role: sum(1 for _ in _app_specs(state.app_documents[role][1])) for role in APP_ROLES
     }
@@ -4188,7 +4394,7 @@ def test_app_capture_and_union_bind_all885_native_json_xml_progress_and_preserve
     assert sum(shards[role] for role, project in APP_ROLES.items()
                if project == "app-chromium") == counts["app-chromium"]
     assert shards["ci-app-mobile"] == counts["app-mobile"]
-    assert sum(r["outcomes"].get("skipped", 0) for r in receipt["roles"][:3]) == 20
+    assert sum(r["outcomes"].get("skipped", 0) for r in receipt["roles"][:3]) == 21
     assert receipt["roles"][3]["outcomes"] == {
         "expected": counts["app-mobile"] - 1, "skipped": 1,
     }

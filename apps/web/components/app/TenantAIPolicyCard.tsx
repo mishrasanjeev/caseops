@@ -26,6 +26,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -355,8 +356,19 @@ export function TenantAIPolicyCard(): React.JSX.Element | null {
                   <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                     Top users
                   </h3>
+                  {/* The API returns the 10 highest-usage users this month (ai_token_governance). */}
+                  <CappedList
+                    items={tokenQuery.data.top_users}
+                    cap={5}
+                    noun="users"
+                    serverLimit={10}
+                    limitNote="Only the 10 highest-usage users are returned."
+                    testId="ai-token-top-users-cap"
+                    className="mt-1"
+                  >
+                    {(visibleUsers) => (
                   <div className="mt-2 overflow-hidden rounded-md border border-[var(--color-line)]">
-                    {tokenQuery.data.top_users.slice(0, 5).map((user) => (
+                    {visibleUsers.map((user) => (
                       <div
                         key={user.actor_membership_id}
                         className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
@@ -373,13 +385,26 @@ export function TenantAIPolicyCard(): React.JSX.Element | null {
                       </div>
                     ) : null}
                   </div>
+                    )}
+                  </CappedList>
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-[var(--color-ink)]">
                     Recent feature and model usage
                   </h3>
+                  {/* The API returns the 25 highest-usage feature and model pairs (ai_token_governance). */}
+                  <CappedList
+                    items={tokenQuery.data.usage_by_purpose_model}
+                    cap={5}
+                    noun="feature and model pairs"
+                    serverLimit={25}
+                    limitNote="Only the 25 highest-usage pairs are returned."
+                    testId="ai-token-usage-by-purpose-cap"
+                    className="mt-1"
+                  >
+                    {(visibleRows) => (
                   <div className="mt-2 overflow-hidden rounded-md border border-[var(--color-line)]">
-                    {tokenQuery.data.usage_by_purpose_model.slice(0, 5).map((row) => (
+                    {visibleRows.map((row) => (
                       <div
                         key={`${row.purpose}-${row.provider}-${row.model}`}
                         className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
@@ -398,6 +423,8 @@ export function TenantAIPolicyCard(): React.JSX.Element | null {
                       </div>
                     ) : null}
                   </div>
+                    )}
+                  </CappedList>
                 </div>
               </div>
             </>

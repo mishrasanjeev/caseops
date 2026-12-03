@@ -99,7 +99,7 @@ function AuthorityCard({
     <li
       id={sourceAnchorId(answerId, source.number)}
       tabIndex={-1}
-      className="flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-white p-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+      className="@container flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-white p-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
       data-testid="research-authority-card"
     >
       <div className="flex flex-col gap-1">
@@ -138,7 +138,7 @@ function AuthorityCard({
         ) : null}
         {facts.length ? <p className="text-[var(--color-ink-2)]">{facts.join(" · ")}</p> : null}
       </div>
-      <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr]">
+      <dl className="grid gap-x-4 gap-y-2 @md:grid-cols-[10rem_1fr]">
         <dt className="font-medium text-[var(--color-mute-2)]">Weight</dt>
         <dd>{source.weight}</dd>
         {source.repealed ? (
@@ -221,10 +221,14 @@ function PartHeading({ id, children }: { id: string; children: ReactNode }) {
 }
 
 /**
- * The answer document. Every block spans the full width of its parent (the
- * page's ReadingColumn), so nothing here sets its own max width. One spacing
- * scale: gap-8 between the parts, gap-4 between blocks inside a part, gap-2
- * inside a block (a numbered sub-heading and its paragraphs).
+ * The answer document. It spans the full width of the page's ReadingColumn,
+ * so nothing here sets its own max width. BUG-002 (2026-12-02): on wide
+ * screens (xl) the authorities and sources sit in a rail beside the short
+ * answer and detailed research, so the answer uses the page width while the
+ * prose keeps a readable line length; below xl the parts stack in reading
+ * order. One spacing scale: gap-8 between the parts, gap-4 between blocks
+ * inside a part, gap-2 inside a block (a numbered sub-heading and its
+ * paragraphs).
  */
 export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord }) {
   const answer = record.answer;
@@ -251,115 +255,121 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
   const retrievedFrom = dateLabel(answer.sources_retrieved_from);
   const retrievedTo = dateLabel(answer.sources_retrieved_to);
   return (
-    <article className="flex flex-col gap-8" data-testid="research-answer" aria-label="Research answer">
-      <div ref={top} tabIndex={-1} className="text-xs text-[var(--color-mute-2)] outline-none" data-testid="research-law-checked">
-        Law checked as of {formatLegalDate(answer.law_checked_as_of)}
-        {retrievedFrom ? ` · Sources as indexed ${retrievedFrom === retrievedTo ? retrievedFrom : `${retrievedFrom} to ${retrievedTo}`}` : ""}
-        {" · Question: "}
-        <span className="text-[var(--color-ink-2)]">{record.query}</span>
-      </div>
-      {(answer.question_focus ?? []).length ? (
-        <p className="text-sm text-[var(--color-ink-2)]" data-testid="research-question-focus">
-          <span className="font-medium text-[var(--color-ink)]">Researched as: </span>
-          {(answer.question_focus ?? []).join("; ")}
-        </p>
-      ) : null}
+    <article
+      className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)] xl:items-start"
+      data-testid="research-answer"
+      aria-label="Research answer"
+    >
+      <div className="flex min-w-0 flex-col gap-8" data-testid="research-answer-main">
+        <div ref={top} tabIndex={-1} className="text-xs text-[var(--color-mute-2)] outline-none" data-testid="research-law-checked">
+          Law checked as of {formatLegalDate(answer.law_checked_as_of)}
+          {retrievedFrom ? ` · Sources as indexed ${retrievedFrom === retrievedTo ? retrievedFrom : `${retrievedFrom} to ${retrievedTo}`}` : ""}
+          {" · Question: "}
+          <span className="text-[var(--color-ink-2)]">{record.query}</span>
+        </div>
+        {(answer.question_focus ?? []).length ? (
+          <p className="text-sm text-[var(--color-ink-2)]" data-testid="research-question-focus">
+            <span className="font-medium text-[var(--color-ink)]">Researched as: </span>
+            {(answer.question_focus ?? []).join("; ")}
+          </p>
+        ) : null}
 
-      <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-short`} data-testid="research-short-answer">
-        <PartHeading id={`${record.id}-short`}>Short answer</PartHeading>
-        <p className="leading-relaxed text-[var(--color-ink)]">{cite(answer.short_answer)}</p>
-        {answer.key_points.length ? (
-          <ul className="list-disc space-y-1 pl-5 leading-relaxed">
-            {answer.key_points.map((point, index) => <li key={index}>{cite(point)}</li>)}
-          </ul>
-        ) : null}
-        {answer.facts_insufficient || answer.missing_facts.length ? (
-          <div className="flex flex-col gap-1 rounded-md border border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] p-3 text-sm" data-testid="research-missing-facts">
-            <p className="font-semibold text-[var(--color-warn-700)]">
-              Facts needed before this can be applied to a specific case or deadline
-            </p>
-            <ul className="list-disc space-y-0.5 pl-5">
-              {answer.missing_facts.map((fact, index) => <li key={index}>{fact}</li>)}
+        <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-short`} data-testid="research-short-answer">
+          <PartHeading id={`${record.id}-short`}>Short answer</PartHeading>
+          <p className="leading-relaxed text-[var(--color-ink)]">{cite(answer.short_answer)}</p>
+          {answer.key_points.length ? (
+            <ul className="list-disc space-y-1 pl-5 leading-relaxed">
+              {answer.key_points.map((point, index) => <li key={index}>{cite(point)}</li>)}
             </ul>
-          </div>
-        ) : null}
-        {(answer.coverage_gaps ?? []).length ? (
-          <div className="flex flex-col gap-1 text-sm" data-testid="research-coverage-gaps">
-            <p className="font-medium text-[var(--color-mute-2)]">
-              This answer does not cover
-            </p>
-            <ul className="list-disc space-y-0.5 pl-5">
-              {(answer.coverage_gaps ?? []).map((gap, index) => <li key={index}>{gap}</li>)}
-            </ul>
-          </div>
-        ) : null}
-        {answer.assumptions.length ? (
-          <div className="flex flex-col gap-1 text-sm" data-testid="research-assumptions">
-            <p className="font-medium text-[var(--color-mute-2)]">Assumptions (not stated in the question)</p>
-            <ul className="list-disc space-y-0.5 pl-5">
-              {answer.assumptions.map((item, index) => <li key={index}>{item}</li>)}
-            </ul>
-          </div>
-        ) : null}
-        {answer.matter_facts.length ? (
-          <div className="flex flex-col gap-1 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid="research-matter-facts">
-            <p className="font-medium">Matter facts used (from the matter record, not legal authority)</p>
-            <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr]">
-              {answer.matter_facts.map((fact) => (
-                <div key={fact.label} className="contents">
-                  <dt className="text-[var(--color-mute-2)]">{fact.label}</dt>
-                  <dd>{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-detail`} data-testid="research-detailed">
-        <PartHeading id={`${record.id}-detail`}>Detailed research</PartHeading>
-        {answer.sections.map((section, index) => (
-          <div key={section.key} className="flex flex-col gap-2" data-testid={`research-section-${section.key}`}>
-            <h4 className="text-base font-semibold text-[var(--color-ink)]">
-              {index + 1}. {section.title}
-            </h4>
-            {section.paragraphs.map((paragraph, i) => (
-              <p key={i} className="leading-relaxed">{cite(paragraph)}</p>
-            ))}
-            {section.timeline.length ? (
-              <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] text-sm" role="table" aria-label={`${section.title} timeline`} data-testid="research-timeline">
-                <div role="row" className="hidden bg-[var(--color-bg-2)] px-3 py-1.5 font-medium sm:grid sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
-                  <span role="columnheader">Period</span>
-                  <span role="columnheader">Starts</span>
-                  <span role="columnheader">Detail</span>
-                </div>
-                {section.timeline.map((row, i) => (
-                  <div key={i} role="row" className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
-                    <span role="cell" className="font-medium">{row.period}</span>
-                    <span role="cell">{row.starts}</span>
-                    <span role="cell">{cite(row.detail)}</span>
+          ) : null}
+          {answer.facts_insufficient || answer.missing_facts.length ? (
+            <div className="flex flex-col gap-1 rounded-md border border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] p-3 text-sm" data-testid="research-missing-facts">
+              <p className="font-semibold text-[var(--color-warn-700)]">
+                Facts needed before this can be applied to a specific case or deadline
+              </p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {answer.missing_facts.map((fact, index) => <li key={index}>{fact}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {(answer.coverage_gaps ?? []).length ? (
+            <div className="flex flex-col gap-1 text-sm" data-testid="research-coverage-gaps">
+              <p className="font-medium text-[var(--color-mute-2)]">
+                This answer does not cover
+              </p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {(answer.coverage_gaps ?? []).map((gap, index) => <li key={index}>{gap}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {answer.assumptions.length ? (
+            <div className="flex flex-col gap-1 text-sm" data-testid="research-assumptions">
+              <p className="font-medium text-[var(--color-mute-2)]">Assumptions (not stated in the question)</p>
+              <ul className="list-disc space-y-0.5 pl-5">
+                {answer.assumptions.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {answer.matter_facts.length ? (
+            <div className="flex flex-col gap-1 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid="research-matter-facts">
+              <p className="font-medium">Matter facts used (from the matter record, not legal authority)</p>
+              <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr]">
+                {answer.matter_facts.map((fact) => (
+                  <div key={fact.label} className="contents">
+                    <dt className="text-[var(--color-mute-2)]">{fact.label}</dt>
+                    <dd>{fact.value}</dd>
                   </div>
                 ))}
-              </div>
-            ) : null}
-            {section.steps.length ? (
-              <ol className="list-decimal space-y-1 pl-5 leading-relaxed">
-                {section.steps.map((step, i) => <li key={i}>{cite(step)}</li>)}
-              </ol>
-            ) : null}
-          </div>
-        ))}
-        {answer.verification.notes.length ? (
-          <div className="flex flex-col gap-1 text-xs text-[var(--color-mute-2)]" data-testid="research-verification-notes">
-            <p className="font-semibold">Verification</p>
-            <ul className="list-disc space-y-0.5 pl-4">
-              {answer.verification.notes.map((note, index) => <li key={index}>{note}</li>)}
-            </ul>
-          </div>
-        ) : null}
-      </section>
+              </dl>
+            </div>
+          ) : null}
+        </section>
 
-      <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-sources`} data-testid="research-authorities">
+        <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-detail`} data-testid="research-detailed">
+          <PartHeading id={`${record.id}-detail`}>Detailed research</PartHeading>
+          {answer.sections.map((section, index) => (
+            <div key={section.key} className="flex flex-col gap-2" data-testid={`research-section-${section.key}`}>
+              <h4 className="text-base font-semibold text-[var(--color-ink)]">
+                {index + 1}. {section.title}
+              </h4>
+              {section.paragraphs.map((paragraph, i) => (
+                <p key={i} className="leading-relaxed">{cite(paragraph)}</p>
+              ))}
+              {section.timeline.length ? (
+                <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] text-sm" role="table" aria-label={`${section.title} timeline`} data-testid="research-timeline">
+                  <div role="row" className="hidden bg-[var(--color-bg-2)] px-3 py-1.5 font-medium sm:grid sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
+                    <span role="columnheader">Period</span>
+                    <span role="columnheader">Starts</span>
+                    <span role="columnheader">Detail</span>
+                  </div>
+                  {section.timeline.map((row, i) => (
+                    <div key={i} role="row" className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
+                      <span role="cell" className="font-medium">{row.period}</span>
+                      <span role="cell">{row.starts}</span>
+                      <span role="cell">{cite(row.detail)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {section.steps.length ? (
+                <ol className="list-decimal space-y-1 pl-5 leading-relaxed">
+                  {section.steps.map((step, i) => <li key={i}>{cite(step)}</li>)}
+                </ol>
+              ) : null}
+            </div>
+          ))}
+          {answer.verification.notes.length ? (
+            <div className="flex flex-col gap-1 text-xs text-[var(--color-mute-2)]" data-testid="research-verification-notes">
+              <p className="font-semibold">Verification</p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {answer.verification.notes.map((note, index) => <li key={index}>{note}</li>)}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      <section className="flex min-w-0 flex-col gap-4" aria-labelledby={`${record.id}-sources`} data-testid="research-authorities">
         <PartHeading id={`${record.id}-sources`}>Relevant judicial authorities &amp; sources</PartHeading>
         <ol className="flex flex-col gap-4">
           {answer.authorities.map((entry) => {
