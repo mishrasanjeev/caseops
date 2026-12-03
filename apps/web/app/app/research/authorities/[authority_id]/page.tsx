@@ -1,0 +1,297 @@
+"use client";
+
+/**
+ * In-app judgment viewer (Aishwarya 2026-12-03 row 5; J05/J06, US-014G).
+ *
+ * Court and judge case lists open a case here. The page shows the case
+ * metadata, the judgment text CaseOps extracted (split on the page numbers
+ * the judgment prints, when it prints them), the verified official source
+ * through the typed source action, and an honest note when the original PDF
+ * was not retained. Text the source rules do not allow is never sent by the
+ * API, so this page only explains why it is withheld.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, FileText, ShieldAlert } from "lucide-react";
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
+
+import { SourceAction } from "@/components/app/SourceAction";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
+import { ReadingColumn } from "@/components/ui/ReadingColumn";
+import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  fetchAuthorityDocumentView,
+  type AuthorityDocumentView,
+} from "@/lib/api/endpoints";
+import { viewerBackHref } from "@/lib/safe-href";
+
+const REVIEW_LABELS: Record<string, string> = {
+  unreviewed: "Not yet reviewed by a CaseOps legal-source reviewer",
+  first_reviewed: "First legal-source review recorded",
+  verified: "Verified by two legal-source reviewers",
+  rejected: "Rejected in legal-source review",
+};
+
+function humanise(value: string): string {
+  const text = value.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function backLabel(path: string): string {
+  if (path.startsWith("/app/courts/judges/")) return "Back to judge profile";
+  if (path.startsWith("/app/courts/")) return "Back to court profile";
+  if (path === "/app/courts") return "Back to courts";
+  return "Back to research";
+}
+
+export default function AuthorityViewerPage() {
+  const params = useParams<{ authority_id: string }>();
+  const searchParams = useSearchParams();
+  const authorityId = typeof params?.authority_id === "string" ? params.authority_id : "";
+  const back = viewerBackHref(searchParams?.get("from")) ?? "/app/research";
+  const query = useQuery({
+    queryKey: ["authorities", authorityId, "view"],
+    queryFn: () => fetchAuthorityDocumentView(authorityId),
+    enabled: Boolean(authorityId),
+  });
+
+  const backLink = (
+    <Link
+      href={back}
+      className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+    >
+      <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> {backLabel(back)}
+    </Link>
+  );
+
+  if (query.isPending) {
+    return (
+      <ReadingColumn className="flex flex-col gap-4">
+        {backLink}
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </ReadingColumn>
+    );
+  }
+  if (query.isError) {
+    return (
+      <ReadingColumn className="flex flex-col gap-4">
+        {backLink}
+        <QueryErrorState
+          title="Could not load this judgment"
+          error={query.error}
+          onRetry={query.refetch}
+        />
+      </ReadingColumn>
+    );
+  }
+  const doc = query.data;
+  if (!doc) return null;
+
+  const description = [doc.court_name, doc.decision_date ? `Decided ${doc.decision_date}` : null]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <ReadingColumn className="flex flex-col gap-6" data-testid="authority-viewer">
+      {backLink}
+      <PageHeader
+        eyebrow={humanise(doc.document_type)}
+        title={<span className="[overflow-wrap:anywhere]">{doc.title}</span>}
+        description={description}
+        actions={
+          doc.source_action.state === "available" ? (
+            <SourceAction action={doc.source_action} originSurface="research" />
+          ) : null
+        }
+      />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] xl:items-start">
+        <aside className="flex min-w-0 flex-col gap-4 xl:order-2" aria-label="Case details">
+          <CaseDetails doc={doc} />
+          <ProvenanceCard doc={doc} />
+        </aside>
+        <article
+          className="min-w-0 xl:order-1"
+          aria-labelledby="authority-viewer-text-heading"
+          data-testid="authority-viewer-text"
+        >
+          <JudgmentText doc={doc} />
+        </article>
+      </div>
+    </ReadingColumn>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+        {label}
+      </dt>
+      <dd className="mt-0.5 break-words text-sm text-[var(--color-ink)]">{children}</dd>
+    </div>
+  );
+}
+
+function CaseDetails({ doc }: { doc: AuthorityDocumentView }) {
+  const bench = doc.judges.length ? doc.judges.join(", ") : doc.bench_name;
+  const caseNumber = doc.case_number ?? doc.case_reference;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Case details</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+          <Detail label="Court">{doc.court_name}</Detail>
+          {bench ? <Detail label="Bench">{bench}</Detail> : null}
+          <Detail label="Decided">
+            <span className="tabular">{doc.decision_date ?? "Date not recorded"}</span>
+          </Detail>
+          {caseNumber ? (
+            <Detail label="Case number">
+              <span className="font-mono text-xs">{caseNumber}</span>
+            </Detail>
+          ) : null}
+          {doc.case_reference && doc.case_reference !== caseNumber ? (
+            <Detail label="Case reference">
+              <span className="font-mono text-xs">{doc.case_reference}</span>
+            </Detail>
+          ) : null}
+          {doc.neutral_citation ? (
+            <Detail label="Neutral citation">
+              <span className="font-mono text-xs">{doc.neutral_citation}</span>
+            </Detail>
+          ) : null}
+          {doc.sections_cited.length ? (
+            <Detail label="Provisions cited">
+              <ul className="flex flex-col gap-0.5">
+                {doc.sections_cited.map((section) => (
+                  <li key={section}>{section}</li>
+                ))}
+              </ul>
+            </Detail>
+          ) : null}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ProvenanceCard({ doc }: { doc: AuthorityDocumentView }) {
+  return (
+    <Card data-testid="authority-viewer-provenance">
+      <CardHeader>
+        <CardTitle>Source and provenance</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm text-[var(--color-ink-2)]">
+        <p className="leading-relaxed">{doc.provenance_note}</p>
+        <dl className="grid gap-3">
+          <Detail label="Source">{doc.source_label}</Detail>
+          {doc.source_file_name ? (
+            <Detail label="Court file">
+              <span className="font-mono text-xs [overflow-wrap:anywhere]">
+                {doc.source_file_name}
+              </span>
+            </Detail>
+          ) : null}
+          <Detail label="Legal-source review">
+            {REVIEW_LABELS[doc.legal_review_status] ?? humanise(doc.legal_review_status)}
+          </Detail>
+        </dl>
+        {/* An openable official source sits in the page header; otherwise show
+            why nothing opens, with Report for the source-health queue. */}
+        {doc.source_action.state !== "available" ? (
+          <div className="flex min-w-0 flex-wrap">
+            <SourceAction action={doc.source_action} originSurface="research" />
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
+  if (doc.text_state !== "available" || doc.pages.length === 0) {
+    return (
+      <>
+        <h2 id="authority-viewer-text-heading" className="sr-only">
+          Judgment text
+        </h2>
+        <EmptyState
+          icon={doc.text_state === "withheld" ? ShieldAlert : FileText}
+          title={
+            doc.text_state === "withheld"
+              ? "The judgment text is not shown"
+              : "No judgment text is available"
+          }
+          description={
+            doc.text_withheld_reason ??
+            "No text could be extracted from this judgment when it was indexed."
+          }
+        />
+      </>
+    );
+  }
+  const numbered = doc.page_boundaries === "source_page_markers";
+  const pageTotal = doc.stated_page_count ?? doc.pages.length;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2 border-b border-[var(--color-line)] pb-3 sm:flex-row sm:items-baseline sm:justify-between">
+        <h2
+          id="authority-viewer-text-heading"
+          className="text-base font-semibold tracking-tight text-[var(--color-ink)]"
+        >
+          Judgment text
+        </h2>
+        <span className="text-xs text-[var(--color-mute)]">
+          {numbered
+            ? `${doc.pages.length} of ${pageTotal} printed pages`
+            : "Continuous text (page boundaries not preserved)"}
+        </span>
+      </div>
+      {numbered && doc.pages.length > 1 ? (
+        <nav aria-label="Judgment pages" className="flex flex-wrap gap-1.5">
+          {doc.pages.map((page) => (
+            <a
+              key={page.page_number}
+              href={`#authority-page-${page.page_number}`}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-[var(--color-line)] bg-white px-2 text-xs tabular text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+            >
+              {page.page_number}
+            </a>
+          ))}
+        </nav>
+      ) : null}
+      {doc.pages.map((page, index) => (
+        <section
+          key={page.page_number ?? `continuous-${index}`}
+          id={page.page_number ? `authority-page-${page.page_number}` : undefined}
+          aria-label={page.page_number ? `Page ${page.page_number} of ${pageTotal}` : "Judgment text"}
+          className="scroll-mt-20 rounded-md border border-[var(--color-line)] bg-white px-4 py-4 sm:px-6"
+          data-testid="authority-viewer-page"
+        >
+          {page.page_number ? (
+            <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+              Page {page.page_number} of {pageTotal}
+            </div>
+          ) : null}
+          <div className="whitespace-pre-wrap break-words font-serif text-[0.95rem] leading-7 text-[var(--color-ink)] [overflow-wrap:anywhere]">
+            {page.text}
+          </div>
+        </section>
+      ))}
+      {doc.text_truncated ? (
+        <p role="note" className="text-xs text-[var(--color-mute)]">
+          This judgment is unusually long. The first{" "}
+          {doc.pages.reduce((total, page) => total + page.text.length, 0).toLocaleString()} of{" "}
+          {doc.text_char_count.toLocaleString()} characters are shown.
+        </p>
+      ) : null}
+    </div>
+  );
+}
