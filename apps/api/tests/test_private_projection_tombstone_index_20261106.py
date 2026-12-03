@@ -16,7 +16,10 @@ from sqlalchemy.orm import Session
 
 from alembic import command
 from caseops_api.services.private_retrieval_jobs import inspect_private_index_integrity
-from tests.fixtures_historical_attachments import historical_attachment_sessions
+from tests.fixtures_historical_attachments import (
+    historical_attachment_sessions,
+    ignore_document_removal,
+)
 from tests.migration_index_catalog import require_index_additions, require_revision, schema_catalog
 from tests.test_platform_console_migration import KINDS, fresh_engine, migration_config
 from tests.test_postgres_validation import _seed_company
@@ -209,6 +212,7 @@ def test_integrity_tombstone_count_reads_only_the_partial_index(
         # The dated schema predates native attachment provenance. The integrity
         # reader uses the retained attachment identity and hash.
         historical_sessions = historical_attachment_sessions(engine)
+        ignore_document_removal(monkeypatch)
         event.listen(engine, "before_cursor_execute", capture)
         try:
             with historical_sessions() as session:
