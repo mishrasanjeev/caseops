@@ -56,6 +56,7 @@ import {
   type LegalUpdateWatchlistRecord,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 export default function StatutesIndexPage() {
   const query = useQuery({
@@ -146,15 +147,14 @@ export default function StatutesIndexPage() {
                     Browse sections →
                   </Link>
                   {s.source_url ? (
-                    <a
+                    <ExternalSourceLink
                       href={s.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      fallback="Act source"
                       className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
                     >
                       indiacode.nic.in
                       <ExternalLink className="h-3 w-3" aria-hidden />
-                    </a>
+                    </ExternalSourceLink>
                   ) : null}
                 </CardContent>
               </Card>
@@ -518,15 +518,14 @@ function SourceRecordRow({ record }: { record: LegalUpdateSourceRecord }) {
               Amendment history
             </Link>
           ) : null}
-          <a
+          <ExternalSourceLink
             href={record.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
+            fallback="Source"
             className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] px-2 py-1 text-xs font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
           >
             Source
             <ExternalLink className="h-3 w-3" aria-hidden />
-          </a>
+          </ExternalSourceLink>
         </div>
       </div>
       {record.summary ? (
@@ -638,15 +637,14 @@ function UpdateRow({
             </Link>
           ) : null}
           {update.source_url ? (
-            <a
+            <ExternalSourceLink
               href={update.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              fallback="Source"
               className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] px-2 py-1 text-xs font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
             >
               Source
               <ExternalLink className="h-3 w-3" aria-hidden />
-            </a>
+            </ExternalSourceLink>
           ) : null}
           <Button
             type="button"

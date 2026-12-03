@@ -115,6 +115,7 @@ import { deadlineExceptionLabel, normalJurisdiction, sameJurisdiction } from "@/
 import { recordStatusLabel } from "@/lib/ip/portfolio-status";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
+import { externalHref } from "@/lib/safe-href";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const FORM_SELECT_CLASS =
@@ -133,16 +134,6 @@ type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function requestedWorkspaceTab(value: string | null): WorkspaceTab {
   return WORKSPACE_TABS.includes(value as WorkspaceTab) ? (value as WorkspaceTab) : "docket";
-}
-
-function verifiedHttpSource(reference: string | null | undefined): string | null {
-  if (!reference) return null;
-  try {
-    const parsed = new URL(reference);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? reference : null;
-  } catch {
-    return null;
-  }
 }
 
 export default function IpDocketPage() {
@@ -1864,8 +1855,8 @@ function DeadlineProvenance({
     queryFn: () => fetchIpDeadlineDependencies(deadline.id),
     enabled: open,
   });
-  const ruleSource = verifiedHttpSource(rule?.source_reference);
-  const calendarSource = verifiedHttpSource(calendar?.source_reference);
+  const ruleSource = externalHref(rule?.source_reference);
+  const calendarSource = externalHref(calendar?.source_reference);
 
   return (
     <div className="mt-2 min-w-0 text-xs">

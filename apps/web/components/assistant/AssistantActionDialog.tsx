@@ -24,6 +24,7 @@ import {
   type AssistantMatterField,
   type AssistantProposedAction,
 } from "@/lib/api/workspace-assistant";
+import { internalAppHref } from "@/lib/safe-href";
 
 const MATTER_FIELDS: Array<{ value: AssistantMatterField; label: string }> = [
   { value: "title", label: "Title" },
@@ -291,8 +292,8 @@ export function AssistantActionDialog({
               >
                 Close
               </Button>
-              {preview.result_href ? (
-                <Button href={preview.result_href}>
+              {internalAppHref(preview.result_href) ? (
+                <Button href={internalAppHref(preview.result_href) ?? undefined}>
                   Open result <ExternalLink className="h-4 w-4" aria-hidden />
                 </Button>
               ) : null}

@@ -67,6 +67,7 @@ import {
   type MatterStatuteReferenceRecord,
 } from "@/lib/api/endpoints";
 import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 type Relevance = "cited" | "opposing" | "context";
 
@@ -234,15 +235,14 @@ function RefRow({
           </p>
         ) : null}
         {ref.section_url ? (
-          <a
+          <ExternalSourceLink
             href={ref.section_url}
-            target="_blank"
-            rel="noopener noreferrer"
+            fallback="Section source"
             className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--color-brand-600)] hover:underline"
           >
             {sourceHost(ref.section_url)}
             <ExternalLink className="h-3 w-3" aria-hidden />
-          </a>
+          </ExternalSourceLink>
         ) : null}
       </div>
       <IconButton label={`Remove ${ref.statute_short_name} ${ref.section_number}`}

@@ -40,6 +40,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import { useSession } from "@/lib/use-session";
+import { internalAppHref } from "@/lib/safe-href";
 
 const TAXONOMY_STATUS_ID = "ip-document-taxonomy-status";
 const UPLOAD_REQUIREMENTS_ID = "ip-document-upload-requirements";
@@ -1064,8 +1065,8 @@ function RetireDocumentPanel({
                 ) : null}
                 <p className="break-words text-xs">
                   {blocker.resolution}{" "}
-                  {blocker.href ? (
-                    <Link className="font-semibold text-[var(--color-brand-700)] underline" href={blocker.href}>
+                  {internalAppHref(blocker.href) ? (
+                    <Link className="font-semibold text-[var(--color-brand-700)] underline" href={internalAppHref(blocker.href) as string}>
                       Open
                     </Link>
                   ) : null}

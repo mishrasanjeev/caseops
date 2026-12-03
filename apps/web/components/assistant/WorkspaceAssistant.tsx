@@ -62,6 +62,7 @@ import {
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { internalAppHref } from "@/lib/safe-href";
 
 const TRANSIENT_HISTORY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const TRANSIENT_HISTORY_PROBLEMS = new Set([
@@ -1006,10 +1007,10 @@ function TurnView({
           {turn.proposed_actions.some(isRenderableAction) ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {turn.proposed_actions.filter(isRenderableAction).map((action) =>
-                action.action_type === "search" && action.href ? (
+                action.action_type === "search" && internalAppHref(action.href) ? (
                   <a
                     key={action.proposal_id}
-                    href={action.href}
+                    href={internalAppHref(action.href) ?? undefined}
                     className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
                   >
                     Search verified legal sources <ArrowRight className="h-3.5 w-3.5" aria-hidden />
