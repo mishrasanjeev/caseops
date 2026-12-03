@@ -714,10 +714,13 @@ export async function fetchMatterPortfolioHealth(): Promise<MatterPortfolioHealt
 
 export async function fetchMatterHearingPortfolio(params?: {
   date?: string;
+  /** Only hearings on or after the workspace's calendar day (ignored with `date`). */
+  upcoming?: boolean;
   limit?: number;
 }): Promise<MatterHearingPortfolio> {
   const qs = new URLSearchParams();
   if (params?.date) qs.set("date", params.date);
+  if (params?.upcoming) qs.set("upcoming", "true");
   if (params?.limit) qs.set("limit", String(params.limit));
   const path = qs.toString()
     ? `/api/matters/hearing-portfolio?${qs.toString()}`

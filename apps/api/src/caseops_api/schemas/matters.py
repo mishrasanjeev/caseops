@@ -654,6 +654,9 @@ class MatterHearingPortfolioResponse(BaseModel):
     total_count: int
     limit: int
     truncated: bool
+    # The tenant's calendar day the read used; clients bucket by this day,
+    # never by their own clock.
+    today: date | None = None
 
 
 class MatterHearingFollowUpResponse(BaseModel):
@@ -667,6 +670,8 @@ class MatterHearingFollowUpResponse(BaseModel):
     offset: int = 0
     # True when a returned queue has rows after this page.
     truncated: bool
+    # The tenant's calendar day that decides "past listing date".
+    today: date | None = None
 
 
 class MatterNextHearingHistoryRecord(BaseModel):

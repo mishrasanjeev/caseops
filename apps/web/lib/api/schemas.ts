@@ -186,6 +186,8 @@ export const matterHearingPortfolio = z.object({
   limit: z.number().int().positive(),
   truncated: z.boolean(),
   date: z.string().nullable().optional(),
+  /** The workspace's calendar day the server used; bucket by this, not the browser clock. */
+  today: z.string().nullable().optional(),
 });
 
 export const matterHearingFollowUp = z.object({
@@ -197,6 +199,8 @@ export const matterHearingFollowUp = z.object({
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative().default(0),
   truncated: z.boolean(),
+  /** The workspace's calendar day that decides "past listing date". */
+  today: z.string().nullable().optional(),
 });
 
 export const matterComplianceExtractionRun = z.object({

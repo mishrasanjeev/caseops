@@ -420,12 +420,20 @@ def current_company_matter_hearing_portfolio(
     context: CurrentContext,
     session: DbSession,
     hearing_date: Annotated[date | None, Query(alias="date")] = None,
+    upcoming: bool = Query(
+        default=False,
+        description=(
+            "Only hearings on or after the workspace's calendar day; past listing "
+            "dates come from /hearing-follow-up. Ignored when `date` is given."
+        ),
+    ),
     limit: int = Query(default=500, ge=1, le=1000),
 ) -> MatterHearingPortfolioResponse:
     return list_matter_hearing_portfolio(
         session,
         context=context,
         hearing_date=hearing_date,
+        upcoming=upcoming,
         limit=limit,
     )
 
@@ -433,7 +441,7 @@ def current_company_matter_hearing_portfolio(
 @router.get(
     "/hearing-follow-up",
     response_model=MatterHearingFollowUpResponse,
-    summary="Return active matters needing hearing-date follow-up",
+    summary="Return operational matters needing hearing-date follow-up",
 )
 def current_company_matter_hearing_follow_up(
     context: CurrentContext,
