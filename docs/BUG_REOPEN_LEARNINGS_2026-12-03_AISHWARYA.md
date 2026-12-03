@@ -74,6 +74,13 @@ rows.
    evidence. Two lanes' specs collided (row 3's confirmation on Revoke role
    broke row 6's journey) and each lane's new audit flagged another lane's
    code. Integration, not lane-green, is the unit of verification.
+9. **A fix for the independent review broke a page budget (caught in PR CI).**
+   To make granted capabilities reach open tabs, the shared session hook read
+   `/api/auth/me` on every page mount. Every page then opened with one more
+   concurrent read, and IPLF-063B's first-load check (at most two reads in
+   flight, because each API instance serves one request) failed in PR CI.
+   The reload now waits until the page's own reads have been quiet for two
+   seconds; a unit test fails on the mount-time version.
 
 ## Why cases reopen: the pattern, stated so it can be checked
 
@@ -119,6 +126,9 @@ rows.
 26. Parallel lanes share one machine: xdist at most `-n 2` per lane, full
     suites only by the integrator, own venvs, and a check for a peer release
     before fanning out. The integrated tree is re-verified as a whole.
+27. A request added to a shared hook, layout or provider runs on every page.
+    Check it against the per-page read budget (IPLF-063B: at most two reads in
+    flight on first load) and keep background reads out of first-load bursts.
 
 ## Verification evidence
 

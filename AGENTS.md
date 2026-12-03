@@ -3557,6 +3557,10 @@ requirements when using the fallback.
 - Parallel lanes share one machine and are verified as one tree: cap lane xdist
   at `-n 2`, never borrow or junction another worktree's dependencies, run full
   suites and the independent review on the integrated branch.
+- A request added to a shared hook, layout or provider runs on every page: keep
+  it out of first-load bursts (IPLF-063B allows at most two reads in flight;
+  each API instance serves one request) by waiting for API quiet
+  (`lib/api/activity.ts`).
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

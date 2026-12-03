@@ -655,10 +655,15 @@ used as a link, and a record type with no removal path. Full analysis:
     a permission (`documents:delete`), a dependency preview, a retained,
     audited soft delete, and one ORM hook plus an inventory test, never a
     per-query filter. Capabilities must also reach open sessions (they now
-    reload on page load and tab focus).
+    reload once a page's own reads settle, and on tab focus).
 26. **Parallel lanes share one machine and are verified as one tree.** Five
     lanes running xdist starved a peer's production release; two lanes' specs
     collided and each lane's audit flagged another lane's code. Cap lane xdist
     at `-n 2`, run full suites once on the integrated tree, never junction a
     dependency folder into a harness worktree, and run the independent review
     on the integrated diff.
+27. **A request added to shared code runs on every page.** The capability
+    reload first read `/api/auth/me` on every page mount and broke IPLF-063B's
+    first-load budget (at most two reads in flight; each API instance serves
+    one request). Background reads in a shared hook, layout or provider wait
+    for the page's own reads to be quiet (`lib/api/activity.ts`).
