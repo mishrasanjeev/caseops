@@ -110,6 +110,17 @@ Recorded from the `fix/bugs-lll-20261202` audit.
 - **Missing** - the Workspace Assistant documents source (since 25 Nov) loads
   every `MatterAttachment` row with all columns, including extracted text, on
   each render; an ask renders twice. Load only the listed columns.
+- **Missing** - the "Web (typecheck + vitest + build)" job has almost no
+  margin under its pinned 15-minute limit
+  (`test_web_native_worker_ci_20261114.py`). Hosted ubuntu-24.04 runners fall
+  into two speed classes: vitest takes 6.0-7.6 min on the fast one and
+  9.3-10.2 min on the slow one, where every vitest phase (environment, setup,
+  import, tests) is about 1.3x slower. On the slow class the job took 14.1 min
+  on main (run 46899880717) and 13.8-14.1 min on two other branches (runs
+  46928480955, 46907092994). PR #714
+  (395 files against 370) took 14.8 min, and one attempt was cancelled 3 s
+  past the limit (run 47005505274). Split or shard vitest so the job fits the
+  slow class with margin; do not raise the limit.
 
 ## December 2 - mobile source gate red on new tar advisories
 
