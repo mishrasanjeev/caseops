@@ -3,16 +3,26 @@
 **Partially implemented: landed in code, not deployed or verified in production.**
 Owner decision 2026-12-03 supersedes the November 22 paid add-on. Every company
 holds every IP entitlement key whatever its plan or subscription status
-(`ip_capability_catalog.included_ip_entitlements`). Capability, rollout
-switches, tenant setup, record access and audit are unchanged. Workspace
+(`ip_capability_catalog.included_ip_entitlements`). Capability, tenant setup,
+record access and audit are unchanged. Workspace
 Assistant private retrieval keeps its explicit billing `ip_workspace` grant.
 `addon_ip_workspace` is no longer listed or sold, and an active one can still be
 ended. Public pricing, in-app billing and marketing copy follow.
 
+Second owner decision the same day: every IP and trade mark feature is on by
+default. The `ip_*_enabled` settings default true; production sets no override.
+Each flag stays a platform kill switch, and tenants still opt in through their
+own workspace setup. Registry sync reports `provider_not_configured` because
+the only registry adapter (`ipindia-registry`) is blocked pending a provider
+contract. Filing operations stay off: no screen records a filing transaction,
+and turning them on refuses the manual "Filed" phase.
+
 Remaining:
 - deploy;
 - a production readiness readback on a tenant without the add-on;
-- the owner ends any add-on item still active in production.
+- the owner ends any add-on item still active in production;
+- owner decisions on a registry provider contract, a filing-transaction screen
+  (before filing operations can be turned on) and external IP email delivery.
 
 ## November24 — issue #513 public lead reconciliation (J19/M21/US-063, J14/M14)
 

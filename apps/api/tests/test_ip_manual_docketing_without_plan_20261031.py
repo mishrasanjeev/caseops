@@ -83,8 +83,9 @@ def test_manual_docketing_needs_ip_write_not_a_plan(client: TestClient) -> None:
     )
 
     # The tenant is in Ram's state: every IP automation is unavailable. Since
-    # 2026-12-03 every plan includes IP, so the reason is the rollout switch,
-    # never the plan.
+    # 2026-12-03 every plan includes IP and every IP feature except filing is
+    # on by default, so the reason is the tenant's own unfinished setup (and
+    # filing's rollout switch), never the plan.
     readiness = client.get("/api/ip/readiness", headers=writer)
     assert readiness.status_code == 200, readiness.text
     automations = [
@@ -97,7 +98,9 @@ def test_manual_docketing_needs_ip_write_not_a_plan(client: TestClient) -> None:
         assert feature["available"] is False, feature
         assert feature["entitled"] is True, feature
         assert "missing_entitlement" not in feature["blocked_reasons"], feature
-        assert "rollout_disabled" in feature["blocked_reasons"], feature
+        assert "workspace_not_configured" in feature["blocked_reasons"], feature
+        if feature["feature_id"] in {"filing_prepare", "filing_confirm"}:
+            assert "rollout_disabled" in feature["blocked_reasons"], feature
 
     refused = client.post(MANUAL_ROUTE, headers=reader, json=_payload("Reader filing attempt"))
     assert refused.status_code == 403, refused.text

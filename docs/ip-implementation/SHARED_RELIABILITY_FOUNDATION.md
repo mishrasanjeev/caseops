@@ -7,14 +7,18 @@ and inert workflow foundations allocated to IPLF-027. It does not activate a
 legal workflow, drain an outbox consumer, dispatch a notification, change a
 legal lifecycle, or claim the retained-data operations allocated to IPLF-028.
 
-The two independent runtime controls remain fail-closed by default:
+The two runtime controls are independent of each other and of the broader
+IP-workspace and durable-workflow flags, and each has its own rollout expiry:
 
-- `CASEOPS_DOMAIN_OUTBOX_CONSUMERS_ENABLED`
-- `CASEOPS_IP_WORKFLOW_COMMANDS_ENABLED`
+- `CASEOPS_DOMAIN_OUTBOX_CONSUMERS_ENABLED` remains fail-closed by default. It
+  serves every module, not only IP.
+- `CASEOPS_IP_WORKFLOW_COMMANDS_ENABLED` defaults on since the owner decision
+  of 2026-12-03 that every IP feature is on by default. No route or service
+  reads it yet. Any workflow-command surface built behind it therefore ships
+  enabled, and setting it false is its kill switch.
 
-Their rollout expiries are separate from the broader IP-workspace and durable
-workflow flags. IPLF-027B owns any approved activation, operator policy, user
-workflow, exception handling, and deployed acceptance.
+IPLF-027B owns the operator policy, user workflow, exception handling, and
+deployed acceptance for both.
 
 ## Canonical owners and persistence
 

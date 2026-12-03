@@ -130,7 +130,14 @@ export function registryTargets(records: IpCoreRecords): RegistryTarget[] {
  * One sentence for the automated registry-sync gate. The manual path below it
  * never depends on this feature, so the sentence only explains, it never blocks.
  */
-export function registrySyncSentence(feature: Pick<IpFeatureReadiness, "reason"> | undefined): string | null {
+export function registrySyncSentence(
+  feature: Pick<IpFeatureReadiness, "reason" | "blocked_reasons"> | undefined,
+): string | null {
+  // The server lists a missing provider after the tenant setup reasons, so
+  // `reason` alone would send an admin to a setup step that cannot succeed.
+  if (feature?.blocked_reasons?.includes("provider_not_configured")) {
+    return "Automated registry sync is waiting on a provider: CaseOps has no approved IP office registry connection yet.";
+  }
   switch (feature?.reason) {
     case undefined:
     case "unknown_feature":
@@ -149,6 +156,8 @@ export function registrySyncSentence(feature: Pick<IpFeatureReadiness, "reason">
     case "tenant_disabled":
     case "readiness_test_failed":
       return "Automated registry sync needs setup by an IP workspace admin.";
+    case "provider_not_configured":
+      return "Automated registry sync is waiting on a provider: CaseOps has no approved IP office registry connection yet.";
   }
 }
 

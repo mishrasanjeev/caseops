@@ -174,10 +174,16 @@ def test_ip_workspace_opens_for_a_company_whatever_its_plan(
         assert "missing_entitlement" not in row["blocked_reasons"], row
     for feature_id in ("workspace_core", "manual_docketing", "taxonomy_admin"):
         assert features[feature_id]["available"] is True, features[feature_id]
-    # Production rollout switches still hold back provider-backed automation.
-    for feature_id in ("registry_sync", "watch_operations", "cost_operations"):
-        assert features[feature_id]["available"] is False
-        assert "rollout_disabled" in features[feature_id]["blocked_reasons"]
+    # Every IP feature is on by default (second owner decision, 2026-12-03),
+    # so the plan no longer holds watch or costs back either. Registry sync
+    # still waits on the tenant's own setup and on a registry provider.
+    for feature_id in ("watch_operations", "cost_operations"):
+        assert features[feature_id]["available"] is True, features[feature_id]
+    assert features["registry_sync"]["available"] is False
+    assert features["registry_sync"]["blocked_reasons"] == [
+        "tenant_disabled",
+        "provider_not_configured",
+    ]
 
     if state != "expired":
         created = client.post(

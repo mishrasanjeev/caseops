@@ -31054,7 +31054,7 @@ export interface components {
             /** Blocked By Incident Id */
             blocked_by_incident_id?: string | null;
             /** Blocked Reasons */
-            blocked_reasons?: ("unknown_feature" | "missing_capability" | "missing_entitlement" | "rollout_disabled" | "rollout_expired" | "workspace_not_configured" | "tenant_disabled" | "readiness_test_failed" | "incident_kill_switch")[];
+            blocked_reasons?: ("unknown_feature" | "missing_capability" | "missing_entitlement" | "rollout_disabled" | "rollout_expired" | "workspace_not_configured" | "tenant_disabled" | "readiness_test_failed" | "incident_kill_switch" | "provider_not_configured")[];
             /** Entitled */
             entitled: boolean;
             /** Entitlement Key */
@@ -31068,7 +31068,7 @@ export interface components {
             /** Owner */
             owner: string;
             /** Reason */
-            reason: "available" | ("unknown_feature" | "missing_capability" | "missing_entitlement" | "rollout_disabled" | "rollout_expired" | "workspace_not_configured" | "tenant_disabled" | "readiness_test_failed" | "incident_kill_switch");
+            reason: "available" | ("unknown_feature" | "missing_capability" | "missing_entitlement" | "rollout_disabled" | "rollout_expired" | "workspace_not_configured" | "tenant_disabled" | "readiness_test_failed" | "incident_kill_switch" | "provider_not_configured");
             /** Required Capabilities */
             required_capabilities: string[];
             /** Rollout Enabled */

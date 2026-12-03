@@ -272,6 +272,39 @@ def provider_adapter_contracts(
     ]
 
 
+def ip_registry_adapter_blocker(
+    adapter: ProviderAdapterDefinition,
+    *,
+    capability: ProviderAdapterCapability = "health",
+) -> str | None:
+    """Why an adapter cannot serve IP registry sync, or ``None`` when it can.
+
+    The IP workspace connection test and readiness both use this, so readiness
+    never offers registry sync that the enablement test would refuse.
+    """
+
+    if adapter.domain != "ip_office_registry":
+        return "provider_domain_mismatch"
+    if (
+        adapter.adapter_status != "implemented"
+        or adapter.commercial_terms_status == "not_approved"
+    ):
+        return "provider_contract_not_approved"
+    if capability not in adapter.implemented_capabilities:
+        return "provider_capability_missing"
+    return None
+
+
+def ip_registry_provider_available() -> bool:
+    """True when at least one IP office registry adapter can be connected."""
+
+    return any(
+        ip_registry_adapter_blocker(adapter) is None
+        for adapter in PROVIDER_ADAPTERS
+        if adapter.domain == "ip_office_registry"
+    )
+
+
 def provider_supports(
     provider: str,
     capability: ProviderAdapterCapability,
