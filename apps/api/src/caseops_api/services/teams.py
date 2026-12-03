@@ -1,18 +1,20 @@
 """Teams / departments service (Sprint 8c BG-026)."""
 from __future__ import annotations
 
-from datetime import datetime
-from typing import NamedTuple
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
     EthicalWall,
+    IpDocketQueue,
     IpDocketRecord,
+    IpPortfolioSavedView,
     Matter,
     MatterAccessGrant,
     Team,
@@ -22,6 +24,8 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.teams import (
     TeamCreateRequest,
+    TeamDeletionBlocker,
+    TeamDeletionImpact,
     TeamListResponse,
     TeamMembershipRecord,
     TeamRecord,
@@ -740,6 +744,126 @@ def update_team(
     return _team_record(session, team)
 
 
+def _team_deletion_impact(
+    session: Session, *, company_id: str, team: Team
+) -> TeamDeletionImpact:
+    """One statement; the delete dialog and the DELETE guard both read it.
+
+    A team delete must never widen who can see a record: with team scoping on,
+    matters on the team would become firm-wide, and a live (or scheduled)
+    ethical wall that excludes the team would be cascade-deleted. Live team
+    grants are removed (access narrows) and are reported, not blocked.
+    """
+
+    now = datetime.now(UTC)
+
+    def count(model: Any, *conditions: Any) -> Any:
+        return (
+            select(func.count())
+            .select_from(model)
+            .where(*conditions)
+            .scalar_subquery()
+        )
+
+    row = session.execute(
+        select(
+            count(TeamMembership, TeamMembership.team_id == team.id).label("members"),
+            select(Company.team_scoping_enabled)
+            .where(Company.id == company_id)
+            .scalar_subquery()
+            .label("scoping"),
+            count(Matter, Matter.company_id == company_id, Matter.team_id == team.id).label(
+                "matters"
+            ),
+            count(
+                EthicalWall,
+                EthicalWall.company_id == company_id,
+                EthicalWall.excluded_team_id == team.id,
+                EthicalWall.revoked_at.is_(None),
+                or_(EthicalWall.expires_at.is_(None), EthicalWall.expires_at > now),
+            ).label("walls"),
+            count(
+                MatterAccessGrant,
+                MatterAccessGrant.company_id == company_id,
+                MatterAccessGrant.team_id == team.id,
+                MatterAccessGrant.revoked_at.is_(None),
+                or_(MatterAccessGrant.expires_at.is_(None), MatterAccessGrant.expires_at > now),
+            ).label("grants"),
+            count(
+                IpDocketQueue,
+                IpDocketQueue.company_id == company_id,
+                IpDocketQueue.team_id == team.id,
+            ).label("queues"),
+            count(
+                IpPortfolioSavedView,
+                IpPortfolioSavedView.company_id == company_id,
+                IpPortfolioSavedView.team_id == team.id,
+            ).label("views"),
+        )
+    ).one()
+    scoping = bool(row.scoping)
+    blocked_by: list[TeamDeletionBlocker] = []
+    if scoping and row.matters:
+        blocked_by.append("scoped_matters")
+    if row.walls:
+        blocked_by.append("ethical_walls")
+    return TeamDeletionImpact(
+        team_id=team.id,
+        team_name=team.name,
+        member_count=int(row.members),
+        team_scoping_enabled=scoping,
+        scoped_matter_count=int(row.matters),
+        live_ethical_wall_count=int(row.walls),
+        live_access_grant_count=int(row.grants),
+        shared_ip_queue_count=int(row.queues),
+        shared_ip_view_count=int(row.views),
+        can_delete=not blocked_by,
+        blocked_by=blocked_by,
+    )
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _refuse_widening_delete(impact: TeamDeletionImpact) -> None:
+    if impact.can_delete:
+        return
+    scoped = impact.scoped_matter_count if "scoped_matters" in impact.blocked_by else 0
+    walls = impact.live_ethical_wall_count
+    reasons: list[str] = []
+    steps: list[str] = []
+    if scoped:
+        reasons.append(
+            f"open {_plural(scoped, 'matter')} that only its members can see to the "
+            "rest of the firm"
+        )
+        steps.append("move those matters to another team or firm-wide")
+    if walls:
+        verb = "excludes" if walls == 1 else "exclude"
+        reasons.append(f"lift {_plural(walls, 'ethical wall')} that {verb} this team")
+        steps.append("revoke those walls")
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "team_delete_would_widen_access",
+            "message": (
+                f"Deleting {impact.team_name} would {' and '.join(reasons)}. "
+                f"First {' and '.join(steps)}, then delete the team."
+            ),
+            "scoped_matter_count": scoped,
+            "ethical_wall_count": walls,
+        },
+    )
+
+
+def get_team_deletion_impact(
+    session: Session, *, context: SessionContext, team_id: str
+) -> TeamDeletionImpact:
+    team = _load_team(session, context=context, team_id=team_id)
+    return _team_deletion_impact(session, company_id=context.company.id, team=team)
+
+
 def delete_team(
     session: Session, *, context: SessionContext, team_id: str
 ) -> None:
@@ -748,6 +872,11 @@ def delete_team(
         context=context,
         team_id=team_id,
     )
+    # Company and Team are locked: scoping cannot flip, and a matter, wall or
+    # grant cannot newly reference this team (their FK checks wait on the lock).
+    impact = _team_deletion_impact(session, company_id=context.company.id, team=team)
+    _refuse_widening_delete(impact)
+    team_slug = team.slug
     session.delete(team)
     session.flush()
     for matter in matters:
@@ -765,6 +894,17 @@ def delete_team(
         action="team.deleted",
         target_type="team",
         target_id=team_id,
+        # What the delete changed, as the confirmation stated it.
+        metadata={
+            "name": impact.team_name,
+            "slug": team_slug,
+            "member_count": impact.member_count,
+            "team_scoping_enabled": impact.team_scoping_enabled,
+            "matters_left_without_team": impact.scoped_matter_count,
+            "access_grants_removed": impact.live_access_grant_count,
+            "shared_ip_queues_deleted": impact.shared_ip_queue_count,
+            "shared_ip_views_deleted": impact.shared_ip_view_count,
+        },
     )
     session.flush()
 
@@ -1050,6 +1190,7 @@ __all__ = [
     "add_team_member",
     "create_team",
     "delete_team",
+    "get_team_deletion_impact",
     "list_teams",
     "remove_team_member",
     "set_team_scoping",

@@ -15332,6 +15332,23 @@ export interface paths {
         patch: operations["patch_team_api_teams__team_id__patch"];
         trace?: never;
     };
+    "/api/teams/{team_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What deleting a team changes, and whether the delete is allowed */
+        get: operations["get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams/{team_id}/members": {
         parameters: {
             query?: never;
@@ -52072,6 +52089,34 @@ export interface components {
             /** Slug */
             slug: string;
         };
+        /**
+         * TeamDeletionImpact
+         * @description What deleting a team changes, read from the predicate the DELETE enforces.
+         */
+        TeamDeletionImpact: {
+            /** Blocked By */
+            blocked_by: ("scoped_matters" | "ethical_walls")[];
+            /** Can Delete */
+            can_delete: boolean;
+            /** Live Access Grant Count */
+            live_access_grant_count: number;
+            /** Live Ethical Wall Count */
+            live_ethical_wall_count: number;
+            /** Member Count */
+            member_count: number;
+            /** Scoped Matter Count */
+            scoped_matter_count: number;
+            /** Shared Ip Queue Count */
+            shared_ip_queue_count: number;
+            /** Shared Ip View Count */
+            shared_ip_view_count: number;
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Scoping Enabled */
+            team_scoping_enabled: boolean;
+        };
         /** TeamListResponse */
         TeamListResponse: {
             /** Team Scoping Enabled */
@@ -85672,6 +85717,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The team still scopes matters (with team scoping on) or is excluded by a live ethical wall, or its access changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -85706,6 +85758,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TeamRecord"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDeletionImpact"];
+                };
+            };
+            /** @description Team not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -78,6 +79,8 @@ export default function CaseTrackingPage() {
   const [courtCode, setCourtCode] = useState(searchParams.get("courtCode") ?? "");
   const initialCourtName = searchParams.get("court");
   const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
+  // Aishwarya 2026-12-03 sweep: "Delete bookmark" asks first.
+  const [deletingBookmark, setDeletingBookmark] = useState<CaseTrackingBookmarkRecord | null>(null);
   const [linkedCandidateToken, setLinkedCandidateToken] = useState<string | null>(null);
   const [bookmarkSearch, setBookmarkSearch] = useState(
     () => searchParams.get(BOOKMARK_SEARCH_PARAM) ?? "",
@@ -625,15 +628,30 @@ export default function CaseTrackingPage() {
                           },
                         })
                       }
-                      onArchive={() =>
-                        updateMutation.mutate({
-                          bookmarkId: bookmark.id,
-                          input: { is_archived: true },
-                        })
-                      }
+                      onArchive={() => setDeletingBookmark(bookmark)}
                     />
                   ))}
                 </div>
+                {deletingBookmark ? (
+                  <ConfirmDialog
+                    open
+                    onOpenChange={(open) => {
+                      if (!open) setDeletingBookmark(null);
+                    }}
+                    title={`Delete the bookmark "${deletingBookmark.name || deletingBookmark.tracked_case.case_title}"?`}
+                    description="CaseOps stops tracking this case for you and sends no more updates about it. The matter and its hearings are not changed. To track it again, search for the case and bookmark it."
+                    confirmLabel="Delete bookmark"
+                    pendingLabel="Deleting…"
+                    onConfirm={() =>
+                      updateMutation.mutateAsync({
+                        bookmarkId: deletingBookmark.id,
+                        input: { is_archived: true },
+                      })
+                    }
+                    errorFallback="Could not delete the bookmark."
+                    testId="case-tracking-bookmark-delete-dialog"
+                  />
+                ) : null}
                 {bookmarks.isFetchNextPageError ? (
                   <p role="alert" className="text-sm text-[var(--color-danger)]">
                     {apiErrorMessage(bookmarks.error, "Could not load more bookmarks. Try again.")}

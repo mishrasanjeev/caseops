@@ -17,6 +17,7 @@ from datetime import date
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import event, func, insert, select
 
 from caseops_api.db.models import (
@@ -233,14 +234,28 @@ def test_populated_team_change_is_bounded_at_production_scale(
         event.listen(connection, "before_cursor_execute", record)
         event.listen(connection, "after_cursor_execute", count_rows)
         event.listen(session, "loaded_as_persistent", count_loads)
+        # Aishwarya 2026-12-03: with scoping on, deleting the team would make its
+        # matter firm-wide, so the delete is refused after the bounded fence ran.
+        refused_widening = mutation == "delete" and scoping_enabled
         try:
-            action, target_id = _mutate(session, context, team_fixture, mutation)
-            session.flush()
+            if refused_widening:
+                with pytest.raises(HTTPException) as rejected:
+                    _mutate(session, context, team_fixture, mutation)
+                assert rejected.value.status_code == 409
+                assert rejected.value.detail["code"] == "team_delete_would_widen_access"
+                assert rejected.value.detail["scoped_matter_count"] == 1
+                action, target_id = "team.deleted", team_id
+            else:
+                action, target_id = _mutate(session, context, team_fixture, mutation)
+                session.flush()
         finally:
             event.remove(connection, "before_cursor_execute", record)
             event.remove(connection, "after_cursor_execute", count_rows)
             event.remove(session, "loaded_as_persistent", count_loads)
-        session.commit()
+        if refused_widening:
+            session.rollback()
+        else:
+            session.commit()
 
     first_lock = next(
         index
@@ -276,8 +291,10 @@ def test_populated_team_change_is_bounded_at_production_scale(
                 AuditEvent.action == action,
                 AuditEvent.target_id == target_id,
             )
-        ) == 1
-        if mutation == "remove":
+        ) == (0 if refused_widening else 1)
+        if refused_widening:
+            assert read.get(Team, team_id).is_active is True
+        elif mutation == "remove":
             assert read.get(TeamMembership, row_id) is None
             assert read.get(Team, team_id).is_active is True
         elif mutation == "deactivate":

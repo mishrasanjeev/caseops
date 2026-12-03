@@ -25,6 +25,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -172,6 +173,8 @@ function LegalUpdatesPanel() {
   const [name, setName] = useState("");
   const [terms, setTerms] = useState("");
   const [lastRun, setLastRun] = useState<LegalUpdateRunResponse | null>(null);
+  // Aishwarya 2026-12-03 sweep: archiving a watchlist asks first.
+  const [archivingWatchlist, setArchivingWatchlist] = useState<LegalUpdateWatchlistRecord | null>(null);
   const [lastSourceRun, setLastSourceRun] =
     useState<LegalUpdateSourceRunRecord | null>(null);
 
@@ -425,7 +428,7 @@ function LegalUpdatesPanel() {
                         limit: 20,
                       })
                     }
-                    onArchive={() => archiveMutation.mutate(watchlist.id)}
+                    onArchive={() => setArchivingWatchlist(watchlist)}
                     busy={runMutation.isPending || archiveMutation.isPending}
                   />
                 ))}
@@ -435,6 +438,21 @@ function LegalUpdatesPanel() {
                 No watchlists configured.
               </p>
             )}
+            {archivingWatchlist ? (
+              <ConfirmDialog
+                open
+                onOpenChange={(open) => {
+                  if (!open) setArchivingWatchlist(null);
+                }}
+                title={`Archive the watchlist "${archivingWatchlist.name}"?`}
+                description="It stops looking for new legal updates and cannot be run again. Updates it already found stay in the feed. Archived watchlists cannot be restored here."
+                confirmLabel="Archive watchlist"
+                pendingLabel="Archiving…"
+                onConfirm={() => archiveMutation.mutateAsync(archivingWatchlist.id)}
+                errorFallback="Could not archive the watchlist."
+                testId="statute-watchlist-archive-dialog"
+              />
+            ) : null}
             {lastRun ? (
               <p
                 className="text-xs text-[var(--color-mute)]"

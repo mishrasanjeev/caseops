@@ -37,6 +37,7 @@ import {
 } from "@/components/document/OcrTranslateDialog";
 import { RenditionStatusBadge } from "@/components/document/RenditionStatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CappedList } from "@/components/ui/CappedList";
 import { Card, CardContent } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -498,6 +499,7 @@ export default function MatterDocumentsPage() {
     hearingId: NO_LINKED_HEARING,
   });
   const [googleDriveMessage, setGoogleDriveMessage] = useState<string | null>(null);
+  const [confirmingDriveRevoke, setConfirmingDriveRevoke] = useState(false);
   const [googleDriveFiles, setGoogleDriveFiles] = useState<GoogleDriveFileRecord[]>([]);
   const [ocrTarget, setOcrTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
@@ -667,9 +669,6 @@ export default function MatterDocumentsPage() {
       setGoogleDriveMessage("Google Drive connection revoked.");
       void queryClient.invalidateQueries({ queryKey: ["drive", "google", "status"] });
     },
-    onError: (err) => {
-      setGoogleDriveMessage(apiErrorMessage(err, "Could not revoke Google Drive."));
-    },
   });
 
   const filteredAttachments = useMemo(() => {
@@ -819,6 +818,7 @@ export default function MatterDocumentsPage() {
     listGoogleDriveMutation.isPending ||
     revokeGoogleDriveMutation.isPending;
   const googleDrivePanel = canUpload ? (
+    <>
     <GoogleDriveDocumentsPanel
       configured={googleDriveConfigured}
       missingConfigNames={googleDriveStatusQuery.data?.missing_config_names ?? []}
@@ -828,12 +828,24 @@ export default function MatterDocumentsPage() {
       isBusy={googleDriveBusy}
       onConnect={() => startGoogleDriveMutation.mutate()}
       onListFiles={() => listGoogleDriveMutation.mutate()}
-      onRevoke={() => {
-        if (googleDriveConnection) {
-          revokeGoogleDriveMutation.mutate(googleDriveConnection.id);
-        }
-      }}
+      onRevoke={() => setConfirmingDriveRevoke(googleDriveConnection !== null)}
     />
+    {confirmingDriveRevoke && googleDriveConnection ? (
+      <ConfirmDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) setConfirmingDriveRevoke(false);
+        }}
+        title="Revoke your Google Drive connection?"
+        description={`CaseOps stops reading files from ${googleDriveConnection.display_email ?? "this Google Drive account"} in every matter, not only this one. Documents already imported stay. Connecting again needs a new Google sign-in.`}
+        confirmLabel="Revoke connection"
+        pendingLabel="Revoking…"
+        onConfirm={() => revokeGoogleDriveMutation.mutateAsync(googleDriveConnection.id)}
+        errorFallback="Could not revoke Google Drive."
+        testId="matter-google-drive-revoke-dialog"
+      />
+    ) : null}
+    </>
   ) : null;
   const affidavitSection = (
     <AffidavitIntelligenceSection

@@ -140,6 +140,10 @@ test("IPLF-028B owner requests and independent administrator preserves/releases 
     await expect(reviewer.getByText("fixture://release-authority", { exact: true })).toBeVisible();
     await expect(reviewer.getByRole("button", { name: "Older release requests" })).toBeDisabled();
     await reviewer.getByRole("button", { name: "Approve release" }).click();
+    // Aishwarya 2026-12-03 sweep: releasing a hold asks first and states the consequence.
+    const releaseDialog = reviewer.getByTestId("hold-release-confirm");
+    await expect(releaseDialog).toContainText("Preservation ends for the held data classes");
+    await releaseDialog.getByRole("button", { name: "Release hold" }).click();
     await expect(reviewer.getByText("Hold released. No records were deleted.")).toBeVisible();
     await noApplicationErrors(reviewer);
     for (const page of [owner, reviewer]) {

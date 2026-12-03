@@ -5716,6 +5716,16 @@ export async function updateTeam(input: {
   });
 }
 
+/** What deleting a team changes, and whether the server will allow it. */
+export type TeamDeletionImpact = components["schemas"]["TeamDeletionImpact"];
+
+export async function getTeamDeletionImpact(
+  teamId: string,
+  options?: { signal?: AbortSignal },
+): Promise<TeamDeletionImpact> {
+  return apiRequest(`/api/teams/${teamId}/deletion-impact`, { signal: options?.signal });
+}
+
 export async function deleteTeam(teamId: string): Promise<void> {
   await apiRequest(`/api/teams/${teamId}`, { method: "DELETE" });
 }
