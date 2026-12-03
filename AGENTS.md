@@ -2278,9 +2278,16 @@ requirements when using the fallback.
   older serving release. Canonical deploy dispatch still requires current main.
 - Private-projection rebuild bounds must be derived from observed production
   tenant volume, not small fixture assumptions. The 2026-09-01 production
-  baseline was 9,820 eligible projections; keep the 20,000-row cap, 50-row
-  commit batches, tenant isolation, and sanitized bounded error detail under
-  regression. Each batch must lock/check the shadow epoch once and bulk-write
+  baseline was 9,820 eligible projections; on 2026-12-02 one tenant held 19,751
+  live projections and more than 20,000 eligible rows, and the old 20,000-row
+  cap blocked the post-release repair and the guarded cadence resume. Keep the
+  50,000-row cap, sized against the maintenance job's 4 GiB and its 900 s
+  deadline for a whole run of up to five rebuilds, plus 50-row commit batches,
+  tenant isolation, and sanitized bounded error detail under regression. The
+  production-verification tenant keeps every run's data and grows by hundreds of
+  rows per release, so re-size from the maintenance logs before either the cap
+  or the run deadline is reached. Each batch must lock/check the shadow epoch
+  once and bulk-write
   projections/scopes; a 10,000-row PostgreSQL regression must bound total SQL
   statements and prove a concurrent epoch writer remains responsive. Never
   silently truncate a rebuild or hold parent locks across it.
