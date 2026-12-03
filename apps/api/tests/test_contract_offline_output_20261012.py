@@ -1,5 +1,6 @@
 """No-paid contract browser fixtures preserve source-only structured contracts."""
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,10 @@ def test_offline_contract_output_uses_valid_schema_without_inventing_source(work
         messages = contracts._clause_extraction_messages(SOURCE)
     elif workflow == "obligations":
         schema = contracts._ObligationExtractionPayload
-        messages = contracts._obligation_extraction_messages(SOURCE, contract)
+        # The prompt states the workspace's calendar day (tenant-day sweep, 3 Dec 2026).
+        messages = contracts._obligation_extraction_messages(
+            SOURCE, contract, today=date(2026, 10, 12)
+        )
     elif workflow == "party":
         from caseops_api.schemas.contracts import PartyClauseExtractionRequest
 

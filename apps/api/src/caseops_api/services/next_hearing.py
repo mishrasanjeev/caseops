@@ -26,7 +26,7 @@ from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
-from caseops_api.services.tenant_time import company_today
+from caseops_api.services.tenant_time import record_today
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +127,7 @@ def _load_accessible_matter(
 def _today(matter: Matter) -> date:
     # The matter's workspace calendar decides what a past listing is, not
     # the server's UTC day (a day behind in India until 05:30).
-    return company_today(matter.company)
+    return record_today(matter)
 
 
 def _calendar_forum_name(matter: Matter) -> str:

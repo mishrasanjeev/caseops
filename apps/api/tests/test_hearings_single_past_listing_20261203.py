@@ -182,3 +182,26 @@ def test_exact_date_and_unscoped_portfolio_reads_are_unchanged(
     unscoped = client.get("/api/matters/hearing-portfolio", headers=auth_headers(token))
     assert unscoped.status_code == 200, unscoped.text
     assert {row["id"] for row in unscoped.json()["matters"]} == {past, future}
+
+
+def test_editing_a_matter_next_hearing_date_reads_the_workspace_day_without_a_crash(
+    client: TestClient, frozen_clock: None
+) -> None:
+    """The tenant-day sweep first read ``matter.company`` here, which the edit
+    path loads ``lazy='raise'``: every manual next-hearing edit returned 500.
+    """
+    token = str(bootstrap_company(client)["access_token"])
+    company_id = _company_id(client, token)
+    matter_id = _add(company_id, "PL-EDIT", status="active", hearing=TENANT_TODAY)
+    current = client.get(f"/api/matters/{matter_id}", headers=auth_headers(token))
+    assert current.status_code == 200, current.text
+    changed = client.patch(
+        f"/api/matters/{matter_id}",
+        headers=auth_headers(token),
+        json={
+            "next_hearing_on": (TENANT_TODAY + timedelta(days=9)).isoformat(),
+            "expected_updated_at": current.json()["updated_at"],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["next_hearing_on"] == (TENANT_TODAY + timedelta(days=9)).isoformat()

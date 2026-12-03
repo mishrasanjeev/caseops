@@ -36,7 +36,7 @@ from caseops_api.services.matter_operational_guard import (
 )
 from caseops_api.services.next_hearing import apply_next_hearing_update
 from caseops_api.services.session_context import SessionContext
-from caseops_api.services.tenant_time import company_today
+from caseops_api.services.tenant_time import record_today
 
 PARSER_VERSION = "caseops-proceeding-deterministic-v1"
 MIN_SOURCE_TEXT_CHARS = 24
@@ -477,7 +477,7 @@ def _ensure_task_and_deadline(
             due_on=signal.due_on,
             status=MatterTaskStatus.TODO,
             priority=_priority_for_due_date(
-                signal.due_on, today=company_today(matter.company)
+                signal.due_on, today=record_today(matter)
             ),
         )
         session.add(task)

@@ -187,7 +187,7 @@ from caseops_api.services.storage_governance import (
     get_storage_upload_policy,
     record_storage_quota_blocked_upload,
 )
-from caseops_api.services.tenant_time import company_today
+from caseops_api.services.tenant_time import company_today, record_today
 from caseops_api.services.workspace_conduct import require_for_locked_native_write
 
 logger = logging.getLogger(__name__)
@@ -1114,8 +1114,7 @@ def _notice_reply_tracking_status(
     if attachment.notice_reply_due_on is None:
         return "reply_pending", None
     if today is None:
-        matter = attachment.matter
-        today = company_today(matter.company if matter is not None else None)
+        today = record_today(attachment)
     days_remaining = (attachment.notice_reply_due_on - today).days
     if days_remaining < 0:
         return "reply_overdue", days_remaining

@@ -67,3 +67,27 @@ def company_id_today(
 
     company = session.get(Company, company_id) if company_id else None
     return company_today(company, at=at)
+
+
+def record_today(row: object, *, at: datetime | None = None) -> date:
+    """The workspace calendar day for an ORM row (a matter, attachment, ...).
+
+    The company is read by id from the row's own session (``company_id``, or the
+    matter's for rows that only carry ``matter_id``), never through a
+    relationship: some loads mark ``Matter.company`` ``lazy='raise'``, and a
+    relationship hop per row also costs a query each.
+    """
+
+    from sqlalchemy.orm import object_session
+
+    from caseops_api.db.models import Matter
+
+    session = object_session(row)
+    company_id = getattr(row, "company_id", None)
+    matter_id = getattr(row, "matter_id", None)
+    if session is not None and company_id is None and matter_id:
+        matter = session.get(Matter, matter_id)
+        company_id = matter.company_id if matter is not None else None
+    if session is None or not company_id:
+        return company_today(None, at=at)
+    return company_id_today(session, company_id, at=at)

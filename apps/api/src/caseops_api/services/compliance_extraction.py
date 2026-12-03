@@ -79,7 +79,7 @@ from caseops_api.services.tenant_ai_policy import (
     is_model_allowed,
     resolve_tenant_policy,
 )
-from caseops_api.services.tenant_time import company_today
+from caseops_api.services.tenant_time import record_today
 
 PARSER_VERSION = "caseops-compliance-extraction-v1"
 _MAX_SOURCE_CHARS = 12000
@@ -1097,7 +1097,7 @@ def run_compliance_extraction_for_attachment(
     order_date = (
         linked_order.order_date
         if linked_order is not None
-        else attachment.document_date or company_today(matter.company)
+        else attachment.document_date or record_today(matter)
     )
     # Standalone workers prepare before the persistence fence. Nested callers
     # already own their transaction; this must not commit or roll back it.
@@ -1259,7 +1259,7 @@ def _activate_item(
             )[:4000],
             due_on=item.due_on,
             status=MatterTaskStatus.TODO,
-            priority=_priority_for_item(item, today=company_today(matter.company)),
+            priority=_priority_for_item(item, today=record_today(matter)),
         )
         session.add(task)
         session.flush()
