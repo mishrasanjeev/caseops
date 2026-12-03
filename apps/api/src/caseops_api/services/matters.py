@@ -2056,6 +2056,35 @@ def _assert_membership_can_access_matter(
     )
 
 
+def _eligible_follow_up_owner(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    memberships: dict[str, CompanyMembership],
+    membership_id: str | None,
+    linked_dockets: list[IpDocketRecord],
+) -> CompanyMembership | None:
+    """The member when the owner path's active and access checks accept it, else None."""
+
+    if membership_id is None:
+        return None
+    try:
+        membership = _active_locked_assignment_membership(
+            memberships, membership_id=membership_id
+        )
+        _assert_membership_can_access_matter(
+            session,
+            context=context,
+            matter=matter,
+            membership=membership,
+            linked_dockets=linked_dockets,
+        )
+    except HTTPException:
+        return None
+    return membership
+
+
 def _get_matter_attachment_model(
     session: Session,
     *,
@@ -4751,19 +4780,42 @@ def update_matter_hearing(
         and (payload.create_follow_up is None or payload.create_follow_up)
     )
     follow_up_owner: CompanyMembership | None = None
-    if creates_follow_up and matter.assignee_membership_id is not None:
-        follow_up_owner = _active_locked_assignment_membership(
-            locked_memberships,
-            membership_id=matter.assignee_membership_id,
-            detail="Matter assignee is unavailable for the generated follow-up task.",
-        )
-        _assert_membership_can_access_matter(
+    if creates_follow_up:
+        # The hearing's responsible member, then the Matter owner, then the
+        # Responsible lawyer the Matter overview shows. Matters created in the
+        # web form record only a Responsible lawyer, so the owner-only rule
+        # left their follow-up tasks unassigned. A skipped candidate falls
+        # through; a recorded owner that fails the checks still rejects.
+        follow_up_owner = _eligible_follow_up_owner(
             session,
             context=context,
             matter=matter,
-            membership=follow_up_owner,
+            memberships=locked_memberships,
+            membership_id=hearing.responsible_membership_id,
             linked_dockets=linked_dockets,
         )
+        if follow_up_owner is None and matter.assignee_membership_id is not None:
+            follow_up_owner = _active_locked_assignment_membership(
+                locked_memberships,
+                membership_id=matter.assignee_membership_id,
+                detail="Matter assignee is unavailable for the generated follow-up task.",
+            )
+            _assert_membership_can_access_matter(
+                session,
+                context=context,
+                matter=matter,
+                membership=follow_up_owner,
+                linked_dockets=linked_dockets,
+            )
+        if follow_up_owner is None:
+            follow_up_owner = _eligible_follow_up_owner(
+                session,
+                context=context,
+                matter=matter,
+                memberships=locked_memberships,
+                membership_id=matter.responsible_lawyer_membership_id,
+                linked_dockets=linked_dockets,
+            )
 
     prior_status = hearing.status
     prior_hearing_on = hearing.hearing_on

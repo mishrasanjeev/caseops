@@ -6,6 +6,7 @@ import {
   type FetchedBlob,
 } from "./client";
 import { API_BASE_URL, ApiError, NetworkError } from "./config";
+import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
 import type { components } from "./openapi-types";
 import {
   type AuthContext,
@@ -3303,17 +3304,7 @@ export async function downloadAttachmentRendition(input: {
   fallbackName: string;
 }): Promise<void> {
   const { blob, headers } = await apiDownloadRequest(`${renditionPath(input)}/download`);
-  const href = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = href;
-  anchor.download = downloadNameFromDisposition(
-    headers.get("content-disposition"),
-    input.fallbackName,
-  );
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+  saveDownloadedBlob(blob, headers, input.fallbackName);
 }
 
 export type MatterAttachmentPreview = {
@@ -7265,12 +7256,17 @@ export async function fetchMatterInvoiceNumberPreview(
   return invoiceNumberPreviewResponse.parse(data);
 }
 
+/** The server-rendered invoice PDF; View previews it and Download saves it. */
+export function matterInvoicePdfPath(matterId: string, invoiceId: string): string {
+  return `/api/matters/${encodeURIComponent(matterId)}/invoices/${encodeURIComponent(invoiceId)}/download`;
+}
+
 export async function downloadMatterInvoicePdf(input: {
   matterId: string;
   invoiceId: string;
 }): Promise<void> {
   await downloadApiFile(
-    `/api/matters/${input.matterId}/invoices/${input.invoiceId}/download`,
+    matterInvoicePdfPath(input.matterId, input.invoiceId),
     `invoice-${input.invoiceId}.pdf`,
   );
 }
@@ -7308,6 +7304,16 @@ export type CauseListPreviewInput = {
   include_disposed?: boolean;
   source?: "hearings" | "cause_list_entries" | "both";
   sort?: "hearing_date" | "court" | "lawyer" | "serial";
+  overrides?: CauseListRowOverride[];
+};
+
+/** BUG-004: an edit that applies to one generated cause list, never the Matter. */
+export type CauseListRowOverride = {
+  source: "hearings" | "cause_list_entries";
+  source_ref: string;
+  court_number?: string | null;
+  item_number?: string | null;
+  lawyers_appearing?: string | null;
 };
 
 export async function previewCauseList(
@@ -7357,17 +7363,7 @@ async function downloadApiFileWithPost(
     }
     throw new ApiError(response.status, detail, parsed, null);
   }
-  const href = URL.createObjectURL(response.blob);
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = downloadNameFromDisposition(
-    response.headers.get("content-disposition"),
-    fallbackName,
-  );
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(href);
+  saveDownloadedBlob(response.blob, response.headers, fallbackName);
 }
 
 
@@ -9034,12 +9030,14 @@ export async function startBillingTrial(input: {
   });
 }
 
-function downloadNameFromDisposition(
-  disposition: string | null,
-  fallback: string,
-): string {
-  const match = disposition?.match(/filename="([^"]+)"/i);
-  return match?.[1] ?? fallback;
+/**
+ * Save a fetched file under the server's name (RFC 6266 `filename*` first),
+ * else the caller's name; a caller's name without an extension (an IP document
+ * display name) takes the extension of the response's content type.
+ */
+function saveDownloadedBlob(blob: Blob, headers: Headers, fallbackName: string): void {
+  const fallback = nameWithExtension(fallbackName, blob.type, "caseops-download.bin");
+  saveBlob(blob, fileNameFromDisposition(headers.get("content-disposition"), fallback));
 }
 
 export async function downloadApiFile(path: string, fallbackName: string): Promise<void> {
@@ -9085,17 +9083,7 @@ export async function downloadApiFile(path: string, fallbackName: string): Promi
     }
     throw new ApiError(response.status, detail, parsed, null);
   }
-  const href = URL.createObjectURL(response.blob);
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = downloadNameFromDisposition(
-    response.headers.get("content-disposition"),
-    fallbackName,
-  );
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
+  saveDownloadedBlob(response.blob, response.headers, fallbackName);
 }
 
 function startBrowserDownload(url: string, fallbackName: string): boolean {

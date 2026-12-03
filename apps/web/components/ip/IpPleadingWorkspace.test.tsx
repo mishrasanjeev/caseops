@@ -402,12 +402,18 @@ describe("IpPleadingWorkspace", () => {
     listDraftsMock.mockResolvedValue({
       drafts: [{
         ...draft,
+        // A free-text title with characters a file system rejects.
+        title: "Notice: opposition / Class 9",
         status: "finalized",
         review_required: false,
         current_version_id: "version-2",
         versions: [draft.versions[0], revisionTwo],
       }],
       next_cursor: null,
+    });
+    const saved: { name: string; attached: boolean }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
     });
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -421,6 +427,10 @@ describe("IpPleadingWorkspace", () => {
     expect(await screen.findByText("r1 → r2: +1 lines")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Filing bundle" }));
     await waitFor(() => expect(bundleMock).toHaveBeenCalledOnce());
+    await waitFor(() => expect(saved).toEqual([
+      { name: "Notice- opposition - Class 9-filing-bundle.zip", attached: true },
+    ]));
+    click.mockRestore();
     fireEvent.change(screen.getByLabelText("Registry reference"), {
       target: { value: "TM-O/2026/451" },
     });

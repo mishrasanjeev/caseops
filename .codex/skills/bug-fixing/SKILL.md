@@ -565,3 +565,44 @@ measured the wrong thing:
     on zero-width spaces inside BUG-005 and its traceback sat under BUG-004, so
     one of five rows was never triaged. Count the rows and reconcile every ID
     before triage; a reader error is a stop, not a shorter list.
+
+### Why the December 2 rows were missed: the brutal version
+
+Ram's workbook of 2 Dec (six rows) held one reopen of our own fix and five
+defects that every earlier green run was structurally unable to see:
+
+12. **We implemented a style rule instead of the complaint.** The 26 Nov
+    research-layout row said the answer left empty space on the right. We
+    centred a 70ch column to honour the 65-75ch measure, which moved the empty
+    space to both sides, and pinned "centred" as the test contract. Translate
+    the tester's words into the geometry they asked for (uses the width the
+    question card uses, edges aligned) first; reconcile any house rule inside
+    that geometry, never instead of it.
+13. **A printed column read a different field than the screen the user
+    filled.** The cause list's Lawyer read the matter owner (written only by
+    import) while the overview shows and the form writes the Responsible
+    lawyer; Court/Item was hard-coded to "Not available" although the matter
+    records a court number. For every printed or exported value, name the form
+    field that writes it, read that field, and make the fixture fill it through
+    that form. A placeholder may print only when that field is empty.
+14. **A server that always refuses was exposed as a normal button.** Delete
+    conversation called an API that returned 409 for every request, and the page
+    did nothing on success. A fail-closed boundary needs a user-facing contract
+    that can succeed (delete from my workspace, retain for governance) or no
+    control at all.
+15. **An integration format was the user's download.** The assistant saved the
+    versioned JSON export. User downloads are readable documents (PDF, text,
+    CSV) through `apps/web/lib/download.ts`; JSON stays an explicit option.
+16. **Rules without guards decay.** "Lists page to the end or state their cap"
+    dated from 25 Nov, yet `slice(0, 8)` and a dozen other silent caps
+    survived, and seventeen downloads were hand-built. Anything checkable from
+    source gets a source-audit test that fails on the pre-fix commit.
+17. **Cross-module features fall behind new modules.** Ask Workspace read five
+    matter record types while twelve matter modules shipped later. A feature
+    that claims to cover "the matter" is checked against the inventory of
+    matter modules by a test, with reasoned exclusions only.
+18. **Provider fakes were shaped from our reading.** The OCR fake returned plain
+    paragraphs; Sarvam returns HTML tables. Fakes reproduce the documented
+    provider output including markup, and a read-path normaliser cleans rows the
+    defective version already stored, without re-running paid OCR.
+

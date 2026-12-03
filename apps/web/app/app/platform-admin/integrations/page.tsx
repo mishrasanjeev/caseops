@@ -5,6 +5,7 @@ import { AlertTriangle, Loader2, PlugZap, ShieldCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -258,9 +259,17 @@ export default function PlatformIntegrationsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            {healthQuery.data.health.slice(0, 50).map((row) => (
-              <PlatformHealthRow key={row.id} row={row} />
-            ))}
+            <CappedList
+              items={healthQuery.data.health}
+              cap={50}
+              noun="health records"
+              testId="platform-connector-health-cap"
+              className="px-4 py-2"
+            >
+              {(visibleHealth) =>
+                visibleHealth.map((row) => <PlatformHealthRow key={row.id} row={row} />)
+              }
+            </CappedList>
           </CardContent>
         </Card>
       ) : null}

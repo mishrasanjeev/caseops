@@ -69,6 +69,7 @@ import {
 } from "@/lib/api/notices";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { nameWithExtension } from "@/lib/download";
 import {
   NOTICE_FIELD_ORDER,
   NOTICE_MAX_DATE,
@@ -1227,7 +1228,7 @@ export default function NoticesPage() {
 
   const download = async (notice: NoticeRecord) => {
     setDownloadingId(notice.id);
-    try { await downloadNoticeFile(notice.id, notice.filename ?? "notice-document"); }
+    try { await downloadNoticeFile(notice.id, nameWithExtension(notice.filename, notice.content_type, "notice-document.pdf")); }
     catch (error) { toast.error(apiErrorMessage(error, "Could not download the notice document.")); }
     finally { setDownloadingId(null); }
   };

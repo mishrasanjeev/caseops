@@ -158,4 +158,34 @@ describe("notices API client", () => {
     revokeObjectUrl.mockRestore();
     click.mockRestore();
   });
+
+  it("never saves a notice without a file extension (Bug-006 sweep)", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:notice");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const saved: { name: string; attached: boolean }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
+    });
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const respond = (type: string, disposition?: string) => apiDownloadRequestMock.mockResolvedValueOnce({
+      blob: new Blob(["notice bytes"], { type }),
+      headers: new Headers(disposition ? { "content-disposition": disposition } : {}),
+      status: 200,
+    });
+
+    respond("application/pdf");
+    await downloadNoticeFile("n-1");
+    respond(docx);
+    await downloadNoticeFile("n-2", "notice-document");
+    respond("application/pdf", "attachment; filename=\"a.pdf\"; filename*=UTF-8''%E0%A4%A8%E0%A5%8B%E0%A4%9F%E0%A4%BF%E0%A4%B8.pdf");
+    await downloadNoticeFile("n-3", "notice-document");
+
+    expect(saved).toEqual([
+      { name: "notice-document.pdf", attached: true },
+      { name: "notice-document.docx", attached: true },
+      { name: "नोटिस.pdf", attached: true },
+    ]);
+    click.mockRestore();
+    vi.restoreAllMocks();
+  });
 });

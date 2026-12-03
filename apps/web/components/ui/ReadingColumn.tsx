@@ -3,17 +3,16 @@ import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 /**
- * The one reading column for long-form documents inside the app shell
- * (research answers today). It is centred in `<main>` so the margins balance
- * at every width, and its children share its two edges: do not give a child
- * its own `max-w-*`.
+ * The one column for long-form research documents inside the app shell.
  *
- * Width: 70ch of the 16px body face, the middle of the 65-75ch band in
- * `.impeccable.md` and between the house `text-prose` (65ch) and
- * `text-prose-wide` (75ch) utilities. `text-base` is set here because `ch`
- * resolves against this element's font size; body copy inside stays at
- * `text-base` so the measure holds.
+ * BUG-002 (Ram, 2026-12-02): the earlier 70ch centred column left wide empty
+ * margins on both sides of the answer while the question card above it used
+ * the full width. The column now fills `<main>`'s content box, so its two
+ * edges are the question card's and the page header's edges at every width.
+ * Line length is kept readable inside the document instead: on wide screens
+ * the answer sets its prose beside the authorities rail (ResearchAnswerView).
+ * Children share the column's edges; do not give a child its own `max-w-*`.
  */
 export function ReadingColumn({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("mx-auto w-full min-w-0 max-w-[70ch] text-base", className)} {...props} />;
+  return <div className={cn("w-full min-w-0 text-base", className)} {...props} />;
 }

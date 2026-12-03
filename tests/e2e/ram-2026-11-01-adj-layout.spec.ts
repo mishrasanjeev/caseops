@@ -239,6 +239,7 @@ async function invoiceJourney(page: Page, rt: TesterRuntime, info: TestInfo, mob
     invoiceId = draft.invoiceId;
     const table = page.getByTestId("matter-invoices-table");
     await expect(table.getByText(draft.number, { exact: true })).toBeVisible();
+    await expectReachable(page.getByTestId(`invoice-view-${invoiceId}`), "View on the invoice row");
     await expectReachable(page.getByTestId(`invoice-pdf-${invoiceId}`), "Draft PDF on the invoice row");
     await expectReachable(page.getByTestId(`invoice-issue-${invoiceId}`), "Issue invoice on the invoice row");
     await expectReachable(page.getByTestId(`invoice-void-${invoiceId}`), "Void draft on the invoice row");
@@ -494,8 +495,10 @@ async function saasInvoicesJourney(page: Page, rt: TesterRuntime, info: TestInfo
   const table = page.getByTestId("saas-invoices-table");
   const row = table.locator("tbody > tr").filter({ hasText: number });
   await expect(row).toHaveCount(1);
-  await expectReachable(row.getByRole("button", { name: "Invoice" }), "SaaS invoice PDF download");
-  await expectReachable(row.getByRole("button", { name: "JSON" }), "SaaS invoice data download");
+  // Role names match substrings: "View invoice <number>" also contains "Invoice".
+  await expectReachable(row.getByTestId(`saas-invoice-view-${body.invoices[0].id}`), "SaaS invoice View");
+  await expectReachable(row.getByRole("button", { name: "Invoice", exact: true }), "SaaS invoice PDF download");
+  await expectReachable(row.getByRole("button", { name: "JSON", exact: true }), "SaaS invoice data download");
   if (mobile) await expectNoPageOverflow(page);
   await markPositive(info, mobile ? "adj13-saas-invoices-mobile" : "adj13-saas-invoices", { invoice_id: body.invoices[0].id });
 }

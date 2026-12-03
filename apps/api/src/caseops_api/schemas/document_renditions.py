@@ -89,8 +89,13 @@ class ProviderReadiness(BaseModel):
 
 class RenditionBlock(BaseModel):
     tag: str
+    # Plain text; a table block's text has one line per row, tab-separated.
     text: str
     confidence: float | None = None
+    # Rows of cell text when the block is a table (equal length per row).
+    table: list[list[str]] | None = None
+    # True when the first table row is a header row.
+    table_header: bool = False
 
 
 class RenditionParagraph(BaseModel):
@@ -98,6 +103,10 @@ class RenditionParagraph(BaseModel):
     kind: str
     source: str
     translated: str | None = None
+    # Table paragraphs: source and translated rows, cell for cell.
+    source_table: list[list[str]] | None = None
+    translated_table: list[list[str]] | None = None
+    table_header: bool = False
     source_unavailable: bool = False
     flags: list[str] = Field(default_factory=list)
     missing_numbers: list[str] = Field(default_factory=list)
@@ -116,6 +125,8 @@ class RenditionPage(BaseModel):
     char_count: int = 0
     min_confidence: float | None = None
     blocks: list[RenditionBlock] = Field(default_factory=list)
+    # True when only the first blocks are kept; ``text`` is then the full page.
+    blocks_truncated: bool = False
     paragraphs: list[RenditionParagraph] = Field(default_factory=list)
 
 

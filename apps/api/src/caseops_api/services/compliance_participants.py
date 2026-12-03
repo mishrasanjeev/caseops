@@ -229,6 +229,9 @@ class _ParticipantSelection:
     review_ids: tuple[str, ...]
     failure_ids: tuple[str, ...]
     order_notifications: tuple[CapturedOrderNotificationRule, ...]
+    # Generated work falls back to the Responsible lawyer when no owner is
+    # recorded; its row is fenced like the owner's. It is not a recipient.
+    responsible_lawyer_id: str | None
 
 
 @dataclass
@@ -254,6 +257,7 @@ def _select_participants(
             Matter.assignee_membership_id,
             Matter.team_id,
             Matter.lifecycle_version,
+            Matter.responsible_lawyer_membership_id,
         ).where(Matter.id == matter_id, Matter.company_id == company_id)
     ).one_or_none()
     if row is None:
@@ -275,6 +279,7 @@ def _select_participants(
         review_ids,
         failure_ids,
         _select_order_notifications(session, matter=parent) if include_order_notifications else (),
+        row[3],
     ), context
 
 
@@ -361,7 +366,12 @@ def lock_compliance_participants(
         )
         ids.update(
             value
-            for value in (actor_membership_id, selection.audit_id, selection.assignee_id)
+            for value in (
+                actor_membership_id,
+                selection.audit_id,
+                selection.assignee_id,
+                selection.responsible_lawyer_id,
+            )
             if value
         )
         _check_participant_bound(ids)

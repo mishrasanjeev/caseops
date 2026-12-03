@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,6 +28,25 @@ vi.mock("@/lib/api/workspace-assistant", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api/workspace-assistant")>(),
   ...api,
 }));
+
+const blobApi = vi.hoisted(() => ({ apiBlobDataRequest: vi.fn() }));
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/api/client")>(),
+  ...blobApi,
+}));
+
+function transcriptResponse(format: "pdf" | "txt", options: { accessChanged?: boolean } = {}) {
+  const type = format === "pdf" ? "application/pdf" : "text/plain";
+  return {
+    blob: new Blob([format === "pdf" ? "%PDF-1.7 transcript" : "CaseOps - Ask this Workspace conversation"], { type }),
+    status: 200,
+    headers: new Headers({
+      "content-type": format === "pdf" ? "application/pdf" : "text/plain; charset=utf-8",
+      "content-disposition": `attachment; filename="caseops-conversation-ask-tm-42-20261202.${format}"`,
+      "x-caseops-access-changed": options.accessChanged ? "1" : "0",
+    }),
+  };
+}
 
 import { WorkspaceAssistant } from "@/components/assistant/WorkspaceAssistant";
 
@@ -155,8 +174,13 @@ function downloadSpies() {
   const revoke = vi.fn();
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: create });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-  return { create, revoke, restore() {
+  const names: string[] = [];
+  const attached: boolean[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download);
+    attached.push(document.body.contains(this));
+  });
+  return { create, revoke, names, attached, restore() {
     click.mockRestore();
     if (prior) Object.defineProperty(URL, "createObjectURL", prior);
     else Reflect.deleteProperty(URL, "createObjectURL");
@@ -183,6 +207,7 @@ async function openStoredConversation(user: ReturnType<typeof userEvent.setup>) 
 describe("WorkspaceAssistant", () => {
   beforeEach(() => {
     for (const mock of Object.values(api)) mock.mockReset();
+    blobApi.apiBlobDataRequest.mockReset();
     router.push.mockReset();
     api.listAssistantSessions.mockResolvedValue({ items: [], limit: 25, offset: 0, has_more: false });
     api.searchAssistantScopes.mockResolvedValue({ query: "TM-42", items: [SCOPE], truncated: false });
@@ -626,60 +651,136 @@ describe("WorkspaceAssistant", () => {
     expect(screen.queryByRole("button", { name: /Open source:/ })).not.toBeInTheDocument();
   });
 
-  it("does not download an older export after a continuation revokes cached source access", async () => {
+  it("does not download an older transcript after a continuation revokes cached source access", async () => {
     const user = userEvent.setup();
     const page = deferred<AssistantTurnPage>();
-    const exported = deferred<AssistantSessionExport>();
+    const transcript = deferred<ReturnType<typeof transcriptResponse>>();
     const download = downloadSpies();
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
       api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true }).mockReturnValueOnce(page.promise);
-      api.exportAssistantSession.mockReturnValue(exported.promise);
+      blobApi.apiBlobDataRequest.mockReturnValue(transcript.promise);
       await openStoredConversation(user);
       await user.click(screen.getByRole("button", { name: "Load more messages" }));
-      await user.click(screen.getByRole("button", { name: "Export conversation" }));
-      expect(api.exportAssistantSession).toHaveBeenCalledWith(SESSION.id);
+      await user.click(screen.getByRole("button", { name: "Download conversation as PDF" }));
+      expect(blobApi.apiBlobDataRequest).toHaveBeenCalledWith(
+        `/api/workspace-assistant/sessions/${SESSION.id}/export?format=pdf`,
+        expect.objectContaining({ headers: { Accept: "application/pdf" } }),
+      );
       await act(async () => page.resolve(historySnapshot([USER_TURN, hiddenTurn()])));
-      await act(async () => exported.resolve({ schema_version: 1, exported_at: SESSION.updated_at, session: SESSION, turns: [USER_TURN, ASSISTANT_TURN], retention_disposition: "retained" }));
+      await act(async () => transcript.resolve(transcriptResponse("pdf")));
       expect(download.create).not.toHaveBeenCalled();
     } finally { download.restore(); }
   });
 
-  it.each(["session", "turn"] as const)("replaces cached turns with the current redacted export when %s access changed", async (changed) => {
+  it.each(["pdf", "txt"] as const)("saves a readable %s transcript named by the server, never the JSON API object", async (format) => {
     const user = userEvent.setup();
     const download = downloadSpies();
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
-      const exported: AssistantSessionExport = {
-        schema_version: 1, exported_at: SESSION.updated_at, retention_disposition: "retained",
-        session: { ...SESSION, scopes: [], scope_state: changed === "session" ? "permission_changed" : "current" },
-        turns: changed === "turn" ? [hiddenTurn()] : [{ ...USER_TURN, content: "Current permitted question" }],
-      };
-      api.exportAssistantSession.mockResolvedValue(exported);
+      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+      blobApi.apiBlobDataRequest.mockResolvedValue(transcriptResponse(format));
       await openStoredConversation(user);
-      await user.click(screen.getByRole("button", { name: "Export conversation" }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(/sources or permissions changed/i);
-      expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument();
-      expect(download.create).toHaveBeenCalledOnce();
-      expect(JSON.parse(await blobText(download.create.mock.calls[0][0]))).toEqual(exported);
-      expect(download.revoke).toHaveBeenCalledWith("blob:assistant-export");
+      await user.click(screen.getByRole("button", { name: `Download conversation as ${format === "pdf" ? "PDF" : "text"}` }));
+      await waitFor(() => expect(download.create).toHaveBeenCalledOnce());
+      const saved = download.create.mock.calls[0][0];
+      expect(saved.type).toBe(format === "pdf" ? "application/pdf" : "text/plain");
+      expect(download.names).toEqual([`caseops-conversation-ask-tm-42-20261202.${format}`]);
+      // The anchor was attached for the click and the URL is not revoked in the same tick.
+      expect(download.attached).toEqual([true]);
+      expect(download.revoke).not.toHaveBeenCalled();
+      expect(api.exportAssistantSession).not.toHaveBeenCalled();
+      expect(screen.getByText(ASSISTANT_TURN.content)).toBeVisible();
+      expect(await screen.findByTestId("assistant-header-message")).toHaveTextContent(/downloaded/i);
     } finally { download.restore(); }
   });
 
-  it("keeps a currently authorized export usable", async () => {
+  it("reloads the redacted conversation when the transcript reports changed access", async () => {
     const user = userEvent.setup();
     const download = downloadSpies();
-    const exported: AssistantSessionExport = { schema_version: 1, exported_at: SESSION.updated_at, session: SESSION, turns: [USER_TURN, ASSISTANT_TURN], retention_disposition: "retained" };
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
-      api.exportAssistantSession.mockResolvedValue(exported);
+      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+      blobApi.apiBlobDataRequest.mockResolvedValue(transcriptResponse("txt", { accessChanged: true }));
       await openStoredConversation(user);
-      await user.click(screen.getByRole("button", { name: "Export conversation" }));
+      api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, hiddenTurn(2)], limit: 50, offset: 0, has_more: false });
+      await user.click(screen.getByRole("button", { name: "Download conversation as text" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/sources or permissions changed/i);
+      expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument();
       expect(download.create).toHaveBeenCalledOnce();
-      expect(JSON.parse(await blobText(download.create.mock.calls[0][0]))).toEqual(exported);
-      expect(screen.getByText(ASSISTANT_TURN.content)).toBeVisible();
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     } finally { download.restore(); }
+  });
+
+  it("lists every conversation: the whole first page, the server total, and Show more for the rest", async () => {
+    const user = userEvent.setup();
+    const sessions = Array.from({ length: 30 }, (_, index) => ({
+      ...SESSION,
+      id: `session-${String(index + 1).padStart(2, "0")}`,
+      title: `Ask · conversation ${index + 1}`,
+      updated_at: new Date(Date.UTC(2026, 11, 2, 12, 0, 0) - index * 60_000).toISOString(),
+      status: index === 9 ? ("archived" as const) : ("active" as const),
+    }));
+    api.listAssistantSessions
+      .mockResolvedValueOnce({ items: sessions.slice(0, 25), limit: 25, offset: 0, has_more: true, total: 30 })
+      .mockResolvedValueOnce({ items: sessions.slice(25), limit: 25, offset: 25, has_more: false, total: 30 });
+    render(<WorkspaceAssistant />);
+    const recent = await screen.findByTestId("assistant-recent-conversations");
+    // The tester saw only eight; every loaded conversation must be reachable.
+    await waitFor(() => expect(within(recent).getAllByRole("button", { name: /Ask · conversation/ })).toHaveLength(25));
+    expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(25 of 30)");
+    expect(within(recent).getByRole("button", { name: /Ask · conversation 10\s*Archived/ })).toBeVisible();
+    await user.click(within(recent).getByRole("button", { name: "Show more conversations" }));
+    await waitFor(() => expect(within(recent).getAllByRole("button", { name: /Ask · conversation/ })).toHaveLength(30));
+    expect(api.listAssistantSessions).toHaveBeenLastCalledWith({ offset: 25 });
+    expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(30)");
+    expect(within(recent).queryByRole("button", { name: "Show more conversations" })).not.toBeInTheDocument();
+    expect(within(recent).getByRole("button", { name: "Ask · conversation 30" })).toBeVisible();
+  });
+
+  it("deletes a confirmed conversation: removes it from the list and resets the conversation pane", async () => {
+    const user = userEvent.setup();
+    const other = { ...SESSION, id: "session-2", title: "Ask · another matter", updated_at: "2026-08-26T12:00:00Z" };
+    api.listAssistantSessions.mockResolvedValue({ items: [SESSION, other], limit: 25, offset: 0, has_more: false, total: 2 });
+    api.deleteAssistantSession.mockResolvedValue(undefined);
+    await openStoredConversation(user);
+    await user.click(screen.getByRole("button", { name: "Delete conversation" }));
+    const dialog = await screen.findByTestId("assistant-delete-dialog");
+    expect(dialog).toHaveTextContent(/retained copy/i);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.deleteAssistantSession).not.toHaveBeenCalled();
+    expect(screen.getByText(ASSISTANT_TURN.content)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Delete conversation" }));
+    await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
+    expect(api.deleteAssistantSession).toHaveBeenCalledWith(SESSION.id);
+    await waitFor(() => expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument());
+    const recent = screen.getByTestId("assistant-recent-conversations");
+    expect(within(recent).queryByRole("button", { name: SESSION.title })).not.toBeInTheDocument();
+    expect(within(recent).getByRole("button", { name: other.title })).toBeVisible();
+    expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(1)");
+    expect(screen.getByText("Select the records for this conversation")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Delete conversation" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("assistant-header-message")).toHaveTextContent(`Deleted "${SESSION.title}".`);
+  });
+
+  it("keeps the conversation and explains a refused deletion next to the header", async () => {
+    const user = userEvent.setup();
+    api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+    api.deleteAssistantSession.mockRejectedValue(new ApiError(503, "Service unavailable", {}, null));
+    await openStoredConversation(user);
+    await user.click(screen.getByRole("button", { name: "Delete conversation" }));
+    await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
+    expect(await screen.findByTestId("assistant-header-message")).toHaveAttribute("role", "alert");
+    expect(screen.getByText(ASSISTANT_TURN.content)).toBeVisible();
+    expect(within(screen.getByTestId("assistant-recent-conversations")).getByRole("button", { name: SESSION.title })).toBeVisible();
+  });
+
+  it("says when more records match a scope search than it shows", async () => {
+    const user = userEvent.setup();
+    api.searchAssistantScopes.mockResolvedValue({ query: "TM", items: [SCOPE], truncated: true });
+    render(<WorkspaceAssistant />);
+    await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM");
+    await user.click(screen.getByRole("button", { name: "Find permitted records" }));
+    expect(await screen.findByTestId("assistant-scope-truncated")).toHaveTextContent(/More records match/);
+    expect(api.searchAssistantScopes).toHaveBeenCalledWith("TM");
   });
 
   it("does not restore private scope labels from a search pending across source invalidation", async () => {

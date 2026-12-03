@@ -99,6 +99,9 @@ export default defineConfig({
     /nova-2026-11-27-matter\.spec\.ts$/,
     // Nov 27 workbook BUG-003 (test-legal): KYC documents are uploaded files.
     /ram-2026-11-27-kyc-documents\.spec\.ts$/,
+    // Ram workbook 2026-12-02 (test-legal): OCR tables, Ask Workspace modules,
+    // cause list, invoice View and Ask Workspace conversations.
+    /ram-2026-12-02-(?:ocr-tables|ask-workspace-modules|cause-list|invoice-view|assistant-conversations)\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -197,6 +200,7 @@ export default defineConfig({
         /bugs7-2026-11-27-bench-statutes\.spec\.ts$/,
         /ram-2026-11-27-invoice-branding\.spec\.ts$/,
         /nova-2026-11-27-matter\.spec\.ts$/,
+        /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

@@ -113,15 +113,20 @@ describe("ImportActivityPage", () => {
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
     downloadMock.mockResolvedValue(new Blob(["row_number,status,errors"]));
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const saved: { name: string; attached: boolean }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, attached: document.body.contains(this) });
+    });
     const user = userEvent.setup();
     render(withClient(<ImportActivityPage />));
 
     await user.click(await screen.findByRole("button", { name: "Download errors for ip_trademark-ip-1.csv" }));
     await waitFor(() => expect(downloadMock).toHaveBeenCalledWith("ip_trademark", "ip-1"));
     expect(createObjectURL).toHaveBeenCalled();
-    expect(click).toHaveBeenCalled();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:errors");
+    // Bug-006 sweep: saveBlob clicks an attached anchor and keeps the object
+    // URL alive after click() instead of revoking it in the same tick.
+    await waitFor(() => expect(saved).toEqual([{ name: "ip_trademark-ip-1-errors.csv", attached: true }]));
+    expect(revokeObjectURL).not.toHaveBeenCalled();
 
     click.mockRestore();
     vi.unstubAllGlobals();

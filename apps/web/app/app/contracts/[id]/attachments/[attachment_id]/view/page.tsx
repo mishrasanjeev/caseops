@@ -11,6 +11,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { fetchContractAttachmentBlob, type ContractAttachmentSource } from "@/lib/api/contracts";
 import { fetchContractWorkspace } from "@/lib/api/endpoints";
 import { ApiError, apiErrorMessage } from "@/lib/api/config";
+import { nameWithExtension, saveBlob } from "@/lib/download";
 
 const PDFViewer = dynamic(() => import("@/components/document/PDFViewer").then((m) => m.PDFViewer), { ssr: false });
 const DocxViewer = dynamic(() => import("@/components/document/DocxViewer").then((m) => m.DocxViewer), { ssr: false });
@@ -29,9 +30,7 @@ export default function ContractAttachmentViewerPage() {
       downloadAbort.current = controller;
       const blob = await fetchContractAttachmentBlob(contractId, attachmentId, attachment, controller.signal);
       controller.signal.throwIfAborted();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a"); link.href = url; link.download = name; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveBlob(blob, nameWithExtension(name, blob.type, "contract-document.bin"));
     },
     onError: (error) => { if (error instanceof ApiError && [401, 403, 404].includes(error.status)) setRevoked(true); },
   });

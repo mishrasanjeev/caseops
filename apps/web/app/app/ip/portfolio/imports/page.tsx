@@ -20,6 +20,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -49,6 +50,7 @@ import {
   updateIpPortfolioRenewalDate,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { saveBlob } from "@/lib/download";
 
 type Decision = {
   decision: "create_separate" | "link_existing" | "skip";
@@ -125,17 +127,6 @@ function statusTone(status: string): "success" | "warning" | "neutral" {
   if (status === "committed" || status === "valid" || status === "created") return "success";
   if (status === "invalid" || status === "failed" || status === "committed_with_errors") return "warning";
   return "neutral";
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
 }
 
 export default function IpPortfolioImportsPage() {
@@ -315,7 +306,7 @@ export default function IpPortfolioImportsPage() {
     try {
       setDownloading(true);
       const blob = await downloadIpPortfolioImportErrors(preview.job.id);
-      downloadBlob(blob, `ip-import-${preview.job.id}-errors.csv`);
+      saveBlob(blob, `ip-import-${preview.job.id}-errors.csv`);
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not download the error report."));
     } finally {
@@ -388,7 +379,10 @@ export default function IpPortfolioImportsPage() {
             {history.isFetching ? <LoaderCircle className="h-4 w-4 animate-spin text-[var(--color-mute)]" aria-label="Loading import history" /> : null}
           </div>
           <div className="mt-2 divide-y divide-[var(--color-line)] border-y border-[var(--color-line)]">
-            {history.isError ? <QueryErrorState error={history.error} onRetry={() => void history.refetch()} /> : history.data?.jobs.length ? history.data.jobs.slice(0, 8).map((job) => (
+            {history.isError ? <QueryErrorState error={history.error} onRetry={() => void history.refetch()} /> : history.data?.jobs.length ? (
+              // The API returns the caller's latest 50 imports (GET /api/ip/imports/history).
+              <CappedList items={history.data.jobs} cap={8} noun="imports" serverLimit={50} testId="ip-import-history-cap" className="px-1 py-2">
+                {(visibleJobs) => visibleJobs.map((job) => (
               <button
                 key={job.id}
                 type="button"
@@ -401,7 +395,9 @@ export default function IpPortfolioImportsPage() {
                 </span>
                 <Badge tone={statusTone(job.status)}>{job.status.replaceAll("_", " ")}</Badge>
               </button>
-            )) : <p className="py-6 text-sm text-[var(--color-mute)]">No portfolio imports yet.</p>}
+                ))}
+              </CappedList>
+            ) : <p className="py-6 text-sm text-[var(--color-mute)]">No portfolio imports yet.</p>}
           </div>
         </div>
       </section>

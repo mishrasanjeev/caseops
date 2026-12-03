@@ -67,10 +67,13 @@ def write_wrapped_table(
     """Draw a table whose cells wrap inside their columns and rows grow.
 
     ``weights`` are relative column widths; fpdf2 scales them to the full
-    effective page width, so the table can never overrun the margins.
+    effective page width, so the table can never overrun the margins. Empty
+    ``headings`` draw a table with no heading row (an OCR table without one).
     """
 
-    if len(headings) != len(weights) or any(len(row) != len(weights) for row in rows):
+    if (headings and len(headings) != len(weights)) or any(
+        len(row) != len(weights) for row in rows
+    ):
         raise ValueError("Every table row must have one value per column.")
     from fpdf.fonts import FontFace  # type: ignore[import-not-found]
 
@@ -81,12 +84,14 @@ def write_wrapped_table(
         line_height=font_size * 0.55,
         text_align="LEFT",
         headings_style=FontFace(emphasis="BOLD", color=TEXT_COLOR, fill_color=HEADING_FILL),
+        first_row_as_headings=bool(headings),
         repeat_headings=1,
         padding=1,
     ) as table:
-        heading = table.row()
-        for label in headings:
-            heading.cell(pdf_text(label))
+        if headings:
+            heading = table.row()
+            for label in headings:
+                heading.cell(pdf_text(label))
         for values in rows:
             row = table.row()
             for value in values:

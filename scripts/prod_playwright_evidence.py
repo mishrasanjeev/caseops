@@ -44,8 +44,8 @@ APP_PROJECT_PARTITIONS = {
     "ci-app-chromium": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_PROJECT_COUNTS = {"app-chromium": 832, "app-mobile": 80}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 815, "app-mobile": 70}
+APP_PROJECT_COUNTS = {"app-chromium": 838, "app-mobile": 81}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 821, "app-mobile": 71}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -188,6 +188,40 @@ NOV27_INVOICE_FILE = "ram-2026-11-27-invoice-branding.spec.ts"
 NOV27_MATTER_FILE = "nova-2026-11-27-matter.spec.ts"
 # November 27 workbook BUG-003 (test-legal): KYC documents are uploaded files.
 NOV27_KYC_FILE = "ram-2026-11-27-kyc-documents.spec.ts"
+# Ram workbook 2 Dec 2026 (test-legal), pinned by exact identity.
+RAM_DEC02_OCR_FILE = "ram-2026-12-02-ocr-tables.spec.ts"
+RAM_DEC02_ASK_FILE = "ram-2026-12-02-ask-workspace-modules.spec.ts"
+RAM_DEC02_CAUSE_LIST_FILE = "ram-2026-12-02-cause-list.spec.ts"
+RAM_DEC02_INVOICE_FILE = "ram-2026-12-02-invoice-view.spec.ts"
+RAM_DEC02_ASSISTANT_FILE = "ram-2026-12-02-assistant-conversations.spec.ts"
+# Production-only: it skips against a local app (an App expected skip below).
+RAM_DEC02_PRODUCTION_ONLY_CASE = (
+    RAM_DEC02_CAUSE_LIST_FILE,
+    "BUG-004 production: the tester's own matter 9587 shows its recorded court number and "
+    "lawyer on 01-12-2026",
+)
+RAM_DEC02_DESKTOP_CASES = (
+    (RAM_DEC02_OCR_FILE,
+     "BUG-001 OCR tables render as tables in OCR, translation and the translated PDF, never "
+     "as tags"),
+    (RAM_DEC02_ASK_FILE,
+     "BUG-003 Ask Workspace answers the recorded litigation strategy and billing from the "
+     "cited Matter tabs"),
+    (RAM_DEC02_CAUSE_LIST_FILE,
+     "BUG-004 the cause list prints the matter's court number and responsible lawyer, and "
+     "edits stay on the list"),
+    RAM_DEC02_PRODUCTION_ONLY_CASE,
+    (RAM_DEC02_INVOICE_FILE,
+     "Bug-005 View opens the invoice in the app before download, and Download saves the "
+     "viewed PDF"),
+    (RAM_DEC02_ASSISTANT_FILE,
+     "Bug-006 conversations download as readable PDF/TXT, all are reachable, and delete "
+     "removes and resets"),
+)
+RAM_DEC02_MOBILE_CASES = (
+    (RAM_DEC02_INVOICE_FILE,
+     "Bug-005 [mobile] View opens the invoice on a phone without sideways scroll"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -405,13 +439,13 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", titles[0], titles) for titles in HIGH_COURTS_PUBLIC_CASES),
     ("app-chromium", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
-        "BUG-001 research answer column is centred with shared edges and even spacing at "
-        "1280-1920px and 80-150% zoom",
+        "BUG-001/BUG-002 research answer uses the full width, aligned with the question card, "
+        "with even spacing at 1280-1920px and 80-150% zoom",
     )),
     ("app-mobile", NOV26_LAYOUT_FILE, (
         NOV26_LAYOUT_FILE,
-        "[mobile] BUG-001 research answer fills a 375px phone with shared edges, a stacked "
-        "timeline and no sideways scroll",
+        "[mobile] BUG-001/BUG-002 research answer fills a 375px phone with shared edges, a "
+        "stacked timeline and no sideways scroll",
     )),
     ("app-chromium", NOV26_RESEARCH_FILE, (
         NOV26_RESEARCH_FILE,
@@ -546,9 +580,14 @@ APP_REQUIRED_CASES = (
         "public-content.spec.ts", "Public landing page and user guide",
         "homepage links the Android app on Google Play with a scannable QR code",
     )),
+    # Ram workbook 2 Dec 2026; the production-only case is an App expected skip.
+    *(("app-chromium", file, (file, title)) for file, title in RAM_DEC02_DESKTOP_CASES
+      if (file, title) != RAM_DEC02_PRODUCTION_ONLY_CASE),
+    *(("app-mobile", file, (file, title)) for file, title in RAM_DEC02_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
-# source-bound partial run; discovery's empty-result status is never a skip.
+# source-bound partial run, plus the reviewed production-only cases that skip
+# against a local app; discovery's empty-result status is never a skip.
 APP_EXPECTED_SKIPS = (
     ("app-chromium", "all-modules-regression.spec.ts",
      ("all-modules-regression.spec.ts", "All modules and critical court operations", "e-List search uses the entered case number through the real Docker API",)),
@@ -590,6 +629,7 @@ APP_EXPECTED_SKIPS = (
      ("ram-2026-10-31-control-crawl.spec.ts", "BUG-015 controls on /app/matters reported Matter billing are usable or explain themselves",)),
     ("app-chromium", "ram-2026-10-31-invoice-pdf.spec.ts",
      ("ram-2026-10-31-invoice-pdf.spec.ts", "BUG-016 [prod-only] the reported invoices INVR-2026-028 and INVR-2026-068 download legible (read-only)",)),
+    ("app-chromium", RAM_DEC02_CAUSE_LIST_FILE, RAM_DEC02_PRODUCTION_ONLY_CASE),
     ("app-mobile", "ram-2026-10-31-invoice-pdf.spec.ts",
      ("ram-2026-10-31-invoice-pdf.spec.ts", "BUG-016 [prod-only] [mobile] the reported invoices download legible at 393px (read-only)",)),
 )
@@ -756,6 +796,12 @@ NOV27_MANDATORY_CASES = {
     ))
     for invocation, (project, file, app_project) in NOV27_ROLES.items()
 }
+# Ram workbook 2 Dec 2026: every production case per role, exactly, as the
+# test-legal tester against the exact serving release.
+RAM_DEC02_MANDATORY_CASES = {
+    "ram-dec02-desktop": ("ram-dec02-prod-chromium", RAM_DEC02_DESKTOP_CASES),
+    "ram-dec02-mobile": ("ram-dec02-prod-mobile", RAM_DEC02_MOBILE_CASES),
+}
 GOVERNANCE_STATE = Path("deploy/ip-rule-governance-state.json")
 GOVERNANCE_STATE_KEYS = {
     "schema_version", "enabled", "rollout_expires_at", "approved_by", "evidence",
@@ -914,7 +960,7 @@ def _app_inventory(canonical):
             or [row["project_name"] for row in legacy] != [
                 project for project, count in APP_BASE_PROJECT_COUNTS.items() for _ in range(count)
             ]
-            or len(set(APP_EXPECTED_SKIPS)) != 21
+            or len(set(APP_EXPECTED_SKIPS)) != 22
             or not set(APP_EXPECTED_SKIPS).issubset({_app_skip_identity(row) for row in rows})
             or not set(APP_REQUIRED_CASES).issubset({_app_skip_identity(row) for row in rows})
             or any(row["project_id"] != row["project_name"] for row in rows)
@@ -1285,6 +1331,19 @@ def _check_nov27_evidence(binding, document, *, execution=False):
         return
     project, cases = expected
     _check_mandatory_cases("nov27", project, cases, binding, document, execution=execution)
+
+
+def _check_ram_dec02_evidence(binding, document, *, execution=False):
+    invocation, project = binding["invocation"], binding.get("project")
+    expected = RAM_DEC02_MANDATORY_CASES.get(invocation)
+    if expected is None:
+        if invocation.startswith("ram-dec02") or project in {
+            role_project for role_project, _ in RAM_DEC02_MANDATORY_CASES.values()
+        }:
+            raise EvidenceError("unreviewed_ram_dec02_invocation")
+        return
+    project, cases = expected
+    _check_mandatory_cases("ram_dec02", project, cases, binding, document, execution=execution)
 
 
 def nov27_contract(root: Path):
@@ -2006,6 +2065,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         _check_batch4_evidence(binding, discovery)
         _check_uday_nov29_evidence(binding, discovery)
         _check_nov27_evidence(binding, discovery)
+        _check_ram_dec02_evidence(binding, discovery)
         _check_notes22_evidence(binding, discovery)
         partition = _tester_partition(binding)
         app_partition = _app_project_partition(binding)
@@ -2091,6 +2151,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         _check_batch4_evidence(binding, result, execution=True)
         _check_uday_nov29_evidence(binding, result, execution=True)
         _check_nov27_evidence(binding, result, execution=True)
+        _check_ram_dec02_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, result, execution=True)
         if (
             process.returncode < 0
@@ -2511,6 +2572,8 @@ def validate(root: Path, required, expected: str) -> None:
         _check_uday_nov29_evidence(binding, result, execution=True)
         _check_nov27_evidence(binding, discovery)
         _check_nov27_evidence(binding, result, execution=True)
+        _check_ram_dec02_evidence(binding, discovery)
+        _check_ram_dec02_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, discovery)
         _check_notes22_evidence(binding, result, execution=True)
         _junit(directory / "native-results.xml", None, {}, result)

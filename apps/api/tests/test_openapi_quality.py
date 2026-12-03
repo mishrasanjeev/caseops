@@ -81,7 +81,12 @@ def test_every_api_route_returns_json_or_file(client: TestClient) -> None:
     }
     # Meta's webhook verification handshake must echo hub.challenge as plain
     # text; only that GET may answer text/plain. Its POST stays JSON.
-    plain_text_routes = {("GET", "/api/webhooks/whatsapp")}
+    # Bug-006 (2026-12-02): the Ask Workspace transcript download returns a
+    # readable text file for format=txt (and a PDF for format=pdf).
+    plain_text_routes = {
+        ("GET", "/api/webhooks/whatsapp"),
+        ("GET", "/api/workspace-assistant/sessions/{session_id}/export"),
+    }
     # ENH-001: only the admin preview of the stored, re-encoded logo/signature
     # may answer image/png.
     png_routes = {("GET", "/api/admin/document-branding/{kind}")}

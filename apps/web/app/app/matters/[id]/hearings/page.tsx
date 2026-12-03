@@ -29,6 +29,7 @@ import { OrderBadges } from "@/components/matters/OrderBadges";
 import { AddCourtOrderDialog } from "@/components/matters/AddCourtOrderDialog";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -775,8 +776,16 @@ export default function MatterHearingsPage() {
               }
             />
           ) : (
+            <CappedList
+              items={data.cause_list_entries}
+              cap={10}
+              noun="entries"
+              testId="matter-cause-list-cap"
+              className="mt-2"
+            >
+              {(visibleEntries) => (
             <ul className="flex flex-col gap-2.5">
-              {data.cause_list_entries.slice(0, 10).map((entry) => (
+              {visibleEntries.map((entry) => (
                 <li
                   key={entry.id}
                   className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
@@ -821,6 +830,8 @@ export default function MatterHearingsPage() {
                 </li>
               ))}
             </ul>
+              )}
+            </CappedList>
           )}
         </CardContent>
       </Card>
@@ -1127,8 +1138,18 @@ export function NextHearingProvenanceSection({
               {history.length === 0 ? (
                 <p className="text-sm text-[var(--color-mute)]">No history recorded yet.</p>
               ) : (
+                // The API returns the latest 100 changes (next_hearing.list_next_hearing_history).
+                <CappedList
+                  items={history}
+                  cap={8}
+                  noun="changes"
+                  serverLimit={100}
+                  testId="next-hearing-history-cap"
+                  className="mt-2"
+                >
+                  {(visibleHistory) => (
                 <ul className="flex max-h-64 flex-col gap-2 overflow-auto">
-                  {history.slice(0, 8).map((row) => (
+                  {visibleHistory.map((row) => (
                     <li
                       key={row.id}
                       className="rounded-lg bg-[var(--color-bg)] px-3 py-2 text-sm"
@@ -1145,6 +1166,8 @@ export function NextHearingProvenanceSection({
                     </li>
                   ))}
                 </ul>
+                  )}
+                </CappedList>
               )}
             </div>
           </div>
@@ -1181,7 +1204,7 @@ export function ComplianceReviewSection({
 }) {
   const activeItems =
     response?.items.filter((item) => item.review_status !== "rejected") ?? [];
-  const recentRuns = response?.runs.slice(0, 4) ?? [];
+  const runs = response?.runs ?? [];
   return (
     <Card className="lg:col-span-2" data-testid="matter-compliance-panel">
       <CardHeader>
@@ -1212,7 +1235,7 @@ export function ComplianceReviewSection({
         ) : isSuccess ? (
           <div className="flex flex-col gap-4">
             <ComplianceExtractionRuns
-              runs={recentRuns}
+              runs={runs}
               canRetryAttachmentProcessing={canRetryAttachmentProcessing}
               retryingAttachmentId={retryingAttachmentId}
               onRetryAttachment={onRetryAttachment}
@@ -1287,8 +1310,18 @@ function ComplianceExtractionRuns({
       <div className="mb-2 text-sm font-medium text-[var(--color-ink)]">
         Extraction status
       </div>
+      {/* The API returns the latest 50 runs (compliance_extraction.list_compliance). */}
+      <CappedList
+        items={runs}
+        cap={4}
+        noun="runs"
+        serverLimit={50}
+        testId="matter-compliance-run-cap"
+        className="mt-2"
+      >
+        {(visibleRuns) => (
       <ul className="flex flex-col gap-2" data-testid="matter-compliance-run-list">
-        {runs.map((run) => {
+        {visibleRuns.map((run) => {
           const canProcessAttachment =
             Boolean(run.attachment_id) &&
             canRetryAttachmentProcessing &&
@@ -1332,6 +1365,8 @@ function ComplianceExtractionRuns({
           );
         })}
       </ul>
+        )}
+      </CappedList>
     </div>
   );
 }
@@ -1423,7 +1458,7 @@ function ProceedingIntelligenceSection({
                 </thead>
                 <tbody>
                   {supportedOrders.flatMap((order) =>
-                    order.signals.slice(0, 4).map((signal) => (
+                    order.signals.map((signal) => (
                       <ProceedingSignalRow
                         key={signal.id}
                         matterId={matterId}

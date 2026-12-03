@@ -26,6 +26,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -80,6 +81,7 @@ import {
   type EmployeeTokenDelivery,
 } from "@/lib/api/endpoints";
 import { useCapability, useRole } from "@/lib/capabilities";
+import { saveBlob } from "@/lib/download";
 
 const ROLE_OPTIONS: Array<{ value: AssignableEmployeeRole; label: string }> = [
   { value: "admin", label: "Admin" },
@@ -175,17 +177,6 @@ function textCell(value: unknown): string {
 
 function actionLabel(action: string): string {
   return action.replace(/^employee\./, "").replace(/_/g, " ").replace(/\./g, " ");
-}
-
-function triggerTemplateDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
 }
 
 export default function EmployeesAdminPage() {
@@ -789,8 +780,16 @@ function OffboardingObjectList({
       {rows.length === 0 ? (
         <div className="px-3 py-4 text-sm text-[var(--color-mute)]">No objects found.</div>
       ) : (
+        <CappedList
+          items={rows}
+          cap={80}
+          noun="objects"
+          testId="offboarding-objects-cap"
+          className="border-t border-[var(--color-line)] px-3 py-1"
+        >
+          {(visibleRows) => (
         <div className="max-h-72 overflow-auto divide-y divide-[var(--color-line)]">
-          {rows.slice(0, 80).map((row) => (
+          {visibleRows.map((row) => (
             <div key={`${row.object_type}-${row.id}`} className="px-3 py-2">
               <div className="text-sm font-medium text-[var(--color-ink)]">
                 {row.label}
@@ -800,12 +799,9 @@ function OffboardingObjectList({
               </div>
             </div>
           ))}
-          {rows.length > 80 ? (
-            <div className="px-3 py-2 text-xs text-[var(--color-mute)]">
-              {rows.length - 80} more objects hidden.
-            </div>
-          ) : null}
         </div>
+          )}
+        </CappedList>
       )}
     </div>
   );
@@ -893,10 +889,7 @@ function BulkEmployeeImportDialog() {
     try {
       setDownloading(format);
       const blob = await downloadEmployeeImportTemplate(format);
-      triggerTemplateDownload(
-        blob,
-        `caseops-employee-import-template.${format}`,
-      );
+      saveBlob(blob, `caseops-employee-import-template.${format}`);
     } catch (err) {
       toast.error(apiErrorMessage(err, "Could not download employee template."));
     } finally {
@@ -1708,8 +1701,18 @@ function EmployeeHistoryPanel({
           No employee history recorded yet.
         </div>
       ) : (
+        // The API returns the latest 100 events (GET .../employees/{id}/audit).
+        <CappedList
+          items={events}
+          cap={40}
+          noun="events"
+          serverLimit={100}
+          testId="employee-history-cap"
+          className="border-t border-[var(--color-line)] px-3 py-1"
+        >
+          {(visibleEvents) => (
         <div className="max-h-56 overflow-auto divide-y divide-[var(--color-line)]">
-          {events.slice(0, 40).map((event) => (
+          {visibleEvents.map((event) => (
             <div key={event.id} className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_150px]">
               <div>
                 <div className="text-sm font-medium text-[var(--color-ink)]">
@@ -1725,6 +1728,8 @@ function EmployeeHistoryPanel({
             </div>
           ))}
         </div>
+          )}
+        </CappedList>
       )}
     </div>
   );

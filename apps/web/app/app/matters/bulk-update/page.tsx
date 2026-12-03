@@ -17,6 +17,7 @@ import {
   type MatterBulkUpdateOperation,
   type MatterBulkUpdateResult,
 } from "@/lib/api/endpoints";
+import { saveBlob } from "@/lib/download";
 import { claimAmountInputValue } from "@/lib/matter-claim";
 
 function resultCsv(operation: MatterBulkUpdateOperation): string {
@@ -88,28 +89,14 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
 
   function downloadResult(operation: MatterBulkUpdateOperation): void {
     const blob = new Blob([resultCsv(operation)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `matter-bulk-update-${operation.id}-results.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `matter-bulk-update-${operation.id}-results.csv`);
   }
 
   async function downloadTemplate(format: "csv" | "xlsx"): Promise<void> {
     try {
       setDownloading(true);
       const blob = await downloadMatterBulkUpdateTemplate(format);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `matter-bulk-update-template.${format}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `matter-bulk-update-template.${format}`);
     } catch (error) {
       toast.error(apiErrorMessage(error, "Could not download the bulk-update template."));
     } finally {

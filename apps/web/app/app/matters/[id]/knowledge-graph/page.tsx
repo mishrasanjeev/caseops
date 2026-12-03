@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
   CardContent,
@@ -238,9 +239,16 @@ function KnowledgeGraphView({
                     No relationships have been materialized yet.
                   </p>
                 ) : (
-                  data.edges.slice(0, 12).map((edge) => (
-                    <EdgeCard key={edge.id} edge={edge} />
-                  ))
+                  <CappedList
+                    items={data.edges}
+                    cap={12}
+                    noun="relationships"
+                    testId="legal-knowledge-graph-edges-cap"
+                  >
+                    {(visibleEdges) =>
+                      visibleEdges.map((edge) => <EdgeCard key={edge.id} edge={edge} />)
+                    }
+                  </CappedList>
                 )}
               </div>
             </CardContent>

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import UTC, datetime
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     CauseListExport,
@@ -12,19 +15,22 @@ from caseops_api.db.models import (
     Matter,
     MatterCauseListEntry,
     MatterHearing,
+    MatterHearingStatus,
     MatterStatus,
+    User,
 )
 from caseops_api.schemas.cause_lists import (
     CauseListPreviewRequest,
     CauseListPreviewResponse,
     CauseListRow,
+    CauseListRowOverride,
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.pdf_layout import pdf_text, write_wrapped_table
 from caseops_api.services.session_context import SessionContext
 
-PDF_TEMPLATE_VERSION = "caseops-cause-list-v2"
+PDF_TEMPLATE_VERSION = "caseops-cause-list-v3"
 # Column order and relative widths for the landscape PDF table (BUG-033).
 CAUSE_LIST_PDF_HEADINGS = (
     "Sr",
@@ -46,23 +52,81 @@ def _now() -> datetime:
 
 
 def _filters(payload: CauseListPreviewRequest) -> dict[str, object]:
-    return payload.model_dump(mode="json")
+    # Per-row edits are not filters; the audit records them separately.
+    return payload.model_dump(mode="json", exclude={"overrides"})
+
+
+def _clean(value: str | None) -> str | None:
+    cleaned = (value or "").strip()
+    return cleaned or None
 
 
 def _value_or_missing(value: str | None, warnings: list[str], label: str) -> str:
-    cleaned = (value or "").strip()
+    cleaned = _clean(value)
     if cleaned:
         return cleaned
     warnings.append(f"{label} not available")
     return _MISSING
 
 
-def _lawyers(matter: Matter, warnings: list[str]) -> str:
-    assignee = matter.assignee_membership
-    if assignee and assignee.user:
-        return assignee.user.full_name or assignee.user.email or _MISSING
-    warnings.append("lawyers appearing not available")
+def court_item_label(court_number: str | None, item_number: str | None) -> str:
+    """The single Court/Item text the preview shows and the PDF prints.
+
+    BUG-004 (Ram, 2026-12-02): a hearing row printed "Not available" for
+    Court/Item although the Matter recorded court number 04. A row prints the
+    parts it has: "04/12", "04", "Item 12", or "Not available".
+    """
+
+    court = _clean(court_number)
+    item = _clean(item_number)
+    if court and item:
+        return f"{court}/{item}"
+    if court:
+        return court
+    if item:
+        return f"Item {item}"
     return _MISSING
+
+
+def effective_lawyer_membership_id(
+    matter: Matter, hearing: MatterHearing | None = None
+) -> str | None:
+    """Who appears for this listing.
+
+    The hearing's own responsible member is the most specific choice, then the
+    Matter's Responsible lawyer (what the Matter overview shows), then the
+    Matter owner for matters that record only an owner. BUG-004: the cause list
+    read the owner alone, so a matter with only a Responsible lawyer printed
+    "Not available". The row, the lawyer filter and the lawyer sort all use
+    this one rule.
+    """
+
+    candidates = (
+        hearing.responsible_membership_id if hearing is not None else None,
+        matter.responsible_lawyer_membership_id,
+        matter.assignee_membership_id,
+    )
+    for candidate in candidates:
+        if candidate:
+            return candidate
+    return None
+
+
+def _membership_labels(
+    session: Session, *, company_id: str, membership_ids: Iterable[str | None]
+) -> dict[str, str]:
+    ids = sorted({value for value in membership_ids if value})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(CompanyMembership.id, User.full_name, User.email)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(CompanyMembership.company_id == company_id, CompanyMembership.id.in_(ids))
+    ).all()
+    return {
+        membership_id: (_clean(full_name) or _clean(email) or _MISSING)
+        for membership_id, full_name, email in rows
+    }
 
 
 def _case_number(matter: Matter, source_ref: str | None, warnings: list[str]) -> str:
@@ -93,9 +157,50 @@ def _apply_matter_filters(
         stmt = stmt.where(Matter.practice_area == payload.practice_area)
     if payload.matter_status:
         stmt = stmt.where(Matter.status == payload.matter_status)
-    if payload.lawyer_membership_id:
-        stmt = stmt.where(Matter.assignee_membership_id == payload.lawyer_membership_id)
     return stmt
+
+
+@dataclass
+class _DraftRow:
+    row: CauseListRow
+    lawyer_membership_id: str | None
+
+
+def _draft_row(
+    *,
+    matter: Matter,
+    lawyer_membership_id: str | None,
+    lawyer_labels: dict[str, str],
+    court_name: str | None,
+    judge_name: str | None,
+    court_number: str | None,
+    item_number: str | None,
+    case_source_ref: str | None,
+    hearing_date: date,
+    source: str,
+    source_ref: str,
+) -> _DraftRow:
+    warnings: list[str] = []
+    lawyer = lawyer_labels.get(lawyer_membership_id or "")
+    if not lawyer:
+        warnings.append("lawyers appearing not available")
+    row = CauseListRow(
+        serial_number=0,
+        file_number=_file_number(matter, warnings),
+        court_name=_value_or_missing(court_name, warnings, "court name"),
+        case_number=_case_number(matter, case_source_ref, warnings),
+        case_title=_case_title(matter, warnings),
+        judge_name=_value_or_missing(judge_name, warnings, "judge name"),
+        court_number=_value_or_missing(court_number, warnings, "court number"),
+        item_number=_value_or_missing(item_number, warnings, "item number"),
+        court_item=court_item_label(court_number, item_number),
+        lawyers_appearing=lawyer or _MISSING,
+        hearing_date=hearing_date,
+        source=source,
+        source_ref=source_ref,
+        missing_field_warnings=warnings,
+    )
+    return _DraftRow(row=row, lawyer_membership_id=lawyer_membership_id)
 
 
 def _rows_from_hearings(
@@ -103,52 +208,45 @@ def _rows_from_hearings(
     *,
     context: SessionContext,
     payload: CauseListPreviewRequest,
-) -> list[CauseListRow]:
+) -> list[_DraftRow]:
     stmt = (
         select(MatterHearing, Matter)
         .join(Matter, Matter.id == MatterHearing.matter_id)
-        .options(
-            joinedload(MatterHearing.matter)
-            .joinedload(Matter.assignee_membership)
-            .joinedload(CompanyMembership.user)
-        )
         .where(
             MatterHearing.hearing_on >= payload.date_from,
             MatterHearing.hearing_on <= payload.date_to,
+            # A cancelled hearing is not listed before any court.
+            MatterHearing.status != MatterHearingStatus.CANCELLED,
         )
     )
     stmt = _apply_matter_filters(session, stmt, context=context, payload=payload)
     if payload.court:
         stmt = stmt.where(MatterHearing.forum_name.ilike(f"%{payload.court.strip()}%"))
-    rows: list[CauseListRow] = []
-    for hearing, matter in session.execute(stmt).all():
-        warnings: list[str] = []
-        rows.append(
-            CauseListRow(
-                serial_number=0,
-                file_number=_file_number(matter, warnings),
-                court_name=_value_or_missing(hearing.forum_name, warnings, "court name"),
-                case_number=_case_number(matter, None, warnings),
-                case_title=_case_title(matter, warnings),
-                judge_name=_value_or_missing(
-                    hearing.judge_name or matter.judge_name,
-                    warnings,
-                    "judge name",
-                ),
-                court_number=_MISSING,
-                item_number=_MISSING,
-                lawyers_appearing=_lawyers(matter, warnings),
-                hearing_date=hearing.hearing_on,
-                source="hearings",
-                source_ref=hearing.id,
-                missing_field_warnings=[
-                    *warnings,
-                    "court number not available",
-                    "item number not available",
-                ],
-            )
+    pairs = session.execute(stmt).all()
+    lawyer_ids = {
+        hearing.id: effective_lawyer_membership_id(matter, hearing) for hearing, matter in pairs
+    }
+    labels = _membership_labels(
+        session, company_id=context.company.id, membership_ids=lawyer_ids.values()
+    )
+    return [
+        _draft_row(
+            matter=matter,
+            lawyer_membership_id=lawyer_ids[hearing.id],
+            lawyer_labels=labels,
+            court_name=hearing.forum_name,
+            judge_name=hearing.judge_name or matter.judge_name,
+            # The Matter's recorded court / forum number. A hearing has no item
+            # number until a court cause list is imported for it.
+            court_number=matter.court_forum_number,
+            item_number=None,
+            case_source_ref=None,
+            hearing_date=hearing.hearing_on,
+            source="hearings",
+            source_ref=hearing.id,
         )
-    return rows
+        for hearing, matter in pairs
+    ]
 
 
 def _rows_from_cause_entries(
@@ -156,15 +254,10 @@ def _rows_from_cause_entries(
     *,
     context: SessionContext,
     payload: CauseListPreviewRequest,
-) -> list[CauseListRow]:
+) -> list[_DraftRow]:
     stmt = (
         select(MatterCauseListEntry, Matter)
         .join(Matter, Matter.id == MatterCauseListEntry.matter_id)
-        .options(
-            joinedload(MatterCauseListEntry.matter)
-            .joinedload(Matter.assignee_membership)
-            .joinedload(CompanyMembership.user)
-        )
         .where(
             MatterCauseListEntry.listing_date >= payload.date_from,
             MatterCauseListEntry.listing_date <= payload.date_to,
@@ -173,31 +266,76 @@ def _rows_from_cause_entries(
     stmt = _apply_matter_filters(session, stmt, context=context, payload=payload)
     if payload.court:
         stmt = stmt.where(MatterCauseListEntry.forum_name.ilike(f"%{payload.court.strip()}%"))
-    rows: list[CauseListRow] = []
-    for entry, matter in session.execute(stmt).all():
-        warnings: list[str] = []
-        rows.append(
-            CauseListRow(
-                serial_number=0,
-                file_number=_file_number(matter, warnings),
-                court_name=_value_or_missing(entry.forum_name, warnings, "court name"),
-                case_number=_case_number(matter, entry.source_reference, warnings),
-                case_title=_case_title(matter, warnings),
-                judge_name=_value_or_missing(
-                    entry.bench_name or matter.judge_name,
-                    warnings,
-                    "judge name",
-                ),
-                court_number=_value_or_missing(entry.courtroom, warnings, "court number"),
-                item_number=_value_or_missing(entry.item_number, warnings, "item number"),
-                lawyers_appearing=_lawyers(matter, warnings),
-                hearing_date=entry.listing_date,
-                source="cause_list_entries",
-                source_ref=entry.id,
-                missing_field_warnings=warnings,
-            )
+    pairs = session.execute(stmt).all()
+    lawyer_ids = {entry.id: effective_lawyer_membership_id(matter) for entry, matter in pairs}
+    labels = _membership_labels(
+        session, company_id=context.company.id, membership_ids=lawyer_ids.values()
+    )
+    return [
+        _draft_row(
+            matter=matter,
+            lawyer_membership_id=lawyer_ids[entry.id],
+            lawyer_labels=labels,
+            court_name=entry.forum_name,
+            judge_name=entry.bench_name or matter.judge_name,
+            # The court's own listing wins; the Matter's number fills a gap.
+            court_number=entry.courtroom or matter.court_forum_number,
+            item_number=entry.item_number,
+            case_source_ref=entry.source_reference,
+            hearing_date=entry.listing_date,
+            source="cause_list_entries",
+            source_ref=entry.id,
         )
-    return rows
+        for entry, matter in pairs
+    ]
+
+
+_OVERRIDE_WARNINGS = {
+    "court_number": "court number not available",
+    "item_number": "item number not available",
+    "lawyers_appearing": "lawyers appearing not available",
+}
+
+
+def _apply_overrides(
+    rows: Sequence[CauseListRow], overrides: Sequence[CauseListRowOverride]
+) -> None:
+    """Apply per-list edits. The Matter and its hearings are never written."""
+
+    if not overrides:
+        return
+    by_key = {(item.source, item.source_ref): item for item in overrides}
+    applied: set[tuple[str, str]] = set()
+    for row in rows:
+        key = (row.source, row.source_ref or "")
+        edit = by_key.get(key)
+        if edit is None:
+            continue
+        applied.add(key)
+        edited: list[str] = []
+        for field in ("court_number", "item_number", "lawyers_appearing"):
+            value = getattr(edit, field)
+            if value is None:
+                continue
+            setattr(row, field, value)
+            edited.append(field)
+        cleared = {_OVERRIDE_WARNINGS[field] for field in edited}
+        row.overridden_fields = edited
+        row.missing_field_warnings = [
+            warning for warning in row.missing_field_warnings if warning not in cleared
+        ]
+        row.court_item = court_item_label(
+            None if row.court_number == _MISSING else row.court_number,
+            None if row.item_number == _MISSING else row.item_number,
+        )
+    if set(by_key) - applied:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "Some edited rows are no longer in this cause list. Preview the list "
+                "again and reapply the edits."
+            ),
+        )
 
 
 def preview_cause_list(
@@ -206,11 +344,19 @@ def preview_cause_list(
     context: SessionContext,
     payload: CauseListPreviewRequest,
 ) -> CauseListPreviewResponse:
-    rows: list[CauseListRow] = []
+    drafts: list[_DraftRow] = []
     if payload.source in {"hearings", "both"}:
-        rows.extend(_rows_from_hearings(session, context=context, payload=payload))
+        drafts.extend(_rows_from_hearings(session, context=context, payload=payload))
     if payload.source in {"cause_list_entries", "both"}:
-        rows.extend(_rows_from_cause_entries(session, context=context, payload=payload))
+        drafts.extend(_rows_from_cause_entries(session, context=context, payload=payload))
+    if payload.lawyer_membership_id:
+        drafts = [
+            draft
+            for draft in drafts
+            if draft.lawyer_membership_id == payload.lawyer_membership_id
+        ]
+    rows = [draft.row for draft in drafts]
+    _apply_overrides(rows, payload.overrides)
     if payload.sort == "court":
         rows.sort(key=lambda row: (row.court_name, row.hearing_date, row.file_number))
     elif payload.sort == "lawyer":
@@ -273,6 +419,19 @@ def render_cause_list_pdf(
     pdf.multi_cell(
         0, 5, pdf_text("Filters: " + ", ".join(filter_bits)), new_x="LMARGIN", new_y="NEXT"
     )
+    edited_rows = [row for row in preview.rows if row.overridden_fields]
+    if edited_rows:
+        plural = "" if len(edited_rows) == 1 else "s"
+        pdf.multi_cell(
+            0,
+            5,
+            pdf_text(
+                f"Edited for this list: {len(edited_rows)} row{plural} "
+                "(matter records unchanged)."
+            ),
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
     pdf.ln(2)
     if preview.rows:
         write_wrapped_table(
@@ -288,7 +447,7 @@ def render_cause_list_pdf(
                     row.case_number,
                     row.case_title,
                     row.judge_name,
-                    f"{row.court_number}/{row.item_number}",
+                    row.court_item,
                     row.lawyers_appearing,
                 )
                 for row in preview.rows
@@ -325,6 +484,14 @@ def render_cause_list_pdf(
             "file_name": filename,
             "checksum": checksum,
             "template_version": PDF_TEMPLATE_VERSION,
+            "edited_rows": [
+                {
+                    "source": row.source,
+                    "source_ref": row.source_ref,
+                    "fields": row.overridden_fields,
+                }
+                for row in edited_rows
+            ],
         },
     )
     session.commit()
