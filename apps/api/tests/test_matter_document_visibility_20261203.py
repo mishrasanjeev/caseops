@@ -22,6 +22,7 @@ from caseops_api.db.matter_document_visibility import (
     _hide_removed_matter_documents,
 )
 from caseops_api.db.models import (
+    AffidavitIntelligenceRun,
     Matter,
     MatterAttachment,
     MatterAttachmentAnnotation,
@@ -65,6 +66,27 @@ def two_documents(client: TestClient) -> dict[str, str]:
                 kind="note",
                 page=1,
                 body="Annotation on the removed document",
+            )
+        )
+        session.add(
+            MatterAttachmentRendition(
+                company_id=str(boot["company"]["id"]),
+                matter_id=matter_id,
+                attachment_id=removed,
+                kind="ocr",
+                version=1,
+                source_language="hi",
+                source_sha256="0" * 64,
+            )
+        )
+        session.add(
+            AffidavitIntelligenceRun(
+                company_id=str(boot["company"]["id"]),
+                matter_id=matter_id,
+                attachment_id=removed,
+                parser_version="test-1",
+                source_hash="0" * 64,
+                disclaimer="Review before use.",
             )
         )
         session.execute(
@@ -130,12 +152,15 @@ def test_derived_content_owned_by_a_removed_document_is_hidden(two_documents) ->
         assert _ids(session.scalars(select(MatterAttachmentChunk.attachment_id).distinct())) == {
             kept
         }
-        assert session.scalar(
-            select(func.count()).select_from(MatterAttachmentAnnotation)
-        ) == 0
-        assert session.scalar(
-            select(func.count()).select_from(MatterAttachmentRendition)
-        ) == 0
+        owned = (MatterAttachmentAnnotation, MatterAttachmentRendition, AffidavitIntelligenceRun)
+        for model in owned:
+            assert session.scalar(select(func.count()).select_from(model)) == 0, model
+            # Not vacuous: the rows exist and the opt-out reads them.
+            assert session.scalar(
+                select(func.count())
+                .select_from(model)
+                .execution_options(**{INCLUDE_REMOVED_MATTER_DOCUMENTS: True})
+            ) == 1, model
 
 
 def test_opt_out_reads_removed_rows_and_their_relationships(two_documents) -> None:

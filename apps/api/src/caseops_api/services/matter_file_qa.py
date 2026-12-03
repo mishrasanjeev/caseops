@@ -362,6 +362,10 @@ def list_matter_file_qa_history(
     limit: int = 20,
 ) -> MatterFileQAHistoryResponse:
     matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    bounded = max(1, min(limit, 50))
+    # An answer that cites a deleted document (US-075) is withheld, like a
+    # saved Ask Workspace answer whose source is gone; it is retained. Read a
+    # bounded surplus so withheld answers do not leave the page short.
     rows = session.scalars(
         select(MatterFileQAEntry)
         .where(
@@ -369,14 +373,12 @@ def list_matter_file_qa_history(
             MatterFileQAEntry.matter_id == matter.id,
         )
         .order_by(MatterFileQAEntry.created_at.desc())
-        .limit(max(1, min(limit, 50)))
+        .limit(bounded * 3)
     ).all()
-    # An answer that cites a deleted document (US-075) is withheld, like a
-    # saved Ask Workspace answer whose source is gone; it is retained.
     removed = removed_matter_document_ids(
         session, {source for row in rows for source in entry_document_ids(row)}
     )
-    rows = [row for row in rows if not (entry_document_ids(row) & removed)]
+    rows = [row for row in rows if not (entry_document_ids(row) & removed)][:bounded]
     record_from_context(
         session,
         context,

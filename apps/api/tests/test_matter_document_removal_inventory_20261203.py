@@ -113,12 +113,19 @@ def test_every_opt_out_of_the_removal_criteria_is_reviewed() -> None:
     assert users == set(_REVIEWED_OPT_OUTS), sorted(users ^ set(_REVIEWED_OPT_OUTS))
 
 
-# Raw SQL bypasses the ORM criteria. Each file naming the table is reviewed.
+# Raw SQL bypasses the ORM criteria. Each file naming the document table or a
+# table of content a document owns is reviewed.
+_DOCUMENT_TABLES = re.compile(
+    r"\b(matter_attachments|matter_attachment_chunks|matter_attachment_renditions|"
+    r"matter_attachment_annotations|affidavit_intelligence_runs|affidavit_statements|"
+    r"affidavit_questions)\b"
+)
 _REVIEWED_RAW_TABLE_NAMES = {
     "db/document_rendition_models.py": "foreign key declaration",
     "db/models.py": "table and foreign key declarations",
     "db/matter_document_visibility.py": "documentation",
     "governance/generated_data_class_projection.py": "governance table inventory",
+    "services/corpus_ingest.py": "pgvector write to one chunk by id; it reads nothing",
     "services/purge_propagation.py": (
         "tenant purge inventory: it must reach deleted documents too"
     ),
@@ -126,7 +133,7 @@ _REVIEWED_RAW_TABLE_NAMES = {
 }
 
 
-def test_raw_sql_naming_matter_attachments_is_reviewed() -> None:
+def test_raw_sql_naming_matter_document_tables_is_reviewed() -> None:
     users = set()
     for path in _python_sources():
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -134,7 +141,7 @@ def test_raw_sql_naming_matter_attachments_is_reviewed() -> None:
             if (
                 isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
-                and re.search(r"\bmatter_attachments\b", node.value)
+                and _DOCUMENT_TABLES.search(node.value)
             ):
                 users.add(path.relative_to(SRC).as_posix())
                 break

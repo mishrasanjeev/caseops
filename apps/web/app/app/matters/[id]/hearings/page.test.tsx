@@ -48,7 +48,7 @@ const {
     current: {
       matter: { id: "m1", matter_code: "X", title: "T", status: "active" },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],
@@ -362,7 +362,7 @@ describe("MatterHearingsPage", () => {
     workspaceData.current = {
       matter: { id: "m1", matter_code: "X", title: "T", status: "active" },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],
@@ -671,7 +671,7 @@ describe("MatterHearingsPage", () => {
         status: "active",
       },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],
@@ -727,7 +727,7 @@ describe("MatterHearingsPage", () => {
         status: "active",
       },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],
@@ -769,7 +769,7 @@ describe("MatterHearingsPage", () => {
         status: "active",
       },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],
@@ -918,6 +918,25 @@ describe("MatterHearingsPage", () => {
       "href",
       "/app/matters/m1/documents/att1/view",
     );
+  });
+
+  // Aishwarya 2026-12-03 (US-075): a question whose source document was
+  // deleted keeps its quote and says the source was removed; no link to it.
+  it("shows a deleted source document as removed instead of a View source link", async () => {
+    useCapabilityMock.mockImplementation((cap: string) => cap === "hearing_packs:generate");
+    const previous = workspaceData.current;
+    workspaceData.current = { ...(previous as object), attachments: [{ id: "att-other" }] };
+    try {
+      startMockHearingMock.mockResolvedValue(mockHearingSession());
+      render(withClient(<MatterHearingsPage />));
+      await userEvent.click(await screen.findByTestId("mock-hearing-start"));
+      expect(await screen.findByText("Which invoice supports the payment statement?")).toBeInTheDocument();
+      expect(screen.getByText("I state that respondent paid Rs. 10,000 under Invoice A.")).toBeInTheDocument();
+      expect(screen.getByTestId("source-document-removed")).toHaveTextContent("Source document removed");
+      expect(screen.queryByRole("link", { name: "View source" })).toBeNull();
+    } finally {
+      workspaceData.current = previous;
+    }
   });
 
   it("submitting a mock hearing response renders observable feedback and scorecard", async () => {
@@ -1405,7 +1424,7 @@ describe("MatterHearingsPage", () => {
         updated_at: "2026-07-15T10:00:00Z",
       },
       hearings: [],
-      attachments: [],
+      attachments: [{ id: "att1" }, { id: "att-1" }],
       invoices: [],
       time_entries: [],
       activity: [],

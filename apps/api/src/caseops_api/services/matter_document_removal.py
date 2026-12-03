@@ -340,7 +340,10 @@ def _dependencies(
                 kind="notice_chain",
                 blocking=False,
                 label="Filed under a notice",
-                detail="Removed from that notice's replies; the notice itself is unchanged.",
+                detail=(
+                    "Removed from that notice's replies. The notice keeps its own reply "
+                    "status; update it there if this reply was never sent."
+                ),
                 record_id=attachment.notice_parent_attachment_id,
                 href=_matter_href(matter_id, "notices"),
             )
@@ -469,7 +472,10 @@ def _dependencies(
                 kind="email_import",
                 blocking=False,
                 label="Imported from a mailbox attachment",
-                detail="The mailbox import record stays.",
+                detail=(
+                    "The mailbox import record stays, so the same attachment cannot be "
+                    "imported again; upload it from the Documents tab if needed."
+                ),
                 count=mail_count,
                 href="/app/mailbox",
             )
@@ -511,7 +517,11 @@ def _dependencies(
                 kind="drive_import",
                 blocking=False,
                 label="Imported from Google Drive",
-                detail="The Drive import record stays; the Drive file is not touched.",
+                detail=(
+                    "The Drive import record stays and the Drive file is not touched, so the "
+                    "same file cannot be imported again; upload it from the Documents tab "
+                    "if needed."
+                ),
                 count=drive_count,
                 href="/app/drive",
             )
@@ -603,12 +613,16 @@ def _dependencies(
 def _fingerprint(
     attachment: MatterAttachment, dependencies: list[MatterDocumentDependency]
 ) -> str:
+    # Background processing finishing seconds after an upload (the usual
+    # wrong-upload case) is not a consequence the user must approve again, so
+    # processing state stays out of the token; every linked record is in it.
     canonical = json.dumps(
         {
-            "attachment": [attachment.id, attachment.sha256_hex, attachment.processing_status],
+            "attachment": [attachment.id, attachment.sha256_hex],
             "dependencies": sorted(
                 [row.kind, row.blocking, row.record_id or "", row.count, row.label]
                 for row in dependencies
+                if row.kind != "processing"
             ),
         },
         sort_keys=True,

@@ -691,9 +691,65 @@ def test_records_citing_a_deleted_document_say_the_source_was_removed(
     compliance = client.get(f"/api/matters/{matter_id}/compliance", headers=tenant["owner"])
     assert compliance.status_code == 200, compliance.text
     payload = compliance.json()
-    assert all(run["attachment_removed"] for run in payload["runs"] if run["attachment_id"])
-    assert all(item["attachment_removed"] for item in payload["items"] if item["attachment_id"])
+    cited_runs = [run for run in payload["runs"] if run["attachment_id"] == document_id]
+    cited_items = [item for item in payload["items"] if item["attachment_id"] == document_id]
+    assert cited_runs and all(run["attachment_removed"] for run in cited_runs)
+    assert cited_items and all(item["attachment_removed"] for item in cited_items)
     drafting = client.get(f"/api/matters/{matter_id}/drafting-data", headers=tenant["owner"])
     assert drafting.status_code == 200, drafting.text
     fields = drafting.json()["fields"]
     assert fields and all(field["source_attachment_removed"] for field in fields)
+
+
+def test_compliance_extraction_running_across_a_deletion_writes_nothing(
+    client: TestClient, tenant: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Forced interleaving: a worker loads the document, the deletion commits
+    # while the worker waits for the participant lock, then the worker
+    # rechecks its source. It must refuse instead of recording a run (and, with
+    # text, items, tasks and deadlines) against the deleted document.
+    from caseops_api.services import compliance_extraction
+    from caseops_api.services.compliance_participants import ComplianceParticipantFenceError
+
+    matter_id = tenant["matter_id"]
+    with get_session_factory()() as session:
+        pending = MatterAttachment(
+            matter_id=matter_id,
+            uploaded_by_membership_id=str(tenant["boot"]["membership"]["id"]),
+            original_filename="order-awaiting-text.pdf",
+            storage_key=f"qa/{uuid4().hex}",
+            content_type="application/pdf",
+            size_bytes=10,
+            sha256_hex=uuid4().hex + uuid4().hex,
+            processing_status="pending",
+            document_type="order_judgment",
+        )
+        session.add(pending)
+        session.commit()
+        document_id = pending.id
+
+    original_lock = compliance_extraction.lock_compliance_participants
+
+    def delete_then_lock(*args, **kwargs):
+        response = _delete(client, tenant["owner"], matter_id, document_id)
+        assert response.status_code == 200, response.text
+        return original_lock(*args, **kwargs)
+
+    monkeypatch.setattr(compliance_extraction, "lock_compliance_participants", delete_then_lock)
+    with get_session_factory()() as session:
+        matter = session.get(Matter, matter_id)
+        attachment = session.get(MatterAttachment, document_id)
+        assert matter is not None and attachment is not None
+        with pytest.raises(ComplianceParticipantFenceError) as refused:
+            compliance_extraction.run_compliance_extraction_for_attachment(
+                session, matter=matter, attachment=attachment
+            )
+        session.rollback()
+    assert refused.value.status_code == 409
+    with get_session_factory()() as session:
+        runs = session.scalars(
+            select(MatterComplianceExtractionRun).where(
+                MatterComplianceExtractionRun.attachment_id == document_id
+            )
+        ).all()
+        assert runs == []

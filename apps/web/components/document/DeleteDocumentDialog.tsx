@@ -193,8 +193,12 @@ function DeleteDocumentForm({
     );
   }
   const trimmedReason = reason.trim();
+  // Never submit a fingerprint from a preview that is being refreshed.
   const canDelete =
-    data.deletable && trimmedReason.length >= MIN_DELETE_REASON_LENGTH && !mutation.isPending;
+    data.deletable &&
+    trimmedReason.length >= MIN_DELETE_REASON_LENGTH &&
+    !mutation.isPending &&
+    !preview.isFetching;
 
   return (
     <form

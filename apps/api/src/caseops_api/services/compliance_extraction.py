@@ -997,6 +997,10 @@ def run_compliance_extraction_for_order(
 def _attachment_source_identity(attachment: MatterAttachment) -> tuple[object, ...]:
     linked = attachment.linked_court_order
     return (
+        # A document deleted while extraction ran (US-075) must not gain runs or
+        # items: the post-lock refresh is a column load, which the removal
+        # criteria never filter, so the removal itself is part of the identity.
+        attachment.removed_at,
         attachment.document_type,
         attachment.processing_status,
         attachment.extracted_text,
