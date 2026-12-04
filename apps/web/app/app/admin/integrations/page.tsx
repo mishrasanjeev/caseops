@@ -57,6 +57,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { internalAppHref } from "@/lib/safe-href";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 
 const GOOGLE_WORKSPACE_SCOPES = [
   "openid",
@@ -138,7 +139,7 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
         </Badge>
         {connector.webhook_status ? (
           <Badge tone={connector.webhook_status === "configured" ? "success" : "neutral"}>
-            webhook {connector.webhook_status}
+            Webhook: {enumLabel(connector.webhook_status)}
           </Badge>
         ) : null}
       </div>
@@ -217,7 +218,7 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         <Badge tone={operationalTone}>
-          {row.operational_state}
+          {codeLabel(row.operational_state)}
         </Badge>
         <Badge tone={row.freshness_state === "fresh" ? "success" : "warning"}>
           {row.freshness_state.replaceAll("_", " ")}
@@ -456,7 +457,7 @@ function GoogleWorkspaceChecklist({
                   {item.version}
                 </span>
               </span>
-              <Badge tone={readinessTone(item.status)}>{item.status}</Badge>
+              <Badge tone={readinessTone(item.status)}>{enumLabel(item.status)}</Badge>
             </li>
           ))}
         </ul>
@@ -689,7 +690,7 @@ function GoogleWorkspaceConfigurationPanel({
                       </span>
                     ) : null}
                     <Badge tone={readinessTone(check.status)}>
-                      {check.status}
+                      {enumLabel(check.status)}
                     </Badge>
                   </span>
                 </li>

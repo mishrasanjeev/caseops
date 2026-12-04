@@ -902,7 +902,7 @@ function BookmarkRow({
         <Badge tone="neutral">
           Refresh cost {tracking.refresh_currency} {(tracking.refresh_cost_minor / 100).toFixed(2)}
         </Badge>
-        {tracking.response_class ? <Badge tone="neutral">{tracking.response_class}</Badge> : null}
+        {tracking.response_class ? <Badge tone="neutral">{codeLabel(tracking.response_class)}</Badge> : null}
       </div>
       {tracking.last_error || tracking.manual_refresh_disabled_reason ? (
         <p className="text-xs text-amber-800" role="status">

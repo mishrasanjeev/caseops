@@ -51,6 +51,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
+import { codeLabel } from "@/lib/display-labels";
 
 type Decision = {
   decision: "create_separate" | "link_existing" | "skip";
@@ -531,7 +532,7 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
         {row.normalized._renewal_reminder ? <span className="block text-xs text-[var(--color-mute)]">Alert: {String((row.normalized._renewal_reminder as { status: string }).status).replaceAll("_", " ")}</span> : null}
       </td>
       <td data-label="Validation" className="min-w-[240px] max-w-sm break-words px-3 py-3">
-        <Badge tone={statusTone(row.validation_status)}>{row.validation_status}</Badge>
+        <Badge tone={statusTone(row.validation_status)}>{codeLabel(row.validation_status)}</Badge>
         {row.errors.length ? (
           <div role="group" aria-label={`Blocking issues for row ${row.row_number}`} className="mt-2 text-xs text-[var(--color-danger-600)]">
             <p className="font-semibold">Blocking issues</p>

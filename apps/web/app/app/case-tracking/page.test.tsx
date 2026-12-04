@@ -577,7 +577,8 @@ describe("CaseTrackingPage", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeDisabled(),
     );
-    expect(screen.getByText("provider_error")).toBeInTheDocument();
+    expect(screen.getByText("Provider error")).toBeInTheDocument();
+    expect(screen.queryByText("provider_error")).not.toBeInTheDocument();
   });
 
   it("BUG-032: a case the Matter already tracks is shown as linked, never as unmatched", async () => {

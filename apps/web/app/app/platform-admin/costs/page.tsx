@@ -38,6 +38,7 @@ import {
 import type { MarginSimulationRecord, ProviderCostProfileRecord } from "@/lib/api/schemas";
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const costCategories: ProviderCostProfileInput["category"][] = [
   "case_refresh",
@@ -151,12 +152,12 @@ function ProfilesTable({ profiles }: { profiles: ProviderCostProfileRecord[] }) 
                   {profile.provider === "indian-kanoon" &&
                   indianKanoonCostFor(profile.category) !== null
                     ? "machine verified"
-                    : profile.founder_approval_status}
+                    : codeLabel(profile.founder_approval_status)}
                 </Badge>
               </td>
               <td className="py-3 pr-4">
                 <Badge tone={profile.status === "active" ? "success" : "neutral"}>
-                  {profile.status}
+                  {codeLabel(profile.status)}
                 </Badge>
               </td>
             </tr>

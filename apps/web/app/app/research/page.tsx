@@ -629,7 +629,7 @@ export default function ResearchPage() {
           </span>{" "}
           {corpusCoverage.scope_summary}.{" "}
           {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
-          {corpusCoverage.index_state}.
+          {codeLabel(corpusCoverage.index_state)}.
           {corpusCoverage.last_ingested_at
             ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at, { day: "2-digit", month: "short", year: "numeric" })}.`
             : " No completed ingest timestamp is available."}

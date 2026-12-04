@@ -31,6 +31,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const FIELD_CLASS =
   "flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--color-ink-2)]";
@@ -740,7 +741,7 @@ function AliasCatalog({ grouped }: { grouped: Map<string, JudgeAliasRecord[]> })
                     {alias.alias_text}
                   </span>
                   <span className="ml-1.5 text-[10px] text-[var(--color-mute-2)]">
-                    ({alias.source})
+                    ({codeLabel(alias.source)})
                   </span>
                 </li>
               ))}

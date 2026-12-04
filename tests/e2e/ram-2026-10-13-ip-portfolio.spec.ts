@@ -821,7 +821,7 @@ for (const width of [1280, 393]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.goto(`${web.origin}/app/admin/notifications`);
     const receipt = page.getByTestId(`notification-intent-${deliveryIntent.id}`);
-    await expect(receipt.getByText("delivered", { exact: true })).toBeVisible();
+    await expect(receipt.getByText("Delivered", { exact: true })).toBeVisible();
     await expect(receipt.getByText("renewal source date 1month", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.goto(`${web.origin}/app/ip/portfolio/imports`);

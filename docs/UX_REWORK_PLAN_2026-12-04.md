@@ -317,7 +317,7 @@ added there.
 
 | Plan item | State | Evidence |
 |---|---|---|
-| 1 Shared label helper | Done for lawyer-facing and portal pages | `apps/web/lib/display-labels.ts`; 78 uses of `codeLabel` in 40 files |
+| 1 Shared label helper | Done on every area of the app (slices 1 and 2) | `apps/web/lib/display-labels.ts` |
 | 2 Leak test | Done as a source audit, with a recorded baseline | `apps/web/lib/raw-code-display-audit.test.ts` |
 | 3 "Disposed" as a state | Done, by owner decision; not deployed | below |
 | 4 Row status menu | Withdrawn, no change needed | below |
@@ -367,7 +367,8 @@ file; a count may only go down.
 
 Its first run on 4 December found 214 raw sites, far more than the eight
 seen by eye. In its final form it also reads text props and calls that hand a
-value back unchanged, and stands as follows.
+value back unchanged. The state below is after slice 1 only; slice 2, further
+down, brings the pending count to 6.
 
 - 78 uses of `codeLabel` in 40 files replace raw prints on lawyer-facing and
   portal pages.
@@ -377,15 +378,8 @@ value back unchanged, and stands as follows.
   rule matches only on the exact value); the source paragraph of a
   translation (document text); the recommended next action (a sentence); and
   one button label built from a local value.
-- 137 remain pending in 43 files and cannot grow. 135 are on IP workspace,
-  Admin and platform-admin pages, left for a separate change because
-  production-only specs assert stored codes there (for example
-  `in_app · queued`), so each needs its spec read first. 1 is the skip reason
-  of a compliance run on the matter Hearings tab, which
-  `tests/e2e/hari-2026-06-08-bugs.spec.ts` asserts as stored. 1 is the
-  priority badge on Intake: its values are single words, so nothing a user
-  sees is wrong, and any edit to that file trips the data-governance change
-  check on a local variable named `requests`.
+- 137 remained pending in 43 files after slice 1: 135 on IP workspace, Admin
+  and platform-admin pages, 1 on the matter Hearings tab and 1 on Intake.
 - 168 hand-written underscore replacements in 84 files are recorded and
   capped. They print words already, so they are a consistency debt, not a
   leak.
@@ -456,13 +450,59 @@ and the unfixed build from `main` at `7414aad96`. The spec is registered in
 the app configuration and pinned in the three spec inventories; the app
 projects now list 847 desktop and 88 phone cases.
 
+### Slice 2 (branch `feat/ux-phase1-ip-admin-labels-20261204`)
+
+Slice 2 converts the IP workspace, Admin and platform-admin pages. Each of the
+135 pending sites was classified first, by reading the field's type on both
+sides and who writes it: a closed set the system writes, text a person typed,
+or text that must be shown exactly.
+
+- 115 of those sites, plus 17 more that wider field patterns found, now go
+  through the label helper.
+- 17 were added to the reviewed list, shown as stored on purpose: Madrid WIPO
+  and national status, filing kind, hearing source, number source, rate
+  source and template kind (typed by a person); an import's column headers
+  and an evidence label (document text); a provider's own event name; a
+  public lead's entry-point key; and three values shown as an upper-case
+  word or kept for an operator to correct.
+- 6 remain pending, each listed in the audit by its own expression:
+  - the reminder channel on the IP docket page, which a unit test, a browser
+    spec and the production-only `ram-2026-08-10-prod.spec.ts` assert as
+    `in_app`;
+  - two sites in the IP setup card, which the queued IP pull requests also
+    change;
+  - the credit-ledger event type on Admin billing, which mirrors the ledger
+    CSV and should change together with that export;
+  - the compliance-run skip reason on the matter Hearings tab, asserted by
+    `tests/e2e/hari-2026-06-08-bugs.spec.ts`;
+  - the Intake priority badge, where any edit to the file trips the
+    data-governance change check on a variable named `requests`.
+
+The helper gained a second form, `enumLabel`, for closed sets only: it also
+capitalises a single word, so a status column reads "Queued", "Sent", "Will
+retry" in one case. It is used where no test pins the lower-case word.
+Notification states and channels, IP cost states, Madrid authorities and
+journal hand-off targets have their own label maps, and known abbreviations
+inside a code are written in capitals ("IP registry link").
+
+The audit now lists pending sites by expression, so swapping one raw print for
+another in the same file is caught, and it also matches fields ending in
+`_state`, `_class`, `_classification` and `_phase`.
+
+An independent review of the slice 2 diff found no blocking defect. Its
+findings were fixed before commit: mixed capitals within one status column,
+two places where a proper label map already existed, the public lead key that
+was not a closed code, three expressions the script had collapsed onto one
+line, and the audit gaps above. Known and left as they are: registry badges
+keep lower-case single words because a browser spec asserts them, so "Never
+succeeded" and "No change" read in a different case from their neighbours.
+
 ### Still to do in Phase 1
 
 - A pass on the deployed build. The browser spec's cases are local-only, so
   proof on production needs a production role in the release verification.
-- The 137 pending sites: 135 on IP, Admin and platform-admin pages, the
-  compliance-run skip reason together with the spec that asserts it, and
-  the Intake priority badge.
+- The 6 pending sites listed under slice 2, each with the test or export
+  that has to change with it.
 - The Drive row badge still builds its words by hand; a browser spec asserts
   the current text, so it changes together with that spec.
 

@@ -42,6 +42,7 @@ import type {
   ProviderReadinessRecord,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 function toneForStatus(status: string): "success" | "warning" | "neutral" | "brand" {
   if (status === "synced" || status === "delivered" || status === "ready") {
@@ -554,7 +555,7 @@ function OperationRow({
               {operation.status.replaceAll("_", " ")}
             </Badge>
             <Badge tone={operation.operator_state === "open" ? "brand" : "neutral"}>
-              {operation.operator_state}
+              {codeLabel(operation.operator_state)}
             </Badge>
             <Badge tone={operation.freshness_state === "fresh" ? "success" : "warning"}>
               {operation.freshness_state.replaceAll("_", " ")}
@@ -568,7 +569,7 @@ function OperationRow({
           </div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">
             {operation.provider}
-            {operation.source_type ? ` - ${operation.source_type}` : ""}
+            {operation.source_type ? ` - ${codeLabel(operation.source_type)}` : ""}
             {operation.source_ref ? ` - ${operation.source_ref}` : ""}
             {" - "}
             attempts {operation.attempts}/{operation.max_attempts}

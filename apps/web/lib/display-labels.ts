@@ -97,6 +97,53 @@ export const HEARING_DATE_HOLD_LABELS: Record<string, string> = {
   future_date_conflict: "a different upcoming date is already set",
 };
 
+/** Delivery state of a notification or reminder. */
+export const NOTIFICATION_STATUS_LABELS: Record<string, string> = {
+  queued: "Queued",
+  sent: "Sent",
+  delivered: "Delivered",
+  failed: "Failed",
+  retry_scheduled: "Will retry",
+  blocked: "Blocked",
+  suppressed: "Suppressed",
+  bounced: "Bounced",
+  cancelled: "Cancelled",
+  dead_letter: "Stopped after repeated failures",
+};
+
+export const NOTIFICATION_CHANNEL_LABELS: Record<string, string> = {
+  in_app: "In-app",
+  email: "Email",
+  sms: "SMS",
+  whatsapp: "WhatsApp",
+};
+
+/** How an IP cost item compares with the billing record. */
+export const IP_COST_STATUS_LABELS: Record<string, string> = {
+  matched: "Matched to billing",
+  mismatch: "Differs from billing",
+  missing: "Billing record not found",
+  unlinked: "Awaiting a billing link",
+  estimate: "Estimate — not an expense",
+  nonbillable: "Nonbillable",
+};
+
+/** Which office a Madrid status observation came from. */
+export const MADRID_AUTHORITY_LABELS: Record<string, string> = {
+  wipo: "WIPO",
+  national_office: "National office",
+  registry: "Registry",
+};
+
+/** What a journal-watch hit was handed off to. */
+export const IP_HANDOFF_TARGET_LABELS: Record<string, string> = {
+  ip_proceeding: "IP proceeding",
+  ip_docket_event: "IP docket event",
+  matter: "Matter",
+  matter_task: "Matter task",
+  matter_deadline: "Matter deadline",
+};
+
 /** Where a research result was collected from. */
 export const RESEARCH_SOURCE_LABELS: Record<string, string> = {
   "ecourts-hc": "eCourts (High Courts)",
@@ -148,11 +195,23 @@ export const CONTRACT_TYPE_LABELS: Record<string, string> = {
  */
 const CODE_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 
+/** One word or several: the shape of a value from a closed set the system writes. */
+const ENUM_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+/** Words inside a code that are written in capitals. */
+const ACRONYMS = new Set(["ai", "api", "cnr", "gst", "id", "ip", "kyc", "mfa", "ocr", "pdf", "sms", "sso", "tds", "url"]);
+
+function wordsOf(code: string): string {
+  const words = code.split("_").map((word) => (ACRONYMS.has(word) ? word.toUpperCase() : word));
+  const first = words[0];
+  words[0] = first.charAt(0).toUpperCase() + first.slice(1);
+  return words.join(" ");
+}
+
 /** A code as words with a leading capital; anything else is returned unchanged. */
 export function plainWords(value: string): string {
-  if (!CODE_SHAPE.test(value.trim())) return value;
-  const words = value.trim().replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  const code = value.trim();
+  return CODE_SHAPE.test(code) ? wordsOf(code) : value;
 }
 
 /**
@@ -169,4 +228,21 @@ export function codeLabel(
   // An own entry only: a value such as "constructor" must not read the prototype.
   if (labels && Object.prototype.hasOwnProperty.call(labels, key)) return labels[key];
   return plainWords(value);
+}
+
+/**
+ * The words for a value from a closed set the system writes (a status, a
+ * check result). Unlike `codeLabel` it also capitalises a single word, so a
+ * column reads "Queued", "Sent", "Will retry" and not a mix of cases. Never
+ * use it on a field a person can type into.
+ */
+export function enumLabel(
+  value: string | null | undefined,
+  labels?: Record<string, string>,
+): string {
+  if (value == null || !value.trim()) return "";
+  const code = value.trim();
+  const key = code.toLowerCase();
+  if (labels && Object.prototype.hasOwnProperty.call(labels, key)) return labels[key];
+  return ENUM_SHAPE.test(code) ? wordsOf(code) : value;
 }

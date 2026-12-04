@@ -51,6 +51,7 @@ import {
 import type { TenantEnterpriseReadinessResponse } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
+import { codeLabel } from "@/lib/display-labels";
 
 function sinceIsoOrNull(local: string): string | null {
   if (!local) return null;
@@ -126,23 +127,23 @@ function EnterpriseReadinessCard({
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">SSO / SCIM</div>
-              <Badge tone="neutral">{identity?.readiness_classification ?? "planned"}</Badge>
+              <Badge tone="neutral">{codeLabel(identity?.readiness_classification) || "planned"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               {identity?.not_enabled_reason ??
                 "OIDC, SAML, and SCIM are not enabled until IdP UAT evidence is recorded."}
             </p>
             <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-[var(--color-ink-2)]">
-              <div>OIDC: {identity?.oidc_status ?? "disabled"}</div>
-              <div>SAML: {identity?.saml_status ?? "planned"}</div>
-              <div>SCIM: {identity?.scim_status ?? "planned"}</div>
-              <div>Enforce: {identity?.sso_enforcement_status ?? "disabled"}</div>
+              <div>OIDC: {codeLabel(identity?.oidc_status) || "disabled"}</div>
+              <div>SAML: {codeLabel(identity?.saml_status) || "planned"}</div>
+              <div>SCIM: {codeLabel(identity?.scim_status) || "planned"}</div>
+              <div>Enforce: {codeLabel(identity?.sso_enforcement_status) || "disabled"}</div>
             </dl>
           </div>
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">Agent trust</div>
-              <Badge tone="warning">{agents?.readiness_classification ?? "planned"}</Badge>
+              <Badge tone="warning">{codeLabel(agents?.readiness_classification) || "planned"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               {agents?.not_enabled_reason ??
@@ -156,7 +157,7 @@ function EnterpriseReadinessCard({
           <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-semibold text-[var(--color-ink)]">AI governance</div>
-              <Badge tone="brand">{ai?.readiness_classification ?? "review-first"}</Badge>
+              <Badge tone="brand">{codeLabel(ai?.readiness_classification) || "review-first"}</Badge>
             </div>
             <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
               Prompt/model approvals, regression evidence, legal disclaimers, and audit gates remain required for AI workflows.

@@ -31,7 +31,7 @@ const webRoot = path.resolve(__dirname, "..");
 
 /** Field names that hold a stored code rather than words a person wrote. */
 const CODE_FIELD =
-  /^(?:status|kind|type|source|action|priority|severity|role|channel|direction|forum_level|change_reason|skip_reason|.+_(?:status|type|kind|role|source|level|reason_code|channel))$/;
+  /^(?:status|kind|type|source|action|priority|severity|role|channel|direction|forum_level|change_reason|skip_reason|.+_(?:status|type|kind|role|source|level|reason_code|channel|state|class|classification|phase))$/;
 
 /** Fields that match the pattern but always hold readable text. */
 const NOT_A_CODE = new Set(["mime_type", "content_type", "document_type_label"]);
@@ -175,8 +175,34 @@ const replacementCounts = Object.fromEntries(
  * page prints it as stored. Key: `<file> :: <expression>`.
  */
 const REVIEWED: Record<string, string> = {
+  "app/app/admin/email-templates/page.tsx :: template.kind":
+    "Template kind is typed by a person into the Kind box when an email template is created; it is shown as entered.",
   "app/app/clients/[id]/page.tsx :: m.role":
     "Role on this matter is free text typed by a person; it is shown exactly as written, as the edit form shows it.",
+  "app/app/ip/foreign-associates/page.tsx :: row.scope_json.filing_kind ?? \"Foreign filing\"":
+    "Filing kind is typed by a person into the Filing kind box on the instruction form; it is shown as entered.",
+  "app/app/ip/madrid/page.tsx :: String(event.payload_json.wipo_status ?? event.payload_json.national_status ?? \"Status observation\")":
+    "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
+  "app/app/ip/madrid/page.tsx :: record.national_status ?? \"unconfirmed\"":
+    "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
+  "app/app/ip/madrid/page.tsx :: record.wipo_status ?? \"unconfirmed\"":
+    "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
+  "app/app/ip/madrid/page.tsx :: row.national_status ?? \"Not applicable\"":
+    "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
+  "app/app/ip/madrid/page.tsx :: row.wipo_status ?? \"Unconfirmed\"":
+    "A Madrid status is typed by a person into the WIPO status or National status box (free text, up to 120 characters); it is shown exactly as entered.",
+  "app/app/ip/official-search/page.tsx :: record.content_kind.toUpperCase()":
+    "The stored file format (html or pdf) is shown as its usual upper-case abbreviation, HTML or PDF; neither value is a multi-word code.",
+  "app/app/ip/page.tsx :: hearing.source":
+    "Hearing source is typed by a person into the Source box when the hearing is recorded (stored trimmed and lower-cased); it is shown as stored.",
+  "app/app/ip/page.tsx :: identifier.source":
+    "Number source is typed by a person when an identifier is recorded, or names the document version it came from; it is shown as entered.",
+  "app/app/ip/page.tsx :: row.fx_rate_source ? ` (${row.fx_rate_source})` : null":
+    "Rate source is typed by a person into the Rate source box on the cost form; it is shown as entered.",
+  "app/app/ip/page.tsx :: row.severity.toUpperCase()":
+    "Severity (low, medium, high, critical) is shown as one upper-case word in the incident picker; none of the values is a multi-word code.",
+  "app/app/ip/portfolio/imports/page.tsx :: column.source":
+    "The column header exactly as it appears in the uploaded spreadsheet, so the reader can match it to their own file.",
   "app/app/matters/[id]/audit/page.tsx :: event.action":
     "The audit trail prints the recorded action exactly as stored: it is the value the audit export filters on and the one an auditor quotes.",
   "app/app/matters/[id]/audit/page.tsx :: event.target_type":
@@ -193,67 +219,38 @@ const REVIEWED: Record<string, string> = {
     "The recommended next action is a sentence written for the reader, not a code; rewriting it would change its wording.",
   "app/app/notices/page.tsx :: notice.type":
     "Notice type is free text typed when the notice is logged; it is shown as written, as the form shows it.",
+  "app/app/platform-admin/costs/page.tsx :: profile.source ?? \"manual\"":
+    "Cost source is typed by a person into the Source box, or is the pricing page address a seed wrote; it is shown as entered.",
+  "app/app/platform-admin/provider-events/page.tsx :: event.event_type ?? \"-\"":
+    "The payment provider's own event name, shown exactly as received so an operator can match it against the provider's logs.",
   "components/app/TenantPlaybookManager.tsx :: rule.clause_type":
     "A playbook rule matches only when the clause type is exactly equal, so the list shows the exact value an admin must type.",
   "components/matters/MatterClientsCard.tsx :: client.role":
     "Role on this matter is free text typed by a person; it is shown exactly as written, as the edit form shows it.",
+  "components/platform/PlatformActivity.tsx :: account.company_type || \"Not recorded\"":
+    "Shown only when the stored organisation type is one the system does not recognise; the operator needs the exact stored value to correct it.",
+  "components/platform/PlatformLeads.tsx :: row.source":
+    "The public entry point key exactly as submitted: an unkeyed request can send any text, and the details list in the same row shows the stored value.",
 };
 
 /**
- * Not yet converted, per file. Each count is known defects waiting for
- * `codeLabel`, not an exception: lower it when a site is fixed. A file
- * that is not listed must have none.
+ * Not yet converted. Each entry is a known defect waiting for `codeLabel`,
+ * not an exception: lower its count, or remove the line, when the site is
+ * fixed. Key as above; the value is how many times the file prints that
+ * expression. An expression that is not listed must not appear.
  */
 const PENDING_RAW: Record<string, number> = {
-  "app/app/admin/access-reviews/page.tsx": 3,
-  "app/app/admin/ai-feedback/page.tsx": 1,
-  "app/app/admin/billing/page.tsx": 4,
-  "app/app/admin/data-governance/holds/page.tsx": 2,
-  "app/app/admin/data-governance/page.tsx": 2,
-  "app/app/admin/email-templates/page.tsx": 1,
-  "app/app/admin/inbound-email/page.tsx": 3,
-  "app/app/admin/integrations/page.tsx": 3,
-  "app/app/admin/judge-aliases/page.tsx": 1,
-  "app/app/admin/microsoft365/page.tsx": 1,
-  "app/app/admin/notifications/page.tsx": 7,
-  "app/app/admin/outlook/page.tsx": 2,
-  "app/app/admin/page.tsx": 4,
-  "app/app/admin/provider-operations/page.tsx": 1,
-  "app/app/intake/page.tsx": 1,
-  "app/app/ip/docket/page.tsx": 5,
-  "app/app/ip/foreign-associates/page.tsx": 2,
-  "app/app/ip/madrid/page.tsx": 9,
-  "app/app/ip/official-search/page.tsx": 1,
-  "app/app/ip/page.tsx": 24,
-  "app/app/ip/portfolio/imports/page.tsx": 2,
-  "app/app/ip/portfolio/page.tsx": 2,
-  "app/app/ip/registry/page.tsx": 14,
-  "app/app/ip/watch/page.tsx": 5,
-  "app/app/matters/[id]/hearings/page.tsx": 1,
-  "app/app/platform-admin/costs/page.tsx": 3,
-  "app/app/platform-admin/forum-aliases/page.tsx": 1,
-  "app/app/platform-admin/integrations/page.tsx": 1,
-  "app/app/platform-admin/page.tsx": 2,
-  "app/app/platform-admin/paid-production/page.tsx": 5,
-  "app/app/platform-admin/provider-events/page.tsx": 2,
-  "components/ip/IpDeadlineGovernanceCard.tsx": 3,
-  "components/ip/JournalFeedPanel.tsx": 2,
-  "components/ip/PatentApplicationWorkspace.tsx": 2,
-  "components/ip/PatentFamilyWorkspace.tsx": 2,
-  "components/ip/PatentParties.tsx": 1,
-  "components/ip/PatentPriorities.tsx": 1,
-  "components/ip/SpecialistWorkflows.tsx": 1,
-  "components/ip/SpecialistWorkspace.tsx": 5,
-  "components/platform/PlatformActivity.tsx": 1,
-  "components/platform/PlatformAdmins.tsx": 2,
-  "components/platform/PlatformFinancialReport.tsx": 1,
-  "components/platform/PlatformLeads.tsx": 1,
+  "app/app/admin/billing/page.tsx :: row.event_type": 1,
+  "app/app/intake/page.tsx :: request.priority": 1,
+  "app/app/ip/page.tsx :: coverage.coverage_status": 1,
+  "app/app/ip/page.tsx :: reminder.channel": 1,
+  "app/app/ip/page.tsx :: result ? `${result.status}${result.failure_code ? ` · ${result.failure_code}` : \"\"}` : \"Not run\"": 1,
+  "app/app/matters/[id]/hearings/page.tsx :: run.skip_reason ?? run.error_message_redacted ?? \"Source text reviewed\"": 1,
 };
 
 /** Hand-written underscore replacement per file. A count may only go down. */
 const PENDING_REPLACEMENTS: Record<string, number> = {
   "app/app/admin/ai-feedback/page.tsx": 1,
-  "app/app/admin/data-governance/page.tsx": 1,
   "app/app/admin/employees/page.tsx": 3,
   "app/app/admin/inbound-email/page.tsx": 1,
   "app/app/admin/integrations/page.tsx": 7,
@@ -281,7 +278,7 @@ const PENDING_REPLACEMENTS: Record<string, number> = {
   "app/app/ip/registry/page.tsx": 2,
   "app/app/ip/renewals/page.tsx": 3,
   "app/app/ip/reports/page.tsx": 1,
-  "app/app/ip/watch/page.tsx": 10,
+  "app/app/ip/watch/page.tsx": 9,
   "app/app/mailbox/page.tsx": 1,
   "app/app/matters/[id]/documents/page.tsx": 1,
   "app/app/matters/[id]/drafts/new/page.tsx": 1,
@@ -338,10 +335,11 @@ const PENDING_REPLACEMENTS: Record<string, number> = {
   "lib/renditions.ts": 1,
 };
 
-const pendingByFile: Record<string, string[]> = {};
+const pendingCounts: Record<string, number> = {};
 for (const offender of offenders) {
-  if (key(offender) in REVIEWED) continue;
-  (pendingByFile[offender.file] ??= []).push(offender.expression);
+  const entry = key(offender);
+  if (entry in REVIEWED) continue;
+  pendingCounts[entry] = (pendingCounts[entry] ?? 0) + 1;
 }
 
 describe("raw code display audit (UX rework R2)", () => {
@@ -364,6 +362,13 @@ describe("raw code display audit (UX rework R2)", () => {
     expect(probe("{ready && row.kind}")).toEqual(["ready && row.kind"]);
     expect(probe('{row["status"]}')).toEqual(['row["status"]']);
     expect(probe("{run.skip_reason}")).toEqual(["run.skip_reason"]);
+    expect(probe("{item.deadline_confirmation_state}")).toEqual([
+      "item.deadline_confirmation_state",
+    ]);
+    expect(probe("{event.before_phase} → {event.after_phase}")).toEqual([
+      "event.before_phase",
+      "event.after_phase",
+    ]);
   });
 
   it("flags a text prop and a call that hands the value back unchanged", () => {
@@ -397,17 +402,10 @@ describe("raw code display audit (UX rework R2)", () => {
   });
 
   it("prints no stored code outside the reviewed list and the recorded pending counts", () => {
-    // A new raw site fails here, with the file's current raw expressions
-    // shown; so does a fixed one, until its count is lowered.
-    const drift = Object.fromEntries(
-      [...new Set([...Object.keys(pendingByFile), ...Object.keys(PENDING_RAW)])]
-        .filter((file) => (pendingByFile[file]?.length ?? 0) !== (PENDING_RAW[file] ?? 0))
-        .map((file) => [
-          file,
-          { recorded: PENDING_RAW[file] ?? 0, found: (pendingByFile[file] ?? []).sort() },
-        ]),
-    );
-    expect(drift).toEqual({});
+    // A new raw site fails here by its own expression; so does a fixed one,
+    // until its count is lowered. Swapping one raw print for another in the
+    // same file is therefore also caught.
+    expect(pendingCounts).toEqual(PENDING_RAW);
   });
 
   it("keeps every reviewed exception live and justified", () => {

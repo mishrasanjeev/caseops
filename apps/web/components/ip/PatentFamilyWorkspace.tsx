@@ -31,6 +31,7 @@ import {
   type PatentFamily, type PatentFamilyFacts, type PatentFamilyStatusScope,
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const key = (id: string) => ["ip", "patent-family", id];
@@ -79,7 +80,7 @@ export function PatentFamilyIndex() {
         <ul className="divide-y divide-line border-y border-line" aria-label="Patent families">
           {families.data.families.map((family) => <li key={family.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0 flex-1 basis-48"><Link href={`/app/ip/patents/${family.id}`} className="break-words font-medium text-brand-700 hover:underline">{family.facts.title}</Link>
-              <p className="text-sm text-mute">{family.facts.disclosure_date} · Version {family.version} · {family.lifecycle_status}</p></div>
+              <p className="text-sm text-mute">{family.facts.disclosure_date} · Version {family.version} · {codeLabel(family.lifecycle_status)}</p></div>
             <Badge tone="neutral"><LockKeyhole size={12} />Restricted</Badge>
           </li>)}
         </ul>
@@ -134,7 +135,7 @@ export function PatentFamilyDetail({ familyId }: { familyId: string }) {
       </Tabs>
       {area === "disclosure" && !editing && !isHistory && canWrite && current.is_active && <Button variant="ghost" onClick={() => setEditing(true)}><Pencil size={16} />Edit disclosure</Button>}
     </div>
-    {!current.is_active && <p role="status" className="text-sm capitalize">{current.lifecycle_status}. Disclosure history and source documents are read-only.</p>}
+    {!current.is_active && <p role="status" className="text-sm capitalize">{codeLabel(current.lifecycle_status)}. Disclosure history and source documents are read-only.</p>}
     {area === "applications" ? <PatentFamilyApplications family={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />
       : area === "relationships" ? <PatentFamilyGraph familyId={current.id} />
       : area === "parties" ? <PatentParties record={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />

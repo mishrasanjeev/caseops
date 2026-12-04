@@ -23,6 +23,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { ConnectorHealthRecord, ConnectorRecord } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { enumLabel } from "@/lib/display-labels";
 
 function toneForStatus(status: ConnectorRecord["status"]) {
   if (status === "healthy") return "success";
@@ -81,7 +82,7 @@ function PlatformConnectorTile({ connector }: { connector: ConnectorRecord }) {
         </Badge>
         {connector.webhook_status ? (
           <Badge tone={connector.webhook_status === "configured" ? "success" : "neutral"}>
-            webhook {connector.webhook_status}
+            Webhook: {enumLabel(connector.webhook_status)}
           </Badge>
         ) : null}
       </div>

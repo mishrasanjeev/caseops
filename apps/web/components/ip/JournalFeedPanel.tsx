@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { IpJournalFeedStatus, IpPublicJournalDocument } from "@/lib/api/endpoints";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
+import { codeLabel } from "@/lib/display-labels";
 
 const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const STAMP = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -119,7 +120,7 @@ export function JournalFeedPanel({
               Last check of the journal page: {STAMP.format(new Date(check.checked_at))} ·{" "}
               {check.status === "succeeded"
                 ? `${check.issues_listed.toLocaleString("en-IN")} issues listed`
-                : `${check.status}: ${CHECK_REASON[check.reason_code ?? ""] ?? check.reason_code ?? "no reason recorded"}`}
+                : `${codeLabel(check.status)}: ${CHECK_REASON[check.reason_code ?? ""] ?? (codeLabel(check.reason_code) || "no reason recorded")}`}
             </p>
           ) : null}
           {status.documents.length ? (
@@ -138,7 +139,7 @@ export function JournalFeedPanel({
                         {item.review_count ? ` · ${item.review_count.toLocaleString("en-IN")} to review` : ""}
                       </span>
                     ) : null}
-                    {item.workspace_status ? <span>{WORKSPACE_STATUS[item.workspace_status] ?? item.workspace_status}</span> : null}
+                    {item.workspace_status ? <span>{WORKSPACE_STATUS[item.workspace_status] ?? codeLabel(item.workspace_status)}</span> : null}
                     <ExternalSourceLink className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)]" href={item.source_url} fallback="Official PDF">
                       Official PDF <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                     </ExternalSourceLink>

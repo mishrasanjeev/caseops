@@ -36,6 +36,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
+import { codeLabel } from "@/lib/display-labels";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]";
@@ -506,7 +507,7 @@ export default function PlatformForumAliasesPage() {
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1.5">
                         <Badge tone={row.verification_status === "verified" ? "success" : "warning"}>
-                          {row.verification_status}
+                          {codeLabel(row.verification_status)}
                         </Badge>
                         <Badge tone={row.is_active ? "brand" : "warning"}>
                           {row.is_active ? "active" : "inactive"}

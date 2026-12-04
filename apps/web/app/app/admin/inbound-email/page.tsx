@@ -18,6 +18,7 @@ import {
   updateInboundEmailAlias,
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
+import { codeLabel } from "@/lib/display-labels";
 
 export default function InboundEmailAdminPage() {
   const queryClient = useQueryClient();
@@ -101,12 +102,12 @@ export default function InboundEmailAdminPage() {
                       {alias.alias_address}
                     </span>
                     <Badge tone={alias.status === "enabled" ? "success" : "neutral"}>
-                      {alias.status}
+                      {codeLabel(alias.status)}
                     </Badge>
-                    <Badge tone="neutral">{alias.alias_type}</Badge>
+                    <Badge tone="neutral">{codeLabel(alias.alias_type)}</Badge>
                   </div>
                   <div className="mt-1 text-xs text-[var(--color-mute)]">
-                    {alias.spam_security_status} - retention {alias.retention_days} days
+                    {codeLabel(alias.spam_security_status)} - retention {alias.retention_days} days
                   </div>
                 </div>
                 <Button
