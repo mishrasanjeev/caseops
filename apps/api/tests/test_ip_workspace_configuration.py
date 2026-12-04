@@ -145,7 +145,9 @@ def test_normal_workspace_setup_records_tests_terms_flags_and_actor(
     config = saved.json()["configuration"]
     assert config["provider_terms_accepted_by_membership_id"] == membership_id
     assert config["provider_terms_accepted_at"] is not None
-    [adapter] = saved.json()["provider_adapters"]
+    adapters = {row["provider"]: row for row in saved.json()["provider_adapters"]}
+    assert set(adapters) == {"ipindia-registry", "ipindia-tm-journal"}
+    adapter = adapters["ipindia-registry"]
     assert adapter["provider"] == "ipindia-registry"
     assert adapter["adapter_status"] == "blocked_pending_provider_contract"
     assert adapter["implemented_capabilities"] == []

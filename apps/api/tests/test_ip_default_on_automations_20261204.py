@@ -74,10 +74,7 @@ def test_enabling_the_workspace_alone_makes_both_automations_available(
         assert after[feature_id]["available"] is True, (feature_id, after[feature_id])
         assert after[feature_id]["blocked_reasons"] == [], feature_id
     # Registry sync is still a per-workspace choice that needs a provider.
-    assert after["registry_sync"]["blocked_reasons"] == [
-        "tenant_disabled",
-        "provider_not_configured",
-    ]
+    assert after["registry_sync"]["blocked_reasons"] == ["tenant_disabled"]
 
 
 def test_a_client_that_still_lists_them_is_accepted_without_a_test_run(
