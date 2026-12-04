@@ -99,9 +99,22 @@ These rules are the default coding behavior for all implementation work in this 
   heuristics are the house style for typography, colour (OKLCH only),
   spacing, and interaction. This rule is mandatory, not advisory.
 - Prefer straightforward screens and workflows over UI cleverness.
-- Optimize for dense, professional workflows used by lawyers and legal
-  ops teams. The product sits next to Bloomberg Terminal and Linear in
-  tone — never next to a consumer SaaS landing page.
+- Optimize for professional workflows used by lawyers and legal ops teams:
+  dense data, sparse choices. The product sits next to Bloomberg Terminal and
+  Linear in tone — never next to a consumer SaaS landing page.
+- The four UX rework rules in `.impeccable.md` and
+  `docs/UX_REWORK_PLAN_2026-12-04.md` are mandatory for every frontend change:
+  - **R1 Dense data, sparse choices.** At most 9 sidebar links, 7 tabs on a
+    record page, 5 required fields in a create form, 1 primary button per
+    screen. No route is deleted to meet a limit.
+  - **R2 Plain language.** No raw enum values, environment variable names,
+    identifiers or pipeline terms on screen. A status is a state; an action is
+    a verb.
+  - **R3 Say what works; state limits once.** One place per surface for
+    unavailable or planned items. Review-required notices beside AI-generated
+    legal output stay where they are.
+  - **R4 The PRD changes with the product.** A change to a documented journey
+    updates `docs/PRD_CODEX_2026-04-23.md` in the same pull request.
 - Keep important actions obvious:
   - research
   - drafting
