@@ -2069,6 +2069,23 @@ export interface paths {
         patch: operations["patch_authority_annotation_api_authorities_annotations__annotation_id__patch"];
         trace?: never;
     };
+    "/api/authorities/documents/{authority_document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one indexed authority: case metadata, judgment text and source action */
+        get: operations["get_authority_document_view_api_authorities_documents__authority_document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/authorities/documents/{authority_document_id}/legal-source-review": {
         parameters: {
             query?: never;
@@ -10240,6 +10257,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a matter document (retained and hidden, never destroyed) */
+        delete: operations["delete_current_company_matter_attachment_api_matters__matter_id__attachments__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/attachments/{attachment_id}/affidavit-intelligence/analyze": {
         parameters: {
             query?: never;
@@ -10287,6 +10321,23 @@ export interface paths {
         post?: never;
         /** Sprint Q10 — archive (soft-delete) an attachment annotation. */
         delete: operations["delete_attachment_annotation_api_matters__matter_id__attachments__attachment_id__annotations__annotation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/attachments/{attachment_id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List what depends on a matter document before deleting it */
+        get: operations["get_current_company_matter_attachment_deletion_preview_api_matters__matter_id__attachments__attachment_id__deletion_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -12241,7 +12292,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return active matters needing hearing-date follow-up */
+        /** Return operational matters needing hearing-date follow-up */
         get: operations["current_company_matter_hearing_follow_up_api_matters_hearing_follow_up_get"];
         put?: never;
         post?: never;
@@ -15315,6 +15366,23 @@ export interface paths {
         patch: operations["patch_team_api_teams__team_id__patch"];
         trace?: never;
     };
+    "/api/teams/{team_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What deleting a team changes, and whether the delete is allowed */
+        get: operations["get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams/{team_id}/members": {
         parameters: {
             query?: never;
@@ -17171,6 +17239,19 @@ export interface components {
             /** Documents */
             documents: components["schemas"]["AuthorityDocumentRecord"][];
         };
+        /**
+         * AuthorityDocumentPage
+         * @description One printed page of the judgment, or the whole text when pages are unknown.
+         */
+        AuthorityDocumentPage: {
+            /**
+             * Page Number
+             * @description The page number printed in the judgment ('Page N of M'); null when the extracted text kept no page boundaries.
+             */
+            page_number?: number | null;
+            /** Text */
+            text: string;
+        };
         /** AuthorityDocumentRecord */
         AuthorityDocumentRecord: {
             /** Adapter Name */
@@ -17255,6 +17336,78 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** AuthorityDocumentViewResponse */
+        AuthorityDocumentViewResponse: {
+            /** Bench Name */
+            bench_name: string | null;
+            /** Case Number */
+            case_number: string | null;
+            /** Case Reference */
+            case_reference: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Decision Date */
+            decision_date: string | null;
+            /** Document Type */
+            document_type: string;
+            /** Forum Level */
+            forum_level: string;
+            /** Id */
+            id: string;
+            /**
+             * Ingested At
+             * Format: date-time
+             */
+            ingested_at: string;
+            /** Judges */
+            judges?: string[];
+            /** Legal Review Status */
+            legal_review_status: string;
+            /** Neutral Citation */
+            neutral_citation: string | null;
+            /** Original File Retained */
+            original_file_retained: boolean;
+            /**
+             * Page Boundaries
+             * @enum {string}
+             */
+            page_boundaries: "source_page_markers" | "not_preserved";
+            /** Pages */
+            pages?: components["schemas"]["AuthorityDocumentPage"][];
+            /** Provenance Note */
+            provenance_note: string;
+            /** Retrieved At */
+            retrieved_at?: string | null;
+            /** Sections Cited */
+            sections_cited?: string[];
+            /** Source */
+            source: string;
+            source_action: components["schemas"]["SourceActionRecord"];
+            /**
+             * Source File Name
+             * @description The court PDF the text was extracted from, when that is all the record holds. Display text only; it is never a link.
+             */
+            source_file_name?: string | null;
+            /** Source Label */
+            source_label: string;
+            /** Stated Page Count */
+            stated_page_count?: number | null;
+            /** Summary */
+            summary: string | null;
+            /** Text Char Count */
+            text_char_count: number;
+            /**
+             * Text State
+             * @enum {string}
+             */
+            text_state: "available" | "withheld" | "not_extracted";
+            /** Text Truncated */
+            text_truncated: boolean;
+            /** Text Withheld Reason */
+            text_withheld_reason?: string | null;
+            /** Title */
+            title: string;
         };
         /** AuthorityIngestionRequest */
         AuthorityIngestionRequest: {
@@ -19678,6 +19831,8 @@ export interface components {
              * @default true
              */
             custom_role_delegable: boolean;
+            /** Description */
+            description?: string | null;
             /** Group */
             group: string;
             /** Label */
@@ -21044,6 +21199,11 @@ export interface components {
         ComplianceExtractionRunRecord: {
             /** Attachment Id */
             attachment_id: string | null;
+            /**
+             * Attachment Removed
+             * @default false
+             */
+            attachment_removed: boolean;
             /** Company Id */
             company_id: string;
             /** Completed At */
@@ -21084,6 +21244,11 @@ export interface components {
         ComplianceItemRecord: {
             /** Attachment Id */
             attachment_id: string | null;
+            /**
+             * Attachment Removed
+             * @default false
+             */
+            attachment_removed: boolean;
             /** Company Id */
             company_id: string;
             /** Completed At */
@@ -23873,6 +24038,11 @@ export interface components {
             reviewed_value: string | null;
             /** Source Attachment Id */
             source_attachment_id: string | null;
+            /**
+             * Source Attachment Removed
+             * @default false
+             */
+            source_attachment_removed: boolean;
             /** Source Snippet */
             source_snippet: string | null;
             /** Source Verified */
@@ -41378,6 +41548,11 @@ export interface components {
             /** Order Attachment Id */
             order_attachment_id?: string | null;
             /**
+             * Order Attachment Removed
+             * @default false
+             */
+            order_attachment_removed: boolean;
+            /**
              * Order Date
              * Format: date
              */
@@ -41780,6 +41955,79 @@ export interface components {
             status?: ("open" | "done" | "cancelled" | "missed") | null;
             /** Title */
             title?: string | null;
+        };
+        /** MatterDocumentDeleteRequest */
+        MatterDocumentDeleteRequest: {
+            /** Expected Dependency Fingerprint */
+            expected_dependency_fingerprint: string;
+            /** Reason */
+            reason: string;
+        };
+        /** MatterDocumentDeletionPreview */
+        MatterDocumentDeletionPreview: {
+            /** Already Deleted */
+            already_deleted: boolean;
+            /** Attachment Id */
+            attachment_id: string;
+            /** Blocking */
+            blocking: components["schemas"]["MatterDocumentDependency"][];
+            /** Deletable */
+            deletable: boolean;
+            /** Dependency Fingerprint */
+            dependency_fingerprint: string;
+            /** Filename */
+            filename: string;
+            /** Informational */
+            informational: components["schemas"]["MatterDocumentDependency"][];
+            /** Matter Id */
+            matter_id: string;
+            /** Retention Note */
+            retention_note: string;
+        };
+        /** MatterDocumentDeletionResult */
+        MatterDocumentDeletionResult: {
+            /** Already Deleted */
+            already_deleted: boolean;
+            /** Attachment Id */
+            attachment_id: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /** Deleted By Membership Id */
+            deleted_by_membership_id: string | null;
+            /** Filename */
+            filename: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Reason */
+            reason: string;
+            /** Retention Note */
+            retention_note: string;
+        };
+        /** MatterDocumentDependency */
+        MatterDocumentDependency: {
+            /** Blocking */
+            blocking: boolean;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            /** Detail */
+            detail: string;
+            /** Href */
+            href?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "matter_closed" | "notice_reply" | "notice_reply_deadline" | "ocr_translation" | "annotation" | "affidavit_analysis" | "processing" | "notice_register" | "notice_chain" | "hearing_evidence" | "linked_court_order" | "court_order_source" | "compliance_item" | "compliance_run" | "mock_hearing_question" | "drafting_field" | "email_import" | "imported_email" | "drive_import" | "ip_evidence_candidate" | "saved_answer" | "document_qa_answer" | "portal_submission";
+            /** Label */
+            label: string;
+            /** Record Id */
+            record_id?: string | null;
         };
         /** MatterDocumentReviewGenerateRequest */
         MatterDocumentReviewGenerateRequest: {
@@ -42252,6 +42500,8 @@ export interface components {
             overdue_count: number;
             /** Overdue Matters */
             overdue_matters: components["schemas"]["MatterRecord"][];
+            /** Today */
+            today?: string | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -42263,6 +42513,8 @@ export interface components {
             limit: number;
             /** Matters */
             matters: components["schemas"]["MatterRecord"][];
+            /** Today */
+            today?: string | null;
             /** Total Count */
             total_count: number;
             /** Truncated */
@@ -51989,6 +52241,34 @@ export interface components {
             /** Slug */
             slug: string;
         };
+        /**
+         * TeamDeletionImpact
+         * @description What deleting a team changes, read from the predicate the DELETE enforces.
+         */
+        TeamDeletionImpact: {
+            /** Blocked By */
+            blocked_by: ("scoped_matters" | "ethical_walls")[];
+            /** Can Delete */
+            can_delete: boolean;
+            /** Live Access Grant Count */
+            live_access_grant_count: number;
+            /** Live Ethical Wall Count */
+            live_ethical_wall_count: number;
+            /** Member Count */
+            member_count: number;
+            /** Scoped Matter Count */
+            scoped_matter_count: number;
+            /** Shared Ip Queue Count */
+            shared_ip_queue_count: number;
+            /** Shared Ip View Count */
+            shared_ip_view_count: number;
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Scoping Enabled */
+            team_scoping_enabled: boolean;
+        };
         /** TeamListResponse */
         TeamListResponse: {
             /** Team Scoping Enabled */
@@ -57987,6 +58267,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityAnnotationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_authority_document_view_api_authorities_documents__authority_document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authority_document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityDocumentViewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -75315,6 +75626,42 @@ export interface operations {
             };
         };
     };
+    delete_current_company_matter_attachment_api_matters__matter_id__attachments__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatterDocumentDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterDocumentDeletionResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_current_company_matter_attachment_affidavit_intelligence_analyze_api_matters__matter_id__attachments__attachment_id__affidavit_intelligence_analyze_post: {
         parameters: {
             query?: never;
@@ -75434,6 +75781,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_company_matter_attachment_deletion_preview_api_matters__matter_id__attachments__attachment_id__deletion_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterDocumentDeletionPreview"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -79612,6 +79991,8 @@ export interface operations {
             query?: {
                 date?: string | null;
                 limit?: number;
+                /** @description Only hearings on or after the workspace's calendar day; past listing dates come from /hearing-follow-up. Ignored when `date` is given. */
+                upcoming?: boolean;
             };
             header?: never;
             path?: never;
@@ -85560,6 +85941,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The team still scopes matters (with team scoping on) or is excluded by a live ethical wall, or its access changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -85594,6 +85982,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TeamRecord"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDeletionImpact"];
+                };
+            };
+            /** @description Team not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

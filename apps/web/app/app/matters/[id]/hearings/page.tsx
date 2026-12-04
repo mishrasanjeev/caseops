@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { HearingPackDialog } from "@/components/app/HearingPackDialog";
@@ -29,6 +29,7 @@ import { OrderBadges } from "@/components/matters/OrderBadges";
 import { AddCourtOrderDialog } from "@/components/matters/AddCourtOrderDialog";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CappedList } from "@/components/ui/CappedList";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -92,6 +93,27 @@ function formatDateTime(value: string | null | undefined): string {
   });
 }
 
+// Aishwarya 2026-12-03 (US-075): proceeding signals, mock hearing questions
+// and coach feedback can cite a document that was later deleted. The matter's
+// current document list decides whether "View source" can still open it, so
+// no link leads to a document that is gone. Null while the list is loading.
+const CurrentDocumentIdsContext = createContext<ReadonlySet<string> | null>(null);
+
+function sourceDocumentRemoved(
+  currentDocumentIds: ReadonlySet<string> | null,
+  attachmentId: string | null | undefined,
+): boolean {
+  return Boolean(attachmentId && currentDocumentIds && !currentDocumentIds.has(attachmentId));
+}
+
+function RemovedSourceNote() {
+  return (
+    <span className="mt-2 block text-xs text-[var(--color-mute)]" data-testid="source-document-removed">
+      Source document removed
+    </span>
+  );
+}
+
 function hearingTitle(hearing: WorkspaceHearing): string {
   return hearing.purpose ?? hearing.hearing_type ?? "Hearing";
 }
@@ -127,10 +149,16 @@ export default function MatterHearingsPage() {
   const canManageDocuments = useCapability("documents:manage");
   const canManageHearings = useCapability("matters:write");
   const [lastJob, setLastJob] = useState<MatterCourtSyncJob | null>(null);
+  // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first; it cannot be restored here.
+  const [cancellingHearingId, setCancellingHearingId] = useState<string | null>(null);
   const [orderSort, setOrderSort] = useState<"latest" | "oldest">("latest");
   const [mockResponseDraft, setMockResponseDraft] = useState("");
   const [coachAcknowledged, setCoachAcknowledged] = useState(false);
   const { data } = useMatterWorkspace(matterId);
+  const currentDocumentIds = useMemo(
+    () => (data?.attachments ? new Set(data.attachments.map((row) => row.id)) : null),
+    [data?.attachments],
+  );
   // Strict Ledger #5 (BUG-013 in-app visibility, 2026-04-22):
   // per-matter reminder rows. Re-fetched on a 30s polling cadence
   // so the user sees the queue → sent → delivered transitions
@@ -409,9 +437,6 @@ export default function MatterHearingsPage() {
       await queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
       toast.success("Hearing cancelled. Queued reminders and provider calendar events were removed where connected.");
     },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not cancel hearing."));
-    },
   });
 
   if (!data) return null;
@@ -422,6 +447,7 @@ export default function MatterHearingsPage() {
     (hearing) => hearing.status !== "completed" && hearing.status !== "cancelled",
   );
   const sortedOrders = sortOrders(data.court_orders, orderSort);
+  const cancellingHearing = upcomingHearings.find((hearing) => hearing.id === cancellingHearingId) ?? null;
 
   // Courts with a live court-sync adapter wired on the backend. Must
   // stay in sync with `court_sync_sources._COURT_NAME_TO_SOURCE`.
@@ -643,7 +669,7 @@ export default function MatterHearingsPage() {
                             cancelHearingMutation.isPending &&
                             cancelHearingMutation.variables === h.id
                           }
-                          onClick={() => cancelHearingMutation.mutate(h.id)}
+                          onClick={() => setCancellingHearingId(h.id)}
                           data-testid={`hearing-cancel-${h.id}`}
                         >
                           {cancelHearingMutation.isPending &&
@@ -717,6 +743,23 @@ export default function MatterHearingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {cancellingHearing ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setCancellingHearingId(null);
+          }}
+          title={`Cancel the hearing listed for ${formatDateTime(hearingDate(cancellingHearing))}?`}
+          description="It moves to Cancelled hearings and cannot be restored here. Its queued reminders are removed, and so are the events CaseOps added to connected Outlook or Google calendars. Record a new hearing if the matter is listed again."
+          confirmLabel="Cancel hearing"
+          cancelLabel="Keep hearing"
+          pendingLabel="Cancelling…"
+          onConfirm={() => cancelHearingMutation.mutateAsync(cancellingHearing.id)}
+          errorFallback="Could not cancel hearing."
+          testId="hearing-cancel-dialog"
+        />
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -836,6 +879,7 @@ export default function MatterHearingsPage() {
         </CardContent>
       </Card>
 
+      <CurrentDocumentIdsContext.Provider value={currentDocumentIds}>
       <ProceedingIntelligenceSection
         matterId={matterId}
         response={proceedingQuery.data}
@@ -887,6 +931,7 @@ export default function MatterHearingsPage() {
         onAcknowledgedChange={setCoachAcknowledged}
         onGenerate={(sessionId) => generateCoachMutation.mutate(sessionId)}
       />
+      </CurrentDocumentIdsContext.Provider>
 
       <Card className="lg:col-span-2">
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
@@ -969,7 +1014,14 @@ export default function MatterHearingsPage() {
                       view anti-pattern (memory:
                       feedback_root_cause_patterns_2026_04_22 #5,
                       feedback_brutal_bug_fixing_2026_04_26 #2). */}
-                  {order.order_attachment_id ? (
+                  {order.order_attachment_id && order.order_attachment_removed ? (
+                    <p
+                      className="mt-3 text-xs text-[var(--color-mute)]"
+                      data-testid={`matter-court-order-document-removed-${order.id}`}
+                    >
+                      Source document removed. This order record is unchanged.
+                    </p>
+                  ) : order.order_attachment_id ? (
                     <div className="mt-3">
                       <Button
                         variant="ghost"
@@ -1324,6 +1376,7 @@ function ComplianceExtractionRuns({
         {visibleRuns.map((run) => {
           const canProcessAttachment =
             Boolean(run.attachment_id) &&
+            !run.attachment_removed &&
             canRetryAttachmentProcessing &&
             (run.status === "skipped" || run.status === "failed") &&
             (
@@ -1338,7 +1391,12 @@ function ComplianceExtractionRuns({
             >
               <div className="min-w-0">
                 <div className="font-medium text-[var(--color-ink)]">
-                  {run.attachment_id ? "Uploaded order document" : "Court order"} - {run.status}
+                  {run.attachment_id
+                    ? run.attachment_removed
+                      ? "Uploaded order document (source document removed)"
+                      : "Uploaded order document"
+                    : "Court order"}{" "}
+                  - {run.status}
                 </div>
                 <div className="text-[var(--color-mute)]">
                   {run.skip_reason ?? run.error_message_redacted ?? "Source text reviewed"}
@@ -1506,6 +1564,8 @@ function ProceedingSignalRow({
   signal: ProceedingSignal;
 }) {
   const dueText = signalDueText(signal);
+  const currentDocumentIds = useContext(CurrentDocumentIdsContext);
+  const sourceRemoved = sourceDocumentRemoved(currentDocumentIds, order.order_attachment_id);
   return (
     <tr data-testid={`proceeding-signal-${signal.id}`}>
       <td data-label="Order" className="border-b border-[var(--color-line)] py-3 pr-3 align-top">
@@ -1534,12 +1594,16 @@ function ProceedingSignalRow({
         </div>
       </td>
       <td data-label="Source" className="border-b border-[var(--color-line)] py-3 pl-3 align-top">
-        <Link
-          href={sourceHref(matterId, order)}
-          className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
-        >
-          View source
-        </Link>
+        {sourceRemoved ? (
+          <RemovedSourceNote />
+        ) : (
+          <Link
+            href={sourceHref(matterId, order)}
+            className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
+          >
+            View source
+          </Link>
+        )}
         {signal.generated_task_id || signal.generated_deadline_id ? (
           <div className="mt-1 text-xs text-[var(--color-mute)]">
             Linked task/deadline
@@ -1745,6 +1809,8 @@ function HearingCoachFeedbackRow({
   matterId: string;
   item: HearingCoachFeedbackItem;
 }) {
+  const currentDocumentIds = useContext(CurrentDocumentIdsContext);
+  const sourceRemoved = sourceDocumentRemoved(currentDocumentIds, item.source_attachment_id);
   return (
     <div
       className="rounded-lg border border-[var(--color-line)] bg-white p-4"
@@ -1773,9 +1839,13 @@ function HearingCoachFeedbackRow({
             Source quote
           </div>
           <p className="mt-1 text-sm text-[var(--color-ink-2)]">{item.source_quote}</p>
-          <Button href={coachSourceHref(matterId, item)} variant="ghost" size="sm" className="mt-2">
-            View source
-          </Button>
+          {sourceRemoved ? (
+            <RemovedSourceNote />
+          ) : (
+            <Button href={coachSourceHref(matterId, item)} variant="ghost" size="sm" className="mt-2">
+              View source
+            </Button>
+          )}
         </div>
       </div>
       <dl className="mt-3 grid gap-2 text-xs text-[var(--color-mute)] md:grid-cols-2">
@@ -1853,6 +1923,7 @@ function MockHearingSection({
   onSubmit: (sessionId: string, questionId: string | null) => void;
   onComplete: (sessionId: string) => void;
 }) {
+  const currentDocumentIds = useContext(CurrentDocumentIdsContext);
   const session = activeMockSession(response);
   const question = currentMockQuestion(session);
   const latestResponse = latestMockResponse(session);
@@ -1970,14 +2041,18 @@ function MockHearingSection({
                     <p className="mt-1 text-sm text-[var(--color-ink-2)]">
                       {question.source_quote}
                     </p>
-                    <Button
-                      href={mockSourceHref(matterId, question)}
-                      variant="ghost"
-                      size="sm"
-                      className="mt-2"
-                    >
-                      View source
-                    </Button>
+                    {sourceDocumentRemoved(currentDocumentIds, question.source_attachment_id) ? (
+                      <RemovedSourceNote />
+                    ) : (
+                      <Button
+                        href={mockSourceHref(matterId, question)}
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2"
+                      >
+                        View source
+                      </Button>
+                    )}
                   </div>
                   <label className="mt-4 block text-sm font-medium text-[var(--color-ink)]">
                     Typed response

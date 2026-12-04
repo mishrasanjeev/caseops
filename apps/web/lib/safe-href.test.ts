@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/api/config", () => ({ API_BASE_URL: "https://api.caseops.test" }));
+
+import {
+  apiOrExternalHref,
+  authorityViewerHref,
+  checkExternalHref,
+  externalHref,
+  internalAppHref,
+  viewerBackHref,
+} from "@/lib/safe-href";
+
+// Real stored shapes: corpus ingest writes the court PDF's bare file name.
+const CORPUS_FILE = "DLHC010459842019_1_2023-02-14.pdf";
+
+describe("externalHref", () => {
+  it("accepts only absolute http(s) addresses with a host", () => {
+    expect(externalHref("https://www.sci.gov.in/judgment/77.pdf")).toBe(
+      "https://www.sci.gov.in/judgment/77.pdf",
+    );
+    expect(externalHref("  http://ipindia.gov.in/journal  ")).toBe("http://ipindia.gov.in/journal");
+  });
+
+  it("refuses values a browser would resolve inside CaseOps or execute", () => {
+    for (const value of [
+      CORPUS_FILE,
+      "judgments/77.pdf",
+      "/app/courts/delhi-hc",
+      "//evil.example/x",
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "ftp://files.example/x",
+      "https://user:secret@example.com/",
+      "",
+      "   ",
+      null,
+      undefined,
+      42,
+    ]) {
+      expect(externalHref(value), String(value)).toBeNull();
+    }
+  });
+
+  it("names the reason a value is not a link", () => {
+    expect(checkExternalHref(CORPUS_FILE).reason).toBe("Not a web address");
+    expect(checkExternalHref("javascript:alert(1)").reason).toBe("Unsupported link type");
+    expect(checkExternalHref(null).reason).toBe("No link is recorded");
+    expect(checkExternalHref("https://a:b@example.com").reason).toBe(
+      "The link contains sign-in details",
+    );
+  });
+});
+
+describe("internalAppHref", () => {
+  it("accepts absolute in-app paths only", () => {
+    expect(internalAppHref("/app/matters/42/documents/7/view")).toBe(
+      "/app/matters/42/documents/7/view",
+    );
+    for (const value of [
+      CORPUS_FILE,
+      "app/matters/42",
+      "//evil.example",
+      "/\\evil.example",
+      "https://evil.example/app",
+      "/app/x\nSet-Cookie",
+      null,
+    ]) {
+      expect(internalAppHref(value), String(value)).toBeNull();
+    }
+  });
+});
+
+describe("apiOrExternalHref", () => {
+  it("serves /api/ paths from the API origin and nothing relative", () => {
+    expect(apiOrExternalHref("/api/case-tracking/updates/1/source")).toBe(
+      "https://api.caseops.test/api/case-tracking/updates/1/source",
+    );
+    expect(apiOrExternalHref("https://ecourts.gov.in/order.pdf")).toBe(
+      "https://ecourts.gov.in/order.pdf",
+    );
+    expect(apiOrExternalHref("/app/matters/1")).toBeNull();
+    expect(apiOrExternalHref(CORPUS_FILE)).toBeNull();
+  });
+});
+
+describe("authorityViewerHref", () => {
+  it("builds the viewer route from the authority id and a safe return path", () => {
+    expect(authorityViewerHref("auth-1")).toBe("/app/research/authorities/auth-1");
+    expect(authorityViewerHref("a/b", "/app/courts/delhi-hc")).toBe(
+      "/app/research/authorities/a%2Fb?from=%2Fapp%2Fcourts%2Fdelhi-hc",
+    );
+    expect(authorityViewerHref("auth-1", "https://evil.example")).toBe(
+      "/app/research/authorities/auth-1",
+    );
+  });
+
+  it("returns only to court or research pages", () => {
+    expect(viewerBackHref("/app/courts/judges/j-1")).toBe("/app/courts/judges/j-1");
+    expect(viewerBackHref("/app/research")).toBe("/app/research");
+    expect(viewerBackHref("/app/admin/users")).toBeNull();
+    expect(viewerBackHref("/app/courts/x?next=https://evil")).toBeNull();
+    expect(viewerBackHref("//evil.example")).toBeNull();
+  });
+});

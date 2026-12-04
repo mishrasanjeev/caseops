@@ -345,7 +345,14 @@ test.describe("Ram September 05 reported workflows", () => {
       }
       await expect(page.getByTestId("statute-section-text")).toBeVisible();
       await expect(page.getByTestId("statute-section-text")).toHaveText(official.section_text);
-      const sourceLink = page.getByRole("link", { name: "Open source", exact: true });
+      // India Code moved to indiacode.gov.in (bugs5 row 4, 2026-12-03). A pinned
+      // edition India Code republished byte for byte keeps its PDF page; one it
+      // no longer publishes opens the Act's page under an honest label.
+      const republished = new URL(official.section_url).pathname.startsWith("/server/api/core/bitstreams/");
+      const sourceLink = page.getByRole("link", {
+        name: republished ? "Open source" : "Open Act on India Code",
+        exact: true,
+      });
       await expect(sourceLink).toBeVisible();
       await expect(sourceLink).toHaveAttribute("target", "_blank");
       const guardedSource = `${API}/api/source-actions/targets/statute_section/${official.id}/open?origin=statute`;
@@ -356,8 +363,12 @@ test.describe("Ram September 05 reported workflows", () => {
       expect(opened.headers().location).toBe(official.section_url);
       expect(opened.headers()["cache-control"]).toBe("no-store");
       expect(opened.headers()["referrer-policy"]).toBe("no-referrer");
-      expect(new URL(official.section_url).hostname).toBe("www.indiacode.nic.in");
-      expect(new URL(official.section_url).hash).toMatch(/^#page=\d+$/);
+      expect(new URL(official.section_url).hostname).toBe("indiacode.gov.in");
+      if (republished) {
+        expect(new URL(official.section_url).hash).toMatch(/^#page=\d+$/);
+      } else {
+        expect(official.section_url).toBe((await detail.json()).statute.source_url);
+      }
       if (LOCAL) await page.screenshot({ path: testInfo.outputPath(`BUG-010-${id}-${width}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
       await page.goto(`${BASE}/app/matters/${matter.id}/statutes`);

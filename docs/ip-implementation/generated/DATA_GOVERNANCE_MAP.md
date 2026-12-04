@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `d0404f1c6453c396b58e9f03066e0b111fdb68c7c22acdf89c2bfc3d77f4dfab`
+- Canonical map SHA-256: `8dd4ae6c8415bf4c0e302cffde2e5df7097593f2d771502e9ec867138acbe902`
 - SQL tables: `378`
-- SQL columns: `6063`
-- ORM indexes: `1877`
-- Alembic/raw index declarations: `1657`
+- SQL columns: `6066`
+- ORM indexes: `1879`
+- Alembic/raw index declarations: `1659`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -264,7 +264,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_attachment_annotations` | `tenant_restricted_legal_content` | 14 | `registry_fail_closed` |
 | `matter_attachment_chunks` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `matter_attachment_renditions` | `tenant_restricted_legal_content` | 34 | `registry_fail_closed` |
-| `matter_attachments` | `tenant_restricted_legal_content` | 51 | `registry_fail_closed` |
+| `matter_attachments` | `tenant_restricted_legal_content` | 54 | `registry_fail_closed` |
 | `matter_billing_profiles` | `billing_provider_evidence` | 29 | `registry_fail_closed` |
 | `matter_billing_rates` | `billing_provider_evidence` | 14 | `registry_fail_closed` |
 | `matter_bulk_import_jobs` | `tenant_restricted_legal_content` | 22 | `registry_fail_closed` |

@@ -719,6 +719,15 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     server-side access restrictions. They are never pooled across tenants
                     or used for cross-tenant training.
                   </li>
+                  <li>
+                    <strong>Delete.</strong> Members with <code>documents:delete</code>{" "}
+                    (Owner and Admin by default; other employees only through a custom role
+                    in Admin → Roles) see Delete on the document row and in the viewer. The
+                    dialog lists every linked record first and asks for a reason. A notice
+                    with a reply or an open reply deadline must be resolved first. Deleting
+                    hides the document everywhere and retains it for audit; linked records
+                    keep their own data and show the source as removed.
+                  </li>
                 </ul>
                 <h3 className="mt-8 font-display text-lg text-[var(--color-ink)]">
                   Court-order uploads
@@ -1901,11 +1910,11 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   BNSS, BNS, BSA, CrPC, IPC, CPC, major commercial and regulatory Acts,
                   and source links to{" "}
                   <a
-                    href="https://www.indiacode.nic.in"
+                    href="https://indiacode.gov.in"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    indiacode.nic.in
+                    indiacode.gov.in
                   </a>{" "}
                   — the Government of India&apos;s official Acts repository.
                 </p>

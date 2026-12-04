@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import Matter, MatterStatus
+
+OPERATIONAL_MATTER_STATUSES = frozenset(
+    {
+        MatterStatus.INTAKE.value,
+        MatterStatus.ACTIVE.value,
+        MatterStatus.ON_HOLD.value,
+    }
+)
 
 
 class MatterNotOperationalError(RuntimeError):
@@ -20,11 +28,21 @@ def matter_is_operational(matter: Matter) -> bool:
     """
 
     status_value = getattr(matter.status, "value", matter.status)
-    return bool(matter.is_active) and str(status_value) in {
-        MatterStatus.INTAKE.value,
-        MatterStatus.ACTIVE.value,
-        MatterStatus.ON_HOLD.value,
-    }
+    return bool(matter.is_active) and str(status_value) in OPERATIONAL_MATTER_STATUSES
+
+
+def operational_matter_clause() -> ColumnElement[bool]:
+    """SQL form of :func:`matter_is_operational` for list queries.
+
+    Lists that answer the same question (for example "which hearings have a
+    past listing date?") must share this one rule; two hand-written status
+    filters drifted apart and showed the same matters in two sections.
+    """
+
+    return and_(
+        Matter.is_active.is_(True),
+        Matter.status.in_(sorted(OPERATIONAL_MATTER_STATUSES)),
+    )
 
 
 def assert_operational_matter(

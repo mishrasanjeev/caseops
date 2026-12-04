@@ -337,6 +337,8 @@ test("BUG-003 upload PAN and masked Aadhaar, re-submit, open each document and a
     const removed = page.waitForResponse(isRequest("DELETE",
       new RegExp(`^/api/clients/${clientId}/kyc/documents/${firstAadhaar.id}$`)));
     await panel.getByRole("button", { name: "Remove Aadhaar (masked)", exact: true }).click();
+    // Aishwarya 2026-12-03 sweep: removing a KYC document asks first.
+    await page.getByTestId("kyc-document-remove-dialog").getByRole("button", { name: "Remove document", exact: true }).click();
     expect((await removed).status()).toBe(204);
     await expect(panel.getByTestId("kyc-submit")).toBeDisabled();
     const aadhaar = await uploadThroughUi(page, clientId, "aadhaar_masked",

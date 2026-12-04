@@ -253,6 +253,8 @@ export type WorkspaceCourtOrder = {
   bench_name?: string | null;
   judge_names?: string[] | null;
   order_attachment_id?: string | null;
+  /** The order's source document was deleted (US-075). */
+  order_attachment_removed?: boolean;
   order_kind?: string | null;
   is_interim_order?: boolean;
   stay_status?: string | null;

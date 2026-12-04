@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, ShieldC
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
 import { completeMfaStepUp, createTenantScopedDataOperationDryRun, fetchTenantDataClassCatalog } from "@/lib/api/endpoints";
-import { activateLegalHold, approveHoldRelease, createLegalHold, listHoldReleaseRequests, listLegalHolds, requestHoldRelease, type LegalHold } from "@/lib/api/legal-holds";
+import { activateLegalHold, approveHoldRelease, createLegalHold, listHoldReleaseRequests, listLegalHolds, requestHoldRelease, type HoldRelease, type LegalHold } from "@/lib/api/legal-holds";
 import { useCapability } from "@/lib/capabilities";
 import { useSession } from "@/lib/use-session";
 
@@ -33,6 +34,7 @@ export default function LegalHoldsPage() {
   const [holdPages, setHoldPages] = useState<(string | null)[]>([null]);
   const [proposalPages, setProposalPages] = useState<(string | null)[]>([null]);
   const [releaseReason, setReleaseReason] = useState("");
+  const [releasing, setReleasing] = useState<HoldRelease | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const holdPageKey = [...holdsKey, "page", holdPages.at(-1)];
@@ -70,7 +72,7 @@ export default function LegalHoldsPage() {
   }, onSuccess: async () => { setError(null); setNotice("Release request recorded. Preservation remains active."); setReleaseReason(""); setProposalPages([null]);
     await client.invalidateQueries({ queryKey: [...holdsKey, selectedId, "release-requests"] }); }, onError: fail });
   const approve = useMutation({ mutationFn: (proposal: NonNullable<typeof proposals.data>["proposals"][number]) => approveHoldRelease(selected!, proposal),
-    onSuccess: async (hold) => { await saved(hold); setNotice("Hold released. No records were deleted."); }, onError: fail });
+    onSuccess: async (hold) => { await saved(hold); setNotice("Hold released. No records were deleted."); } });
   const busy = create.isPending || activate.isPending || request.isPending || approve.isPending;
 
   if (!allowed) return <p role="alert">Preservation administration access is required.</p>;
@@ -130,7 +132,7 @@ export default function LegalHoldsPage() {
         {proposals.isError ? <QueryErrorState title="Could not load release requests" error={proposals.error} onRetry={proposals.refetch} /> : proposals.data?.proposals.map((proposal) => <div key={proposal.id} className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
           <p className="w-full break-words text-sm">{proposal.reason_reference}</p>
           <span className="text-sm">Expires {new Date(proposal.expires_at).toLocaleString()}</span>
-          <Button disabled={busy || !context || proposal.requester_membership_id === context?.membership.id} onClick={() => approve.mutate(proposal)}><Check size={16} />Approve release</Button>
+          <Button disabled={busy || !context || proposal.requester_membership_id === context?.membership.id} onClick={() => setReleasing(proposal)}><Check size={16} />Approve release</Button>
         </div>)}
         <nav aria-label="Release request pages" className="mt-3 flex min-w-0 flex-wrap items-center gap-3">
           <IconButton label="Newer release requests" disabled={busy || proposals.isFetching || proposalPages.length === 1} onClick={() => setProposalPages((pages) => pages.slice(0, -1))}><ChevronLeft size={16} /></IconButton>
@@ -139,5 +141,16 @@ export default function LegalHoldsPage() {
         </nav>
       </>}
     </section>}
+    {selected && releasing ? <ConfirmDialog
+      open
+      onOpenChange={(open) => { if (!open) setReleasing(null); }}
+      title={`Release the legal hold "${selected.title}"?`}
+      description="Preservation ends for the held data classes. Their records then follow normal retention and can be deleted when it runs. No records are deleted now."
+      confirmLabel="Release hold"
+      pendingLabel="Releasing…"
+      onConfirm={() => approve.mutateAsync(releasing)}
+      errorFallback="The preservation command could not be completed."
+      testId="hold-release-confirm"
+    ><p className="break-words">Release request: {releasing.reason_reference}</p></ConfirmDialog> : null}
   </div>;
 }

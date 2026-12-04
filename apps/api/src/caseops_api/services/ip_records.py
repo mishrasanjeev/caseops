@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
@@ -27,6 +27,7 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.ip_domain_policy import assert_trademark_docket
 from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_id_today
 
 if TYPE_CHECKING:
     from caseops_api.schemas.ip_operations import ManualTrademarkApplicationCreateRequest
@@ -55,7 +56,7 @@ def _project_current_particulars(
     )
     if particulars is None:
         return
-    effective_from = date.today()
+    effective_from = company_id_today(session, application.company_id)
     source = f"docket_particulars:v{particulars.version}"
     for scope in particulars.classes_json or []:
         class_number = scope.get("class_number")

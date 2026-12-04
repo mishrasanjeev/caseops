@@ -110,7 +110,7 @@ def _seed_matter_attachment(client: TestClient, boot: dict[str, object]) -> tupl
 def test_opaque_source_open_is_authenticated_audited_and_url_safe(
     client: TestClient,
 ) -> None:
-    reference = "https://www.indiacode.nic.in/source-access-proof.pdf"
+    reference = "https://indiacode.gov.in/source-access-proof.pdf"
     authority_id = _seed_authority(reference)
     path = f"/api/source-actions/targets/authority_document/{authority_id}/open"
 
@@ -159,7 +159,7 @@ def test_opaque_source_open_is_authenticated_audited_and_url_safe(
 def test_resolved_source_action_exposes_only_canonical_target_identity(
     client: TestClient,
 ) -> None:
-    reference = "https://www.indiacode.nic.in/target-contract.pdf"
+    reference = "https://indiacode.gov.in/target-contract.pdf"
     authority_id = _seed_authority(reference)
     boot = bootstrap_company(client)
     response = client.post(

@@ -18,6 +18,7 @@ import { CourtName } from "@/components/matters/CourtName";
 import { KycUploadForm, RequirementList } from "@/components/clients/ClientKycPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -374,6 +375,7 @@ function HearingsCard({ matterId }: { matterId: string }) {
 function KycCard({ matterId }: { matterId: string }) {
   const [clientId, setClientId] = useState<string>("");
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
+  const [removingDocId, setRemovingDocId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const clientsQuery = useQuery({
     queryKey: ["portal", "matter", matterId, "clients"],
@@ -392,6 +394,7 @@ function KycCard({ matterId }: { matterId: string }) {
     enabled: matterId.length > 0 && clientId !== "",
   });
   const list = docsQuery.data;
+  const removingDoc = list?.documents.find((doc) => doc.id === removingDocId) ?? null;
   const mutation = useMutation({
     mutationFn: () => submitPortalMatterKyc(matterId, clientId, []),
     onSuccess: async (result) => {
@@ -410,7 +413,6 @@ function KycCard({ matterId }: { matterId: string }) {
       toast.success("Document removed.");
       await queryClient.invalidateQueries({ queryKey: docsKey });
     },
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not remove the document.")),
   });
   // BUG-003: the same requirement and status rules the API applies to submit.
   const missing = (list?.requirements ?? []).filter((r) => !r.satisfied);
@@ -488,7 +490,7 @@ function KycCard({ matterId }: { matterId: string }) {
                         size="sm"
                         variant="ghost"
                         disabled={remove.isPending}
-                        onClick={() => remove.mutate(doc.id)}
+                        onClick={() => setRemovingDocId(doc.id)}
                         aria-label={`Remove ${doc.original_filename}`}
                       >
                         Remove
@@ -531,6 +533,21 @@ function KycCard({ matterId }: { matterId: string }) {
             Submitted {new Date(submittedAt).toLocaleString()}. The firm
             will reach out if anything is missing.
           </p>
+        ) : null}
+        {removingDoc ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRemovingDocId(null);
+            }}
+            title={`Remove ${removingDoc.original_filename}?`}
+            description="The firm can no longer see this document in your KYC pack. To send it again you will need to upload the file again."
+            confirmLabel="Remove document"
+            pendingLabel="Removing…"
+            onConfirm={() => remove.mutateAsync(removingDoc.id)}
+            errorFallback="Could not remove the document."
+            testId="portal-kyc-remove-dialog"
+          />
         ) : null}
       </CardContent>
     </Card>

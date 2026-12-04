@@ -38,8 +38,10 @@ import {
   type IpDocumentRetirementBlocker,
   type IpDocumentState,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import { useSession } from "@/lib/use-session";
+import { internalAppHref } from "@/lib/safe-href";
 
 const TAXONOMY_STATUS_ID = "ip-document-taxonomy-status";
 const UPLOAD_REQUIREMENTS_ID = "ip-document-upload-requirements";
@@ -92,7 +94,7 @@ export function IpDocumentWorkspace({
   const [applicationNo, setApplicationNo] = useState("");
   const [proceedingType, setProceedingType] = useState("");
   const [proceedingNo, setProceedingNo] = useState("");
-  const [documentDate, setDocumentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [documentDate, setDocumentDate] = useState(() => todayLocalDateInput());
   const [taxonomyKey, setTaxonomyKey] = useState("");
   const [chosenDocketId, setDocketId] = useState(() => preferredDocketId ?? "");
   const docketId = scopeDocketId ?? chosenDocketId;
@@ -383,7 +385,7 @@ export function IpDocumentWorkspace({
           client_code: clientCode || null,
           asset_type: assetType,
           document_type: bulkTaxonomyKey,
-          document_date: new Date().toISOString().slice(0, 10),
+          document_date: todayLocalDateInput(),
           version: row.current_version,
           extension: row.versions[0]?.original_filename.split(".").pop() ?? null,
         },
@@ -1064,8 +1066,8 @@ function RetireDocumentPanel({
                 ) : null}
                 <p className="break-words text-xs">
                   {blocker.resolution}{" "}
-                  {blocker.href ? (
-                    <Link className="font-semibold text-[var(--color-brand-700)] underline" href={blocker.href}>
+                  {internalAppHref(blocker.href) ? (
+                    <Link className="font-semibold text-[var(--color-brand-700)] underline" href={internalAppHref(blocker.href) as string}>
                       Open
                     </Link>
                   ) : null}

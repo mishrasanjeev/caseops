@@ -260,6 +260,8 @@ test.describe("Hari 2026-06-08 bugs", () => {
       timeout: 15_000,
     });
     await page.getByTestId(`hearing-cancel-${hearingId}`).click();
+    // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first.
+    await page.getByTestId("hearing-cancel-dialog").getByRole("button", { name: "Cancel hearing", exact: true }).click();
     await expect(page.getByTestId(`cancelled-hearing-${hearingId}`)).toBeVisible({
       timeout: 15_000,
     });

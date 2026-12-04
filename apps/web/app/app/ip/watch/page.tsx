@@ -80,6 +80,7 @@ import { parseJurisdictions } from "@/lib/ip/jurisdictions";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { type ConfirmedWatchRows, mergeWatchPages, nextWatchOffset, watchCountText, withConfirmedRows } from "@/lib/ip/watch-pages";
 import { useSession } from "@/lib/use-session";
+import { externalHref } from "@/lib/safe-href";
 
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const STAMP = new Intl.DateTimeFormat("en-IN", {
@@ -1295,7 +1296,7 @@ function CapturedEvidence({ publication }: { publication: IpJournalPublication }
   return (
     <dl className="grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 text-sm">
       <div className="min-w-0"><dt className="text-[var(--color-mute)]">Journal entry as published</dt><dd className="mt-1 whitespace-pre-wrap break-words">{extract ?? "Not captured"}</dd></div>
-      <div className="min-w-0"><dt className="text-[var(--color-mute)]">Saved page reference</dt><dd className="mt-1 break-words">{reference ? (/^https?:\/\//i.test(reference) ? <a className="font-medium text-[var(--color-brand-700)] underline" href={reference} target="_blank" rel="noreferrer">{reference}</a> : reference) : "Not recorded"}</dd></div>
+      <div className="min-w-0"><dt className="text-[var(--color-mute)]">Saved page reference</dt><dd className="mt-1 break-words">{reference ? (externalHref(reference) ? <a className="font-medium text-[var(--color-brand-700)] underline" href={externalHref(reference) ?? undefined} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{reference}</a> : reference) : "Not recorded"}</dd></div>
       {notes ? <div className="min-w-0"><dt className="text-[var(--color-mute)]">Capture notes</dt><dd className="mt-1 whitespace-pre-wrap break-words">{notes}</dd></div> : null}
       {other.map(([key, value]) => <div key={key} className="min-w-0"><dt className="text-[var(--color-mute)]">{humanizeApiFieldPath([key])}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{value}</dd></div>)}
       <div className="min-w-0"><dt className="text-[var(--color-mute)]">Goods and services</dt><dd className="mt-1 break-words">{goods.length ? goods.map(([number, items]) => `Class ${number}: ${items.join("; ")}`).join(" · ") : "Not recorded"}</dd></div>
@@ -1338,7 +1339,7 @@ function HitsView({ hits, hitTotal, more, profiles, publication, selectedHit, se
             {selectedHit.source_status !== "available" ? <div className="flex gap-2 border-l-2 border-amber-400 pl-3 text-sm text-amber-900"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />Final source-dependent dispositions are blocked until an attorney can open and confirm the official source.</div> : null}
             {selectedHit.duplicate_of_hit_id ? <PriorHit priorId={selectedHit.duplicate_of_hit_id} hits={hits} onOpen={setSelectedHitId} /> : null}
             <div className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4"><Field label="Compared profile" value={selectedProfile?.name ?? "Profile not visible to you"} /><Field label="Classes" value={publication.class_numbers_json.join(", ")} /><Field label="Proprietor" value={publication.proprietor_name ?? "Not published"} /><Field label="Publication scope" value={scopeLabel(publication.publication_scope_json)} /></div>
-            <div><div className="mb-2 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Official source evidence</h3><Button href={selectedHit.source_url} target="_blank" rel="noreferrer" size="sm" variant="outline">Open source<ArrowUpRight className="h-4 w-4" /></Button></div><CapturedEvidence publication={publication} /></div>
+            <div><div className="mb-2 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Official source evidence</h3>{externalHref(selectedHit.source_url) ? <Button href={externalHref(selectedHit.source_url) ?? undefined} target="_blank" rel="noopener noreferrer" size="sm" variant="outline">Open source<ArrowUpRight className="h-4 w-4" /></Button> : null}</div><CapturedEvidence publication={publication} /></div>
             <div><h3 className="mb-2 text-sm font-semibold">Similarity evidence</h3><SimilarityEvidence evidence={selectedHit.similarity_evidence_json} /></div>
             <div className="flex gap-3 border-l-2 border-[var(--color-brand-500)] pl-4 text-sm"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><div><strong>AI assistance is advisory.</strong><p className="mt-1 text-[var(--color-mute)]">{selectedHit.advisory_notice}</p></div></div>
           </CardContent>

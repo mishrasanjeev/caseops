@@ -386,6 +386,37 @@ describe("post-registration workspace", () => {
     );
   });
 
+  it.each([
+    { until: "2026-07-14", gap: null },
+    { until: "2026-07-10", gap: "Title gap from 2026-07-11 to 2026-07-15." },
+  ])("counts a title gap on calendar days in India (owner until $until)", async ({ until, gap }) => {
+    // Parsing a date as local midnight and stepping it in UTC lost a day east of
+    // UTC: contiguous ownership was reported as a gap, and a real gap started a
+    // day early.
+    // Restore the zone this worker actually used: on Windows, deleting TZ does
+    // not return Node to the system zone, which shifted later tests' dates.
+    const previousZone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    process.env.TZ = "Asia/Kolkata";
+    try {
+      const [registered, pending] = DOCKET.title_interests;
+      const docket = {
+        ...DOCKET,
+        title_interests: [{ ...registered, effective_until: until }, pending],
+      } as IpDocket;
+      mocks.everyDockets.mockResolvedValue([docket]);
+      mocks.workspace.mockResolvedValue({ ...WORKSPACE, docket });
+      const user = userEvent.setup();
+      render(<RecordalsPage />, { wrapper: wrapper() });
+      await screen.findByText("Assignment", { selector: "h2", exact: true });
+      await user.click(screen.getByRole("tab", { name: "Title at date" }));
+      expect(screen.getByRole("heading", { name: "Registry-recorded position" })).toBeVisible();
+      const gaps = screen.queryAllByText(/^Title gap from/);
+      expect(gaps.map((node) => node.textContent)).toEqual(gap ? [gap] : []);
+    } finally {
+      process.env.TZ = previousZone;
+    }
+  });
+
   it("requires an approver-reviewed immutable Registry snapshot for acceptance", async () => {
     const user = userEvent.setup();
     expect(vi.isFakeTimers()).toBe(false);

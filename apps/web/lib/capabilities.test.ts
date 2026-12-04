@@ -61,3 +61,14 @@ describe("IP capability catalogue", () => {
     expect(can("partner", "ip:finance")).toBe(can("partner", "ip:fees_view"));
   });
 });
+
+describe("documents:delete (Aishwarya 2026-12-03)", () => {
+  it("is granted to owner and admin only", () => {
+    for (const role of ["owner", "admin"] satisfies Role[]) expect(can(role, "documents:delete")).toBe(true);
+    for (const role of ["partner", "member", "paralegal", "viewer"] satisfies Role[]) {
+      expect(can(role, "documents:delete")).toBe(false);
+    }
+    // documents:manage does not imply delete.
+    expect(can("partner", "documents:manage")).toBe(true);
+  });
+});

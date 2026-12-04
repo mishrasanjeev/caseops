@@ -137,7 +137,7 @@ describe("StatutesIndexPage", () => {
           long_name: "Bharatiya Nagarik Suraksha Sanhita, 2023",
           enacted_year: 2023,
           jurisdiction: "india",
-          source_url: "https://www.indiacode.nic.in/handle/123456789/20062",
+          source_url: "https://indiacode.gov.in/handle/123456789/496550",
           section_count: 17,
         },
       ],
@@ -157,6 +157,49 @@ describe("StatutesIndexPage", () => {
       name: /Browse sections/i,
     });
     expect(browseLinks[0]).toHaveAttribute("href", "/app/statutes/bnss-2023");
+  });
+
+  it("opens each Act on the site its link names (India Code moved to indiacode.gov.in)", async () => {
+    // Bugs5 row 4: the tile printed a fixed label naming the retired host and
+    // linked the retired address, which ends in an Akamai error.
+    listStatutesMock.mockResolvedValue({
+      statutes: [
+        {
+          id: "arbitration-1996",
+          short_name: "Arbitration Act",
+          long_name: "Arbitration and Conciliation Act, 1996",
+          enacted_year: 1996,
+          jurisdiction: "india",
+          source_url: "https://indiacode.gov.in/handle/123456789/496493",
+          legal_status: "enacted",
+          section_count: 115,
+          catalog_section_count: 115,
+        },
+        {
+          id: "income-tax-1961",
+          short_name: "Income-tax Act",
+          long_name: "Income-tax Act, 1961",
+          enacted_year: 1961,
+          jurisdiction: "india",
+          source_url: "https://www.incometaxindia.gov.in/income-tax-act",
+          legal_status: "repealed",
+          section_count: 1,
+          catalog_section_count: 1,
+        },
+      ],
+      total_section_count: 116,
+    });
+    render(withClient(<StatutesIndexPage />));
+    const arbitration = await screen.findByTestId("statute-tile-source-arbitration-1996");
+    expect(arbitration).toHaveAttribute("href", "https://indiacode.gov.in/handle/123456789/496493");
+    expect(arbitration).toHaveAttribute("target", "_blank");
+    expect(arbitration).toHaveTextContent(/^India Code$/);
+    expect(
+      screen.getByRole("link", { name: "Open Arbitration Act on India Code (new tab)" }),
+    ).toBe(arbitration);
+    const incomeTax = screen.getByTestId("statute-tile-source-income-tax-1961");
+    expect(incomeTax).toHaveTextContent(/^incometaxindia\.gov\.in$/);
+    expect(document.body.textContent).not.toMatch(/indiacode\.nic/);
   });
 
   it("labels only repealed Acts on their tiles", async () => {
@@ -201,7 +244,7 @@ describe("StatutesIndexPage", () => {
           long_name: "Negotiable Instruments Act, 1881",
           enacted_year: 1881,
           jurisdiction: "india",
-          source_url: "https://www.indiacode.nic.in/handle/123456789/2187",
+          source_url: "https://indiacode.gov.in/handle/123456789/496318",
           section_count: 1,
         },
       ],

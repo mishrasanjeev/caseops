@@ -131,5 +131,31 @@ only PR CI saw it. Rule: when a page gains a control, run every e2e spec that
 opens that route, and treat an existing name locator that is a substring of
 the new control's accessible name as a collision.
 
-Verdicts and evidence are recorded in `docs/STRICT_BUG_TASKLIST_2026-04-22.md`
-and the fix summary workbook beside the tester's workbook.
+## Production result
+
+Released as `ce718f420` (PR #714). Exact-release prod-verify `47152949606`
+passed as the test-legal tester: ram-dec02 desktop 6/6 and mobile 1/1, and the
+rewritten BUG-002 layout spec 2/2 (desktop zoom matrix and phone), none
+skipped. All six rows are Properly fixed. BUG-001 keeps an owner-only check: a
+new paid OCR & Translate and the translated PDF download are proven against the
+offline provider double only.
+
+## What the release taught
+
+1. **A silent waiter cost 90 minutes.** The background loop that waited for
+   Security and the full CI dispatch hid `gh` errors and exited only on known
+   states. Both runs went green and nothing fired; peers holding their merges
+   noticed first. A waiter must print every unknown or empty state, keep
+   stderr and carry a deadline.
+2. **Host memory starved the deploy's control plane.** Deploy attempts 1 and 2
+   stopped with "gcloud control-plane deadline exceeded" while peer test runs
+   left 0.4 GB free and `gcloud` CLI start-up took 54-86 s. Attempt 1 had
+   already routed traffic and enabled only document admission, so court and AI
+   admission and four cadences stayed off until attempt 3, which passed with
+   the unchanged script once memory was freed (21 GB free, `gcloud run jobs
+   describe` 10.7 s). Before a deploy, check free memory and time one
+   `gcloud` call; ask peers to pause heavy runs for the gcloud phases.
+
+Verdicts and evidence are recorded in `docs/STRICT_BUG_TASKLIST_2026-04-22.md`,
+`docs/runbooks/release-signoff-2026-12-03-ce718f4.md` and the fix summary
+workbook beside the tester's workbook.

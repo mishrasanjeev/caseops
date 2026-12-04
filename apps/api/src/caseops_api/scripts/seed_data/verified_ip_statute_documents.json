@@ -28,7 +28,7 @@
       ],
       "sha256": "759fc6f2833eaf2eab8f7f66b0441246bcb543ef5283682eb6427fbff725e135",
       "retrieved_at": "2026-09-08T06:24:43.4172321+00:00",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1392/1/a197039.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/9e02bd6e-8946-4131-9eec-b1a0dd71cf80/content",
       "label_variants": {
         "78": "Power of Controller to correct clerical errors, etc.",
         "117A": "Appeals to 5[High Court]."
@@ -62,7 +62,7 @@
           "kind": "statement_of_objects"
         }
       ],
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1392?view_type=browse",
+      "act_url": "https://indiacode.gov.in/handle/123456789/495964",
       "complete_arrangement_labels": true
     },
     {
@@ -78,8 +78,8 @@
       ],
       "section_count": 48,
       "sha256": "feb73c760a844ae61cc25d95215eda5fab78896aa38b31663868188995c98f55",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1917/1/A2000-16.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1917?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/94cc7bf7-96c1-4dbe-b3b3-9b3287296573/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/495965",
       "source_version": "India Code A2000-16; as on 15 June 2026",
       "issuing_body": "Department for Promotion of Industry and Internal Trade, Government of India",
       "retrieved_at": "2026-09-08T05:07:04.2131983+00:00",
@@ -121,8 +121,8 @@
       ],
       "section_count": 105,
       "sha256": "da4144b68419cf81bbf10979183ed1cf3fbe3795188995d1efc85fd7d65713bd",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1367/1/A195714.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1367?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/696240f0-b1ef-42f3-972d-9d03b1a6066f/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496733",
       "source_version": "India Code A195714; as on 15 June 2026",
       "issuing_body": "Department for Promotion of Industry and Internal Trade, Government of India",
       "retrieved_at": "2026-09-08T05:43:55.3603182+00:00",

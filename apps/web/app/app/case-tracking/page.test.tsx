@@ -810,6 +810,10 @@ describe("CaseTrackingPage", () => {
       expect(screen.getByRole("button", { name: "Disable notifications" })).toBeInTheDocument();
 
       await user.click(remove);
+      // Aishwarya 2026-12-03 sweep: deleting a bookmark asks first.
+      const dialog = await screen.findByTestId("case-tracking-bookmark-delete-dialog", {}, { timeout: 5_000 });
+      expect(updateCaseTrackingBookmarkMock).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: "Delete bookmark" }));
       await waitFor(() =>
         expect(updateCaseTrackingBookmarkMock).toHaveBeenCalledWith("bm-target", { is_archived: true }),
         { timeout: 5_000 },

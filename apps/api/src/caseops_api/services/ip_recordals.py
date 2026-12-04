@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
@@ -57,6 +57,7 @@ from caseops_api.services.ip_operations import (
 from caseops_api.services.ip_registry import list_registry_workspaces
 from caseops_api.services.matter_access import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 _TRANSITIONS: dict[str, dict[str, str]] = {
     "draft": {"review_approved": "ready", "withdrawn": "withdrawn"},
@@ -713,7 +714,7 @@ def ip_recordal_workspace(
             .order_by(IpTitleInterest.effective_from, IpTitleInterest.id)
         ).all()
     )
-    today = date.today()
+    today = company_today(context.company)
     registered = [
         interest
         for interest in interests

@@ -28,6 +28,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -67,6 +68,7 @@ import {
   type MatterStatuteReferenceRecord,
 } from "@/lib/api/endpoints";
 import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 type Relevance = "cited" | "opposing" | "context";
 
@@ -118,6 +120,7 @@ export default function MatterStatutesPage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
   const queryClient = useQueryClient();
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const refsQuery = useQuery({
     queryKey: ["matter", matterId, "statute-references"],
     queryFn: () => listMatterStatuteReferences(matterId),
@@ -133,7 +136,6 @@ export default function MatterStatutesPage() {
       });
       toast.success("Statute reference removed.");
     },
-    onError: () => toast.error("Could not remove the statute reference."),
   });
 
   if (refsQuery.isPending) {
@@ -149,6 +151,7 @@ export default function MatterStatutesPage() {
     );
   }
   const refs = refsQuery.data?.references ?? [];
+  const removing = refs.find((reference) => reference.id === removingId) ?? null;
 
   return (
     <Card>
@@ -179,12 +182,27 @@ export default function MatterStatutesPage() {
               <RefRow
                 key={r.id}
                 ref={r}
-                onDelete={() => deleteMutation.mutate(r.id)}
+                onDelete={() => setRemovingId(r.id)}
                 disabled={deleteMutation.isPending}
               />
             ))}
           </ul>
         )}
+        {removing ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRemovingId(null);
+            }}
+            title={`Remove ${removing.statute_short_name} ${removing.section_number} from this matter?`}
+            description="It stops feeding the drafting prompt and leaves this list, with its relevance and notes. The statute itself is not changed; add it again from Add reference if needed."
+            confirmLabel="Remove reference"
+            pendingLabel="Removing…"
+            onConfirm={() => deleteMutation.mutateAsync(removing.id)}
+            errorFallback="Could not remove the statute reference."
+            testId="matter-statute-ref-remove-dialog"
+          />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -234,15 +252,14 @@ function RefRow({
           </p>
         ) : null}
         {ref.section_url ? (
-          <a
+          <ExternalSourceLink
             href={ref.section_url}
-            target="_blank"
-            rel="noopener noreferrer"
+            fallback="Section source"
             className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--color-brand-600)] hover:underline"
           >
             {sourceHost(ref.section_url)}
             <ExternalLink className="h-3 w-3" aria-hidden />
-          </a>
+          </ExternalSourceLink>
         ) : null}
       </div>
       <IconButton label={`Remove ${ref.statute_short_name} ${ref.section_number}`}

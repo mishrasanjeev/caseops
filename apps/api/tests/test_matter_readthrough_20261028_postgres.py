@@ -26,6 +26,7 @@ from caseops_api.db.models import (
     TeamMembership,
 )
 from caseops_api.db.session import _proven_read_statement, get_engine, get_session_factory
+from tests.fixtures_loader_criteria import without_loader_criteria
 from tests.sql_observation import is_read_only_select
 from tests.test_hearing_explicit_channels_20261027 import forbid_unadmitted_network as _offline
 from tests.test_matter_readthrough_20261028 import (
@@ -779,7 +780,7 @@ def test_pg_named_get_policy_and_continuation_plan_matrix(
                 assert not many
                 proven = is_read_only_select(statement) and _proven_read_statement(statement)
                 assert proven
-                bound_statement = statement.params(**bound)
+                bound_statement = without_loader_criteria(statement).params(**bound)
                 shape = _captured_shape(bound_statement)
                 typed.append((shape, sql, bound_statement, public))
             assert tuple(shape for shape, *_ in typed) == _expected_shapes(name, mode)

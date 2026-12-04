@@ -48,7 +48,7 @@ def _seed_section() -> str:
             short_name="Trust Act",
             long_name="Source Trust Act, 2026",
             enacted_year=2026,
-            source_url="https://www.indiacode.nic.in/handle/123456789/2026",
+            source_url="https://indiacode.gov.in/handle/123456789/2026",
         )
         section = StatuteSection(
             statute_id=statute.id,
@@ -75,7 +75,7 @@ def _proposal_payload(*, expected_source_version: int = 1) -> dict:
             "curator review before it may be used as enacted legal text."
         ),
         "source_url": (
-            "https://www.indiacode.nic.in/show-data?actid=trust-2026&orderno=12"
+            "https://indiacode.gov.in/show-data?actid=trust-2026&orderno=12"
         ),
         "source_publisher": "India Code",
         "issuing_body": "Legislative Department, Ministry of Law and Justice",
@@ -94,7 +94,7 @@ def _proposal_payload(*, expected_source_version: int = 1) -> dict:
 
 def test_unreviewed_official_url_is_not_openable() -> None:
     action = inspect_source_action(
-        "https://www.indiacode.nic.in/show-data?actid=x&orderno=12",
+        "https://indiacode.gov.in/show-data?actid=x&orderno=12",
         verified=False,
     )
     assert action.state == "unverified"
@@ -116,7 +116,7 @@ def test_two_person_source_review_is_atomic_versioned_and_fail_closed(
 
     landing_page = _proposal_payload()
     landing_page["source_url"] = (
-        "https://www.indiacode.nic.in/handle/123456789/2026"
+        "https://indiacode.gov.in/handle/123456789/2026"
     )
     rejected_landing = client.post(
         f"/api/statutes/verification/sections/{section_id}/source-versions",
@@ -235,7 +235,7 @@ def test_link_probe_returns_typed_health_without_following_redirects() -> None:
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         health, error = probe_statute_source(
-            source_url="https://www.indiacode.nic.in/show-data?actid=x&orderno=12",
+            source_url="https://indiacode.gov.in/show-data?actid=x&orderno=12",
             source_status="official",
             source_policy={},
             client=client,
@@ -252,7 +252,7 @@ def test_link_check_route_persists_typed_health(client: TestClient) -> None:
         section = session.get(StatuteSection, section_id)
         assert section is not None
         section.section_url = (
-            "https://www.indiacode.nic.in/show-data?actid=trust-2026&orderno=12"
+            "https://indiacode.gov.in/show-data?actid=trust-2026&orderno=12"
         )
         section.source_status = "official"
         section.source_locator_type = "section_deep_link"
@@ -344,7 +344,7 @@ def test_seed_job_cannot_downgrade_verified_provision(client: TestClient) -> Non
         section.source_sha256 = "a" * 64
         section.verified_by_membership_id = str(bootstrap["membership"]["id"])
         section.section_url = (
-            "https://www.indiacode.nic.in/show-data?actid=ipc&orderno=302"
+            "https://indiacode.gov.in/show-data?actid=ipc&orderno=302"
         )
         session.commit()
         _seed(session)

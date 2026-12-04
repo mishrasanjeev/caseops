@@ -195,6 +195,8 @@ for (const width of [1280, 393]) {
         await page.reload();
         await expect(page.getByTestId(`calendar-${provider}-revoke`)).toBeVisible();
         await page.getByTestId(`calendar-${provider}-revoke`).click();
+        // Aishwarya 2026-12-03 sweep: revoking a provider connection asks first.
+        await page.getByTestId("calendar-revoke-dialog").getByRole("button", { name: "Revoke connection" }).click();
         await expect(connect).toBeVisible();
         const status = await json(await page.request.get(statusUrl, { headers }),
           "Readiness after real revocation");

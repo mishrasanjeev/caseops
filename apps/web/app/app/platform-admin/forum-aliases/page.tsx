@@ -35,6 +35,7 @@ import type {
   ForumCatalogAliasVerificationStatus,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]";
@@ -515,14 +516,13 @@ export default function PlatformForumAliasesPage() {
                     <td className="max-w-60 px-3 py-3">
                       <div className="break-words text-[var(--color-ink-2)]">{row.source_name}</div>
                       {row.source_url ? (
-                        <a
+                        <ExternalSourceLink
                           className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                           href={row.source_url}
-                          target="_blank"
-                          rel="noreferrer"
+                          fallback="Source"
                         >
                           Open source <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                        </a>
+                        </ExternalSourceLink>
                       ) : null}
                     </td>
                     <td className="px-3 py-3 text-right">

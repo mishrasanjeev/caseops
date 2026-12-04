@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { OpenJudgmentLink } from "@/components/app/OpenJudgmentLink";
 import { SourceAction } from "@/components/app/SourceAction";
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
@@ -38,10 +39,13 @@ import {
   fetchJudgeProfile,
   type JudgeAuthoritiesResponse,
 } from "@/lib/api/endpoints";
+import { useCapability } from "@/lib/capabilities";
 
 export default function JudgeProfilePage() {
   const params = useParams<{ judge_id: string }>();
   const judgeId = params.judge_id;
+  // The judgment viewer needs authorities:search; without it no link is offered.
+  const canReadAuthorities = useCapability("authorities:search");
   const profileQuery = useQuery({
     queryKey: ["judges", judgeId, "profile"],
     queryFn: () => fetchJudgeProfile(judgeId),
@@ -141,6 +145,9 @@ export default function JudgeProfilePage() {
     coverage_state: profile.coverage_state,
     coverage_disclaimer: profile.coverage_disclaimer,
   };
+  const viewerFrom = canReadAuthorities
+    ? `/app/courts/judges/${encodeURIComponent(profile.judge.id)}`
+    : null;
   const researchQuery = new URLSearchParams({
     q: `${profile.judge.full_name} ${profile.court.name}`,
   });
@@ -327,6 +334,7 @@ export default function JudgeProfilePage() {
               title="Source-backed case list"
               items={profile.analytics.case_list}
               cap={8}
+              viewerFrom={viewerFrom}
             />
           </CardContent>
         </Card>
@@ -555,7 +563,14 @@ export default function JudgeProfilePage() {
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-2 flex min-w-0 flex-wrap">
+                  <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+                    {viewerFrom ? (
+                      <OpenJudgmentLink
+                        authorityId={authority.id}
+                        title={authority.title}
+                        from={viewerFrom}
+                      />
+                    ) : null}
                     <SourceAction
                       action={authority.source_action}
                       compact
@@ -743,9 +758,12 @@ function AuthorityCaseList({
   title,
   items,
   cap,
+  viewerFrom,
 }: {
   title: string;
   cap: number;
+  /** Where the viewer's Back link returns; null when the reader cannot open the viewer. */
+  viewerFrom: string | null;
   items: {
     id: string;
     title: string;
@@ -759,7 +777,7 @@ function AuthorityCaseList({
   }[];
 }) {
   return (
-    <div>
+    <div data-testid="judge-source-case-list">
       <div className="mb-2 text-sm font-semibold text-[var(--color-ink)]">
         {title}
       </div>
@@ -797,7 +815,14 @@ function AuthorityCaseList({
                   {authority.summary_preview}
                 </p>
               ) : null}
-              <div className="mt-2 flex min-w-0 flex-wrap">
+              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+                {viewerFrom ? (
+                  <OpenJudgmentLink
+                    authorityId={authority.id}
+                    title={authority.title}
+                    from={viewerFrom}
+                  />
+                ) : null}
                 <SourceAction
                   action={authority.source_action}
                   compact

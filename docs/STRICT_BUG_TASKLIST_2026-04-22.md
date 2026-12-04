@@ -1,3 +1,44 @@
+## December 3 - workbook "Caseops Bugs (5)" (Aishwarya, nova-legal, 6 rows)
+
+Reconciled before triage: one sheet, 6 data rows, IDs 1-6, no screenshots.
+Production specs run as the test-legal tester (owner decision, as for the
+27 Nov nova-legal rows). Every row stays Inconclusive until its `nova-dec03`
+project passes on the deployed release. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-03_AISHWARYA.md`; PR #721.
+
+- Row 1 Ask Workspace question box out of reach - valid bug (J14/M14). Desktop
+  history scrolls in its own window-high panel above a fixed box; phones pin
+  the box to the window; opening or answering shows the latest message;
+  "Load earlier messages" above the oldest message.
+  `WorkspaceAssistant.test.tsx` (row 1 cases),
+  `aishwarya-2026-12-03-assistant-composer.spec.ts`.
+- Row 2 "Past listing date" twice - valid bug (J08/M08). One section from the
+  follow-up queue with the shared operational rule and the tenant day; the
+  portfolio reads upcoming only. `test_hearings_single_past_listing_20261203.py`,
+  hearings `page.test.tsx`, `aishwarya-2026-12-03-hearings-past-listing.spec.ts`.
+  Adjacent: tenant-day sweep (36 sites, `test_tenant_calendar_day_20261203.py`,
+  audit) and calendar candidates (`test_calendar_candidate_tenant_day_20261203.py`).
+- Row 3 team delete without confirmation - valid bug (J14/M13), plus a
+  data-loss defect: deletion widened team-scoped matters and dropped ethical
+  walls; now refused with counts. `ConfirmDialog`, 17 more destructive call
+  sites confirmed, `lib/destructive-action-audit.test.ts`,
+  `test_team_delete_confirmation_20261203.py`,
+  `aishwarya-2026-12-03-team-delete-confirm.spec.ts`.
+- Row 4 India Code Akamai error - valid bug, partial fix of 22 Nov (J05/M04).
+  Verified migration map, read-time rewrite, seeds, UI label, trust policy,
+  `lib/india-code-link-audit.test.ts`, `test_india_code_links_20261203.py`,
+  `aishwarya-2026-12-03-india-code-link.spec.ts` (rendered Act page).
+- Row 5 Source opens "Court not found" - valid bug (J05/M04, J06/M05). In-app
+  judgment viewer with licence gates; 41 raw stored-value hrefs replaced;
+  `lib/stored-href-audit.test.ts`, `test_authority_viewer_20261203.py`,
+  `aishwarya-2026-12-03-court-source.spec.ts`.
+- Row 6 document delete and `documents:delete` - valid enhancement (J04/M03,
+  J14/M13). Capability, migration `20261203_0040`, ORM visibility hook with
+  inventory, dependency preview, audited delete, UI; capabilities reload for
+  open sessions. `test_matter_document_delete_20261203.py`,
+  `test_matter_document_visibility_20261203.py`,
+  `aishwarya-2026-12-03-document-delete.spec.ts`.
+
 ## December 2 - workbook "CaseOps_Bugs (lll)" (Ram, test-legal, 6 rows)
 
 Branch `fix/bugs-lll-20261202` from `d0a8bd8ed`. Six rows reconciled (BUG-001
@@ -68,6 +109,39 @@ Reported, not changed (product decisions): default hearing
 reminder recipients, compliance review recipients, court number absent from
 calendar/Today/mobile, matter overview missing filing number and owner.
 Recorded by Sanjeev Kumar.
+
+Verdicts (production release `ce718f420`, PR #714, API
+`caseops-api-00551-8bf`, web `caseops-web-00527-t6v`; prod-verify
+`47152949606` as the test-legal tester: ram-dec02 desktop 6/6 and mobile 1/1,
+supporting research-answer 7/7, none skipped, all on the first attempt):
+
+- BUG-001: Properly fixed (`ram-2026-12-02-ocr-tables.spec.ts:212`). The
+  tester's own reported rendition (matter 40ca1c24, attachment 030d8659),
+  whose stored rows still hold the provider HTML, now draws its OCR and
+  translation tables as tables with no tags on desktop and at 375 px. Owner-only
+  check: a new OCR & Translate through the paid provider and the translated PDF
+  download are proven against the offline Sarvam double only (local journey and
+  Docker acceptance on `1af1d4cf9`); production automation stops at the no-paid
+  boundary.
+- BUG-002: Properly fixed (`research-answer-layout-2026-11-26.spec.ts:254`,
+  full width aligned with the question card at 1280-1920 px and 80-150% zoom;
+  `:268`, 375 px phone).
+- BUG-003: Properly fixed (`ram-2026-12-02-ask-workspace-modules.spec.ts:131`,
+  the answer cites the recorded litigation strategy and billing from their
+  Matter tabs). The answer text came from the deterministic offline model (the
+  no-paid marker); source selection, permission gates and citations ran on the
+  production code.
+- BUG-004: Properly fixed (`ram-2026-12-02-cause-list.spec.ts:197`, a QA
+  matter prints its court number and Responsible lawyer and per-list edits
+  stay on the list; `:204`, the tester's own matter 9587 shows its recorded
+  court number and lawyer on 01-12-2026).
+- Bug-005: Properly fixed (`ram-2026-12-02-invoice-view.spec.ts:107` desktop,
+  `:114` phone at 393 px).
+- Bug-006: Properly fixed (`ram-2026-12-02-assistant-conversations.spec.ts:145`,
+  PDF and TXT downloads open as documents, every conversation is reachable, and
+  delete removes the conversation and resets the page).
+
+Release record: `docs/runbooks/release-signoff-2026-12-03-ce718f4.md`.
 
 ## November 28 - workbooks "CaseOps_Bugs(ll) (1)" (Ram, test-legal, 4 rows) and "Caseops Bugs (4)" (nova-legal, 10 rows), 27 Nov
 
