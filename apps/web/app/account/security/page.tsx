@@ -26,6 +26,7 @@ import {
   verifyMfaEnrollment,
 } from "@/lib/api/endpoints";
 import { safePostLoginPath } from "@/lib/safe-next-path";
+import { codeLabel } from "@/lib/display-labels";
 
 export default function AccountSecurityPage() {
   const queryClient = useQueryClient();
@@ -110,7 +111,7 @@ export default function AccountSecurityPage() {
             <>
               <div className="flex justify-between gap-3">
                 <span className="text-[var(--color-mute)]">MFA</span>
-                <span className="font-medium">{status.data.mfa_status}</span>
+                <span className="font-medium">{codeLabel(status.data.mfa_status)}</span>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-[var(--color-mute)]">Required</span>

@@ -53,6 +53,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
 
 type ForumFilter = "any" | AuthorityForumLevel;
 type DocTypeFilter = "any" | AuthorityDocumentType;
@@ -1266,7 +1267,7 @@ function AuthorityCard({
             {result.neutral_citation ? (
               <span className="font-mono">· {result.neutral_citation}</span>
             ) : null}
-            <span>· Publisher: {result.source}</span>
+            <span>· Publisher: {codeLabel(result.source, RESEARCH_SOURCE_LABELS)}</span>
             <span>· score {result.score}</span>
           </div>
           {/* PG-006 Phase 1B (2026-05-01) — good-law badge. Renders only

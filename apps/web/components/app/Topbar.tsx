@@ -117,9 +117,9 @@ export function Topbar() {
         <Input
           value={searchValue}
           onChange={(e) => setSearchValue(e.target.value)}
-          placeholder="Search authorities — matters + contracts coming soon"
+          placeholder="Search judgments and statutes"
           className="pl-8"
-          aria-label="Search authorities (Enter to open Research)"
+          aria-label="Search judgments and statutes (Enter opens Research)"
           type="search"
         />
       </form>

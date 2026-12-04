@@ -39,6 +39,7 @@ import type {
 import { formatLegalDate } from "@/lib/dates";
 import { useState } from "react";
 import { toast } from "sonner";
+import { codeLabel } from "@/lib/display-labels";
 
 const TYPE_LABELS: Record<LitigationIntelligenceReviewItem["item_type"], string> = {
   proceeding_signal: "Proceeding signals",
@@ -338,7 +339,7 @@ function ReviewItemRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={PRIORITY_TONE[item.priority]}>
-              {item.priority} priority
+              {codeLabel(item.priority)} priority
             </Badge>
             <StatusBadge status={item.status} />
             {item.confidence_label ? (

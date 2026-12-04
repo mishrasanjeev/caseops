@@ -615,7 +615,7 @@ export function WorkspaceAssistant() {
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-[var(--color-brand-700)]">
             <MessageSquareText className="h-4 w-4" aria-hidden />
-            Permission-scoped assistant
+            Answers only from records you can open
           </div>
           <h1 className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">Ask this Workspace</h1>
           {active ? (

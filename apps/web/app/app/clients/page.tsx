@@ -50,6 +50,7 @@ import {
   parseGstin,
   parsePan,
 } from "@/lib/client-identifiers";
+import { codeLabel } from "@/lib/display-labels";
 
 type BadgeTone = "neutral" | "brand" | "success" | "warning";
 
@@ -131,7 +132,7 @@ function ClientCard({ client }: { client: ClientRecord }): React.JSX.Element {
                 {client.name}
               </div>
               <div className="mt-0.5 text-xs text-[var(--color-mute)] capitalize">
-                {client.client_type}
+                {codeLabel(client.client_type)}
                 {client.city ? ` · ${client.city}` : ""}
                 {!client.is_active ? " · archived" : ""}
               </div>

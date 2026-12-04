@@ -22,6 +22,7 @@ import {
   type MatterClientVerificationRecord,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 // services/matter_operational_guard.py: only these lifecycle states take new
 // client links or unlinks (disposed Matters answer 409).
@@ -370,7 +371,7 @@ function LinkedClientRow({
           </Button>
         )}
       </div>
-      <p className="text-xs capitalize text-[var(--color-mute)]">{client.client_type}</p>
+      <p className="text-xs capitalize text-[var(--color-mute)]">{codeLabel(client.client_type)}</p>
       <ClientContactDetails client={client} />
       {confirming ? (
         <div

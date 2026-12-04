@@ -39,6 +39,7 @@ import {
   runConflictCheck,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 
 /**
@@ -323,7 +324,7 @@ function CandidatesList({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-[var(--color-ink)]">
-              {c.kind} · {c.name}
+              {codeLabel(c.kind)} · {c.name}
             </span>
             <span className="text-[var(--color-mute-2)]">
               similarity {Math.round(c.similarity * 100)}%

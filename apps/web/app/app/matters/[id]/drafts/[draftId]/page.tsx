@@ -53,6 +53,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
 
 const ACTION_LABEL: Record<string, string> = {
   edit: "Edited",
@@ -347,7 +348,7 @@ function DraftBody({
             {draft.title}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
-            <span className="capitalize">{isConveyancingDeed ? "Conveyancing deed" : draft.draft_type}</span>
+            <span className="capitalize">{isConveyancingDeed ? "Conveyancing deed" : codeLabel(draft.draft_type, DRAFT_TYPE_LABELS)}</span>
             <span>·</span>
             <span data-testid="draft-current-revision">
               {currentVersion
@@ -717,7 +718,7 @@ function DraftBody({
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-[var(--color-ink)]">
-                          {ACTION_LABEL[r.action] ?? r.action}
+                          {ACTION_LABEL[r.action] ?? codeLabel(r.action)}
                         </span>
                         <span className="tabular text-[var(--color-mute)]">
                           {new Date(r.created_at).toLocaleString(undefined, {

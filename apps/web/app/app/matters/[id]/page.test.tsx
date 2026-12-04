@@ -4,6 +4,8 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatLegalDate } from "@/lib/dates";
+
 const {
   useMatterWorkspaceMock,
   fetchBenchStrategyMock,
@@ -110,6 +112,24 @@ async function replaceText(user: UserEvent, field: HTMLElement, value: string) {
   await user.paste(value);
   expect(field).toHaveDisplayValue(value);
 }
+
+// The same formatter the page uses, so the expectation follows the runner's
+// locale instead of pinning one spelling of the date.
+const HEARING_DAY = formatLegalDate("2026-12-08", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const INSUFFICIENT_BENCH = {
+  matter_id: "m-1",
+  bench_judge_ids: [],
+  total_decisions_indexed: 0,
+  evidence_quality: "insufficient",
+  top_authorities: [],
+  top_statute_sections: [],
+  disclaimer: "Not legal advice.",
+};
 
 const BASE_DATA = {
   matter: {
@@ -419,6 +439,75 @@ describe("MatterOverviewPage", () => {
       screen.getByTestId("matter-overview-no-hearings"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Cancelled mention")).toBeNull();
+  });
+
+  // UX rework Phase 1 (FT-139). A hearing date is a calendar day. The card
+  // used to format it as an instant, so a date-only hearing read
+  // "Dec 08, 2026, 05:30 AM" in India (midnight UTC) and "12:00 AM" in UTC.
+  it("shows a date-only hearing as a date, with no time of day", () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        hearings: [
+          {
+            id: "h-date-only",
+            hearing_on: "2026-12-08",
+            purpose: "Next hearing",
+            status: "scheduled",
+            time_status: "time_not_published",
+            hearing_time: null,
+            session_label: null,
+            timezone: "Asia/Kolkata",
+          },
+        ],
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    render(withClient(<MatterOverviewPage />));
+
+    const when = screen.getByTestId("matter-overview-hearing-when-h-date-only");
+    expect(when.textContent).toBe(HEARING_DAY);
+    expect(when).not.toHaveTextContent(/\d{1,2}:\d{2}/);
+    expect(when).not.toHaveTextContent(/\b(am|pm)\b/i);
+  });
+
+  it("adds the time of day only when the hearing records one", () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        hearings: [
+          {
+            id: "h-exact",
+            hearing_on: "2026-12-08",
+            status: "scheduled",
+            time_status: "exact",
+            hearing_time: "10:30:00",
+            session_label: null,
+            timezone: "Asia/Kolkata",
+          },
+          {
+            id: "h-session",
+            hearing_on: "2026-12-08",
+            status: "scheduled",
+            time_status: "session",
+            hearing_time: null,
+            session_label: "Afternoon",
+            timezone: "Asia/Kolkata",
+          },
+        ],
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    render(withClient(<MatterOverviewPage />));
+
+    expect(
+      screen.getByTestId("matter-overview-hearing-when-h-exact").textContent,
+    ).toBe(`${HEARING_DAY} · 10:30 Asia/Kolkata`);
+    expect(
+      screen.getByTestId("matter-overview-hearing-when-h-session").textContent,
+    ).toBe(`${HEARING_DAY} · Afternoon`);
   });
 
   it("lets matter editors correct matter details from the overview", async () => {

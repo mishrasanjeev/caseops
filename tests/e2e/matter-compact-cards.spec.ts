@@ -102,8 +102,8 @@ test.describe("BUG-016 compact Matter cards", () => {
         const practiceEvidence = counsel.getByText("Practice area match for Commercial Litigation.", { exact: true });
         const inactiveEvidence = counsel.getByText("Inactive panel status reduces ranking.", { exact: true });
         const spendBreakdown = counsel.locator('dl[aria-label="Approved spend by currency"]');
-        await expect(preferredToggle.getByText("8 pts", { exact: true })).toBeVisible();
-        await expect(inactiveToggle.getByText("-2 pts", { exact: true })).toBeVisible();
+        await expect(preferredToggle.getByText("Score 8", { exact: true })).toBeVisible();
+        await expect(inactiveToggle.getByText("Score -2", { exact: true })).toBeVisible();
         await expect(practiceEvidence).toBeHidden();
         await expect(inactiveEvidence).toBeHidden();
         await expect(spendBreakdown).toBeHidden();
