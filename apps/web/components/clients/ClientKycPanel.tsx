@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -114,6 +115,7 @@ export function ClientKycPanel({
   });
   const [showPack, setShowPack] = useState(false);
   const [showReject, setShowReject] = useState(false);
+  const [removingDocId, setRemovingDocId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [openedIds, setOpenedIds] = useState<Set<string>>(new Set());
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
@@ -135,6 +137,7 @@ export function ClientKycPanel({
   const status = client.kyc_status;
   const list = docsQuery.data;
   const documents = list?.documents ?? [];
+  const removingDoc = documents.find((doc) => doc.id === removingDocId) ?? null;
   const currentIds = new Set(documents.map((d) => d.id));
   // A reviewer's ticks only count for files still in the current pack.
   const reviewedCurrent = documents.filter((d) => reviewedIds.has(d.id)).map((d) => d.id);
@@ -180,7 +183,6 @@ export function ClientKycPanel({
       toast.success("Document removed from the KYC pack.");
       await queryClient.invalidateQueries({ queryKey: documentsKey });
     },
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not remove the document.")),
   });
 
   const missing = (list?.requirements ?? []).filter((r) => !r.satisfied);
@@ -318,7 +320,7 @@ export function ClientKycPanel({
               list={list}
               canRemove={canSubmit && list.upload_allowed}
               removingId={removeMutation.isPending ? removeMutation.variables ?? null : null}
-              onRemove={(id) => removeMutation.mutate(id)}
+              onRemove={(id) => setRemovingDocId(id)}
               reviewing={canReview && REVIEWABLE.has(status)}
               openedIds={openedIds}
               reviewedIds={reviewedIds}
@@ -446,6 +448,21 @@ export function ClientKycPanel({
               </Button>
             </div>
           </form>
+        ) : null}
+        {list && removingDoc ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRemovingDocId(null);
+            }}
+            title={`Remove ${typeLabel(list, removingDoc)} from the KYC pack?`}
+            description={`${removingDoc.original_filename} leaves this client's KYC pack and no longer counts toward its requirements. To use it again, upload the file again.`}
+            confirmLabel="Remove document"
+            pendingLabel="Removing…"
+            onConfirm={() => removeMutation.mutateAsync(removingDoc.id)}
+            errorFallback="Could not remove the document."
+            testId="kyc-document-remove-dialog"
+          />
         ) : null}
       </CardContent>
     </Card>

@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_hex
 from threading import Lock
@@ -74,6 +74,7 @@ from caseops_api.services.ip_operations import _create_ip_docket_record as creat
 from caseops_api.services.ip_records import create_ip_asset, create_trademark_application
 from caseops_api.services.matter_access import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 DOMAIN = "ip_trademark"
 PREVIEW_TTL = timedelta(minutes=30)
@@ -1440,7 +1441,7 @@ def _materialize_import_row(
                     IpApplicationNumberCreate(
                         raw_value=application_number,
                         source="portfolio_import",
-                        effective_from=date.today(),
+                        effective_from=company_today(context.company),
                     )
                     if application_number
                     else None

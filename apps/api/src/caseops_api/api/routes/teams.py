@@ -12,6 +12,7 @@ from caseops_api.api.dependencies import (
 )
 from caseops_api.schemas.teams import (
     TeamCreateRequest,
+    TeamDeletionImpact,
     TeamListResponse,
     TeamMembershipCreateRequest,
     TeamMembershipLeadUpdateRequest,
@@ -25,6 +26,7 @@ from caseops_api.services.teams import (
     add_team_member,
     create_team,
     delete_team,
+    get_team_deletion_impact,
     list_teams,
     remove_team_member,
     set_team_scoping,
@@ -84,10 +86,32 @@ def patch_team(
     return result
 
 
+@router.get(
+    "/{team_id}/deletion-impact",
+    response_model=TeamDeletionImpact,
+    summary="What deleting a team changes, and whether the delete is allowed",
+    responses={404: {"description": "Team not found."}},
+)
+def get_team_deletion_impact_endpoint(
+    team_id: str,
+    context: TeamManager,
+    session: DbSession,
+) -> TeamDeletionImpact:
+    return get_team_deletion_impact(session, context=context, team_id=team_id)
+
+
 @router.delete(
     "/{team_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a team",
+    responses={
+        409: {
+            "description": (
+                "The team still scopes matters (with team scoping on) or is "
+                "excluded by a live ethical wall, or its access changed."
+            )
+        }
+    },
 )
 def delete_team_endpoint(
     team_id: str,

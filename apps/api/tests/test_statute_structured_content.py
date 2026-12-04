@@ -85,7 +85,10 @@ def test_public_dto_never_exposes_unverified_structured_content(status):
         exact_source_version="Synthetic fixture v1",
         source_locator_type="section_deep_link",
         link_health_status="available",
-        section_url="https://www.indiacode.nic.in/indiacode/bitstream/123456789/1791/5/a1985-61.pdf#page=46",
+        section_url=(
+            "https://indiacode.gov.in/server/api/core/bitstreams/"
+            "00000000-0000-4000-8000-000000000046/content#page=46"
+        ),
         source_policy_json={"structured_tables": [source]},
         parent_section_id=None,
         ordinal=1,

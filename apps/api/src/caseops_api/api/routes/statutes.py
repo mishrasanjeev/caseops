@@ -54,6 +54,11 @@ from caseops_api.schemas.legal_updates import (
 from caseops_api.schemas.source_actions import SourceActionRecord
 from caseops_api.schemas.statute_content import StatuteTable
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.india_code_links import (
+    normalise_india_code_act_url,
+    normalise_india_code_text,
+    normalise_india_code_url,
+)
 from caseops_api.services.legal_update_sources import (
     list_source_records,
     list_statute_amendment_history,
@@ -124,6 +129,11 @@ class StatuteRecord(BaseModel):
     history_status: str = "current_text_only"
     is_active: bool
 
+    @model_validator(mode="after")
+    def current_india_code_link(self) -> StatuteRecord:
+        self.source_url = normalise_india_code_act_url(self.source_url, statute_id=self.id)
+        return self
+
 
 class StatuteListItem(BaseModel):
     """Statute with a section_count denormalised for the list view."""
@@ -139,6 +149,11 @@ class StatuteListItem(BaseModel):
     section_count: int
     catalog_section_count: int
     coverage_label: str
+
+    @model_validator(mode="after")
+    def current_india_code_link(self) -> StatuteListItem:
+        self.source_url = normalise_india_code_act_url(self.source_url, statute_id=self.id)
+        return self
 
 
 class StatuteListResponse(BaseModel):
@@ -192,6 +207,8 @@ class StatuteSectionRecord(BaseModel):
 
     @model_validator(mode="after")
     def fail_closed_source(self) -> StatuteSectionRecord:
+        self.section_url = normalise_india_code_url(self.section_url, statute_id=self.statute_id)
+        self.editorial_notes = normalise_india_code_text(self.editorial_notes)
         self.source_retrieved_at = self.source_retrieved_at or getattr(
             self, "section_text_fetched_at", None
         )
@@ -258,6 +275,7 @@ class StatuteSectionListItem(BaseModel):
 
     @model_validator(mode="after")
     def source_contract(self) -> StatuteSectionListItem:
+        self.section_url = normalise_india_code_url(self.section_url, statute_id=self.statute_id)
         self.source_action = inspect_source_target_action(
             self.section_url if self.source_locator_type == "section_deep_link" else None,
             target_type="statute_section",
@@ -1129,7 +1147,7 @@ def _serialise_matter_ref(
         statute_short_name=statute.short_name,
         section_number=section.section_number,
         section_label=section.section_label,
-        section_url=section.section_url,
+        section_url=normalise_india_code_url(section.section_url, statute_id=statute.id),
         legal_status=section.legal_status,
         relevance=ref.relevance,
         notes=ref.notes,

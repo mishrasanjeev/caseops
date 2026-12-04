@@ -114,10 +114,13 @@ def _company_or_404(
 
 
 def _used_bytes(session: Session, *, company_id: str) -> int:
+    # A deleted matter document (US-075) is retained, so its file still
+    # occupies storage and counts here; usage listings below exclude it.
     matter_attachment_bytes = session.scalar(
         select(func.coalesce(func.sum(MatterAttachment.size_bytes), 0))
         .join(Matter, Matter.id == MatterAttachment.matter_id)
         .where(Matter.company_id == company_id)
+        .execution_options(include_removed_matter_documents=True)
     )
     standalone_notice_bytes = session.scalar(
         select(func.coalesce(func.sum(CompanyNotice.size_bytes), 0)).where(

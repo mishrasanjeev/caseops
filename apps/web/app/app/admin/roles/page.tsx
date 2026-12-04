@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -78,6 +79,7 @@ export default function RolesAdminPage() {
   const actorRole = useRole();
   const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [baseRole, setBaseRole] = useState<AssignableEmployeeRole | "">("");
@@ -197,7 +199,6 @@ export default function RolesAdminPage() {
       await queryClient.invalidateQueries({ queryKey: ["admin", "custom-roles"] });
       await queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
     },
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not revoke role.")),
   });
 
   const assignMutation = useMutation({
@@ -426,6 +427,14 @@ export default function RolesAdminPage() {
                                   <span className="block font-mono text-xs text-[var(--color-mute)]">
                                     {capability.capability}
                                   </span>
+                                  {capability.description ? (
+                                    <span
+                                      className="block text-xs text-[var(--color-mute)]"
+                                      data-testid={`capability-${capability.capability}-description`}
+                                    >
+                                      {capability.description}
+                                    </span>
+                                  ) : null}
                                   {protectedCapability && reason ? (
                                     <span
                                       id={`capability-${capability.capability}-reason`}
@@ -459,7 +468,7 @@ export default function RolesAdminPage() {
                         type="button"
                         variant="ghost"
                         disabled={pending}
-                        onClick={() => deleteMutation.mutate(editingRole.id)}
+                        onClick={() => setConfirmingRevoke(true)}
                         data-testid="custom-role-revoke"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden /> Revoke
@@ -546,6 +555,25 @@ export default function RolesAdminPage() {
           </div>
         </div>
       )}
+      {confirmingRevoke && editingRole ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirmingRevoke(false);
+          }}
+          title={`Revoke the role "${editingRole.name}"?`}
+          description={
+            editingRole.assigned_count === 0
+              ? "No employee is assigned this role. It can no longer be assigned. This cannot be undone."
+              : `${editingRole.assigned_count} employee${editingRole.assigned_count === 1 ? " is" : "s are"} assigned this role and lose its permissions at once; they are signed out and need another role. This cannot be undone.`
+          }
+          confirmLabel="Revoke role"
+          pendingLabel="Revoking…"
+          onConfirm={() => deleteMutation.mutateAsync(editingRole.id)}
+          errorFallback="Could not revoke the role."
+          testId="custom-role-revoke-dialog"
+        />
+      ) : null}
     </div>
   );
 }

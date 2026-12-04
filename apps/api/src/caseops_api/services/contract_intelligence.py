@@ -27,7 +27,7 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import HTTPException, status
@@ -73,6 +73,7 @@ from caseops_api.services.llm_http import (
     provider_failure_http_exception,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 logger = logging.getLogger(__name__)
 
@@ -686,7 +687,9 @@ def extract_obligations(
             "PDF or DOCX first.",
         )
 
-    messages = _obligation_extraction_messages(text, contract)
+    messages = _obligation_extraction_messages(
+        text, contract, today=company_today(context.company)
+    )
     call_context = LLMCallContext(
         purpose=PURPOSE_METADATA_EXTRACT,
         tenant_id=context.company.id,
@@ -770,8 +773,9 @@ def extract_obligations(
     )
 
 
-def _obligation_extraction_messages(text: str, contract: Contract) -> list[LLMMessage]:
-    today = datetime.now(UTC).date().isoformat()
+def _obligation_extraction_messages(
+    text: str, contract: Contract, *, today: date
+) -> list[LLMMessage]:
     effective = contract.effective_on.isoformat() if contract.effective_on else "unknown"
     system = (
         "You extract operational obligations from commercial contracts. An "

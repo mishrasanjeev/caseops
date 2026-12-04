@@ -28,6 +28,13 @@ from caseops_api.schemas.source_actions import (
     SourceTargetType,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.india_code_links import (
+    ACT_PAGE_LABEL,
+    LEGACY_INDIA_CODE_HOSTS,
+    india_code_link_scope,
+    is_legacy_india_code_url,
+    normalise_india_code_url,
+)
 from caseops_api.services.ip_document_workflow import assert_ip_document_access
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.session_context import SessionContext
@@ -35,7 +42,7 @@ from caseops_api.services.session_context import SessionContext
 _OFFICIAL_HOST_SUFFIXES = (".gov.in", ".nic.in", ".judiciary.gov.in")
 _OFFICIAL_HOSTS = {
     "gov.in",
-    "indiacode.nic.in",
+    "indiacode.gov.in",
     "main.sci.gov.in",
     "www.sci.gov.in",
     "sci.gov.in",
@@ -57,6 +64,11 @@ class ResolvedSourceTarget:
 
 def _is_official_host(hostname: str) -> bool:
     hostname = hostname.rstrip(".").lower()
+    if hostname in LEGACY_INDIA_CODE_HOSTS:
+        # India Code moved to indiacode.gov.in; the retired host answers deep
+        # links with an error page. Legacy URLs are only ever resolved through
+        # the verified migration map, never opened or accepted as new sources.
+        return False
     return hostname in _OFFICIAL_HOSTS or any(
         hostname.endswith(suffix) for suffix in _OFFICIAL_HOST_SUFFIXES
     )
@@ -155,6 +167,17 @@ def inspect_source_action(
     open_url: str | None = None,
 ) -> SourceActionRecord:
     reference = (source_reference or "").strip()
+    if is_legacy_india_code_url(reference):
+        reference = normalise_india_code_url(reference) or ""
+        if not reference and not quarantined:
+            return SourceActionRecord(
+                state="missing",
+                source_reference=None,
+                reason=(
+                    "India Code moved to indiacode.gov.in and this old address has no "
+                    "verified replacement."
+                ),
+            )
     if quarantined:
         return SourceActionRecord(
             state="quarantined",
@@ -174,6 +197,17 @@ def inspect_source_action(
         )
 
     parsed = urlsplit(reference)
+    if not parsed.scheme and not reference.startswith("/"):
+        # Corpus ingest records only the court PDF's file name; a relative value
+        # must never be offered as a link (Aishwarya 2026-12-03 row 5).
+        return SourceActionRecord(
+            state="blocked",
+            source_reference=reference,
+            reason=(
+                "This source is recorded as a file name or reference, not a web link, "
+                "so there is nothing to open."
+            ),
+        )
     if parsed.scheme.lower() != "https" or not parsed.hostname:
         return SourceActionRecord(
             state="blocked",
@@ -200,6 +234,9 @@ def inspect_source_action(
         )
     return SourceActionRecord(
         state="available",
+        # A pinned edition India Code no longer publishes opens at its Act page;
+        # say so instead of implying a page-level link.
+        label=ACT_PAGE_LABEL if india_code_link_scope(reference) == "act_page" else "Open source",
         open_url=open_url or f"/api/source-actions/open?url={quote(reference, safe='')}",
         source_reference=reference,
     )
@@ -258,7 +295,9 @@ def resolve_source_target(
         return ResolvedSourceTarget(
             target_type=target_type,
             target_id=row.id,
-            source_reference=row.section_url,
+            source_reference=normalise_india_code_url(
+                row.section_url, statute_id=row.statute_id
+            ),
             verified=row.verification_status in {"verified_official", "verified_licensed"},
             quarantined=row.verification_status == "quarantined",
             source_version=str(row.source_version),

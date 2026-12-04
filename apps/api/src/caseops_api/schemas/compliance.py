@@ -14,6 +14,8 @@ class ComplianceExtractionRunRecord(BaseModel):
     matter_id: str
     court_order_id: str | None
     attachment_id: str | None
+    # The source document was deleted (US-075); it can no longer be re-run.
+    attachment_removed: bool = False
     source_type: str
     trigger: str
     status: str
@@ -33,6 +35,7 @@ class ComplianceItemRecord(BaseModel):
     matter_id: str
     court_order_id: str | None
     attachment_id: str | None
+    attachment_removed: bool = False
     extraction_run_id: str
     description: str
     responsible_party: str | None

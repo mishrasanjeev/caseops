@@ -11,6 +11,7 @@ import { ApiError, NetworkError } from "@/lib/api/config";
 import { fetchIpNiceClasses } from "@/lib/api/endpoints";
 import type { IpNiceClass } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 /**
  * Choose WIPO Nice classes by number or by what the class covers (BUG-002).
@@ -420,14 +421,12 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
         {open && catalogue.data ? (
           <p className="border-t border-[var(--color-line)] px-3 py-1.5 text-xs text-[var(--color-mute)]">
             Class headings: {catalogue.data.attribution}{" "}
-            <a
+            <ExternalSourceLink
               href={catalogue.data.source_url}
-              target="_blank"
-              rel="noreferrer"
               className="underline underline-offset-2"
             >
               WIPO source
-            </a>
+            </ExternalSourceLink>
           </p>
         ) : null}
       </div>

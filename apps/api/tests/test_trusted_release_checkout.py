@@ -17,7 +17,7 @@ CONSUMERS = (
     "prod-playwright-shards", "prod-tester-index", "prod-test-legal-write-oct13-a",
     "prod-test-legal-write-oct13-b", "prod-batch3-tester", "prod-batch4-tester",
     "prod-batch5-tester", "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-    "scheduled-statute-verification", "record-release-evidence",
+    "prod-nova-dec03-tester", "scheduled-statute-verification", "record-release-evidence",
 )
 
 

@@ -30,7 +30,11 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import research_answers as service
 from caseops_api.services.llm import LLMCompletion
-from tests.test_auth_company import auth_headers, bootstrap_company
+from tests.test_auth_company import (
+    auth_headers,
+    bootstrap_company,
+    tenant_legal_today,
+)
 from tests.test_bench_strategy_context import bootstrap_company as bootstrap_named_company
 
 QUERY = (
@@ -90,7 +94,7 @@ def _seed_sources() -> tuple[str, str]:
         section.exact_source_version = "consolidated-2026-11-01"
         section.source_locator_type = "section_deep_link"
         section.link_health_status = "available"
-        section.section_url = "https://www.indiacode.nic.in/show-data?actid=ni&orderno=138"
+        section.section_url = "https://indiacode.gov.in/show-data?actid=ni&orderno=138"
         section.is_active = True
         document = AuthorityDocument(
             source="test_research_answer_source",
@@ -192,7 +196,9 @@ def test_section_138_benchmark_returns_three_verified_parts(client: TestClient) 
     # Missing dates are flagged instead of an invented deadline.
     assert answer["facts_insufficient"] is True
     assert answer["missing_facts"]
-    assert answer["law_checked_as_of"] == datetime.datetime.now(datetime.UTC).date().isoformat()
+    # The workspace's calendar day, not the server's UTC day.
+    workspace_today = tenant_legal_today(client, auth_headers(token))
+    assert answer["law_checked_as_of"] == workspace_today.isoformat()
     # Part C: every inline marker resolves to a listed source, in first-cited order.
     sources = {source["number"]: source for source in record["sources"]}
     inline = [

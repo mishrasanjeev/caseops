@@ -463,6 +463,92 @@ describe("WorkspaceAssistant", () => {
     expect(screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" })).toBeEnabled();
   });
 
+  describe("Aishwarya 2026-12-03 row 1: the question box is reachable without scrolling the conversation", () => {
+    function endScrolls(spy: { mock: { contexts: unknown[]; calls: unknown[][] } }) {
+      return spy.mock.contexts
+        .map((element, index) => ({ element: element as Element, args: spy.mock.calls[index] }))
+        .filter(({ element }) => element.getAttribute?.("data-testid") === "assistant-conversation-end");
+    }
+
+    it("reopens a long conversation at its latest message", async () => {
+      const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+      try {
+        const user = userEvent.setup();
+        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        api.listAssistantTurns.mockResolvedValue({ items: historyTurns(30), limit: 50, offset: 0, has_more: false });
+        await openStoredConversation(user);
+        await waitFor(() => expect(endScrolls(spy)).toHaveLength(1));
+        expect(endScrolls(spy)[0].args).toEqual([{ block: "end" }]);
+        // The end marker follows the question box, so "end" shows the latest
+        // message directly above the box.
+        const end = screen.getByTestId("assistant-conversation-end");
+        const box = screen.getByRole("textbox", { name: "Ask this workspace" });
+        expect(box.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const lastTurn = screen.getByText("Private message 30");
+        expect(lastTurn.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("scrolls the history in its own panel on desktop and opens it at the latest message", async () => {
+      // The tester asked for history that scrolls independently of the page, with
+      // the question box fixed beneath it.
+      const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get() { return (this as HTMLElement).dataset.testid === "assistant-turns" ? 4800 : 0; },
+      });
+      try {
+        const user = userEvent.setup();
+        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        api.listAssistantTurns.mockResolvedValue({ items: historyTurns(30), limit: 50, offset: 0, has_more: false });
+        await openStoredConversation(user);
+        const turns = screen.getByTestId("assistant-turns");
+        expect(turns.className).toMatch(/(^|\s)xl:overflow-y-auto(\s|$)/);
+        const panel = screen.getByRole("region", { name: "Workspace conversation" });
+        expect(panel.className).toMatch(/(^|\s)xl:h-\[calc\(100dvh-2rem\)\](\s|$)/);
+        await waitFor(() => expect(turns.scrollTop).toBe(4800));
+      } finally {
+        if (height) Object.defineProperty(HTMLElement.prototype, "scrollHeight", height);
+      }
+    });
+
+    it("keeps the question box pinned to the bottom of the conversation panel", async () => {
+      const user = userEvent.setup();
+      api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+      await openStoredConversation(user);
+      const composer = screen.getByRole("form", { name: "Ask this workspace" });
+      expect(composer.className).toMatch(/(^|\s)sticky(\s|$)/);
+      expect(composer.className).toMatch(/(^|\s)bottom-0(\s|$)/);
+    });
+
+    it("scrolls to the new answer after a question, but not when loading earlier messages", async () => {
+      const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+      try {
+        const user = userEvent.setup();
+        const turns = historyTurns(52);
+        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(2), limit: 50, offset: 0, has_more: true })
+          .mockResolvedValueOnce(historySnapshot(turns));
+        await openStoredConversation(user);
+        await waitFor(() => expect(endScrolls(spy)).toHaveLength(1));
+        // Earlier messages are loaded from above the oldest shown message.
+        const earlier = screen.getByRole("button", { name: "Load earlier messages" });
+        const firstShown = screen.getByText("Private message 3");
+        expect(earlier.compareDocumentPosition(firstShown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        await user.click(earlier);
+        expect(await screen.findByText("Private message 1")).toBeInTheDocument();
+        expect(endScrolls(spy)).toHaveLength(1);
+        await user.type(screen.getByRole("textbox", { name: "Ask this workspace" }), "What is the next hearing?");
+        await user.click(screen.getByRole("button", { name: "Ask" }));
+        await waitFor(() => expect(endScrolls(spy)).toHaveLength(2));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
   it("reopens a conversation on its newest history page", async () => {
     const user = userEvent.setup();
     api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
@@ -597,12 +683,12 @@ describe("WorkspaceAssistant", () => {
       .mockResolvedValueOnce(historySnapshot(turns));
     await openStoredConversation(user);
     expect(screen.queryByText("Private message 52")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect(await screen.findByText("Private message 52")).toBeVisible();
     expect(api.listAssistantTurns).toHaveBeenNthCalledWith(2, SESSION.id, { snapshot: true });
     expect([...screen.getByTestId("assistant-turns").querySelectorAll("article")].map((row) => row.getAttribute("data-turn-id")))
       .toEqual(turns.map((turn) => turn.id));
-    expect(screen.queryByRole("button", { name: "Load more messages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
   });
 
   it("replaces a revoked prefix even when later turns concern an independent source", async () => {
@@ -618,7 +704,7 @@ describe("WorkspaceAssistant", () => {
     await openStoredConversation(user);
     expect(screen.getByText("Private message 50")).toBeVisible();
     expect(screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/sources or permissions changed/i);
     expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument();
     expect(screen.getByText("Private message 50")).toBeVisible();
@@ -661,7 +747,7 @@ describe("WorkspaceAssistant", () => {
       api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true }).mockReturnValueOnce(page.promise);
       blobApi.apiBlobDataRequest.mockReturnValue(transcript.promise);
       await openStoredConversation(user);
-      await user.click(screen.getByRole("button", { name: "Load more messages" }));
+      await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
       await user.click(screen.getByRole("button", { name: "Download conversation as PDF" }));
       expect(blobApi.apiBlobDataRequest).toHaveBeenCalledWith(
         `/api/workspace-assistant/sessions/${SESSION.id}/export?format=pdf`,
@@ -791,7 +877,7 @@ describe("WorkspaceAssistant", () => {
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true }).mockReturnValueOnce(page.promise);
     api.searchAssistantScopes.mockReturnValue(search.promise);
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM-42");
     await user.click(screen.getByRole("button", { name: "Find permitted records" }));
     expect(api.searchAssistantScopes).toHaveBeenCalledOnce();
@@ -807,11 +893,11 @@ describe("WorkspaceAssistant", () => {
     api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(0, 50), limit: 50, offset: 0, has_more: true })
       .mockResolvedValueOnce(historySnapshot(turns));
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     await screen.findByText("Private message 200");
     expect(api.listAssistantTurns.mock.calls).toEqual([[SESSION.id, { latest: true }], [SESSION.id, { snapshot: true }]]);
     expect(screen.getByTestId("assistant-turns").querySelectorAll("article")).toHaveLength(200);
-    expect(screen.queryByRole("button", { name: "Load more messages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
   });
 
   it("replaces rather than duplicating new answers when expanding history", async () => {
@@ -825,7 +911,7 @@ describe("WorkspaceAssistant", () => {
     await user.type(screen.getByRole("textbox", { name: "Ask this workspace" }), "A follow-up question");
     await user.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByText("Private message 4");
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     await waitFor(() => expect(api.listAssistantTurns).toHaveBeenLastCalledWith(SESSION.id, { snapshot: true }));
     expect(screen.getByTestId("assistant-turns").querySelectorAll("article")).toHaveLength(4);
     expect(screen.getAllByText("Private message 4")).toHaveLength(1);
@@ -865,7 +951,7 @@ describe("WorkspaceAssistant", () => {
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN], limit: 1, offset: 0, has_more: true })
       .mockResolvedValueOnce({ items: [], limit: 1, offset: 1, has_more: true });
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Conversation history could not be read safely. Reopen the conversation.");
     expect(screen.queryByText(USER_TURN.content)).not.toBeInTheDocument();
     expect(api.listAssistantTurns).toHaveBeenCalledTimes(2);
@@ -881,8 +967,8 @@ describe("WorkspaceAssistant", () => {
       .mockReturnValueOnce(oldPage.promise)
       .mockResolvedValueOnce({ items: [{ ...USER_TURN, id: "b-turn", content: "Private B only" }], limit: 50, offset: 0, has_more: false });
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
-    expect(screen.getByRole("button", { name: "Load more messages" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
+    expect(screen.getByRole("button", { name: "Load earlier messages" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: other.title }));
     await screen.findByText("Private B only");
     await act(async () => {
@@ -905,10 +991,10 @@ describe("WorkspaceAssistant", () => {
       .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(historySnapshot([USER_TURN, ASSISTANT_TURN]));
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect((await screen.findByRole("alert")).textContent).toBe(error.message);
     expect(screen.queryByText(USER_TURN.content)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     await screen.findByText(ASSISTANT_TURN.content);
     expect(screen.getByText(USER_TURN.content)).toBeVisible();
     expect(api.listAssistantTurns.mock.calls.slice(1)).toEqual([
@@ -931,11 +1017,11 @@ describe("WorkspaceAssistant", () => {
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true })
       .mockRejectedValueOnce(error);
     await openStoredConversation(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect((await screen.findByRole("alert")).textContent).toBe(detail);
     expect(screen.queryByText(USER_TURN.content)).not.toBeInTheDocument();
     expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Open source:/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load more messages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
   });
 });

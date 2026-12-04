@@ -3524,6 +3524,43 @@ requirements when using the fallback.
   raw `<td>` tags reached the screen, the translator and the translated PDF.
   Normalise on read as well as on write, so rows the defective version stored
   are cleaned without paying for OCR again.
+- Two lists that answer one question share one predicate and one clock, and
+  the page shows one of them. The Hearings page showed "Past listing date" twice
+  (6 and 7): a follow-up queue (Active only, server UTC day) beside the original
+  bucket (every open status, browser day). A September release run had seen the
+  duplicate heading and scoped its locator away; an ambiguous locator is a
+  defect report. (Aishwarya 3 Dec workbook, row 2.)
+- "Today" for legal work is the tenant's calendar day, never the server's.
+  Thirty-six request-path reads of the UTC date were a day wrong from 00:00 to
+  05:30 IST while every IST workstation test passed. Use `tenant_time`; the
+  source audit fails on new server-day reads; freeze time-sensitive tests in
+  the 18:30-24:00 UTC window.
+- Layout fixes are proven with content larger than its container and in the
+  tester's exact words. The Ask Workspace list carried `overflow-y-auto` with
+  no bounded height and never scrolled; the first fix made the box reachable
+  but not the "independent scrolling" the tester asked for. Assert geometry
+  with a history taller than its panel and queues longer than a page.
+- Every destructive action confirms through `ConfirmDialog` or a reviewed
+  exception, and its server consequences are inventoried before the dialog is
+  written: team delete silently made matters firm-wide and dropped ethical
+  walls, and a test had pinned that as expected.
+- A domain or provider migration is complete only when every stored value,
+  seed, emitter, display and fixture has moved and the destination is verified
+  through the provider's API or a rendered page; India Code's handles changed,
+  and teaching one validator the new host left 5,160 dead links.
+- A stored value is never an href: a corpus file name resolved inside the app
+  to "Court not found". Use the typed source action, an id-built in-app route
+  or `ExternalSourceLink`, with fixtures in the writer's real shape.
+- A record users can create by mistake gets a governed removal path enforced at
+  the mechanism (permission, dependency preview, retained audited removal, one
+  ORM hook with an inventory test), and capability changes reach open sessions.
+- Parallel lanes share one machine and are verified as one tree: cap lane xdist
+  at `-n 2`, never borrow or junction another worktree's dependencies, run full
+  suites and the independent review on the integrated branch.
+- A request added to a shared hook, layout or provider runs on every page: keep
+  it out of first-load bursts (IPLF-063B allows at most two reads in flight;
+  each API instance serves one request) by waiting for API quiet
+  (`lib/api/activity.ts`).
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing

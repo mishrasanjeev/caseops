@@ -9,11 +9,14 @@
 // Loads the PDFViewer component dynamically so react-pdf + pdfjs
 // only ship to browsers that actually open a document — keeping
 // every other cockpit route lean.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
+import { DeleteDocumentDialog } from "@/components/document/DeleteDocumentDialog";
 import type { PDFAnnotation } from "@/components/document/PDFViewer";
 import { Button } from "@/components/ui/Button";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -26,6 +29,7 @@ import {
   matterAttachmentDownloadUrl,
 } from "@/lib/api/endpoints";
 import type { WorkspaceAttachment, WorkspaceResponse } from "@/lib/api/workspace-types";
+import { useCapability } from "@/lib/capabilities";
 
 const PDFViewer = dynamic(
   () => import("@/components/document/PDFViewer").then((m) => m.PDFViewer),
@@ -53,6 +57,9 @@ function recordToAnnotation(r: MatterAttachmentAnnotationRecord): PDFAnnotation 
 
 export default function AttachmentViewerPage(): React.JSX.Element {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const canDelete = useCapability("documents:delete");
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const params = useParams<{ id: string; attachment_id: string }>();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const matterId = params?.id ?? "";
@@ -133,16 +140,46 @@ export default function AttachmentViewerPage(): React.JSX.Element {
 
   return (
     <main className="flex h-[calc(100vh-64px)] w-full flex-col gap-3 px-6 py-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Document viewer</h1>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => router.push(`/app/matters/${matterId}/documents`)}
-        >
-          ← Back to documents
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canDelete &&
+          attachment &&
+          !["closed", "disposed"].includes(
+            (workspaceQuery.data?.matter.status ?? "").toLowerCase(),
+          ) ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setDeleteOpen(true)}
+              aria-label={`Delete ${filename}`}
+              className="text-[var(--color-danger-text)]"
+              data-testid="document-viewer-delete"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              Delete
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => router.push(`/app/matters/${matterId}/documents`)}
+          >
+            ← Back to documents
+          </Button>
+        </div>
       </div>
+      <DeleteDocumentDialog
+        matterId={matterId}
+        document={deleteOpen && attachment ? { id: attachment.id, name: filename } : null}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={async (result) => {
+          setDeleteOpen(false);
+          toast.success(`Deleted ${result.filename}. It is retained for audit.`);
+          await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
+          router.push(`/app/matters/${matterId}/documents`);
+        }}
+      />
       {workspaceQuery.isPending ? (
         <div className="flex flex-1 items-center justify-center" role="status">
           Loading document…
@@ -155,7 +192,7 @@ export default function AttachmentViewerPage(): React.JSX.Element {
         />
       ) : !attachment ? (
         <div className="flex flex-1 items-center justify-center text-sm text-[var(--color-ink-2)]" role="alert">
-          This document is unavailable.
+          This document is unavailable. It may have been deleted from this matter.
         </div>
       ) : url && isPdf ? (
         <PDFViewer

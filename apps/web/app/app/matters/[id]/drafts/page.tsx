@@ -268,6 +268,14 @@ function DraftingDataReviewQueue({ matterId }: { matterId: string }) {
                   <p className="mt-1 break-words text-sm text-[var(--color-ink)]">
                     {field.effective_value ?? field.proposed_value}
                   </p>
+                  {field.source_attachment_removed ? (
+                    <p
+                      className="mt-2 text-xs text-[var(--color-mute)]"
+                      data-testid={`drafting-data-field-source-removed-${field.field_key}`}
+                    >
+                      Source document removed. The value stays available for drafting.
+                    </p>
+                  ) : null}
                   {field.source_snippet ? (
                     <blockquote className="mt-2 border-l-2 border-[var(--color-line)] pl-3 text-xs text-[var(--color-mute)]">
                       {field.source_snippet}

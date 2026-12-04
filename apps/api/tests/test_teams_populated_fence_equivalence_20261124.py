@@ -732,11 +732,45 @@ _CASES = [
 ]
 
 
+def _widening_reference(world, team_id):
+    """Aishwarya 2026-12-03: a delete that would widen access is refused first.
+
+    Independent of the service: with scoping on, matters on the team would turn
+    firm-wide; a live or scheduled wall excluding the team would be lifted.
+    """
+
+    company_id = world["company_id"]
+    now = datetime.now(UTC)
+    with get_session_factory()() as session:
+        scoping = bool(session.get(Company, company_id).team_scoping_enabled)
+        matters = [
+            matter.id
+            for matter in session.scalars(select(Matter).where(Matter.company_id == company_id))
+            if matter.team_id == team_id
+        ]
+        company_walls = session.scalars(
+            select(EthicalWall).where(EthicalWall.company_id == company_id)
+        )
+        walls = [
+            wall.id
+            for wall in company_walls
+            if wall.excluded_team_id == team_id
+            and wall.revoked_at is None
+            and (wall.expires_at is None or wall.expires_at.replace(tzinfo=UTC) > now)
+        ]
+    scoped = len(matters) if scoping else 0
+    return (scoped, len(walls)) if scoped or walls else None
+
+
 def _reference_outcome(world, mutation, team_key, target_key):
     """The original per-docket fence, evaluated against the same committed state."""
 
     team_id = world[team_key]
     company_id = world["company_id"]
+    if mutation == "delete":
+        widening = _widening_reference(world, team_id)
+        if widening is not None:
+            return {"widening": widening}
     with get_session_factory()() as session:
         if target_key is not None:
             scope = {world[target_key]}
@@ -844,12 +878,20 @@ def _assert_service_matches_reference(world, monkeypatch, scoping):
     with get_session_factory()() as session:
         session.get(Company, world["company_id"]).team_scoping_enabled = scoping
         session.commit()
-    outcomes = {"blocked": 0, "allowed": 0}
+    outcomes = {"blocked": 0, "allowed": 0, "widening": 0}
     for mutation, team_key, target_key in _CASES:
         blocked = _reference_outcome(world, mutation, team_key, target_key)
         status, detail = _run_service(world, mutation, team_key, target_key, monkeypatch)
         case = (mutation, team_key, target_key)
-        if blocked:
+        if "widening" in blocked:
+            outcomes["widening"] += 1
+            scoped, walls = blocked["widening"]
+            assert status == 409, case
+            assert detail["code"] == "team_delete_would_widen_access", case
+            assert (detail["scoped_matter_count"], detail["ethical_wall_count"]) == (
+                scoped, walls,
+            ), case
+        elif blocked:
             outcomes["blocked"] += 1
             assert status == 409, case
             assert detail["code"] == "ip_team_access_responsibility_handoff_required", case
@@ -860,6 +902,8 @@ def _assert_service_matches_reference(world, monkeypatch, scoping):
             assert (status, detail) == (200, 1), case
     # Both refusal and success must be exercised for the comparison to mean anything.
     assert outcomes["blocked"] and outcomes["allowed"], outcomes
+    # The dormant team is excluded by a live wall, so a widening refusal always runs.
+    assert outcomes["widening"], outcomes
 
 
 @pytest.mark.parametrize("scoping", [False, True], ids=["unscoped", "scoped"])

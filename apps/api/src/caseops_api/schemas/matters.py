@@ -654,6 +654,9 @@ class MatterHearingPortfolioResponse(BaseModel):
     total_count: int
     limit: int
     truncated: bool
+    # The tenant's calendar day the read used; clients bucket by this day,
+    # never by their own clock.
+    today: date | None = None
 
 
 class MatterHearingFollowUpResponse(BaseModel):
@@ -667,6 +670,8 @@ class MatterHearingFollowUpResponse(BaseModel):
     offset: int = 0
     # True when a returned queue has rows after this page.
     truncated: bool
+    # The tenant's calendar day that decides "past listing date".
+    today: date | None = None
 
 
 class MatterNextHearingHistoryRecord(BaseModel):
@@ -1058,6 +1063,8 @@ class MatterCourtOrderRecord(BaseModel):
     bench_name: str | None = None
     judge_names: list[str] | None = None
     order_attachment_id: str | None = None
+    # The order's source document was deleted (US-075): show it as removed.
+    order_attachment_removed: bool = False
     order_kind: MatterCourtOrderKindLiteral | None = None
     is_interim_order: bool = False
     stay_status: MatterStayStatusLiteral | None = None

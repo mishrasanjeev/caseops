@@ -104,7 +104,7 @@ with get_session_factory()() as session:
         section.exact_source_version = "consolidated-2026-11-01"
         section.source_locator_type = "section_deep_link"
         section.link_health_status = "available"
-        section.section_url = f"https://www.indiacode.nic.in/show-data?actid={statute_id}&n={number.split()[-1]}"
+        section.section_url = f"https://indiacode.gov.in/show-data?actid={statute_id}&n={number.split()[-1]}"
         section.is_active = True
     for key, court, forum, title, reference, neutral, text, cited in JUDGMENTS:
         if session.scalar(select(AuthorityDocument).where(AuthorityDocument.canonical_key == key)) is not None:

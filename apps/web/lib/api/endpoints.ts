@@ -714,10 +714,13 @@ export async function fetchMatterPortfolioHealth(): Promise<MatterPortfolioHealt
 
 export async function fetchMatterHearingPortfolio(params?: {
   date?: string;
+  /** Only hearings on or after the workspace's calendar day (ignored with `date`). */
+  upcoming?: boolean;
   limit?: number;
 }): Promise<MatterHearingPortfolio> {
   const qs = new URLSearchParams();
   if (params?.date) qs.set("date", params.date);
+  if (params?.upcoming) qs.set("upcoming", "true");
   if (params?.limit) qs.set("limit", String(params.limit));
   const path = qs.toString()
     ? `/api/matters/hearing-portfolio?${qs.toString()}`
@@ -3126,6 +3129,75 @@ export async function updateMatterAttachmentMetadata(input: {
   return data as MatterAttachmentRecord;
 }
 
+/** One record linked to a matter document, from the deletion preview. */
+export type MatterDocumentDependency = {
+  kind: string;
+  /** True when it prevents deletion until resolved. */
+  blocking: boolean;
+  label: string;
+  /** How to resolve a blocker, or what deleting does to the record. */
+  detail: string;
+  record_id?: string | null;
+  count: number;
+  href?: string | null;
+};
+
+export type MatterDocumentDeletionPreview = {
+  matter_id: string;
+  attachment_id: string;
+  filename: string;
+  already_deleted: boolean;
+  deletable: boolean;
+  blocking: MatterDocumentDependency[];
+  informational: MatterDocumentDependency[];
+  /** Echoed on delete; a changed set of dependencies is refused (409). */
+  dependency_fingerprint: string;
+  retention_note: string;
+};
+
+export type MatterDocumentDeletionResult = {
+  matter_id: string;
+  attachment_id: string;
+  filename: string;
+  deleted_at: string;
+  deleted_by_membership_id: string | null;
+  reason: string;
+  already_deleted: boolean;
+  retention_note: string;
+};
+
+export async function fetchMatterDocumentDeletionPreview(input: {
+  matterId: string;
+  attachmentId: string;
+}): Promise<MatterDocumentDeletionPreview> {
+  return apiRequest<MatterDocumentDeletionPreview>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/attachments/${encodeURIComponent(
+      input.attachmentId,
+    )}/deletion-preview`,
+  );
+}
+
+/** Delete a matter document: it is hidden everywhere and retained, never destroyed. */
+export async function deleteMatterDocument(input: {
+  matterId: string;
+  attachmentId: string;
+  reason: string;
+  expectedDependencyFingerprint: string;
+}): Promise<MatterDocumentDeletionResult> {
+  return apiRequest<MatterDocumentDeletionResult>(
+    `/api/matters/${encodeURIComponent(input.matterId)}/attachments/${encodeURIComponent(
+      input.attachmentId,
+    )}`,
+    {
+      method: "DELETE",
+      body: {
+        reason: input.reason,
+        expected_dependency_fingerprint: input.expectedDependencyFingerprint,
+      },
+    },
+  );
+}
+
 export async function retryMatterAttachment(input: {
   matterId: string;
   attachmentId: string;
@@ -3836,6 +3908,52 @@ export async function listCourts(params?: {
 
 export async function fetchCourtProfile(courtId: string): Promise<CourtProfile> {
   return apiRequest(`/api/courts/${courtId}`);
+}
+
+// Aishwarya 2026-12-03 row 5 - the in-app judgment viewer.
+export type AuthorityDocumentPage = {
+  /** The page number the judgment prints ("Page N of M"); null when pages are unknown. */
+  page_number: number | null;
+  text: string;
+};
+
+export type AuthorityDocumentView = {
+  id: string;
+  title: string;
+  court_name: string;
+  forum_level: string;
+  document_type: string;
+  bench_name: string | null;
+  judges: string[];
+  decision_date: string | null;
+  case_reference: string | null;
+  case_number: string | null;
+  neutral_citation: string | null;
+  sections_cited: string[];
+  summary: string | null;
+  source: string;
+  source_label: string;
+  /** Display text only; never a link. */
+  source_file_name: string | null;
+  original_file_retained: boolean;
+  provenance_note: string;
+  source_action: import("@/components/app/SourceAction").SourceActionContract;
+  legal_review_status: string;
+  text_state: "available" | "withheld" | "not_extracted";
+  text_withheld_reason: string | null;
+  page_boundaries: "source_page_markers" | "not_preserved";
+  stated_page_count: number | null;
+  pages: AuthorityDocumentPage[];
+  text_char_count: number;
+  text_truncated: boolean;
+  ingested_at: string;
+  retrieved_at: string | null;
+};
+
+export async function fetchAuthorityDocumentView(
+  authorityId: string,
+): Promise<AuthorityDocumentView> {
+  return apiRequest(`/api/authorities/documents/${encodeURIComponent(authorityId)}`);
 }
 
 export type JudgePracticeAreaCount = {
@@ -5184,6 +5302,9 @@ export type CapabilityRecord = {
   // `null` (or absent) when the capability can be assigned via a
   // custom role.
   protected_reason?: string | null;
+  // What the capability lets a member do, where the label alone is
+  // ambiguous (for example documents:delete).
+  description?: string | null;
 };
 
 export type CapabilityCatalogResult = {
@@ -5593,6 +5714,16 @@ export async function updateTeam(input: {
       is_active: input.is_active,
     },
   });
+}
+
+/** What deleting a team changes, and whether the server will allow it. */
+export type TeamDeletionImpact = components["schemas"]["TeamDeletionImpact"];
+
+export async function getTeamDeletionImpact(
+  teamId: string,
+  options?: { signal?: AbortSignal },
+): Promise<TeamDeletionImpact> {
+  return apiRequest(`/api/teams/${teamId}/deletion-impact`, { signal: options?.signal });
 }
 
 export async function deleteTeam(teamId: string): Promise<void> {

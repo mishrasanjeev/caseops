@@ -33,6 +33,7 @@ from caseops_api.services.ip_lifecycle import transition_ip_docket_lifecycle
 from caseops_api.services.ip_specialist import correct_record, create_record, list_records
 from caseops_api.services.record_access_policy import visible_ip_dockets_filter
 from tests import test_ip_specialist as journeys
+from tests.fixtures_loader_criteria import without_loader_criteria
 from tests.test_postgres_validation import (
     _ensure_migrations,  # noqa: F401
     _ip_race_context,
@@ -909,7 +910,9 @@ def test_specialist_list_rejects_a_present_nonmatching_docket_successor(
                 return replacement
             return None
 
-        missing_target_clause = visitors.replacement_traverse(clauses[0], {}, replace)
+        missing_target_clause = visitors.replacement_traverse(
+            without_loader_criteria(clauses[0]), {}, replace,
+        )
         assert replaced > 0
         rejected = session.execute(missing_target_clause).all()
         assert rejected == []

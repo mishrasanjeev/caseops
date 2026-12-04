@@ -45,6 +45,7 @@ import {
   type OfficialSearchKind,
   type OfficialSearchQuery,
 } from "@/lib/ip/official-search";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 const STAMP = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const IMPORTS_KEY = ["ip-official-search-imports"];
@@ -320,9 +321,9 @@ function ImportItem({ record, canLink, canWrite }: { record: IpOfficialSearchImp
         <dl className="mt-2 grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr]">
           <dt>Official page</dt>
           <dd className="min-w-0 break-all">
-            <a className="underline" href={record.official_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+            <ExternalSourceLink className="underline" href={record.official_url}>
               {record.official_url}
-            </a>
+            </ExternalSourceLink>
           </dd>
           <dt>Uploaded</dt>
           <dd>{STAMP.format(new Date(record.uploaded_at))}{record.uploaded_by_label ? ` by ${record.uploaded_by_label}` : ""}</dd>

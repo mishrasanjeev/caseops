@@ -3,16 +3,17 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from html import unescape
 from urllib.parse import urljoin
 
 import httpx
 
-from caseops_api.db.models import Matter, MatterForumLevel, utcnow
+from caseops_api.db.models import Matter, MatterForumLevel
 from caseops_api.schemas.matters import MatterCauseListSyncItem, MatterCourtOrderSyncItem
 from caseops_api.services.http_retries import request_with_retries
 from caseops_api.services.pdf_extraction import extract_pdf_text as pdf_extract_text
+from caseops_api.services.tenant_time import tenant_today
 
 DELHI_CAUSE_LIST_URL = "https://delhihighcourt.nic.in/web/cause-lists/cause-list"
 DELHI_HOME_URL = "https://delhihighcourt.nic.in/"
@@ -25,6 +26,17 @@ MADRAS_SITTING_ARRANGEMENTS_URL = "https://hcmadras.tn.gov.in/sitting_arrangemen
 KARNATAKA_BASE_URL = "https://judiciary.karnataka.gov.in/"
 KARNATAKA_CAUSE_LIST_SEARCH_URL = "https://judiciary.karnataka.gov.in/causelistSearch.php"
 KARNATAKA_ENTIRE_CAUSE_LIST_URL = "https://judiciary.karnataka.gov.in/entire_causelist.php"
+# Every adapter here reads an Indian court's website. A fallback "today" is
+# that court's calendar day, not the server's UTC day (a day behind until
+# 05:30 in India). Adapters run on a detached Matter, so they cannot read
+# the tenant's own timezone here.
+COURT_TIMEZONE = "Asia/Kolkata"
+
+
+def _court_today() -> date:
+    return tenant_today(COURT_TIMEZONE)
+
+
 CENTRAL_DELHI_DISTRICT_CAUSE_LIST_URL = (
     "https://centraldelhi.dcourts.gov.in/cause-list-%E2%81%84-daily-board/"
 )
@@ -469,7 +481,7 @@ def _infer_listing_date(reference: str | None) -> str:
         parsed = _parse_date_from_reference(reference)
         if parsed:
             return parsed
-    return (utcnow().date() + timedelta(days=7)).isoformat()
+    return (_court_today() + timedelta(days=7)).isoformat()
 
 
 def _best_text_window(text: str, profile: MatchProfile) -> tuple[str | None, int]:
@@ -784,7 +796,7 @@ def _pull_delhi_high_court_live(
                 summary_snippet, _ = _best_text_window(extracted_order_text, profile)
                 if summary_snippet:
                     order_summary = summary_snippet
-            judgment_date = _parse_date_from_reference(best_text) or utcnow().date().isoformat()
+            judgment_date = _parse_date_from_reference(best_text) or _court_today().isoformat()
             orders.append(
                 MatterCourtOrderSyncItem(
                     order_date=judgment_date,
@@ -861,7 +873,7 @@ def _pull_supreme_court_live(
                 summary_snippet, _ = _best_text_window(extracted_order_text, profile)
                 if summary_snippet:
                     order_summary = summary_snippet
-            order_date = _parse_date_from_reference(best_text) or utcnow().date().isoformat()
+            order_date = _parse_date_from_reference(best_text) or _court_today().isoformat()
             orders.append(
                 MatterCourtOrderSyncItem(
                     order_date=order_date,
@@ -949,7 +961,7 @@ def _pull_bombay_high_court_live(
         )
         orders.append(
             MatterCourtOrderSyncItem(
-                order_date=best_candidate.order_date or utcnow().date().isoformat(),
+                order_date=best_candidate.order_date or _court_today().isoformat(),
                 title=f"Bombay High Court {order_kind}: {best_candidate.title}",
                 summary=(
                     f"{location_prefix}{snippet}{detail_suffix}"
@@ -1089,7 +1101,7 @@ def _pull_chennai_high_court_live(
         )
         orders.append(
             MatterCourtOrderSyncItem(
-                order_date=best_candidate.order_date or utcnow().date().isoformat(),
+                order_date=best_candidate.order_date or _court_today().isoformat(),
                 title=f"Madras High Court public order: {best_candidate.title}",
                 summary=public_summary,
                 order_text=None,
@@ -1180,7 +1192,7 @@ def _pull_central_delhi_district_court_public(
         _parse_page_title(page_html)
         or "Cause List / Daily Board | Central District Court, Delhi"
     )
-    last_updated = _parse_last_updated_date(page_html) or utcnow().date().isoformat()
+    last_updated = _parse_last_updated_date(page_html) or _court_today().isoformat()
     supports_civil = 'id="chkCauseTypeCivil"' in page_html
     supports_criminal = 'id="chkCauseTypeCriminal"' in page_html
     has_ecourt_service = "ecourt/services/cause-list/api.js" in page_html

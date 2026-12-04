@@ -110,13 +110,13 @@ describe("SavedResearchPage", () => {
           authority_document_type: "judgment",
           authority_title: "State v Kumar",
           authority_source: "official",
-          authority_source_reference: "https://www.indiacode.nic.in/document.pdf",
+          authority_source_reference: "https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content",
           authority_source_action: {
             state: "available",
             label: "Open source",
             open_url:
               "/api/source-actions/targets/authority_document/authority-available/open",
-            source_reference: "https://www.indiacode.nic.in/document.pdf",
+            source_reference: "https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content",
             reason: null,
             opens_new_tab: true,
             target_type: "authority_document",

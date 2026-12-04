@@ -115,7 +115,9 @@ def test_prior_dated_journey_matches_official_envelope_without_changing_21_day_r
         court_name=tracked.court_name,
         require_complete_results=True,
     )
-    snapshot = _validated_sync_snapshot(tracked, provider.search_cases(query=query))
+    snapshot = _validated_sync_snapshot(
+        tracked, provider.search_cases(query=query), as_of=date.today()
+    )
     assert snapshot.next_hearing_on == date.today() + timedelta(days=21)
 
 

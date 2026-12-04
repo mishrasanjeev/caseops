@@ -111,6 +111,9 @@ test("Ram 2026-09-20 dashboard counts, hearing filters, follow-up queues and cou
   await page.getByRole("button", { name: "Clear date" }).click();
   const followUp = page.getByRole("region", { name: "Hearing date follow-up" });
   await expect(followUp.getByRole("heading", { name: "Past listing date (1)" })).toBeVisible();
+  // 3 Dec 2026 (row 2): this run once saw "Past listing date (1)" twice and
+  // scoped the locator to the region instead of failing. One section, page-wide.
+  await expect(page.getByRole("heading", { name: /Past listing date/ })).toHaveCount(1);
   await expect(followUp.getByRole("heading", { name: "Missing hearing date (46)" })).toBeVisible();
   await expect(followUp.getByText("Sep20 overdue hearing")).toBeVisible();
 

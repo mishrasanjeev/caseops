@@ -64,7 +64,7 @@ def test_combined_service_preserves_september10_nearest_seven_day_fixture(mode):
         )
     )
     assert _validated_sync_snapshot(
-        case, snapshots, identities=(expected,)
+        case, snapshots, identities=(expected,), as_of=date.today()
     ).next_hearing_on == date.today() + timedelta(days=7)
 
 
@@ -85,9 +85,9 @@ def test_combined_service_preserves_older_twenty_one_day_fixture(mode):
             require_complete_results=True,
         )
     )
-    assert _validated_sync_snapshot(case, snapshots).next_hearing_on == date.today() + timedelta(
-        days=21
-    )
+    assert _validated_sync_snapshot(
+        case, snapshots, as_of=date.today()
+    ).next_hearing_on == date.today() + timedelta(days=21)
 
 
 def test_combined_service_keeps_ambiguous_september10_results_unselected():
@@ -106,7 +106,7 @@ def test_combined_service_keeps_ambiguous_september10_results_unselected():
     )
     assert len(snapshots) == 2
     with pytest.raises(CaseTrackingProviderError) as ambiguous:
-        _validated_sync_snapshot(case, snapshots)
+        _validated_sync_snapshot(case, snapshots, as_of=date.today())
     assert ambiguous.value.response_class == "ambiguous_match"
 
 

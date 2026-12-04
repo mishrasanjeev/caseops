@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 838, "app-mobile": 81}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 821, "app-mobile": 71}
+APP_PROJECT_COUNTS = {"app-chromium": 844, "app-mobile": 87}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 827, "app-mobile": 77}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -233,6 +233,44 @@ RAM_DEC02_DESKTOP_CASES = (
 RAM_DEC02_MOBILE_CASES = (
     (RAM_DEC02_INVOICE_FILE,
      "Bug-005 [mobile] View opens the invoice on a phone without sideways scroll"),
+)
+# Aishwarya workbook 3 Dec 2026 (reported in nova-legal; production runs as the
+# test-legal tester), pinned by exact identity: one desktop and one phone case per row.
+NOVA_DEC03_HEARINGS_FILE = "aishwarya-2026-12-03-hearings-past-listing.spec.ts"
+NOVA_DEC03_ASSISTANT_FILE = "aishwarya-2026-12-03-assistant-composer.spec.ts"
+NOVA_DEC03_TEAMS_FILE = "aishwarya-2026-12-03-team-delete-confirm.spec.ts"
+NOVA_DEC03_INDIA_CODE_FILE = "aishwarya-2026-12-03-india-code-link.spec.ts"
+NOVA_DEC03_COURT_FILE = "aishwarya-2026-12-03-court-source.spec.ts"
+NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
+NOVA_DEC03_DESKTOP_CASES = (
+    (NOVA_DEC03_ASSISTANT_FILE,
+     "row 1: reopened conversation shows the latest message and a reachable question box"),
+    (NOVA_DEC03_HEARINGS_FILE, "row 2: one Past listing date section, each matter once"),
+    (NOVA_DEC03_TEAMS_FILE,
+     "row 3: deleting a team with members asks first, Cancel keeps it, Delete removes it"),
+    (NOVA_DEC03_INDIA_CODE_FILE,
+     "row 4: the Statutes India Code link opens the migrated Act, and section sources never "
+     "use the retired host"),
+    (NOVA_DEC03_COURT_FILE,
+     "row 5: a court case's Source document opens that judgment in the viewer, not a court "
+     "profile"),
+    (NOVA_DEC03_DOCUMENT_FILE,
+     "row 6: an admin deletes a wrongly uploaded document after reviewing its dependencies; "
+     "Roles lists documents:delete"),
+)
+NOVA_DEC03_MOBILE_CASES = (
+    (NOVA_DEC03_ASSISTANT_FILE,
+     "row 1 [mobile]: reopened conversation shows the latest message and a reachable question "
+     "box on a phone"),
+    (NOVA_DEC03_HEARINGS_FILE,
+     "row 2 [mobile]: one Past listing date section, each matter once on a phone"),
+    (NOVA_DEC03_TEAMS_FILE, "row 3 [mobile]: the team delete confirmation works on a phone"),
+    (NOVA_DEC03_INDIA_CODE_FILE,
+     "row 4 [mobile]: the India Code link and section sources work on a phone"),
+    (NOVA_DEC03_COURT_FILE,
+     "row 5 [mobile]: the judgment opens readably on a phone without sideways scroll"),
+    (NOVA_DEC03_DOCUMENT_FILE,
+     "row 6 [mobile]: document delete and the Roles permission work on a phone"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -596,6 +634,9 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in RAM_DEC02_DESKTOP_CASES
       if (file, title) != RAM_DEC02_PRODUCTION_ONLY_CASE),
     *(("app-mobile", file, (file, title)) for file, title in RAM_DEC02_MOBILE_CASES),
+    # Aishwarya workbook 3 Dec 2026: every row on desktop and phone.
+    *(("app-chromium", file, (file, title)) for file, title in NOVA_DEC03_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in NOVA_DEC03_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip
@@ -813,6 +854,12 @@ NOV27_MANDATORY_CASES = {
 RAM_DEC02_MANDATORY_CASES = {
     "ram-dec02-desktop": ("ram-dec02-prod-chromium", RAM_DEC02_DESKTOP_CASES),
     "ram-dec02-mobile": ("ram-dec02-prod-mobile", RAM_DEC02_MOBILE_CASES),
+}
+# Aishwarya workbook 3 Dec 2026: every production case per role, exactly, as the
+# test-legal tester against the exact serving release.
+NOVA_DEC03_MANDATORY_CASES = {
+    "nova-dec03-desktop": ("nova-dec03-prod-chromium", NOVA_DEC03_DESKTOP_CASES),
+    "nova-dec03-mobile": ("nova-dec03-prod-mobile", NOVA_DEC03_MOBILE_CASES),
 }
 GOVERNANCE_STATE = Path("deploy/ip-rule-governance-state.json")
 GOVERNANCE_STATE_KEYS = {
@@ -1391,6 +1438,19 @@ def _check_ram_dec02_evidence(binding, document, *, execution=False):
         return
     project, cases = expected
     _check_mandatory_cases("ram_dec02", project, cases, binding, document, execution=execution)
+
+
+def _check_nova_dec03_evidence(binding, document, *, execution=False):
+    invocation, project = binding["invocation"], binding.get("project")
+    expected = NOVA_DEC03_MANDATORY_CASES.get(invocation)
+    if expected is None:
+        if invocation.startswith("nova-dec03") or project in {
+            role_project for role_project, _ in NOVA_DEC03_MANDATORY_CASES.values()
+        }:
+            raise EvidenceError("unreviewed_nova_dec03_invocation")
+        return
+    project, cases = expected
+    _check_mandatory_cases("nova_dec03", project, cases, binding, document, execution=execution)
 
 
 def nov27_contract(root: Path):
@@ -2114,6 +2174,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         _check_uday_nov29_evidence(binding, discovery)
         _check_nov27_evidence(binding, discovery)
         _check_ram_dec02_evidence(binding, discovery)
+        _check_nova_dec03_evidence(binding, discovery)
         _check_notes22_evidence(binding, discovery)
         partition = _tester_partition(binding)
         app_partition = _app_project_partition(binding)
@@ -2200,6 +2261,7 @@ def run(root: Path, invocation: str, args, env=None, launch=subprocess.run) -> i
         _check_uday_nov29_evidence(binding, result, execution=True)
         _check_nov27_evidence(binding, result, execution=True)
         _check_ram_dec02_evidence(binding, result, execution=True)
+        _check_nova_dec03_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, result, execution=True)
         if (
             process.returncode < 0
@@ -2622,6 +2684,8 @@ def validate(root: Path, required, expected: str) -> None:
         _check_nov27_evidence(binding, result, execution=True)
         _check_ram_dec02_evidence(binding, discovery)
         _check_ram_dec02_evidence(binding, result, execution=True)
+        _check_nova_dec03_evidence(binding, discovery)
+        _check_nova_dec03_evidence(binding, result, execution=True)
         _check_notes22_evidence(binding, discovery)
         _check_notes22_evidence(binding, result, execution=True)
         _junit(directory / "native-results.xml", None, {}, result)

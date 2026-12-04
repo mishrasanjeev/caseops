@@ -12,6 +12,11 @@ import {
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { OpenJudgmentLink } from "@/components/app/OpenJudgmentLink";
+import {
+  SourceAction,
+  type SourceActionContract,
+} from "@/components/app/SourceAction";
 import {
   Card,
   CardContent,
@@ -25,10 +30,14 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchCourtProfile } from "@/lib/api/endpoints";
+import { useCapability } from "@/lib/capabilities";
 
 export default function CourtProfilePage() {
   const params = useParams<{ id: string }>();
   const courtId = params.id;
+  // The judgment viewer reads authority text, which needs authorities:search;
+  // a role without it is not offered a link the server would refuse.
+  const canReadAuthorities = useCapability("authorities:search");
   const profileQuery = useQuery({
     queryKey: ["courts", courtId, "profile"],
     queryFn: () => fetchCourtProfile(courtId),
@@ -54,6 +63,7 @@ export default function CourtProfilePage() {
   }
   const profile = profileQuery.data;
   if (!profile) return null;
+  const viewerFrom = `/app/courts/${encodeURIComponent(profile.court.id)}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -139,6 +149,7 @@ export default function CourtProfilePage() {
               title="Source-backed case list"
               items={profile.analytics.case_list}
               cap={6}
+              viewerFrom={canReadAuthorities ? viewerFrom : null}
             />
           </CardContent>
         </Card>
@@ -204,7 +215,7 @@ export default function CourtProfilePage() {
                 description="This court has no judgments in the corpus yet. They'll appear here as the ingest catches up."
               />
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col gap-2" data-testid="court-recent-authorities">
                 {profile.recent_authorities.map((authority) => (
                   <li
                     key={authority.id}
@@ -226,6 +237,13 @@ export default function CourtProfilePage() {
                         </span>
                       ) : null}
                     </div>
+                    {canReadAuthorities ? (
+                      <OpenJudgmentLink
+                        authorityId={authority.id}
+                        title={authority.title}
+                        from={viewerFrom}
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -323,9 +341,12 @@ function AuthorityCaseList({
   title,
   items,
   cap,
+  viewerFrom,
 }: {
   title: string;
   cap: number;
+  /** Where the viewer's Back link returns; null when the reader cannot open the viewer. */
+  viewerFrom: string | null;
   items: {
     id: string;
     title: string;
@@ -333,12 +354,13 @@ function AuthorityCaseList({
     case_reference: string | null;
     neutral_citation: string | null;
     source_reference: string | null;
+    source_action: SourceActionContract;
     practice_area: string;
     summary_preview: string | null;
   }[];
 }) {
   return (
-    <div>
+    <div data-testid="court-source-case-list">
       <div className="mb-2 text-sm font-semibold text-[var(--color-ink)]">
         {title}
       </div>
@@ -376,15 +398,27 @@ function AuthorityCaseList({
                   {authority.summary_preview}
                 </p>
               ) : null}
-              {authority.source_reference ? (
-                <a
-                  href={authority.source_reference}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1 text-xs text-[var(--color-brand-600)] hover:underline"
-                >
-                  Source
-                </a>
+              {/* The stored source_reference is display data, never an href:
+                  corpus ingest stores a bare PDF file name there. The case
+                  opens in the judgment viewer; a verified official copy opens
+                  only through the typed, audited source action. */}
+              {viewerFrom || authority.source_action.state === "available" ? (
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+                  {viewerFrom ? (
+                    <OpenJudgmentLink
+                      authorityId={authority.id}
+                      title={authority.title}
+                      from={viewerFrom}
+                    />
+                  ) : null}
+                  {authority.source_action.state === "available" ? (
+                    <SourceAction
+                      action={authority.source_action}
+                      compact
+                      originSurface="other"
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </li>
           ))}

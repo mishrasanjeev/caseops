@@ -136,4 +136,18 @@ describe("MatterDraftsPage drafting data review queue", () => {
     await userEvent.click(screen.getByTestId("drafting-data-extract"));
     await waitFor(() => expect(extractDraftingDataMock).toHaveBeenCalledWith("m-1"));
   });
+
+  // Aishwarya 2026-12-03 (US-075): a field whose source document was deleted
+  // keeps its value and says the source was removed.
+  it("says the source document was removed for a field from a deleted document", async () => {
+    listDraftingDataMock.mockResolvedValue({
+      ...DRAFTING_DATA_RESPONSE,
+      fields: [{ ...FIELD, source_attachment_removed: true }],
+    });
+    render(withClient(<MatterDraftsPage />));
+    expect(await screen.findByTestId("drafting-data-field-source-removed-fir_number")).toHaveTextContent(
+      "Source document removed. The value stays available for drafting.",
+    );
+    expect(screen.getByText("42/2026")).toBeInTheDocument();
+  });
 });

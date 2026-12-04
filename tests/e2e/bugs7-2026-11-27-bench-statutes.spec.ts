@@ -322,6 +322,8 @@ for (const phone of [false, true]) {
       const removed = page.waitForResponse(isRequest("DELETE",
         new RegExp(`^/api/matters/${matterId}/statute-references/${created.id}$`)));
       await tap(page, phone, page.getByRole("button", { name: /^Remove .*Article 14$/ }));
+      // Aishwarya 2026-12-03 sweep: removal asks first.
+      await tap(page, phone, page.getByRole("alertdialog").getByRole("button", { name: "Remove reference" }));
       expect((await removed).status()).toBe(204);
     } finally {
       if (matterId) await disposeMatter(page, rt, matterId);

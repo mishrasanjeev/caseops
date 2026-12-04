@@ -149,7 +149,9 @@ def _load_matter_context(session: Session, matter: Matter) -> str:
             text = (a.extracted_text or "").strip()[:_MAX_ATTACHMENT_CHARS]
             if not text:
                 continue
-            parts.append(f"\n### {a.display_name or a.filename}")
+            # MatterAttachment has neither display_name nor filename: any matter
+            # with an indexed document raised AttributeError (500) here.
+            parts.append(f"\n### {a.original_filename}")
             parts.append(text)
 
     # Hearings — chronological

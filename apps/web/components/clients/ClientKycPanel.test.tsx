@@ -253,6 +253,10 @@ describe("ClientKycPanel — submitter (Re-submit verification)", () => {
     const user = userEvent.setup();
     renderPanel({ client: client() });
     await user.click(await screen.findByRole("button", { name: "Remove PAN card" }));
+    // Aishwarya 2026-12-03 sweep: removing a KYC document asks first.
+    await screen.findByTestId("kyc-document-remove-dialog");
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove document" }));
     await waitFor(() =>
       expect(mocks.remove).toHaveBeenCalledWith({ clientId: "client-1", documentId: "doc-pan" }),
     );

@@ -1,7 +1,10 @@
 """Hybrid statute-section enrichment.
 
 Per docs/PRD_STATUTE_MODEL_2026-04-25.md + 2026-04-26 user decision:
-- Try indiacode.nic.in scrape FIRST (authoritative source).
+- Try an India Code scrape FIRST (authoritative source). The server-rendered
+  Act pages this scraper reads were on the retired legacy India Code host;
+  indiacode.gov.in serves a single-page app, so the scrape now finds no
+  section and the review-gated fallback applies.
 - Fall back to model generation when scrape fails.
 - Tag every model-generated row ``is_provisional=True`` so the web UI
   can render the "AI-generated, not authoritative; verify against the
@@ -78,7 +81,7 @@ def scrape_indiacode_section(
     *,
     client: httpx.Client | None = None,
 ) -> str | None:
-    """Best-effort scrape of indiacode.nic.in for a single section.
+    """Best-effort scrape of the Act's India Code page for a single section.
 
     Returns the bare-text body if the section heading + body can be
     located unambiguously, else None. The scraper is conservative: if

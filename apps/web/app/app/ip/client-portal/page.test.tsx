@@ -207,6 +207,10 @@ describe("IpClientPortalPage", () => {
     await waitFor(() => expect(mocks.acknowledge).toHaveBeenCalledWith(expect.objectContaining({ instructionId: "instruction-1", status: "accepted" })));
     await user.type(screen.getByLabelText("Revocation reason for Asha Rao"), "Engagement scope ended.");
     await user.click(screen.getByRole("button", { name: "Revoke" }));
+    // Aishwarya 2026-12-03 sweep: revoking asks first and names the client.
+    await screen.findByText(/loses access to .* in the client portal at once/);
+    expect(mocks.revoke).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Revoke access" }));
     await waitFor(() => expect(mocks.revoke).toHaveBeenCalledWith(expect.objectContaining({ grantId: "grant-1", rowVersion: 1 })));
   });
 
