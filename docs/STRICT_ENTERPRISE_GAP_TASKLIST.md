@@ -1,3 +1,52 @@
+## December 4 - external scan bursts force API cold starts (EH-EDGE-01)
+
+**Missing.** Found through release `7414aad96`'s exact-release prod-verify
+(run `47336609928`, suite patent-statute): one of 23 patent tests,
+`iplf-080a-patent-family-2026-09-06.spec.ts:177` at 768px, did not see the
+reopen preview within its 10 s expect window. The release did not cause it;
+it exposed an operational gap.
+
+Evidence (Cloud Run logs, UTC 2026-12-04):
+- A vulnerability scanner sent 570 requests in 16.8 s (13:47:48.3 to
+  13:48:05.1), 569 of them for paths outside `/api` (`/.env`, `/.git` and
+  similar), all answered 404 by caseops-api itself.
+- caseops-api runs `containerConcurrency=1` with `minScale=4`. The burst kept
+  the four warm instances busy, so Cloud Run started more ("Starting new
+  instance. Reason: AUTOSCALING" at 13:47:50.964).
+- The test's `POST /api/ip/dockets/<id>/lifecycle/preview` (13:47:55.403)
+  was queued on that new instance. Its ClamAV sidecar passed its probe at
+  13:48:09.65 and the API container at 13:48:15.65; the instance's own log
+  shows `lifecycle/preview 200 OK` at 13:48:16.42, about 21 s after the
+  request arrived and 11 s after the test's window closed.
+- The request log reported a latency of 0.69 s: Cloud Run's request latency
+  excludes time queued for a starting instance. Read the instance's own log.
+- There is no Cloud Armor policy on `caseops-api-backend`, and the URL map
+  sends every path on api.caseops.ai to caseops-api. caseops-api started 432
+  instances by autoscaling in the 7 days before.
+
+Second occurrence, same run, no scanner involved: in test-legal-write-oct13-a
+(`ram-2026-10-15-ip-controls.spec.ts:515`) the suite's own traffic (107 API
+requests in 50 s) started a new instance at 15:06:25.3, and the reload's
+`GET /api/ip/hearings` received at 15:06:25.27 answered after 30.85 s while
+that instance's ClamAV sidecar was still loading at 15:06:43. With one request
+per instance and four warm instances, any burst above four concurrent requests
+can queue a user behind a cold start.
+
+Impact: any user request that lands on a starting instance waits about
+20-50 s (the UI keeps the form disabled and completes; past 90 s it shows a
+timeout). Earlier evidence: `scripts/deploy-prod.sh` records a 49.758 s queued
+request on 2026-08-28. Pre-existing; not a regression of `7414aad96`.
+
+Proposed (owner decision, not applied): an edge policy that answers 404 for
+any path outside `/api/` on `caseops-api-backend` (would have blocked 569 of
+570 scan requests; Cloud Armor costs about USD 5 per policy, USD 1 per rule
+and USD 0.75 per million requests a month), and a shorter cold start (the
+ClamAV sidecar's signature load is about 17 s of the 25 s). Open questions
+for the owner: uptime monitors on non-`/api` paths, and whether to add a
+per-IP throttle given firms behind shared NAT. The prod-verify job was rerun
+only after this mechanism was proven; its timeout was not raised. Recorded
+by Sanjeev Kumar.
+
 ## December 3 - actor-lock race test read a stale waiter query
 
 **Implemented** (merged in #719 as `d934645c1`; the full CI dispatch

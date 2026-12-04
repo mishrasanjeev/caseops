@@ -39,6 +39,56 @@ project passes on the deployed release. Analysis:
   `test_matter_document_visibility_20261203.py`,
   `aishwarya-2026-12-03-document-delete.spec.ts`.
 
+First production release `7414aad96` (PR #721; API `caseops-api-00553-pvs`,
+web `caseops-web-00529-w2c`; prod-verify `47336609928` as the test-legal
+tester): `nova-dec03` desktop passed rows 1-5. Row 6 answered 503: deleting a
+just-uploaded document wrote `document_processing_jobs.status` outside a
+claimed attempt, and the PostgreSQL trigger `caseops_document_execution_protocol`
+raised "Document execution context is required." SQLite has no trigger and
+local uploads process inline, so every local test passed. The phone project
+did not run. Row 6 was Not fixed on `7414aad96`. Fixed in PR #731: the delete
+leaves queued jobs to the worker, which fails them inside the protocol
+because the document is hidden. `test_matter_document_delete_queued_job_20261204.py`
+covers SQLite and PostgreSQL; on `7414aad96` the PostgreSQL case answers 503.
+
+Verdicts (production release `4788d3e62`, PRs #721 and #731, API
+`caseops-api-00554-rd4`, web `caseops-web-00530-gpd`; prod-verify
+`47418038237` as the test-legal tester: `nova-dec03` desktop 6/6 and phone
+6/6, none skipped, all on the first attempt):
+
+- Row 1: Properly fixed (`aishwarya-2026-12-03-assistant-composer.spec.ts:157`
+  desktop, `:164` phone).
+- Row 2: Properly fixed (`aishwarya-2026-12-03-hearings-past-listing.spec.ts:154`,
+  `:159`).
+- Row 3: Properly fixed (`aishwarya-2026-12-03-team-delete-confirm.spec.ts:135`,
+  `:142`).
+- Row 4: Properly fixed (`aishwarya-2026-12-03-india-code-link.spec.ts:185`,
+  `:192`).
+- Row 5: Properly fixed (`aishwarya-2026-12-03-court-source.spec.ts:172`,
+  `:181`).
+- Row 6: Properly fixed (`aishwarya-2026-12-03-document-delete.spec.ts:166`,
+  `:173`), on `4788d3e62` after the `7414aad96` reopen above.
+
+Adjacent defects found through these releases:
+- SQLite savepoint transactions failed instead of waiting (full CI
+  `47303701045` attempt 1; bulk-update preview 503): a SAVEPOINT opened a
+  DEFERRED transaction whose write skips `busy_timeout`. Not fixed; fix in
+  draft PR #729 (`BEGIN IMMEDIATE` at the engine). Production PostgreSQL is not
+  exposed.
+- Login 503s for the journal-feed run-as member at :45 on even UTC hours
+  (prod-verify `47336609928` oct13-a): `caseops-ip-journal-watch` held the
+  member's `FOR UPDATE` across whole batches. Not fixed in production; fix in
+  PR #725 (`6203c3e85`), unreleased.
+- Cold starts under bursts: EH-EDGE-01 in
+  `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Missing).
+- Stale specs: batch4 `ram-2026-10-31-watch.spec.ts:184` assumed the journal
+  feed is off (fixed in #731, passed in `47418038237`); Docker acceptance
+  `hari-2026-06-09-bugs.spec.ts:105` matched the GSTIN twice once the branding
+  preview shows it (fixed in this docs PR).
+
+Release record: `docs/runbooks/release-signoff-2026-12-04-4788d3e.md`.
+Recorded by Sanjeev Kumar.
+
 ## December 2 - workbook "CaseOps_Bugs (lll)" (Ram, test-legal, 6 rows)
 
 Branch `fix/bugs-lll-20261202` from `d0a8bd8ed`. Six rows reconciled (BUG-001
