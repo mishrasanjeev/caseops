@@ -64,11 +64,10 @@ OUTBOXES = (
     "notification_delivery_events",
 )
 
-# Current head 20261202_0001 (assistant conversation deleted status) refuses
+# Current head 20261204_0001 (public patent and design journal notices) refuses
 # downgrade first.
 HEAD_REFUSAL = (
-    "Assistant conversation deletion is restore-forward only; narrowing the status "
-    "constraint would refuse or resurrect conversations their owners deleted."
+    "Public journal notices are retained public-source lineage; restore-forward only."
 )
 
 
@@ -555,7 +554,7 @@ def test_actual_current_head_restore_refusal_preserves_rows_classifications_cata
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
         current = ScriptDirectory.from_config(config).get_current_head()
-        assert current == "20261202_0001"
+        assert current == "20261204_0001"
         # The current head refuses on its retained contract values
         # before touching any row. The named retained-read migration is
         # rehearsed separately above.

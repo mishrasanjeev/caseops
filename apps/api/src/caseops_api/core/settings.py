@@ -259,6 +259,11 @@ class Settings(BaseSettings):
     # (2026-12-03), but no IP India request is made until a workspace opts in
     # (ip_journal_feed_settings); the source is public and unauthenticated.
     ip_journal_feed_enabled: bool = Field(default=True)
+    # The public Patent and Design Journal archive (owner decision 2026-12-04):
+    # the scheduled job keeps every issue's notices, newest first, back to the
+    # backfill horizon. Setting the flag false stops every request to the source.
+    ip_patent_journal_archive_enabled: bool = Field(default=True)
+    ip_patent_journal_backfill_days: int = Field(default=365, ge=7, le=3660)
     ip_costs_enabled: bool = Field(default=True)
     ip_costs_rollout_expires_at: datetime | None = Field(default=None)
     # Production takes this one from deploy/ip-rule-governance-state.json,

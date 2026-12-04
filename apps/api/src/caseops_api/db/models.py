@@ -23046,6 +23046,7 @@ IpJournalFeedTenantRun = _journal_feed_models.IpJournalFeedTenantRun
 IpPublicJournalCheck = _journal_feed_models.IpPublicJournalCheck
 IpPublicJournalDocument = _journal_feed_models.IpPublicJournalDocument
 IpPublicJournalEntry = _journal_feed_models.IpPublicJournalEntry
+IpPublicJournalNotice = _journal_feed_models.IpPublicJournalNotice
 MatterTaskQueueDirty = _queue_models.MatterTaskQueueDirty
 MatterTaskQueueGroup = _queue_models.MatterTaskQueueGroup
 MatterTaskQueuePage = _queue_models.MatterTaskQueuePage

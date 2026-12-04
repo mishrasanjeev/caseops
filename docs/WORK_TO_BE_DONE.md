@@ -30,6 +30,17 @@ status. Missing: patents and designs journals; an index on
 `ip_public_journal_entries.application_number`; a production readback of one
 candidate, confirmation and snapshot.
 
+Owner decision 2026-12-04: public Patent and Design Journal archive
+(`services/ip_patent_journal_archive.py`, parser
+`services/ip_india_patent_journal_parser.py`, table
+`ip_public_journal_notices`, migration `20261204_0001`). Status: Partially
+implemented. Landed in code with native SQLite tests; the PostgreSQL migration
+tests were skipped locally; not deployed; no production pass has run. The
+parser was checked against journal 48/2026 (2,381 publications, 2,275
+examination reports, 898 grants, 945 designs). Missing: journal search; patent
+and design matching; retention of the raw files; the `20261204_0001` migration
+must be re-chained after `20261203_0040` lands.
+
 Owner decisions (2026-12-03):
 - notification automation is in-app only, and the product-wide external email
   switch stays untouched;
