@@ -18,8 +18,12 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import {
   JOURNAL_SEARCH_PAGE_SIZE,
   PATENT_DESIGN_KINDS,
+  fetchIpJournalMatches,
   journalFileHref,
+  journalMatchRecordHref,
   searchIpJournals,
+  type JournalMatch,
+  type JournalMatchScope,
   type JournalSearchItem,
   type JournalSearchResponse,
   type JournalSource,
@@ -84,14 +88,20 @@ function coverageText(source: JournalSource, coverage: JournalSearchResponse["co
   return `Searches ${SOURCE_LABEL[source]} issues dated ${range}.${pending}`;
 }
 
-function ResultRow({ item }: { item: JournalSearchItem }) {
+const MATCHED_ON: Record<JournalMatch["matched_on"], string> = {
+  application_number: "application number",
+  patent_number: "patent number",
+  design_number: "design number",
+};
+
+function NoticeBody({ item }: { item: JournalSearchItem }) {
   const href = journalFileHref(item);
   const pages =
     item.pdf_page_start === item.pdf_page_end
       ? `PDF page ${item.pdf_page_start}`
       : `PDF pages ${item.pdf_page_start} to ${item.pdf_page_end}`;
   return (
-    <li className="flex min-w-0 flex-col gap-2 py-4" data-testid={`journal-result-${item.id}`}>
+    <>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Badge tone="neutral">{KIND_LABEL[item.notice_kind]}</Badge>
         {numbers(item).map(([label, value]) => (
@@ -134,7 +144,103 @@ function ResultRow({ item }: { item: JournalSearchItem }) {
           Open the journal file on IP India
         </a>
       ) : null}
+    </>
+  );
+}
+
+function ResultRow({ item }: { item: JournalSearchItem }) {
+  return (
+    <li className="flex min-w-0 flex-col gap-2 py-4" data-testid={`journal-result-${item.id}`}>
+      <NoticeBody item={item} />
     </li>
+  );
+}
+
+function YourRecords() {
+  const id = useId();
+  const [scope, setScope] = useState<JournalMatchScope>("patent");
+  const [offset, setOffset] = useState(0);
+  const matches = useQuery({
+    queryKey: ["ip-journal-matches", scope, offset],
+    queryFn: ({ signal }) => fetchIpJournalMatches(scope, offset, signal),
+  });
+  const data = matches.data;
+  const noun = scope === "patent" ? "patent applications" : "design records";
+  return (
+    <Card data-testid="journal-your-records">
+      <CardHeader><CardTitle as="h2">Your records in the journals</CardTitle></CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        <p className="max-w-[75ch] break-words text-sm text-[var(--color-mute)]">
+          Stored journal notices that print an official number held on a record you can see. Only an identical number
+          is shown. Nothing is recorded on the record: read the notice, then record the event on the record with its
+          source.
+        </p>
+        <div className="flex min-w-0 max-w-xs flex-col gap-1">
+          <Label htmlFor={`${id}-scope`}>Records</Label>
+          <select
+            id={`${id}-scope`}
+            className={SELECT_CLASS}
+            value={scope}
+            onChange={(event) => { setScope(event.target.value as JournalMatchScope); setOffset(0); }}
+          >
+            <option value="patent">Patent applications</option>
+            <option value="design">Design records</option>
+          </select>
+        </div>
+        {matches.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : matches.isError ? (
+          <QueryErrorState error={matches.error} onRetry={() => void matches.refetch()} />
+        ) : data ? (
+          <>
+            {data.records_truncated ? (
+              <p role="status" className="break-words text-sm text-amber-800">
+                This workspace holds more {noun} than one pass compares, so this list is incomplete.
+              </p>
+            ) : null}
+            {data.items.length ? (
+              <>
+                <ul className="min-w-0 divide-y divide-[var(--color-line)]">
+                  {data.items.map((match) => (
+                    <li
+                      key={`${match.record_id}:${match.notice.id}`}
+                      className="flex min-w-0 flex-col gap-2 py-4"
+                      data-testid={`journal-match-${match.notice.id}`}
+                    >
+                      <p className="break-words text-sm">
+                        <Link href={journalMatchRecordHref(match)} className="font-semibold text-brand-700 underline">
+                          {match.record_title}
+                        </Link>
+                        <span className="text-[var(--color-mute)]">
+                          {" "}matched on {MATCHED_ON[match.matched_on]} {match.matched_value}
+                        </span>
+                      </p>
+                      <NoticeBody item={match.notice} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Button variant="secondary" size="sm" disabled={offset === 0 || matches.isFetching}
+                    onClick={() => setOffset(Math.max(0, offset - JOURNAL_SEARCH_PAGE_SIZE))}>
+                    Previous notices
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={!data.has_more || matches.isFetching}
+                    onClick={() => setOffset(offset + JOURNAL_SEARCH_PAGE_SIZE)}>
+                    More notices
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="break-words text-sm" data-testid="journal-your-records-empty">
+                {data.tracked_numbers
+                  ? `No stored journal notice prints any of the ${data.tracked_numbers} official ${data.tracked_numbers === 1 ? "number" : "numbers"} on your ${noun}.`
+                  : `None of your ${noun} carries an Indian official number to compare yet.`}
+              </p>
+            )}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -193,6 +299,8 @@ export default function IpJournalSearchPage() {
         <Link href="/app/ip" className="w-fit text-sm text-brand-700 underline">IP docket</Link>
         <Link href="/app/ip/official-search" className="w-fit text-sm text-brand-700 underline">Official trade mark search</Link>
       </nav>
+
+      <YourRecords />
 
       <Card>
         <CardHeader><CardTitle as="h2">Search</CardTitle></CardHeader>

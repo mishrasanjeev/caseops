@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, Query
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.schemas.ip_journal_search import (
+    IpJournalMatchResponse,
     IpJournalSearchResponse,
     IpJournalSearchSource,
 )
+from caseops_api.services.ip_journal_matches import list_journal_matches
 from caseops_api.services.ip_journal_search import search_ip_journals
 from caseops_api.services.session_context import SessionContext
 
@@ -50,4 +52,17 @@ def journal_search(
         published_to=published_to,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/journal-matches", response_model=IpJournalMatchResponse)
+def journal_matches(
+    session: DbSession,
+    context: Annotated[SessionContext, Depends(require_capability("ip:read"))],
+    scope: Annotated[Literal["patent", "design"], Query()] = "patent",
+    limit: Annotated[int, Query(ge=1, le=50)] = 25,
+    offset: Annotated[int, Query(ge=0, le=500)] = 0,
+) -> IpJournalMatchResponse:
+    return list_journal_matches(
+        session, context=context, scope=scope, limit=limit, offset=offset
     )

@@ -96,3 +96,44 @@ export function journalFileHref(item: Pick<JournalSearchItem, "source_url" | "pd
     return null;
   }
 }
+
+export const JOURNAL_MATCH_SCOPES = ["patent", "design"] as const;
+export type JournalMatchScope = (typeof JOURNAL_MATCH_SCOPES)[number];
+
+export const journalMatchResponseSchema = z.object({
+  items: z.array(z.object({
+    record_kind: z.enum(["patent_application", "design"]),
+    record_id: z.string(),
+    docket_id: z.string(),
+    record_title: z.string(),
+    matched_on: z.enum(["application_number", "patent_number", "design_number"]),
+    matched_value: z.string(),
+    notice: journalSearchItemSchema,
+  })).max(200),
+  has_more: z.boolean(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+  tracked_numbers: z.number().int().nonnegative(),
+  records_truncated: z.boolean(),
+});
+
+export type JournalMatchResponse = z.infer<typeof journalMatchResponseSchema>;
+export type JournalMatch = JournalMatchResponse["items"][number];
+
+export async function fetchIpJournalMatches(scope: JournalMatchScope, offset = 0, signal?: AbortSignal) {
+  const query = new URLSearchParams({
+    scope,
+    limit: String(JOURNAL_SEARCH_PAGE_SIZE),
+    offset: String(offset),
+  });
+  return journalMatchResponseSchema.parse(
+    await apiRequest<unknown>(`/api/ip/journal-matches?${query}`, { signal }),
+  );
+}
+
+/** The record's own page in CaseOps. */
+export function journalMatchRecordHref(match: Pick<JournalMatch, "record_kind" | "record_id">): string {
+  return match.record_kind === "patent_application"
+    ? `/app/ip/patents/applications/${encodeURIComponent(match.record_id)}`
+    : `/app/ip/specialist/${encodeURIComponent(match.record_id)}`;
+}

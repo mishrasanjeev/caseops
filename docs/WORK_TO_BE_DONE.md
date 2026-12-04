@@ -41,7 +41,11 @@ examination reports, 898 grants, 945 designs). Journal search over both
 stores is landed in code (`services/ip_journal_search.py`,
 `/app/ip/journal-search`); its PostgreSQL trigram indexes have not been
 exercised on PostgreSQL locally, and no browser or production run has been
-made. Missing: patent and design matching; retention of the raw files; a
+made. Read-only matching of stored notices to the workspace's patent
+applications and design records is landed in code
+(`services/ip_journal_matches.py`, `GET /api/ip/journal-matches`). Missing:
+acknowledgement tracking and notification of a new match; a panel on the
+record's own page; retention of the raw files; a
 PostgreSQL test of the search predicates and index use; the `20261204_0001`
 migration must be re-chained after `20261203_0040` lands.
 

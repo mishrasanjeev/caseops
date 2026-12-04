@@ -4,8 +4,9 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capabilityMock, searchMock } = vi.hoisted(() => ({
+const { capabilityMock, matchesMock, searchMock } = vi.hoisted(() => ({
   capabilityMock: vi.fn(),
+  matchesMock: vi.fn(),
   searchMock: vi.fn(),
 }));
 
@@ -15,10 +16,15 @@ vi.mock("@/lib/capabilities", () => ({
 vi.mock("@/lib/api/ip-journal-search", async (original) => ({
   ...(await original<typeof import("@/lib/api/ip-journal-search")>()),
   searchIpJournals: searchMock,
+  fetchIpJournalMatches: matchesMock,
 }));
 
 import IpJournalSearchPage from "@/app/app/ip/journal-search/page";
-import { journalFileHref, journalSearchResponseSchema } from "@/lib/api/ip-journal-search";
+import {
+  journalFileHref,
+  journalMatchResponseSchema,
+  journalSearchResponseSchema,
+} from "@/lib/api/ip-journal-search";
 
 const SOURCE_URL =
   "https://search.ipindia.gov.in/IPOJournal/Journal/ViewJournal?FileName=ipo-docs%5Csynthetic.pdf";
@@ -76,6 +82,13 @@ function response(items: unknown[], overrides: Record<string, unknown> = {}) {
   });
 }
 
+function matches(items: unknown[], overrides: Record<string, unknown> = {}) {
+  return journalMatchResponseSchema.parse({
+    items, has_more: false, limit: 25, offset: 0, tracked_numbers: 0, records_truncated: false,
+    ...overrides,
+  });
+}
+
 function withClient(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return <QueryClientProvider client={client}>{node}</QueryClientProvider>;
@@ -86,6 +99,50 @@ describe("IP journal search", () => {
     capabilityMock.mockReset();
     searchMock.mockReset();
     capabilityMock.mockReturnValue(true);
+    matchesMock.mockReset();
+    matchesMock.mockResolvedValue(matches([]));
+  });
+
+  it("lists stored notices about the member's own records, with a link to each record", async () => {
+    const user = userEvent.setup();
+    matchesMock.mockResolvedValue(matches([
+      {
+        record_kind: "patent_application", record_id: "application-1", docket_id: "docket-1",
+        record_title: "Synthetic substrate application", matched_on: "application_number",
+        matched_value: "202611990001", notice: PUBLICATION,
+      },
+    ], { tracked_numbers: 3 }));
+    render(withClient(<IpJournalSearchPage />));
+
+    const card = await screen.findByTestId("journal-your-records");
+    expect(within(card).getByText(/Nothing is recorded on the record/)).toBeVisible();
+    const row = await within(card).findByTestId("journal-match-notice-2");
+    expect(within(row).getByRole("link", { name: "Synthetic substrate application" })).toHaveAttribute(
+      "href", "/app/ip/patents/applications/application-1",
+    );
+    expect(row).toHaveTextContent("matched on application number 202611990001");
+    expect(within(row).getByText("Application published")).toBeVisible();
+    expect(row).toHaveTextContent("48/2026, 27 Nov 2026, page 152563");
+    expect(matchesMock).toHaveBeenCalledWith("patent", 0, expect.anything());
+
+    // Switching to designs asks again; an empty answer says what was compared.
+    matchesMock.mockResolvedValue(matches([], { tracked_numbers: 1 }));
+    await user.selectOptions(within(card).getByLabelText("Records"), "design");
+    expect(await within(card).findByTestId("journal-your-records-empty")).toHaveTextContent(
+      "No stored journal notice prints any of the 1 official number on your design records.",
+    );
+    expect(matchesMock).toHaveBeenLastCalledWith("design", 0, expect.anything());
+  });
+
+  it("says when no record has a number to compare, and when the list is incomplete", async () => {
+    render(withClient(<IpJournalSearchPage />));
+    expect(await screen.findByTestId("journal-your-records-empty")).toHaveTextContent(
+      "None of your patent applications carries an Indian official number to compare yet.",
+    );
+    matchesMock.mockResolvedValue(matches([], { tracked_numbers: 2000, records_truncated: true }));
+    const { unmount } = render(withClient(<IpJournalSearchPage />));
+    expect(await screen.findByText(/so this list is incomplete/)).toBeVisible();
+    unmount();
   });
 
   it("explains itself before a search and sends nothing until asked", () => {

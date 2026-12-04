@@ -7656,6 +7656,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/journal-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Journal Matches */
+        get: operations["journal_matches_api_ip_journal_matches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/journal-search": {
         parameters: {
             query?: never;
@@ -32245,6 +32262,46 @@ export interface components {
             /** Publications */
             publications?: components["schemas"]["IpJournalPublicationResponse"][];
             run: components["schemas"]["IpJournalIngestionRunResponse"];
+        };
+        /**
+         * IpJournalMatchItem
+         * @description A stored journal notice that prints a number held on one of your records.
+         */
+        IpJournalMatchItem: {
+            /** Docket Id */
+            docket_id: string;
+            /**
+             * Matched On
+             * @enum {string}
+             */
+            matched_on: "application_number" | "patent_number" | "design_number";
+            /** Matched Value */
+            matched_value: string;
+            notice: components["schemas"]["IpJournalSearchItem"];
+            /** Record Id */
+            record_id: string;
+            /**
+             * Record Kind
+             * @enum {string}
+             */
+            record_kind: "patent_application" | "design";
+            /** Record Title */
+            record_title: string;
+        };
+        /** IpJournalMatchResponse */
+        IpJournalMatchResponse: {
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items?: components["schemas"]["IpJournalMatchItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Records Truncated */
+            records_truncated: boolean;
+            /** Tracked Numbers */
+            tracked_numbers: number;
         };
         /** IpJournalPublicationCreate */
         IpJournalPublicationCreate: {
@@ -69446,6 +69503,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrademarkInternationalWorkspaceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_matches_api_ip_journal_matches_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                scope?: "patent" | "design";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpJournalMatchResponse"];
                 };
             };
             /** @description Validation Error */

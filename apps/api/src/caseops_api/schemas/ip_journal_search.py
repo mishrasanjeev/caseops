@@ -54,3 +54,26 @@ class IpJournalSearchResponse(BaseModel):
     limit: int = Field(ge=1)
     offset: int = Field(ge=0)
     coverage: IpJournalSearchCoverage
+
+
+class IpJournalMatchItem(BaseModel):
+    """A stored journal notice that prints a number held on one of your records."""
+
+    record_kind: Literal["patent_application", "design"]
+    record_id: str
+    docket_id: str
+    record_title: str
+    matched_on: Literal["application_number", "patent_number", "design_number"]
+    matched_value: str
+    notice: IpJournalSearchItem
+
+
+class IpJournalMatchResponse(BaseModel):
+    items: list[IpJournalMatchItem] = Field(default_factory=list)
+    has_more: bool
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+    # How many of the workspace's official numbers were compared.
+    tracked_numbers: int = Field(ge=0)
+    # True when the workspace holds more records than one pass compares.
+    records_truncated: bool

@@ -110,6 +110,38 @@ def _summary(value: str | None) -> str | None:
     return value if len(value) <= SUMMARY_LENGTH else value[: SUMMARY_LENGTH - 1].rstrip() + "…"
 
 
+def notice_item(
+    notice: IpPublicJournalNotice, document: IpPublicJournalDocument
+) -> IpJournalSearchItem:
+    """One Patent and Design Journal notice with its journal citation."""
+
+    fields = notice.fields_json or {}
+    return IpJournalSearchItem(
+        id=notice.id,
+        source="patent_design",
+        notice_kind=notice.notice_kind,
+        application_number=notice.application_number,
+        patent_number=notice.patent_number,
+        design_number=notice.design_number,
+        title=notice.title,
+        parties=list(notice.party_names_json or []),
+        office=notice.office,
+        event_date=notice.event_date,
+        classification=fields.get("classification") or fields.get("locarno_class"),
+        summary=_summary(
+            fields.get("abstract")
+            or fields.get("row_text")
+            or fields.get("proprietor_as_published")
+        ),
+        journal_number=document.journal_number,
+        journal_date=document.journal_date,
+        journal_page=notice.journal_page,
+        pdf_page_start=notice.page_start,
+        pdf_page_end=notice.page_end,
+        source_url=document.source_url,
+    )
+
+
 def _patent_design(
     session: Session,
     *,
@@ -160,36 +192,7 @@ def _patent_design(
         .limit(limit)
         .offset(offset)
     ).all()
-    items: list[IpJournalSearchItem] = []
-    for notice, document in rows:
-        fields = notice.fields_json or {}
-        items.append(
-            IpJournalSearchItem(
-                id=notice.id,
-                source="patent_design",
-                notice_kind=notice.notice_kind,
-                application_number=notice.application_number,
-                patent_number=notice.patent_number,
-                design_number=notice.design_number,
-                title=notice.title,
-                parties=list(notice.party_names_json or []),
-                office=notice.office,
-                event_date=notice.event_date,
-                classification=fields.get("classification") or fields.get("locarno_class"),
-                summary=_summary(
-                    fields.get("abstract")
-                    or fields.get("row_text")
-                    or fields.get("proprietor_as_published")
-                ),
-                journal_number=document.journal_number,
-                journal_date=document.journal_date,
-                journal_page=notice.journal_page,
-                pdf_page_start=notice.page_start,
-                pdf_page_end=notice.page_end,
-                source_url=document.source_url,
-            )
-        )
-    return items
+    return [notice_item(notice, document) for notice, document in rows]
 
 
 def _trademark(
@@ -300,4 +303,9 @@ def search_ip_journals(
     )
 
 
-__all__ = ["TRADEMARK_SEARCH_TEXT", "notice_search_text", "search_ip_journals"]
+__all__ = [
+    "TRADEMARK_SEARCH_TEXT",
+    "notice_item",
+    "notice_search_text",
+    "search_ip_journals",
+]
