@@ -788,32 +788,27 @@ def _stop_processing(
             .execution_options(**_INCLUDE_REMOVED)
         )
     )
-    stopped_jobs = 0
-    # Only jobs still queued under their row lock: a worker that already
-    # claimed one finds the document hidden and fails it itself.
-    jobs = session.scalars(
-        select(DocumentProcessingJob)
-        .where(
-            DocumentProcessingJob.status == DocumentProcessingJobStatus.QUEUED.value,
-            (
+    # Job status belongs to the document execution protocol: on PostgreSQL a
+    # trigger rejects any status write outside a claimed attempt (prod-verify
+    # 47336609928 answered 503 here). Leave queued jobs to the worker; the
+    # claimed job finds the document hidden and fails it inside the protocol,
+    # before any provider work. Count them so the audit records what stops.
+    stopped_jobs = int(
+        session.scalar(
+            select(func.count(DocumentProcessingJob.id)).where(
+                DocumentProcessingJob.status == DocumentProcessingJobStatus.QUEUED.value,
                 (
-                    DocumentProcessingJob.target_type
-                    == DocumentProcessingTargetType.MATTER_ATTACHMENT
+                    (
+                        DocumentProcessingJob.target_type
+                        == DocumentProcessingTargetType.MATTER_ATTACHMENT
+                    )
+                    & (DocumentProcessingJob.attachment_id == attachment.id)
                 )
-                & (DocumentProcessingJob.attachment_id == attachment.id)
+                | DocumentProcessingJob.attachment_id.in_(rendition_ids or [""]),
             )
-            | DocumentProcessingJob.attachment_id.in_(rendition_ids or [""]),
         )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).all()
-    for job in jobs:
-        if job.status != DocumentProcessingJobStatus.QUEUED.value:
-            continue
-        job.status = DocumentProcessingJobStatus.FAILED.value
-        job.error_message = "The document was deleted before processing started."
-        job.completed_at = now
-        stopped_jobs += 1
+        or 0
+    )
     stopped_renditions = 0
     for rendition in session.scalars(
         select(MatterAttachmentRendition)
