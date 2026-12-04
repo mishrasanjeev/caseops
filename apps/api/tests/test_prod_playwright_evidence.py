@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 852, "app-mobile": 89}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 855, "app-mobile": 90}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 835, "app-mobile": 79}
+APP_COUNTS = {"app-chromium": 838, "app-mobile": 80}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3784,6 +3784,7 @@ NOVA_DEC03_COURT_FILE = "aishwarya-2026-12-03-court-source.spec.ts"
 NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
 UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
 UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
+UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4323,6 +4324,24 @@ APP_REQUIRED_NATIVE_CASES = (
         "[mobile][local-only] the phone drawer shows the daily links, opens a group, and "
         "search fits the screen",
     )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] a matter shows six tabs and More on one row at 1024 px, and the "
+        "rest are one click away",
+    )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] every earlier matter tab address still opens its page and marks its tab",
+    )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] the overview and the Hearings tab put the working cards first",
+    )),
+    ("app-mobile", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[mobile][local-only] on a phone the matter facts are one compact card and no "
+        "tab is off screen",
+    )),
 )
 
 
@@ -4638,13 +4657,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all914_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all918_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 914
+    assert sum(APP_COUNTS.values()) == 918
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

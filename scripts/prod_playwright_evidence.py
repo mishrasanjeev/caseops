@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 852, "app-mobile": 89}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 835, "app-mobile": 79}
+APP_PROJECT_COUNTS = {"app-chromium": 855, "app-mobile": 90}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 838, "app-mobile": 80}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -309,6 +309,21 @@ UX_DEC05_DESKTOP_CASES = (
 UX_DEC05_MOBILE_CASES = (
     (UX_DEC05_FILE,
      "[mobile][local-only] the phone drawer shows the daily links, opens a group, and search fits the screen"),
+)
+# UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header.
+# Local-only cases; no production role runs them.
+UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
+UX_DEC05B_DESKTOP_CASES = (
+    (UX_DEC05B_FILE,
+     "[local-only] a matter shows six tabs and More on one row at 1024 px, and the rest are one click away"),
+    (UX_DEC05B_FILE,
+     "[local-only] every earlier matter tab address still opens its page and marks its tab"),
+    (UX_DEC05B_FILE,
+     "[local-only] the overview and the Hearings tab put the working cards first"),
+)
+UX_DEC05B_MOBILE_CASES = (
+    (UX_DEC05B_FILE,
+     "[mobile][local-only] on a phone the matter facts are one compact card and no tab is off screen"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -681,6 +696,9 @@ APP_REQUIRED_CASES = (
     # UX rework Phase 2, 5 Dec 2026.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05_MOBILE_CASES),
+    # UX rework Dec05b.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05B_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05B_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

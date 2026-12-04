@@ -78,11 +78,11 @@ Stated here so nobody discovers them mid-build.
 
 | Earlier decision | Where | What this plan does |
 |---|---|---|
-| Every sidebar group starts expanded so no destination disappears | `Sidebar.tsx`, 24 Nov workbook row 3 | Sidebar shows 9 links. Every destination stays reachable through More, search and the command bar. The tester's complaint (could not find a page) is answered by search, and re-tested with that tester. |
+| Every sidebar group starts expanded so no destination disappears | `Sidebar.tsx`, 24 Nov workbook row 3 | Sidebar shows 9 links. Every destination stays reachable through More, search and the command bar. The tester's complaint (could not find a page) is answered by search, and re-tested with that tester. As built: eight links and three groups that start closed (section 10). The re-test with that tester has not happened. |
 | All navigation destinations preserved as sidebar links | `UX_REVIEW_2026-08-16.md` item 4 | Routes preserved; links grouped. |
 | Temporary E-Case number on the create form | PRD J03, `RAM05-ECASE` | Kept on create, under "More details". Create, edit, bulk import and search still round-trip it. |
 | A completed matter labelled "Dispose" | GBA Law Office PRD, June 2026 | The status reads "Disposed"; the action stays "Dispose". Owner decision, 4 December 2026. |
-| Home and Today as two pages | catalog `overview` group | Today becomes the landing page. `/app` redirects to it. |
+| Home and Today as two pages | catalog `overview` group | Today becomes the landing page. `/app` redirects to it. **Not reversed after all: see Correction 3 in section 10.** |
 
 ---
 
@@ -687,6 +687,158 @@ reviewed exception.
 
 - Proof on a deployed build, at three widths.
 - The two `Missing` rows above.
+
+## 11. Phase 3 record
+
+Branch `feat/ux-phase3-matter-page-20261205`, stacked on the Phase 2 branch.
+Local only: not pushed, not deployed.
+
+### What a user sees
+
+- **Tabs.** A matter shows six tabs and More instead of seventeen tabs in a
+  strip that scrolled sideways: Overview, Hearings, Documents, Drafts, Tasks &
+  Deadlines, Billing. More opens a panel with the other eleven, grouped:
+  Correspondence (Notices, Communications), Analysis (AI Recommendations,
+  Strategy Plan, Predictive Intelligence, Intelligence Review, Knowledge
+  Graph) and Record (Timeline, Statutes, Research, Matter Audit). More stays
+  closed until it is opened; on one of its pages that page shows as a seventh
+  tab. On a laptop the tabs are one row; on a tablet or phone they wrap, so
+  none is ever off screen. Every page keeps its address.
+- **Overview.** The working cards come first: Upcoming hearings, Open tasks
+  and Last court order. The summary, clients, forum, bench strategy, suggested
+  counsel, activity and notes follow.
+- **Hearings tab.** Upcoming and Completed hearings come first; court sync,
+  case tracking, date history and the practice tools follow.
+- **Header on a phone or tablet.** The five facts share one card, two to a
+  row, in place of five stacked tiles that pushed the tabs a full screen down
+  on a phone and five squeezed tiles on a tablet. From a laptop up the tiles
+  are unchanged.
+
+### Corrections to the plan
+
+**Correction 7: Analysis is a group under More, not one merged tab.** The plan
+merged five pages into one Analysis tab with sections. Each of the five has
+its own address, its own data loading and its own tests, some of them
+production-only. Grouping them under one heading in More cuts the choices in
+view by the same amount and deletes no page.
+
+**Correction 8: the matter already has its next action.** The plan added one
+primary action to the header that follows the matter's state. That exists:
+the Next action card at the top of the Overview shows the single most urgent
+item for the matter, and the server decides it using the firm's own day. A
+second one worked out in the browser would need its own clock, and "Add next
+hearing date" would nag on every matter that is not litigation. Nothing was
+added to the header.
+
+**Correction 9: Dispose stays on the summary card.** The plan moved it into a
+matter menu. Twenty-four browser specs click it where it is, twelve of them
+in production, most as the step that retires the matters those specs create;
+a mistake there would leave test matters in the production workspace. It is
+already an outline button, not the primary one.
+
+**Correction 10: the phone facts are three short rows, not a two-line strip.**
+Five labelled facts do not fit two lines at 360 px without hiding one. The
+same card is used on a tablet.
+
+**Not built: a "latest documents" card on the Overview.** There is none today;
+it would need its own data and tests. `Missing`.
+
+The tab keeps the name "Tasks & Deadlines"; the six tabs and More fit one row
+at 1024 px with it, which the browser spec asserts.
+
+### Proof
+
+| What | Where |
+|---|---|
+| Six tabs and More; the groups; More closed on its own pages with that page as a seventh tab; every link in the nav whether More is open or not | `components/app/MatterCockpitNav.test.tsx` |
+| One row at 1024 px with nothing off screen; Billing in view; More opens and closes; a More page shows as the current tab | `tests/e2e/ux-rework-2026-12-05-matter.spec.ts` |
+| All sixteen earlier tab addresses open their page and mark exactly one visible tab | same spec |
+| Working cards before the summary; the hearings card's width; hearings before court sync and case tracking | same spec, `matters/[id]/page.test.tsx` |
+| Phone: compact facts card, all seven tab controls on screen and 44 px tall, the tabs a few rows tall on a More page | same spec, phone case |
+
+The spec has three desktop cases and one phone case, all local-only, pinned
+in the spec inventories; the app projects list 855 desktop and 90 phone
+cases. Four existing specs that click a tab now under More open More first
+through `tests/e2e/support/matter-tabs.ts`. One of them,
+`hari-2026-07-02-prod.spec.ts`, is production-only and could not be run
+locally; its local twin with the same edit passed. On 5 December 2026 the
+matter-page cases of eleven existing spec files ran on the loopback stack
+from this branch and passed.
+
+### What the independent review changed
+
+An independent review of the Phase 3 diff, run after the unit tests and the
+browser cases were green, found nine defects. All were fixed before commit.
+
+- **A missed spec that also runs in production.**
+  `research-answer-2026-11-26.spec.ts` clicks the matter's Research link, which
+  moved under More. It would have failed in the app CI job and then hung in
+  production verification. It now opens More first.
+- **More was open on every one of its own pages.** On a phone that put eleven
+  44 px rows above the page, so Notices or Timeline began more than a screen
+  down, on every visit. More now stays closed until it is opened, also on its
+  own pages, and the page being read shows as a seventh tab. That tab is the
+  link marked as the current page, which also answers the review's point that
+  a closed More left nothing marked current for a screen reader.
+- **The header change was not confined to phones.** A class added to the
+  tiles' icons took up to 20 px from the values on tablets and small laptops.
+  It is removed. The compact card now runs up to laptop width, because the
+  remaining finding from the page review was that five tiles beside the
+  sidebar cut their values off on a tablet; from a laptop up the tiles are
+  exactly as before. Values in the compact card wrap instead of being cut.
+- **Checks in the new spec that could not fail, and one that could fail
+  falsely.** The workspace shell clips sideways overflow, so comparing the
+  page's scroll width with the window proves nothing; the spec now reads the
+  boxes of the tabs, the More panel and the facts card themselves
+  (`tests/e2e/support/overflow.ts`). The same weak check in the Phase 1 and
+  Phase 2 specs was replaced. Card positions are read in one pass after the
+  later cards have loaded, so a card arriving late cannot shift one
+  measurement and not another.
+- **A disposed matter led with a prompt it could not act on.** With the
+  hearings card first, a finished matter opened on "add one" with no button.
+  It now reads "No hearings are scheduled on this matter."
+- **Group labels in More were below the contrast floor** (4.39:1 for 10 px
+  text). They use the darker muted colour (5.91:1); the search box's group
+  labels were changed the same way.
+- **On a tablet the More panel's names overran their columns.** The panel is
+  two columns until laptop width and three from there.
+- **The user guide still described one strip of sixteen tabs**, and a second
+  guide told people to scroll the strip sideways. Both describe the six tabs
+  and More.
+- **The More button shared its name with the sidebar's More group.** Its
+  visible word is still "More"; its full name is "More matter pages".
+
+Helper clicks are now bounded, so a click that cannot land fails the attempt
+instead of waiting out a configuration with no action timeout. Unit tests
+were added for the hearings card's width and the disposed-matter wording.
+
+### Found, not changed
+
+- **`expectNoPageOverflow` in `tests/e2e/support/ram-bugs4.ts`** compares the
+  page's scroll width with the window. Inside the workspace shell that is
+  always true, for the reason above, so the specs that rely on it for a
+  workspace page are not proving what they say. It is shared by tester
+  specs that run in production and was left alone; it should be replaced by
+  a check that reads element boxes.
+- **`components/marketing/ProductGallery.tsx`** draws a mock matter page with
+  the old first six tabs. It is a picture on the public site, not the app.
+- **Cancelled hearings** stay below court sync on the Hearings tab; only the
+  upcoming and completed lists moved up.
+
+
+### Done-when check
+
+| Plan condition | Result |
+|---|---|
+| No horizontal scrollbar on tabs at 1024 px | Met: one row, asserted. |
+| Billing visible without scrolling | Met. |
+| Old tab URLs resolve | Met: all sixteen, asserted. |
+| Screen readers reach every tab | Built to the pattern: a button named "More matter pages" that states whether it is open, links grouped by name, and a link marked as the current page on every page. Not checked with a screen reader on a device. |
+
+### Still to do in Phase 3
+
+- Proof on a deployed build, at three widths.
+- A pass with a screen reader.
 
 ## Appendix A — Findings from the remaining pages
 

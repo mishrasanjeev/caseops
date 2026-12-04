@@ -898,5 +898,22 @@ describe("MatterOverviewPage", () => {
     expect(screen.queryByTestId("matter-edit-open")).not.toBeInTheDocument();
     expect(screen.queryByTestId("matter-forum-edit")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("schedule-hearing-open")).toHaveLength(0);
+    // The hearings card now leads the page; a matter that is finished is told
+    // what is so, not asked to add a hearing it cannot add.
+    const noHearings = screen.getByTestId("matter-overview-no-hearings");
+    expect(noHearings).toHaveTextContent("No hearings are scheduled on this matter.");
+    expect(noHearings).not.toHaveTextContent(/add one/i);
+  });
+
+  it("asks an open matter with no hearings to add one, and gives the hearings card the full row", () => {
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({ data: BASE_DATA });
+
+    render(withClient(<MatterOverviewPage />));
+
+    const noHearings = screen.getByTestId("matter-overview-no-hearings");
+    expect(noHearings).toHaveTextContent(/No hearings scheduled yet — add one/);
+    // No open tasks and no order on this matter: nothing sits beside it.
+    expect(noHearings.className).toContain("lg:col-span-3");
   });
 });

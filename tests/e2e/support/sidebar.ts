@@ -17,7 +17,9 @@ async function ensureOpen(toggle: Locator): Promise<void> {
   // A click that lands before the page is interactive does nothing, and the
   // remembered state is applied just after mount: retry until the group is open.
   await expect(async () => {
-    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    // Bounded, so a click that cannot land fails this attempt instead of
+    // waiting out a configuration that sets no action timeout.
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click({ timeout: 5_000 });
     await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 }

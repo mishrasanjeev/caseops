@@ -94,22 +94,30 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
         </div>
       </div>
 
-      <dl className="grid gap-2 md:grid-cols-5">
+      {/* On a phone five stacked tiles pushed the tabs a full screen down,
+          and on a tablet, beside the sidebar, five tiles in a row cut their
+          values off. Below a laptop width the facts share one card, two to a
+          row with no icons and values that wrap; from a laptop up they are
+          the five tiles exactly as before. */}
+      <dl
+        data-testid="matter-header-facts"
+        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 lg:grid-cols-5 lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0"
+      >
         {facts.map((fact) => (
           <div
             key={fact.label}
             className={cn(
-              "flex items-center gap-3 rounded-xl border border-[var(--color-line)] bg-white px-4 py-3",
+              "flex min-w-0 items-center gap-3 lg:rounded-xl lg:border lg:border-[var(--color-line)] lg:bg-white lg:px-4 lg:py-3",
             )}
           >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-bg)] text-[var(--color-ink-3)]">
+            <span className="hidden h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-bg)] text-[var(--color-ink-3)] lg:inline-flex">
               <fact.icon className="h-4 w-4" aria-hidden />
             </span>
             <div className="min-w-0">
               <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
                 {fact.label}
               </dt>
-              <dd className="truncate text-sm font-medium text-[var(--color-ink)]">
+              <dd className="break-words text-sm font-medium text-[var(--color-ink)] lg:truncate">
                 {fact.value}
               </dd>
             </div>

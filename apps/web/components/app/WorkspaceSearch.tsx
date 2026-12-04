@@ -313,7 +313,7 @@ export function WorkspaceSearch() {
                 >
                   <div
                     aria-hidden
-                    className="flex items-baseline justify-between gap-3 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute-2)]"
+                    className="flex items-baseline justify-between gap-3 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
                   >
                     <span>{group}</span>
                     {note ? (

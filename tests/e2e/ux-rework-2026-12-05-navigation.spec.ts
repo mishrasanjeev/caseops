@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIResponse, type Locator, type Page } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
+import { expectNothingOffScreenSideways } from "./support/overflow";
 import { openSidebarGroup } from "./support/sidebar";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
@@ -331,7 +332,7 @@ test("[mobile][local-only] the phone drawer shows the daily links, opens a group
   const strip = await views.boundingBox();
   expect(strip!.x).toBeGreaterThanOrEqual(0);
   expect(strip!.x + strip!.width).toBeLessThanOrEqual(360);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expectNothingOffScreenSideways(views, "The schedule switcher stays inside the phone screen");
 
   const list = await searchFor(page, word);
   await expect(list.getByRole("group", { name: "Matters" }).getByRole("option")).toHaveCount(1);

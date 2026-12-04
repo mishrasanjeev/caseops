@@ -649,15 +649,16 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                 </h3>
                 <p>
                   Opening any matter puts you in the cockpit. The top bar shows parties,
-                  forum and next hearing. The live tabs are <strong>Overview</strong>,{" "}
-                  <strong>Timeline</strong>, <strong>Tasks &amp; Deadlines</strong>,{" "}
-                  <strong>Documents</strong>, <strong>Notices</strong>,{" "}
-                  <strong>Drafts</strong>, <strong>Hearings</strong>,{" "}
-                  <strong>AI Recommendations</strong>, <strong>Strategy Plan</strong>,{" "}
-                  <strong>Predictive Intelligence</strong>,{" "}
-                  <strong>Intelligence Review</strong>, <strong>Knowledge Graph</strong>,{" "}
-                  <strong>Statutes</strong>, <strong>Communications</strong>,{" "}
-                  <strong>Billing</strong>, and <strong>Matter Audit</strong>.
+                  forum and next hearing. Six tabs are always in view:{" "}
+                  <strong>Overview</strong>, <strong>Hearings</strong>,{" "}
+                  <strong>Documents</strong>, <strong>Drafts</strong>,{" "}
+                  <strong>Tasks &amp; Deadlines</strong> and <strong>Billing</strong>.{" "}
+                  <strong>More</strong> opens the rest: <strong>Notices</strong> and{" "}
+                  <strong>Communications</strong>; <strong>AI Recommendations</strong>,{" "}
+                  <strong>Strategy Plan</strong>, <strong>Predictive Intelligence</strong>,{" "}
+                  <strong>Intelligence Review</strong> and <strong>Knowledge Graph</strong>;{" "}
+                  <strong>Timeline</strong>, <strong>Statutes</strong>,{" "}
+                  <strong>Research</strong> and <strong>Matter Audit</strong>.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>

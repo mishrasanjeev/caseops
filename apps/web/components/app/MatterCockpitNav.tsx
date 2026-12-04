@@ -1,62 +1,145 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useId, useState } from "react";
 
 import { cn } from "@/lib/cn";
 
 type Tab = { href: string; label: string };
 
+// A matter used to show seventeen tabs in one strip that scrolled sideways.
+// The six a lawyer opens every day now stay in view and the rest sit one
+// click away under More, grouped by what they are for (UX rework rule R1: at
+// most seven tabs on a record). Every page keeps its address, and every link
+// stays in this nav's markup whether or not More is open, so nothing that
+// reads the matter's pages from here loses one.
+//
+// More stays closed until it is opened, also on its own pages: an open panel
+// on every one of those pages pushed the page a screen down on a phone. The
+// page being read then shows as a seventh tab, so the strip always carries a
+// link marked as the current page.
 export function MatterCockpitNav({ matterId }: { matterId: string }) {
   const pathname = usePathname();
   const base = `/app/matters/${matterId}`;
   const tabs: Tab[] = [
     { href: base, label: "Overview" },
-    { href: `${base}/timeline`, label: "Timeline" },
-    { href: `${base}/tasks`, label: "Tasks & Deadlines" },
-    { href: `${base}/documents`, label: "Documents" },
-    { href: `${base}/notices`, label: "Notices" },
-    { href: `${base}/drafts`, label: "Drafts" },
     { href: `${base}/hearings`, label: "Hearings" },
-    { href: `${base}/recommendations`, label: "AI Recommendations" },
-    // J05/M04: research launched from a matter uses only its recorded facts.
-    { href: `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`, label: "Research" },
-    // MOD-LSE-5 (2026-05-03) — Litigation strategy + escalation planner.
-    { href: `${base}/strategy`, label: "Strategy Plan" },
-    { href: `${base}/predictive-intelligence`, label: "Predictive Intelligence" },
-    { href: `${base}/litigation-intelligence`, label: "Intelligence Review" },
-    { href: `${base}/knowledge-graph`, label: "Knowledge Graph" },
-    // MOD-TS-017 Slice S4 (2026-04-25) — matter statute references.
-    { href: `${base}/statutes`, label: "Statutes" },
-    // Phase B / J12 / M11 — communications log.
-    { href: `${base}/communications`, label: "Communications" },
+    { href: `${base}/documents`, label: "Documents" },
+    { href: `${base}/drafts`, label: "Drafts" },
+    { href: `${base}/tasks`, label: "Tasks & Deadlines" },
     { href: `${base}/billing`, label: "Billing" },
-    { href: `${base}/audit`, label: "Matter Audit" },
+  ];
+  const moreGroups: { label: string; tabs: Tab[] }[] = [
+    {
+      label: "Correspondence",
+      tabs: [
+        { href: `${base}/notices`, label: "Notices" },
+        // Phase B / J12 / M11 — communications log.
+        { href: `${base}/communications`, label: "Communications" },
+      ],
+    },
+    {
+      label: "Analysis",
+      tabs: [
+        { href: `${base}/recommendations`, label: "AI Recommendations" },
+        // MOD-LSE-5 (2026-05-03) — Litigation strategy + escalation planner.
+        { href: `${base}/strategy`, label: "Strategy Plan" },
+        { href: `${base}/predictive-intelligence`, label: "Predictive Intelligence" },
+        { href: `${base}/litigation-intelligence`, label: "Intelligence Review" },
+        { href: `${base}/knowledge-graph`, label: "Knowledge Graph" },
+      ],
+    },
+    {
+      label: "Record",
+      tabs: [
+        { href: `${base}/timeline`, label: "Timeline" },
+        // MOD-TS-017 Slice S4 (2026-04-25) — matter statute references.
+        { href: `${base}/statutes`, label: "Statutes" },
+        // J05/M04: research launched from a matter uses only its recorded facts.
+        { href: `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`, label: "Research" },
+        { href: `${base}/audit`, label: "Matter Audit" },
+      ],
+    },
   ];
 
+  const currentMoreTab = moreGroups
+    .flatMap((group) => group.tabs)
+    .find((tab) => isTabActive(pathname, tab.href, base));
+  // What the person chose holds for the page they chose it on; moving to
+  // another page closes More again.
+  const [chosen, setChosen] = useState<{ path: string | null; open: boolean }>();
+  const moreOpen = chosen?.path === pathname ? chosen.open : false;
+  const panelId = `matter-more${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  const link = (tab: Tab, className: string, testId?: string) => {
+    const active = isTabActive(pathname, tab.href, base);
+    return (
+      <Link
+        key={tab.href}
+        href={tab.href}
+        aria-current={active ? "page" : undefined}
+        data-testid={testId}
+        className={cn(
+          "inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-0",
+          className,
+          active
+            ? "bg-white text-[var(--color-ink)] shadow-[var(--shadow-soft)]"
+            : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+        )}
+      >
+        {tab.label}
+      </Link>
+    );
+  };
+
   return (
-    <nav
-      aria-label="Matter cockpit tabs"
-      className="flex items-center gap-1 overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-1"
-    >
-      {tabs.map((tab) => {
-        const active = isTabActive(pathname, tab.href, base);
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-all",
-              active
-                ? "bg-white text-[var(--color-ink)] shadow-[var(--shadow-soft)]"
-                : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
-            )}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Matter cockpit tabs" className="flex flex-col gap-2">
+      <div
+        data-testid="matter-tabs-primary"
+        // Wraps instead of scrolling sideways, so no tab is ever off screen:
+        // one row from a laptop up, two or three on a tablet or phone.
+        className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-1"
+      >
+        {tabs.map((tab) => link(tab, "whitespace-nowrap"))}
+        {currentMoreTab ? link(currentMoreTab, "whitespace-nowrap", "matter-tabs-current") : null}
+        <button
+          type="button"
+          aria-label="More matter pages"
+          aria-expanded={moreOpen}
+          aria-controls={panelId}
+          onClick={() => setChosen({ path: pathname, open: !moreOpen })}
+          data-testid="matter-tabs-more"
+          className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-[var(--color-mute)] transition-all hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-0"
+        >
+          More
+          <ChevronDown
+            aria-hidden
+            className={cn("h-3.5 w-3.5 transition-transform", moreOpen ? "rotate-180" : "")}
+          />
+        </button>
+      </div>
+      <div
+        id={panelId}
+        hidden={!moreOpen}
+        data-testid="matter-tabs-more-panel"
+        // Two columns until a laptop: beside the sidebar a tablet leaves too
+        // little width for three columns of these names.
+        className="grid gap-x-6 gap-y-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        {moreGroups.map((group) => (
+          <div key={group.label} role="group" aria-label={group.label} className="flex min-w-0 flex-col gap-1">
+            <div
+              aria-hidden
+              className="px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+            >
+              {group.label}
+            </div>
+            {group.tabs.map((tab) => link(tab, "self-start"))}
+          </div>
+        ))}
+      </div>
     </nav>
   );
 }

@@ -3,6 +3,7 @@ import type { APIRequestContext } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
 import { createNoPaidApiContext } from "./support/cost-controls";
+import { revealMatterTab } from "./support/matter-tabs";
 import { openSidebarGroup, revealSidebarLink } from "./support/sidebar";
 
 const PASSWORD = "SpinePass123!";
@@ -156,16 +157,18 @@ test.describe("App spine", () => {
     await page.waitForURL(/\/billing$/);
     await expect(page.getByText("Total billed")).toBeVisible();
 
-    await cockpitTabs
-      .getByRole("link", { name: "AI Recommendations", exact: true })
-      .click();
+    // The six daily tabs are in view; the rest sit under More.
+    await expect(cockpitTabs.getByRole("link")).toHaveText([
+      "Overview", "Hearings", "Documents", "Drafts", "Tasks & Deadlines", "Billing",
+    ]);
+    await (await revealMatterTab(page, "AI Recommendations")).click();
     await page.waitForURL(/\/matters\/[0-9a-f-]+\/recommendations$/);
     await expect(
       page.getByRole("heading", { name: "AI Recommendations", exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/No AI recommendations yet/i)).toBeVisible();
 
-    await cockpitTabs.getByRole("link", { name: "Matter Audit", exact: true }).click();
+    await (await revealMatterTab(page, "Matter Audit")).click();
     await page.waitForURL(/\/audit$/);
     await expect(page.getByRole("heading", { name: "Matter audit" })).toBeVisible();
 

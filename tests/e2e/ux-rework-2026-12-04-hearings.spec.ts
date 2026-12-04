@@ -18,6 +18,7 @@ import { expect, test, type APIResponse, type Page, type Response } from "@playw
 
 import { apiBaseUrl } from "./support/env";
 import { plusDays } from "./support/helpers";
+import { expectNothingOffScreenSideways } from "./support/overflow";
 
 // India is where the defect showed. A calendar day gains no time of day in any zone.
 test.use({ timezoneId: "Asia/Kolkata" });
@@ -336,10 +337,6 @@ test("UX-P1 [local-only] Sync to Outlook works while Outlook is connected and is
 
 test("UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone without sideways scroll", async ({ page }) => {
   const { matterId, hearingId, hearingOn } = await googleSyncedHearing(page);
-  const fitsWidth = () =>
-    page.evaluate(
-      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
-    );
 
   await page.goto(`/app/matters/${matterId}/hearings`);
   const google = page.getByTestId(`hearing-calendar-sync-google_calendar-${hearingId}`);
@@ -352,11 +349,19 @@ test("UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a ph
   const box = (await google.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
-  expect(await fitsWidth()).toBe(true);
+  // The workspace shell clips sideways overflow, so the page's own scroll
+  // width cannot show it: read the hearing row's own boxes instead.
+  await expectNothingOffScreenSideways(
+    google.locator("xpath=ancestor::li[1]"),
+    "The hearing's row stays inside the phone screen",
+  );
 
   await page.goto(`/app/matters/${matterId}`);
   const when = page.getByTestId(`matter-overview-hearing-when-${hearingId}`);
   await expect(when).toHaveText(await legalDay(page, hearingOn));
   await expect(when).not.toHaveText(/\d{1,2}:\d{2}|\b[ap]\.?m\b/i);
-  expect(await fitsWidth()).toBe(true);
+  await expectNothingOffScreenSideways(
+    when.locator("xpath=ancestor::li[1]"),
+    "The overview's hearing row stays inside the phone screen",
+  );
 });

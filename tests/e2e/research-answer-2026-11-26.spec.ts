@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { revealMatterTab } from "./support/matter-tabs";
 import { json, prepareTester, stamp, type TesterRuntime } from "./support/ram-bugs4";
 import { OFF_ISSUE_JUDGMENT_TITLE, seedLocalResearchSources } from "./support/research-local-sources";
 import { disposeMatter } from "./support/retire-records";
@@ -193,7 +194,11 @@ test("BUG-004 a vague question asks for detail without a matter and is researche
 
     await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
     // The matter's own Research tab, not the sidebar's workspace-wide Research.
-    await page.locator(`a[href*="/app/research?tab=answer&matter=${encodeURIComponent(matterId)}"]`).first().click();
+    // It sits under More in the matter tabs.
+    const researchTab = await revealMatterTab(page, "Research");
+    await expect(researchTab).toHaveAttribute(
+      "href", `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`);
+    await researchTab.click();
     await expect(page).toHaveURL(new RegExp(`matter=${matterId}`));
     await expect(page.getByTestId("research-context-matter")).toBeVisible();
     await page.getByLabel("Legal question").fill(VAGUE_QUESTION);

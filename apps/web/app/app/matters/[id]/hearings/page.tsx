@@ -517,143 +517,15 @@ export default function MatterHearingsPage() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      {canRunSync ? (
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-            <div>
-              <CardTitle>Court sync</CardTitle>
-              <CardDescription>
-                {syncDisabledReason ??
-                  "Pull the latest cause-list entries and orders from the court portal for this matter."}
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={syncMutation.isPending || syncDisabledReason !== null}
-              onClick={() => syncMutation.mutate()}
-              title={syncDisabledReason ?? undefined}
-              data-testid="matter-court-sync-run"
-            >
-              {syncMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Running…
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="h-4 w-4" aria-hidden /> Run sync
-                </>
-              )}
-            </Button>
-          </CardHeader>
-          {lastJob ? (
-            <CardContent>
-              <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
-                <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                    Status
-                  </dt>
-                  <dd className="mt-1">
-                    <StatusBadge status={lastJob.status} />
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                    Started
-                  </dt>
-                  <dd className="mt-1 text-[var(--color-ink-2)]">
-                    {lastJob.started_at
-                      ? new Date(lastJob.started_at).toLocaleString()
-                      : "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                    Cause-list imports
-                  </dt>
-                  <dd className="mt-1 text-[var(--color-ink-2)]">
-                    {lastJob.imported_cause_list_entries}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                    Orders imported
-                  </dt>
-                  <dd className="mt-1 text-[var(--color-ink-2)]">
-                    {lastJob.imported_court_orders}
-                  </dd>
-                </div>
-              </dl>
-              {lastJob.error_message ? (
-                <p className="mt-3 text-xs text-[var(--color-danger-500,#c53030)]">
-                  {lastJob.error_message}
-                </p>
-              ) : null}
-            </CardContent>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {!isDisposedMatter ? (
-      <Card className="lg:col-span-2" data-testid="matter-case-tracking-panel">
-        <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-          <div>
-            <CardTitle>Track this court case</CardTitle>
-            <CardDescription>
-              Search by CNR or case number and bookmark updates for in-app notifications.
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            href={`/app/case-tracking?matterId=${encodeURIComponent(matterId)}`}
-          >
-            <Bookmark className="h-4 w-4" aria-hidden />
-            Track case
-          </Button>
-        </CardHeader>
-      </Card>
-      ) : null}
-
-      <NextHearingProvenanceSection
-        response={nextHearingHistoryQuery.data}
-        isLoading={nextHearingHistoryQuery.isPending}
-        isError={nextHearingHistoryQuery.isError}
-        error={nextHearingHistoryQuery.error}
-        isSuccess={nextHearingHistoryQuery.isSuccess}
-        onRetry={() => nextHearingHistoryQuery.refetch()}
-        onDecide={(suggestionId, action) =>
-          nextHearingSuggestionMutation.mutate({ suggestionId, action })
-        }
-        isPending={nextHearingSuggestionMutation.isPending || isDisposedMatter}
-      />
-
-      <ComplianceReviewSection
-        response={complianceQuery.data}
-        isLoading={complianceQuery.isPending}
-        isError={complianceQuery.isError}
-        error={complianceQuery.error}
-        isSuccess={complianceQuery.isSuccess}
-        onRetry={() => complianceQuery.refetch()}
-        onAction={(itemId, action) => complianceMutation.mutate({ itemId, action })}
-        isPending={complianceMutation.isPending}
-        canRetryAttachmentProcessing={canManageDocuments && !isDisposedMatter}
-        retryingAttachmentId={
-          retryOrderAttachmentMutation.variables ?? null
-        }
-        onRetryAttachment={(attachmentId) =>
-          retryOrderAttachmentMutation.mutate(attachmentId)
-        }
-      />
-
+      {/* The hearings themselves come first (UX rework Phase 3); court sync,
+          tracking, date history and the practice tools follow. */}
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div>
             <CardTitle>Upcoming hearings</CardTitle>
             <CardDescription>
-              All hearings tracked on this matter — imported from the
-              court sync above, or added here manually.
+              All hearings tracked on this matter — imported by court
+              sync, or added here manually.
             </CardDescription>
           </div>
           {!isDisposedMatter ? <ScheduleHearingDialog matterId={matterId} /> : null}
@@ -786,6 +658,136 @@ export default function MatterHearingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {canRunSync ? (
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle>Court sync</CardTitle>
+              <CardDescription>
+                {syncDisabledReason ??
+                  "Pull the latest cause-list entries and orders from the court portal for this matter."}
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={syncMutation.isPending || syncDisabledReason !== null}
+              onClick={() => syncMutation.mutate()}
+              title={syncDisabledReason ?? undefined}
+              data-testid="matter-court-sync-run"
+            >
+              {syncMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Running…
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4" aria-hidden /> Run sync
+                </>
+              )}
+            </Button>
+          </CardHeader>
+          {lastJob ? (
+            <CardContent>
+              <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    Status
+                  </dt>
+                  <dd className="mt-1">
+                    <StatusBadge status={lastJob.status} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    Started
+                  </dt>
+                  <dd className="mt-1 text-[var(--color-ink-2)]">
+                    {lastJob.started_at
+                      ? new Date(lastJob.started_at).toLocaleString()
+                      : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    Cause-list imports
+                  </dt>
+                  <dd className="mt-1 text-[var(--color-ink-2)]">
+                    {lastJob.imported_cause_list_entries}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    Orders imported
+                  </dt>
+                  <dd className="mt-1 text-[var(--color-ink-2)]">
+                    {lastJob.imported_court_orders}
+                  </dd>
+                </div>
+              </dl>
+              {lastJob.error_message ? (
+                <p className="mt-3 text-xs text-[var(--color-danger-500,#c53030)]">
+                  {lastJob.error_message}
+                </p>
+              ) : null}
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {!isDisposedMatter ? (
+      <Card className="lg:col-span-2" data-testid="matter-case-tracking-panel">
+        <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+          <div>
+            <CardTitle>Track this court case</CardTitle>
+            <CardDescription>
+              Search by CNR or case number and bookmark updates for in-app notifications.
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            href={`/app/case-tracking?matterId=${encodeURIComponent(matterId)}`}
+          >
+            <Bookmark className="h-4 w-4" aria-hidden />
+            Track case
+          </Button>
+        </CardHeader>
+      </Card>
+      ) : null}
+
+      <NextHearingProvenanceSection
+        response={nextHearingHistoryQuery.data}
+        isLoading={nextHearingHistoryQuery.isPending}
+        isError={nextHearingHistoryQuery.isError}
+        error={nextHearingHistoryQuery.error}
+        isSuccess={nextHearingHistoryQuery.isSuccess}
+        onRetry={() => nextHearingHistoryQuery.refetch()}
+        onDecide={(suggestionId, action) =>
+          nextHearingSuggestionMutation.mutate({ suggestionId, action })
+        }
+        isPending={nextHearingSuggestionMutation.isPending || isDisposedMatter}
+      />
+
+      <ComplianceReviewSection
+        response={complianceQuery.data}
+        isLoading={complianceQuery.isPending}
+        isError={complianceQuery.isError}
+        error={complianceQuery.error}
+        isSuccess={complianceQuery.isSuccess}
+        onRetry={() => complianceQuery.refetch()}
+        onAction={(itemId, action) => complianceMutation.mutate({ itemId, action })}
+        isPending={complianceMutation.isPending}
+        canRetryAttachmentProcessing={canManageDocuments && !isDisposedMatter}
+        retryingAttachmentId={
+          retryOrderAttachmentMutation.variables ?? null
+        }
+        onRetryAttachment={(attachmentId) =>
+          retryOrderAttachmentMutation.mutate(attachmentId)
+        }
+      />
 
       {cancellingHearing ? (
         <ConfirmDialog

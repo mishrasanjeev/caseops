@@ -16,6 +16,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { apiBaseUrl, e2eEnv, repoRoot } from "./support/env";
 import { runLocalPythonFixture } from "./support/local-python-fixture";
 import { makeUploadFixture } from "./support/helpers";
+import { revealMatterTab } from "./support/matter-tabs";
 
 const PASSWORD = "HariJul02Bugs!";
 const CHEQUE_QUERY =
@@ -213,10 +214,8 @@ test.describe("Hari 2026-07-02 bugs", () => {
 
     await signIn(page, slug, ownerEmail);
     await page.goto(`/app/matters/${matterId}`);
-    const cockpitTabs = page.getByRole("navigation", {
-      name: /Matter cockpit tabs/i,
-    });
-    await cockpitTabs.getByRole("link", { name: "Notices", exact: true }).click();
+    // Notices sits under More in the matter tabs.
+    await (await revealMatterTab(page, "Notices")).click();
     await page.waitForURL(/\/notices$/);
     await expect(
       page.getByRole("heading", { name: "Notices", exact: true }),
