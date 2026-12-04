@@ -26,6 +26,8 @@ import {
 } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+import { openNewMatterDetails } from "./support/new-matter";
+
 const envOr = (key: string, fallback: string): string => {
   const value = (process.env[key] ?? "").trim();
   return value || fallback;
@@ -435,6 +437,8 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
       "Delhi",
       { timeout: 90_000 },
     );
+    // Status is under More details; it still defaults to Active.
+    await openNewMatterDetails(dialog);
     const statusSelect = dialog.getByRole("combobox", { name: "Status" });
     await expect(statusSelect).toHaveText(/^Active$/);
     await statusSelect.click();

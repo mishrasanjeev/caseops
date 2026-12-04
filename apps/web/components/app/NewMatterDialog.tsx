@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus } from "lucide-react";
+import { ChevronDown, Loader2, Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatter, fetchForumCatalog } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { cn } from "@/lib/cn";
 import { CLAIM_CURRENCIES, parseClaimAmountInput } from "@/lib/matter-claim";
 import {
   MATTER_CODE_MESSAGE,
@@ -96,6 +97,18 @@ const STATUSES: { value: FormValues["status"]; label: string }[] = [
   { value: "on_hold", label: "On hold" },
 ];
 
+/** The optional fields kept under "More details". */
+const DETAIL_FIELDS = [
+  "temporary_e_case_number",
+  "case_number",
+  "cnr_number",
+  "next_hearing_on",
+  "claim_amount",
+  "claim_currency",
+  "status",
+  "description",
+] as const satisfies readonly (keyof FormValues)[];
+
 export function NewMatterDialog() {
   const [open, setOpen] = useState(false);
   const [forumSelection, setForumSelection] = useState<ForumSelection>(
@@ -106,6 +119,8 @@ export function NewMatterDialog() {
   const [linkClientId, setLinkClientId] = useState("");
   const [linkClientName, setLinkClientName] = useState("");
   const canLinkClients = useCapability("clients:edit");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = `new-matter-details${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const queryClient = useQueryClient();
   const forumCatalogQuery = useQuery({
     queryKey: ["courts", "forum-catalog"],
@@ -187,6 +202,29 @@ export function NewMatterDialog() {
     if (defaultEntry) setForumSelection(forumSelectionFromEntry(defaultEntry));
   }, [forumCatalogQuery.data?.entries, open, shouldApplyDefaultForumSelection]);
 
+  // Nothing under More details is ever saved unseen. Closing the dialog with
+  // Escape or a click outside keeps what was typed (only Cancel and a
+  // successful save clear it), so on opening the section starts open whenever
+  // one of its fields holds something other than its starting value.
+  const getValues = form.getValues;
+  useEffect(() => {
+    if (!open) return;
+    const starting = form.formState.defaultValues ?? {};
+    setDetailsOpen(DETAIL_FIELDS.some((field) => getValues(field) !== (starting[field] ?? "")));
+    // Read once per opening; defaults do not change while the dialog is open.
+  }, [open, getValues]);
+  // A mistake in an optional field must never be hidden behind a closed
+  // section. This runs on every refused save, not only the first: the section
+  // is opened and the cursor is put in the first field that needs fixing.
+  const [focusDetail, setFocusDetail] = useState<(typeof DETAIL_FIELDS)[number] | null>(null);
+  const setFocus = form.setFocus;
+  useEffect(() => {
+    if (!focusDetail || !detailsOpen) return;
+    // The section has rendered by now, so the field can take the cursor.
+    setFocus(focusDetail);
+    setFocusDetail(null);
+  }, [focusDetail, detailsOpen, setFocus]);
+
   const mutation = useMutation({
     mutationFn: (values: FormValues) =>
       createMatter({
@@ -246,7 +284,15 @@ export function NewMatterDialog() {
         </DialogHeader>
         <form
           className="grid gap-4 md:grid-cols-2"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          onSubmit={form.handleSubmit(
+            (values) => mutation.mutate(values),
+            (errors) => {
+              const first = DETAIL_FIELDS.find((field) => errors[field]);
+              if (!first) return;
+              setDetailsOpen(true);
+              setFocusDetail(first);
+            },
+          )}
           noValidate
         >
           <Field
@@ -347,50 +393,6 @@ export function NewMatterDialog() {
               as the client name.
             </p>
           ) : null}
-          <Field
-            label="Temporary E-Case number"
-            error={form.formState.errors.temporary_e_case_number?.message}
-          >
-            {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                aria-describedby={errorId}
-                aria-invalid={invalid}
-                maxLength={120}
-                placeholder="TEMP/2026/00125"
-                data-testid="new-matter-temporary-e-case-number"
-                {...form.register("temporary_e_case_number")}
-              />
-            )}
-          </Field>
-          <Field
-            label="Case number"
-            error={form.formState.errors.case_number?.message}
-          >
-            {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                placeholder="WP(C) 1/2026"
-                {...form.register("case_number")}
-              />
-            )}
-          </Field>
-          <Field
-            label="CNR number"
-            error={form.formState.errors.cnr_number?.message}
-          >
-            {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                placeholder="DLHC010012342026"
-                {...form.register("cnr_number")}
-              />
-            )}
-          </Field>
           <div className="md:col-span-2">
             <ForumSelector
               entries={forumCatalogEntries}
@@ -403,88 +405,162 @@ export function NewMatterDialog() {
               showCourtSearch={false}
             />
           </div>
-          <Field label="Next hearing date" className="md:col-span-2">
-            {({ fieldId }) => (
-              <Input
-                id={fieldId}
-                type="date"
-                data-testid="new-matter-next-hearing-on"
-                {...form.register("next_hearing_on")}
+          {/* The fields above are the ones every matter needs. The rest are
+              optional and can be added from the matter later, so they stay
+              out of the way until asked for. They are still part of the form:
+              what is typed there is saved, and a mistake there opens them. */}
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+              onClick={() => setDetailsOpen((current) => !current)}
+              data-testid="new-matter-more-details"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn("h-4 w-4 transition-transform", detailsOpen ? "" : "-rotate-90")}
               />
-            )}
-          </Field>
-          <Field label="Claim amount (optional)" error={form.formState.errors.claim_amount?.message}>
-            {({ fieldId, errorId, invalid }) => (
-              <Input
-                id={fieldId}
-                inputMode="decimal"
-                placeholder="e.g. 2,50,000"
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                data-testid="new-matter-claim-amount"
-                {...form.register("claim_amount")}
-              />
-            )}
-          </Field>
-          <Field label="Claim currency">
-            {({ fieldId }) => (
-              <select
-                id={fieldId}
-                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                data-testid="new-matter-claim-currency"
-                {...form.register("claim_currency")}
-              >
-                {CLAIM_CURRENCIES.map((code) => (
-                  <option key={code} value={code}>
-                    {code}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label="Status">
-            {({ fieldId }) => (
-              <div className="space-y-1.5">
-                <Select
-                  value={form.watch("status")}
-                  onValueChange={(v) =>
-                    form.setValue("status", v as FormValues["status"])
-                  }
-                >
-                  <SelectTrigger id={fieldId} data-testid="new-matter-status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STATUSES.map((s) => (
-                      <SelectItem key={s.value} value={s.value}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-[var(--color-mute)]">
-                  New matters start Active by default. Conflict checks remain
-                  available but are not an intake gate.
-                </p>
-              </div>
-            )}
-          </Field>
-          <Field
-            label="Description"
-            error={form.formState.errors.description?.message}
-            className="md:col-span-2"
+              More details
+            </button>
+            <p className="text-xs text-[var(--color-mute)]">
+              Case numbers, next hearing date, claim, status and description. All optional.
+            </p>
+          </div>
+          <div
+            id={detailsId}
+            hidden={!detailsOpen}
+            data-testid="new-matter-details"
+            className="grid gap-4 md:col-span-2 md:grid-cols-2"
           >
-            {({ fieldId, errorId, invalid }) => (
-              <Textarea
-                id={fieldId}
-                aria-invalid={invalid || undefined}
-                aria-describedby={errorId}
-                rows={3}
-                placeholder="One-paragraph summary that an associate could brief a partner from."
-                {...form.register("description")}
-              />
-            )}
-          </Field>
+            <Field
+              label="Temporary E-Case number"
+              error={form.formState.errors.temporary_e_case_number?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-describedby={errorId}
+                  aria-invalid={invalid}
+                  maxLength={120}
+                  placeholder="TEMP/2026/00125"
+                  data-testid="new-matter-temporary-e-case-number"
+                  {...form.register("temporary_e_case_number")}
+                />
+              )}
+            </Field>
+            <Field
+              label="Case number"
+              error={form.formState.errors.case_number?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  placeholder="WP(C) 1/2026"
+                  {...form.register("case_number")}
+                />
+              )}
+            </Field>
+            <Field
+              label="CNR number"
+              error={form.formState.errors.cnr_number?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  placeholder="DLHC010012342026"
+                  {...form.register("cnr_number")}
+                />
+              )}
+            </Field>
+            <Field label="Next hearing date" className="md:col-span-2">
+              {({ fieldId }) => (
+                <Input
+                  id={fieldId}
+                  type="date"
+                  data-testid="new-matter-next-hearing-on"
+                  {...form.register("next_hearing_on")}
+                />
+              )}
+            </Field>
+            <Field label="Claim amount (optional)" error={form.formState.errors.claim_amount?.message}>
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  inputMode="decimal"
+                  placeholder="e.g. 2,50,000"
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  data-testid="new-matter-claim-amount"
+                  {...form.register("claim_amount")}
+                />
+              )}
+            </Field>
+            <Field label="Claim currency">
+              {({ fieldId }) => (
+                <select
+                  id={fieldId}
+                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  data-testid="new-matter-claim-currency"
+                  {...form.register("claim_currency")}
+                >
+                  {CLAIM_CURRENCIES.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Status">
+              {({ fieldId }) => (
+                <div className="space-y-1.5">
+                  <Select
+                    value={form.watch("status")}
+                    onValueChange={(v) =>
+                      form.setValue("status", v as FormValues["status"])
+                    }
+                  >
+                    <SelectTrigger id={fieldId} data-testid="new-matter-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUSES.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    New matters start Active by default. Conflict checks remain
+                    available but are not an intake gate.
+                  </p>
+                </div>
+              )}
+            </Field>
+            <Field
+              label="Description"
+              error={form.formState.errors.description?.message}
+              className="md:col-span-2"
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Textarea
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  rows={3}
+                  placeholder="One-paragraph summary that an associate could brief a partner from."
+                  {...form.register("description")}
+                />
+              )}
+            </Field>
+          </div>
           <DialogFooter className="md:col-span-2">
             <Button
               type="button"

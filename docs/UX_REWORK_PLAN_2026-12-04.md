@@ -840,6 +840,130 @@ were added for the hearings card's width and the disposed-matter wording.
 - Proof on a deployed build, at three widths.
 - A pass with a screen reader.
 
+## 12. Phase 4 record
+
+Branch `feat/ux-phase4-forms-20261205`, stacked on the Phase 3 branch. Local
+only: not pushed, not deployed.
+
+### What a user sees
+
+- **New matter.** The form shows what every matter needs: Title, Matter code,
+  Practice area, Client name, Opposing party, the link to an existing client,
+  and the court. The eight optional fields (Temporary E-Case number, Case
+  number, CNR number, Next hearing date, Claim amount, Claim currency, Status,
+  Description) are under More details, which starts closed. What is typed
+  there is saved exactly as before, also when the section is closed again,
+  and a mistake in one of those fields opens the section.
+- **Cause list.** The page opens with tomorrow's list already shown. Changing
+  a filter clears it and waits for Preview, as before.
+- **Admin matter billing.** CGST, SGST and IGST are typed as percentages
+  ("9", "12.5") instead of basis points ("900"). They are stored as before.
+- **Ask Workspace.** "Use the whole workspace" starts a conversation over
+  every record the person may see, in one click. It runs the same
+  permitted-record search and the same start as the three manual steps, so
+  the server still decides whether that scope is offered.
+
+### The rule used for what was not built
+
+Section 2 lists the earlier decisions the owner agreed to reverse. A plan item
+that would undo a tester-verified behaviour which is not in that table was not
+built; it is listed below as a decision for the owner. Each such behaviour is
+asserted by a spec that runs in production.
+
+### Not built in this phase
+
+| Plan item | Status | Why |
+|---|---|---|
+| New matter from three fields with a generated matter code | `Partially implemented` | The server requires Matter code and Practice area and the plan forbids changing what it accepts. No endpoint suggests a code for a new matter. The form shows five fields and the court. |
+| Pasting a CNR fills what it can | `Missing` | Needs a lookup against the court provider, which costs money per call. |
+| Lists: results first, filters behind a Filters button | Owner decision | The six Matters filters on screen at three widths is a tester-verified layout (11 August 2026, asserted in production). Notices filters are asserted in production too. |
+| Bulk tagging only after rows are selected | `Missing` | The table has no row selection. |
+| Phone lists: two lines per row | No change needed | Matters already stacks into labelled cards below 640 px; Notices, Hearings and Intake are cards or rows at every width. |
+| Drafting lists recent drafts with New draft | `Missing` | No endpoint lists drafts across matters. |
+| Ask Workspace: question box ready on arrival with a default scope | `Partially implemented` | One click instead of three. A conversation is created with its scope on the server, and seventeen specs, four production-only, drive the explicit flow. |
+| Ask Workspace: archived conversations under "Earlier" | Owner decision | A spec that runs in production asserts the list shows every conversation the server counts, archived ones included. |
+| Admin opens on People, Roles and Teams; audit export, storage and readiness on their own pages | Owner decision | The Admin page's links and cards are asserted by production-only specs. |
+| Calendar provider status moves to Admin | Owner decision | The names of the missing settings shown on Calendar are asserted in production (17 October 2026). Rule R2 says a setting's name does not belong on a lawyer's screen; the two conflict. |
+
+### Proof
+
+| What | Where |
+|---|---|
+| The short form; the optional fields hidden from the keyboard and a screen reader until opened; saved when closed again; a mistake opens the section; the next opening starts short | `components/app/NewMatterDialog.test.tsx` |
+| Cause list opens on tomorrow with the list loading, then shown; a filter change still clears it | `app/app/cause-list/page.test.tsx` |
+| Percentages shown for stored basis points; a typed percentage sent as basis points; an unchanged rate sent as nothing; a value that is not a percentage refused on its field | `app/app/admin/matter-billing/page.test.tsx` |
+| One-click start through the server's own scope search; nothing started when that scope is not offered | `components/assistant/WorkspaceAssistant.test.tsx` |
+| All four in a browser, with the saved matter read back through the edit form and the stored rates read back after a reload; New matter on a phone | `tests/e2e/ux-rework-2026-12-05-forms.spec.ts` |
+
+The spec has four desktop cases and one phone case, all local-only, pinned
+in the spec inventories; the app projects list 859 desktop and 91 phone
+cases. Eight existing specs that fill an optional New matter field open More
+details first through `tests/e2e/support/new-matter.ts`. One of them,
+`ram-2026-07-15-prod.spec.ts`, is production-only and could not be run
+locally; its local twin with the same edit passed. On 5 December 2026 the
+cases of fourteen existing spec files that touch these four screens ran on
+the loopback stack from this branch and passed.
+
+Bulk import was not changed and neither was the server, and the form sends
+the same record for the same input (the unit test compares the whole
+request), so the existing import tests still describe both writers.
+
+### What the independent review changed
+
+An independent review of the Phase 4 diff, run after the unit tests and the
+browser cases were green, found seven defects. All were fixed before commit.
+
+- **A spec that runs in production could latch onto the wrong answer.** The
+  Cause list now asks for tomorrow's list by itself on arrival. The cause
+  list journey in `ram-2026-12-02-cause-list.spec.ts` waited for the first
+  preview response of any kind after clicking Preview, so it could read
+  tomorrow's rows instead of its own day's; `all-modules-regression.spec.ts`
+  had the same loose wait. Both now wait for the answer to the request they
+  make.
+- **Optional values from an abandoned attempt were saved unseen.** Closing
+  New matter with Escape or a click outside keeps what was typed. With the
+  optional fields hidden, the next attempt could save an earlier CNR, status
+  or hearing date that was never on screen. The section now starts open
+  whenever one of its fields holds anything other than its starting value.
+- **A second refused save left Create doing nothing.** The section opened on
+  the first mistake only. It now opens on every refused save, and the cursor
+  goes to the first field that needs fixing.
+- **In development the Cause list stuck on "Loading the list…".** React's
+  development mode mounts a page twice; the request started by the first
+  mount was left with nothing listening. The arrival request is now made a
+  moment after mounting and withdrawn if the page unmounts first. Production
+  builds were not affected.
+- **The Ask Workspace wording pointed "beside" a panel that is above it** on
+  anything narrower than a large laptop, and gave no reason when the
+  assistant is turned off. It now says "the search on this page" and says so
+  when the workspace has not enabled the assistant.
+- **The shortcut could replace scopes already picked.** It is now offered
+  only until something has been picked by hand.
+- **The user guide still described the old screens.** It now describes More
+  details, the Cause list opening on tomorrow, and the one-click start.
+
+Smaller points fixed: the Cause list no longer reads "0 rows" while loading;
+the two new controls are 44 px tall at every width; the new spec no longer
+builds a date that does not exist on 29 February.
+
+### Found, not changed
+
+- **The Cause list's tomorrow is the device's day.** The Hearings page uses
+  the workspace's day from the server. For a person outside India the two
+  can differ around midnight. The Cause list has always read the device's
+  date; making it the workspace's day needs that day from the server.
+- **The user guide says the Cause list has no per-row editor.** It has had
+  one since the 2 December fix. Not part of this change.
+
+
+### Done-when check
+
+| Plan condition | Result |
+|---|---|
+| A new matter is created in three fields on desktop and phone | Not met as written: five fields and the court, on both. See the first row above. |
+| The first screen of every list shows rows | Not changed. Owner decision. |
+| Bulk import parity tests pass | Unchanged writers; existing tests apply. |
+
 ## Appendix A — Findings from the remaining pages
 
 Walked on the deployed build, signed in to the QA workspace, read-only.

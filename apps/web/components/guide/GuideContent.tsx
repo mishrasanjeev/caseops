@@ -519,9 +519,15 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                       useful.
                     </>,
                     <>
-                      Add the case number or CNR when available and select the structured
-                      court/forum. If the catalog is unavailable, use the explicit
-                      uncatalogued fallback instead of saving stale forum metadata.
+                      Select the structured court/forum. If the catalog is unavailable,
+                      use the explicit uncatalogued fallback instead of saving stale forum
+                      metadata.
+                    </>,
+                    <>
+                      Open <strong>More details</strong> for the optional fields: the
+                      Temporary E-Case number, case number, CNR, next hearing date, claim,
+                      status and description. All of them can also be added from the
+                      matter later.
                     </>,
                     <>
                       New Matter starts <strong>Active</strong> by default. If your team
@@ -530,9 +536,8 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                       review remains optional and available before or after that change.
                     </>,
                     <>
-                      Add a concise description, create the matter, then attach the first
-                      batch of <strong>documents</strong>. See section 7 for indexing and
-                      OCR.
+                      Create the matter, then attach the first batch of{" "}
+                      <strong>documents</strong>. See section 7 for indexing and OCR.
                     </>,
                   ]}
                 />
@@ -1744,7 +1749,9 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   The cause-list workspace at <code>/app/cause-list</code> creates a
                   printable date-wise list from hearings, imported cause-list entries, or
                   both. Use it for daily court preparation, team allocation, and court
-                  clerk handoff.
+                  clerk handoff. It opens with tomorrow&apos;s list already shown; change
+                  the dates or any other filter and select <strong>Preview</strong> for
+                  another day.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -2004,9 +2011,11 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     proceeding from that docket.
                   </li>
                   <li>
-                    <strong>Ask this Workspace.</strong> Open <code>/app/assistant</code>,
-                    search for the permitted client, matter, docket, IP right, proceeding,
-                    or document records you want to include, and apply that explicit scope.
+                    <strong>Ask this Workspace.</strong> Open <code>/app/assistant</code>{" "}
+                    and select <strong>Use the whole workspace</strong> to ask across every
+                    record you are permitted to see, or search for the permitted client,
+                    matter, docket, IP right, proceeding, or document records you want to
+                    include and apply that explicit scope.
                     Answers show exact record citations and source links. The assistant
                     abstains when permitted verified evidence is insufficient and routes
                     legal-proposition research back here. It can suggest navigation,

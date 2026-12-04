@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { apiBaseUrl } from "./support/env";
 import { makeUploadFixture } from "./support/helpers";
+import { openNewMatterDetails } from "./support/new-matter";
 import {
   authenticateOrBootstrapLocalLegalTenant,
   LOCAL_LEGAL_PASSWORD,
@@ -149,6 +150,8 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
 
     const dialog = page.getByRole("dialog", { name: /New matter/i });
     await expect(dialog).toBeVisible();
+    // Status is under More details; it still defaults to Active.
+    await openNewMatterDetails(dialog);
     const statusSelect = dialog.getByRole("combobox", { name: "Status" });
     await expect(statusSelect).toHaveText(/^Active$/);
     await statusSelect.click();

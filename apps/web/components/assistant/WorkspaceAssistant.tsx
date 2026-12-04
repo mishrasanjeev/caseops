@@ -165,6 +165,7 @@ export function WorkspaceAssistant() {
   const [scopeResults, setScopeResults] = useState<AssistantScopeOption[]>([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | "delete" | null>(null);
+  const [startingWhole, setStartingWhole] = useState(false);
   // Bug-006: every conversation is reachable. The list pages from the server
   // and states the total instead of silently showing only the first eight.
   const [sessionTotal, setSessionTotal] = useState(0);
@@ -325,13 +326,64 @@ export function WorkspaceAssistant() {
       setError("Select at least one workspace scope.");
       return;
     }
+    await startSessionWith(selected);
+  }
+
+  // One click for the common case: every record this person may see. It runs
+  // the same permitted-record search and the same start as doing the three
+  // steps by hand, so the server still decides whether the whole workspace is
+  // offered to this person.
+  async function startWholeWorkspace() {
+    const epoch = readEpoch.current;
+    setStartingWhole(true);
+    try {
+      await findAndStartWholeWorkspace(epoch);
+    } finally {
+      setStartingWhole(false);
+    }
+  }
+
+  async function findAndStartWholeWorkspace(epoch: number) {
+    setBusy("scope");
+    setError(null);
+    setPolicyDisabled(false);
+    let whole: AssistantScopeOption | undefined;
+    try {
+      const response = await searchAssistantScopes("workspace");
+      if (readEpoch.current !== epoch) return;
+      whole = response.items.find((option) => option.scope_type === "tenant");
+      if (!whole) {
+        setScopeResults(response.items);
+        setScopeTruncated(response.truncated);
+        setError("The whole workspace is not offered to you here. Find a matter, a client or a document instead.");
+        setBusy(null);
+        return;
+      }
+    } catch (caught) {
+      if (readEpoch.current !== epoch) return;
+      if (!isTransientHistoryError(caught)) hideConversation();
+      if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
+        setPolicyDisabled(true);
+        setSessions([]);
+        setScopeResults([]);
+      } else {
+        setError(apiErrorMessage(caught, "Could not search the permitted workspace records."));
+      }
+      setBusy(null);
+      return;
+    }
+    setSelected([whole]);
+    await startSessionWith([whole]);
+  }
+
+  async function startSessionWith(scopes: AssistantScopeOption[]) {
     const epoch = resetConversationReads();
     setBusy("session");
     setError(null);
     try {
       const created = await createAssistantSession(
-        `Ask · ${selected[0]?.label ?? "Workspace"}`,
-        selected,
+        `Ask · ${scopes[0]?.label ?? "Workspace"}`,
+        scopes,
       );
       if (readEpoch.current !== epoch) return;
       setActive(created);
@@ -866,7 +918,34 @@ export function WorkspaceAssistant() {
             <div className="flex flex-1 flex-col items-center justify-center border-y border-[var(--color-line)] py-16 text-center">
               <Bot className="h-8 w-8 text-[var(--color-brand-600)]" aria-hidden />
               <p className="mt-3 text-sm font-semibold text-[var(--color-ink)]">Select the records for this conversation</p>
-              <p className="mt-1 max-w-md text-sm text-[var(--color-mute)]">Search “workspace” to use all currently permitted records.</p>
+              <p className="mt-1 max-w-md text-sm text-[var(--color-mute)]">
+                Ask across every record you are permitted to see, or use the search on this page
+                to find a matter, a client or a document and keep the conversation to it.
+              </p>
+              {/* Offered only until something has been picked by hand, so it
+                  never replaces a choice the person has already made. */}
+              {selected.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void startWholeWorkspace()}
+                  disabled={busy !== null || policyDisabled}
+                  data-testid="assistant-use-whole-workspace"
+                  className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:opacity-50"
+                >
+                  {startingWhole ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <MessageSquareText className="h-4 w-4" aria-hidden />
+                  )}
+                  Use the whole workspace
+                </button>
+              ) : null}
+              {policyDisabled ? (
+                <p className="mt-3 max-w-md text-sm text-[var(--color-ink-2)]" role="status">
+                  Ask Workspace is turned off for this workspace. A workspace owner can turn it on
+                  in Admin.
+                </p>
+              ) : null}
             </div>
           ) : (
             <>

@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { revealMatterTab } from "./support/matter-tabs";
+import { openNewMatterDetails } from "./support/new-matter";
 import { json, prepareTester, stamp, type TesterRuntime } from "./support/ram-bugs4";
 import { OFF_ISSUE_JUDGMENT_TITLE, seedLocalResearchSources } from "./support/research-local-sources";
 import { disposeMatter } from "./support/retire-records";
@@ -185,6 +186,7 @@ test("BUG-004 a vague question asks for detail without a matter and is researche
     await dialog.getByLabel("Title", { exact: true }).fill(stamp(`Bugs6 cheque matter ${nonce}`));
     await dialog.getByLabel("Matter code", { exact: true }).fill(`BUGS6-${nonce}`);
     await dialog.getByLabel("Practice area", { exact: true }).fill("Criminal");
+    await openNewMatterDetails(dialog);
     await dialog.getByLabel("Description", { exact: true })
       .fill("The client's cheque was dishonoured for insufficient funds and a demand notice was served.");
     const created = page.waitForResponse((r) => r.request().method() === "POST"

@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Pencil, Search, Undo2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -64,16 +64,18 @@ function overrideFor(
   return any ? changed : null;
 }
 
-function todayIso(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate(),
+/** Tomorrow on this device: the list a lawyer prepares the evening before. */
+function tomorrowIso(): string {
+  const day = new Date();
+  day.setDate(day.getDate() + 1);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(
+    day.getDate(),
   ).padStart(2, "0")}`;
 }
 
 export default function CauseListPage() {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(tomorrowIso());
+  const [dateTo, setDateTo] = useState(tomorrowIso());
   const [court, setCourt] = useState("");
   const [practiceArea, setPracticeArea] = useState("");
   const [matterStatus, setMatterStatus] = useState("all");
@@ -107,15 +109,34 @@ export default function CauseListPage() {
     },
   });
 
-  // A different filter set is a different list: earlier row edits no longer
-  // apply, and the old preview (with its "Edited" markers) is cleared with them
-  // so the screen never shows edits the PDF will not carry. Sorting keeps both.
+  // The page opens with tomorrow's list already shown (UX rework Phase 4).
+  // After that a different filter set is a different list: earlier row edits
+  // no longer apply, and the old preview (with its "Edited" markers) is
+  // cleared with them so the screen never shows edits the PDF will not carry.
+  // Sorting keeps both.
   const resetPreview = previewMutation.reset;
+  const loadPreview = previewMutation.mutate;
+  const filterKey = JSON.stringify([dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source]);
+  const shownFor = useRef<string | null>(null);
   useEffect(() => {
+    if (shownFor.current === filterKey) return;
+    if (shownFor.current === null) {
+      // Asked for a moment after mounting, and withdrawn if this effect is
+      // cleaned up first: in development React mounts, unmounts and mounts
+      // again, and a request started by the first mount would be left with
+      // nothing listening for its answer.
+      const timer = window.setTimeout(() => {
+        shownFor.current = filterKey;
+        loadPreview(payload());
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    shownFor.current = filterKey;
     setOverrides({});
     setEditing(null);
     resetPreview();
-  }, [dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source, resetPreview]);
+    // payload() reads the same filters the key is built from.
+  }, [filterKey, resetPreview, loadPreview]);
 
   function saveEdit(row: CauseListRow, values: RowEdit) {
     const key = rowKey(row);
@@ -225,7 +246,11 @@ export default function CauseListPage() {
       <Card>
         <CardHeader>
           <CardTitle>Preview</CardTitle>
-          <CardDescription>{rows.length} row{rows.length === 1 ? "" : "s"}</CardDescription>
+          <CardDescription>
+            {!previewMutation.data && previewMutation.isPending
+              ? "Loading"
+              : `${rows.length} row${rows.length === 1 ? "" : "s"}`}
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {editedCount > 0 ? (
@@ -252,7 +277,11 @@ export default function CauseListPage() {
               </Button>
             </div>
           ) : null}
-          {!previewMutation.data ? (
+          {!previewMutation.data && previewMutation.isPending ? (
+            <p role="status" className="py-6 text-center text-sm text-[var(--color-mute)]">
+              Loading the list…
+            </p>
+          ) : !previewMutation.data ? (
             <EmptyState icon={FileText} title="No preview yet" description="Choose a date or range and run the preview." />
           ) : rows.length === 0 ? (
             <EmptyState icon={FileText} title="No listed matters" description="No visible matters matched the selected filters." />

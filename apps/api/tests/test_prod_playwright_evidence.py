@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 855, "app-mobile": 90}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 859, "app-mobile": 91}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 838, "app-mobile": 80}
+APP_COUNTS = {"app-chromium": 842, "app-mobile": 81}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3785,6 +3785,7 @@ NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
 UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
 UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
 UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
+UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4342,6 +4343,29 @@ APP_REQUIRED_NATIVE_CASES = (
         "[mobile][local-only] on a phone the matter facts are one compact card and no "
         "tab is off screen",
     )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] New matter is created from the short form, and the optional fields "
+        "under More details are saved",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] the Cause list opens with tomorrow's list already shown",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] Admin matter billing takes tax rates as percentages and stores "
+        "them unchanged",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] Ask Workspace starts over the whole workspace in one click",
+    )),
+    ("app-mobile", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[mobile][local-only] New matter on a phone: the short form fits and More "
+        "details opens in place",
+    )),
 )
 
 
@@ -4657,13 +4681,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all918_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all923_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 918
+    assert sum(APP_COUNTS.values()) == 923
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

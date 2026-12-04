@@ -312,8 +312,11 @@ describe("AdminMatterBillingPage", () => {
     await waitFor(() => expect(terms).toHaveValue("47"));
     const gst = screen.getByRole("checkbox", { name: /GST applicable/ });
     expect(gst).not.toBeChecked();
-    expect(screen.getByLabelText("CGST bps")).toHaveValue("900");
-    expect(screen.getByLabelText("SGST bps")).toHaveValue("900");
+    // Stored as 900 and 1800 basis points; shown as the percentages a person types.
+    expect(screen.getByLabelText("CGST (%)")).toHaveValue("9");
+    expect(screen.getByLabelText("SGST (%)")).toHaveValue("9");
+    expect(screen.getByLabelText("IGST (%)")).toHaveValue("18");
+    expect(screen.queryByLabelText(/bps/i)).toBeNull();
     expect(screen.getByLabelText("Billing mode")).toHaveValue("hourly");
     expect(
       Array.from((screen.getByLabelText("Billing mode") as HTMLSelectElement).options).map((option) => option.value),
@@ -337,17 +340,45 @@ describe("AdminMatterBillingPage", () => {
     expect(terms).toHaveValue("30");
     await user.clear(terms);
     await user.type(terms, "400");
-    const cgst = screen.getByLabelText("CGST bps");
+    const cgst = screen.getByLabelText("CGST (%)");
     await user.clear(cgst);
     await user.type(cgst, "9%");
+    const igst = screen.getByLabelText("IGST (%)");
+    await user.clear(igst);
+    await user.type(igst, "101");
     await user.click(screen.getByRole("button", { name: /Save default profile/i }));
     expect(terms).toHaveAttribute("aria-invalid", "true");
     expect(terms).toHaveAccessibleDescription("Payment terms (days) must be 365 or less.");
     expect(cgst).toHaveAttribute("aria-invalid", "true");
-    expect(cgst).toHaveAccessibleDescription("CGST bps must be a whole number.");
-    expect(screen.getByLabelText("SGST bps")).not.toHaveAttribute("aria-invalid");
+    expect(cgst).toHaveAccessibleDescription(
+      "CGST (%) must be a number with at most two decimals, such as 9 or 12.5.",
+    );
+    expect(igst).toHaveAccessibleDescription("IGST (%) must be 100 or less.");
+    expect(screen.getByLabelText("SGST (%)")).not.toHaveAttribute("aria-invalid");
     expect(updateMatterBillingProfileMock).not.toHaveBeenCalled();
     expect(createMatterBillingProfileMock).not.toHaveBeenCalled();
+  });
+
+  it("sends a typed percentage as basis points, and sends nothing for a rate left as loaded", async () => {
+    fetchMatterBillingProfilesMock.mockResolvedValue({ profiles: [defaultProfile] });
+    updateMatterBillingProfileMock.mockResolvedValue(defaultProfile);
+    const user = userEvent.setup();
+    render(withClient(<AdminMatterBillingPage />));
+    const cgst = screen.getByLabelText("CGST (%)");
+    await waitFor(() => expect(cgst).toHaveValue("9"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Save default profile/i })).toBeEnabled());
+    // Retyping the same rate another way changes nothing that is stored.
+    await user.clear(screen.getByLabelText("SGST (%)"));
+    await user.type(screen.getByLabelText("SGST (%)"), "9.00");
+    await user.clear(cgst);
+    await user.type(cgst, "12.5");
+    await user.click(screen.getByRole("button", { name: /Save default profile/i }));
+
+    await waitFor(() => expect(updateMatterBillingProfileMock).toHaveBeenCalledTimes(1));
+    expect(updateMatterBillingProfileMock.mock.calls[0][0]).toEqual({
+      profileId: defaultProfile.id,
+      body: { cgst_rate_bps: 1250 },
+    });
   });
 
   it("BUG-016 creates a new profile with the policy shown on the form", async () => {

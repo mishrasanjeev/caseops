@@ -107,7 +107,13 @@ async function previewForDay(page: Page, rt: TesterRuntime, day: string): Promis
   const filters = page.locator("main");
   await filters.getByLabel("From", { exact: true }).fill(day);
   await filters.getByLabel("To", { exact: true }).fill(day);
-  const previewed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/cause-lists/preview");
+  // The page asks for tomorrow's list by itself on arrival, so wait for the
+  // answer to this day's request, not for the first preview that comes back.
+  const previewed = page.waitForResponse(r => {
+    if (new URL(r.url()).pathname !== "/api/cause-lists/preview" || r.request().method() !== "POST") return false;
+    const asked = r.request().postDataJSON() as { date_from?: string; date_to?: string } | null;
+    return asked?.date_from === day && asked?.date_to === day;
+  });
   await page.getByRole("button", { name: /Preview/ }).click();
   return (await json<{ rows: CauseRow[] }>(await previewed, "Preview the cause list")).rows;
 }

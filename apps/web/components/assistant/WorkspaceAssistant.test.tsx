@@ -213,6 +213,70 @@ describe("WorkspaceAssistant", () => {
     });
   });
 
+  // UX rework Phase 4 (5 Dec 2026): the common case takes one click.
+  it("starts a conversation over the whole workspace in one click, through the same permitted-record search", async () => {
+    const whole = {
+      scope_type: "tenant" as const,
+      scope_id: "company-1",
+      label: "Aster Legal workspace",
+      secondary_text: "All records you are permitted to see",
+      href: "/app",
+      resource_version: "current",
+    };
+    api.searchAssistantScopes.mockResolvedValue({ query: "workspace", items: [SCOPE, whole], truncated: false });
+    api.createAssistantSession.mockResolvedValue({ ...SESSION, title: "Ask · Aster Legal workspace", scopes: [{ ...whole, ordinal: 0 }] });
+    const user = userEvent.setup();
+    render(<WorkspaceAssistant />);
+
+    await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
+
+    await waitFor(() =>
+      expect(api.createAssistantSession).toHaveBeenCalledWith("Ask · Aster Legal workspace", [whole]),
+    );
+    // The scope comes from the server's own answer, never made up in the browser.
+    expect(api.searchAssistantScopes).toHaveBeenCalledExactlyOnceWith("workspace");
+    expect(screen.getByTestId("assistant-active-scope")).toHaveTextContent("Aster Legal workspace");
+    expect(await screen.findByRole("textbox", { name: "Ask this workspace" })).toBeVisible();
+  });
+
+  it("does not start anything when the whole workspace is not offered to this person", async () => {
+    api.searchAssistantScopes.mockResolvedValue({ query: "workspace", items: [SCOPE], truncated: false });
+    const user = userEvent.setup();
+    render(<WorkspaceAssistant />);
+
+    await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
+
+    expect(
+      await screen.findByText("The whole workspace is not offered to you here. Find a matter, a client or a document instead."),
+    ).toBeVisible();
+    expect(api.createAssistantSession).not.toHaveBeenCalled();
+    // What the search did return is shown, so the person can pick from it.
+    expect(screen.getByRole("button", { name: "Add TM-42 · Aster mark" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Use the whole workspace" })).toBeEnabled();
+
+    // Once something is picked by hand the shortcut steps aside, so it can
+    // never replace that choice.
+    await user.click(screen.getByRole("button", { name: "Add TM-42 · Aster mark" }));
+    expect(screen.queryByRole("button", { name: "Use the whole workspace" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Start conversation" })).toBeEnabled();
+  });
+
+  it("says the assistant is turned off, beside the shortcut, when the workspace has not enabled it", async () => {
+    api.searchAssistantScopes.mockRejectedValue(
+      new ApiError(403, "Assistant disabled by policy.", null, "workspace_assistant_disabled"),
+    );
+    const user = userEvent.setup();
+    render(<WorkspaceAssistant />);
+
+    await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
+
+    expect(
+      await screen.findByText(/Ask Workspace is turned off for this workspace\./),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Use the whole workspace" })).toBeDisabled();
+    expect(api.createAssistantSession).not.toHaveBeenCalled();
+  });
+
   it("requires an explicit scope and renders exact citations without executing a proposal", async () => {
     const user = userEvent.setup();
     render(<WorkspaceAssistant />);

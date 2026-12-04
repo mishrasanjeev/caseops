@@ -57,6 +57,54 @@ describe("CauseListPage", () => {
     downloadCauseListPdfMock.mockResolvedValue(undefined);
   });
 
+  /** Renders the page and lets the list it opens with arrive, so a test counts only its own requests. */
+  async function renderArrived() {
+    const view = render(withClient(<CauseListPage />));
+    await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(1));
+    await screen.findByText("1 row");
+    previewCauseListMock.mockClear();
+    return view;
+  }
+
+  // UX rework Phase 4 (5 Dec 2026): the page opens on tomorrow's list.
+  it("opens with tomorrow's list already shown, before anything is clicked", async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const iso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(
+      tomorrow.getDate(),
+    ).padStart(2, "0")}`;
+
+    // Hold the answer back so the state before it arrives can be read.
+    const answer = previewCauseListMock.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    previewCauseListMock.mockImplementationOnce(async (...args: unknown[]) => {
+      await held;
+      return answer(...args);
+    });
+
+    render(withClient(<CauseListPage />));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the list…");
+    expect(screen.queryByText("No preview yet")).toBeNull();
+    release();
+    expect(await screen.findByText("GBA-2026-001")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(previewCauseListMock).toHaveBeenCalledExactlyOnceWith({
+      date_from: iso,
+      date_to: iso,
+      court: null,
+      practice_area: null,
+      matter_status: null,
+      include_disposed: false,
+      source: "both",
+      sort: "court",
+      overrides: [],
+    });
+    expect(screen.getByLabelText("From")).toHaveValue(iso);
+    expect(screen.getByLabelText("To")).toHaveValue(iso);
+  });
+
   it("shows Disposed as the disposed status filter label", () => {
     render(withClient(<CauseListPage />));
 
@@ -70,7 +118,7 @@ describe("CauseListPage", () => {
 
   it("previews cause-list rows with explicit missing-field warnings", async () => {
     const user = userEvent.setup();
-    render(withClient(<CauseListPage />));
+    await renderArrived();
 
     await user.clear(screen.getByLabelText("Court"));
     await user.type(screen.getByLabelText("Court"), "Delhi High Court");
@@ -94,7 +142,7 @@ describe("CauseListPage", () => {
 
   it("downloads the PDF with the current filters", async () => {
     const user = userEvent.setup();
-    render(withClient(<CauseListPage />));
+    await renderArrived();
 
     await user.click(screen.getByLabelText("Include disposed"));
     await user.selectOptions(screen.getByLabelText("Status"), "disposed");
@@ -132,7 +180,7 @@ describe("CauseListPage", () => {
       generated_at: "2026-12-01T10:00:00Z",
       filters: {},
     });
-    render(withClient(<CauseListPage />));
+    await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     const row = await screen.findByTestId("cause-list-row-1");
     // Never the old client-side "court/item" join ("04/Not available").
@@ -143,7 +191,7 @@ describe("CauseListPage", () => {
 
   it("edits a row for this list only and sends the edit to the preview and the PDF", async () => {
     const user = userEvent.setup();
-    render(withClient(<CauseListPage />));
+    await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     await screen.findByTestId("cause-list-row-1");
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
@@ -191,7 +239,7 @@ describe("CauseListPage", () => {
       hearing_date: "2026-06-10", source: "hearings", source_ref: "hearing-1",
       overridden_fields: ["court_number"], missing_field_warnings: [],
     };
-    render(withClient(<CauseListPage />));
+    await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     await screen.findByTestId("cause-list-row-1");
     // First edit: court number only.
@@ -217,7 +265,7 @@ describe("CauseListPage", () => {
 
   it("sorting keeps edits; a filter change clears the preview and its edits together", async () => {
     const user = userEvent.setup();
-    render(withClient(<CauseListPage />));
+    await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     await screen.findByTestId("cause-list-row-1");
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));

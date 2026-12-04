@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 855, "app-mobile": 90}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 838, "app-mobile": 80}
+APP_PROJECT_COUNTS = {"app-chromium": 859, "app-mobile": 91}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 842, "app-mobile": 81}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -324,6 +324,23 @@ UX_DEC05B_DESKTOP_CASES = (
 UX_DEC05B_MOBILE_CASES = (
     (UX_DEC05B_FILE,
      "[mobile][local-only] on a phone the matter facts are one compact card and no tab is off screen"),
+)
+# UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start.
+# Local-only cases; no production role runs them.
+UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
+UX_DEC05C_DESKTOP_CASES = (
+    (UX_DEC05C_FILE,
+     "[local-only] New matter is created from the short form, and the optional fields under More details are saved"),
+    (UX_DEC05C_FILE,
+     "[local-only] the Cause list opens with tomorrow's list already shown"),
+    (UX_DEC05C_FILE,
+     "[local-only] Admin matter billing takes tax rates as percentages and stores them unchanged"),
+    (UX_DEC05C_FILE,
+     "[local-only] Ask Workspace starts over the whole workspace in one click"),
+)
+UX_DEC05C_MOBILE_CASES = (
+    (UX_DEC05C_FILE,
+     "[mobile][local-only] New matter on a phone: the short form fits and More details opens in place"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -699,6 +716,9 @@ APP_REQUIRED_CASES = (
     # UX rework Dec05b.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05B_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05B_MOBILE_CASES),
+    # UX rework Dec05c.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05C_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05C_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

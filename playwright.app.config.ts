@@ -111,6 +111,8 @@ export default defineConfig({
     /ux-rework-2026-12-05-navigation\.spec\.ts$/,
     // UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header.
     /ux-rework-2026-12-05-matter\.spec\.ts$/,
+    // UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start.
+    /ux-rework-2026-12-05-forms\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -214,6 +216,7 @@ export default defineConfig({
         /ux-rework-2026-12-04-hearings\.spec\.ts$/,
         /ux-rework-2026-12-05-navigation\.spec\.ts$/,
         /ux-rework-2026-12-05-matter\.spec\.ts$/,
+        /ux-rework-2026-12-05-forms\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

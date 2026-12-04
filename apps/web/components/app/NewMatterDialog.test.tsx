@@ -102,6 +102,16 @@ function createButton(dialog: Dialog) {
   return dialog.getByRole("button", { name: /Create matter/i });
 }
 
+const detailsButton = (dialog: Dialog) => dialog.getByRole("button", { name: "More details" });
+
+/** Opens the optional fields, as a person does before filling one of them. */
+async function openDetails(user: UserEvent, dialog: Dialog) {
+  if (detailsButton(dialog).getAttribute("aria-expanded") !== "true") {
+    await user.click(detailsButton(dialog));
+  }
+  expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "true");
+}
+
 const DELHI_HIGH_COURT = {
   forum_level: "high_court",
   court_id: "delhi-hc",
@@ -370,6 +380,7 @@ describe("NewMatterDialog", () => {
     await enterText(user, await dialog.findByLabelText("Title"), "  Spine matter  ");
     await enterText(user, dialog.getByLabelText("Matter code"), "  blr-001  ");
     await enterText(user, dialog.getByLabelText("Practice area"), "Commercial");
+    await openDetails(user, dialog);
     await enterText(user, dialog.getByLabelText("Case number"), " WP(C) 1/2026 ");
     await enterText(user, dialog.getByLabelText("Temporary E-Case number"), " TEMP/2026/00125 ");
     await enterText(user, dialog.getByLabelText("CNR number"), " dlhc-0100-1234-2026 ");
@@ -401,6 +412,7 @@ describe("NewMatterDialog", () => {
       expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
     );
     await fillRequiredMatterFields(user, dialog);
+    await openDetails(user, dialog);
     await enterText(user, dialog.getByTestId("new-matter-claim-amount"), "12.345");
     await user.click(createButton(dialog));
     expect(await dialog.findByText(/at most two decimals/)).toBeInTheDocument();
@@ -452,6 +464,7 @@ describe("NewMatterDialog", () => {
       expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
     );
     await fillRequiredMatterFields(user, dialog);
+    await openDetails(user, dialog);
 
     const statusTrigger = dialog.getByRole("combobox", { name: "Status" });
     expect(statusTrigger).toHaveTextContent("Active");
@@ -470,6 +483,144 @@ describe("NewMatterDialog", () => {
     await expectCreatedAndClosed(element);
     expect(createMatterMock).toHaveBeenCalledTimes(1);
     expect(createMatterMock.mock.calls[0]).toStrictEqual([matterPayload({ status: "active" })]);
+  });
+
+  // UX rework Phase 4 (5 Dec 2026): the form shows what every matter needs;
+  // the optional fields are one click away under More details.
+  it("shows the fields every matter needs and keeps the optional ones under More details", async () => {
+    const user = userEvent.setup();
+    const { view } = renderDialog();
+    const { dialog } = await openDialog(user, view);
+    await waitFor(() =>
+      expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
+    );
+
+    for (const label of ["Title", "Matter code", "Practice area", "Client name", "Opposing party"]) {
+      expect(dialog.getByRole("textbox", { name: label })).toBeVisible();
+    }
+    expect(dialog.getByTestId("new-matter-forum-category")).toBeVisible();
+    expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByTestId("new-matter-details")).not.toBeVisible();
+    // Closed, the optional fields are not offered to a screen reader or the keyboard either.
+    expect(dialog.queryByRole("textbox", { name: "Case number" })).toBeNull();
+    expect(dialog.queryByRole("combobox", { name: "Status" })).toBeNull();
+
+    await openDetails(user, dialog);
+    expect(dialog.getByTestId("new-matter-details")).toBeVisible();
+    for (const label of ["Temporary E-Case number", "Case number", "CNR number", "Claim amount (optional)", "Description"]) {
+      expect(dialog.getByRole("textbox", { name: label })).toBeVisible();
+    }
+    expect(dialog.getByLabelText("Next hearing date")).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "Claim currency" })).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "Status" })).toBeVisible();
+    expect(document.getElementById(detailsButton(dialog).getAttribute("aria-controls")!)).toBe(
+      dialog.getByTestId("new-matter-details"),
+    );
+  });
+
+  it("saves what was typed under More details even after it is closed again", async () => {
+    const user = userEvent.setup();
+    createMatterMock.mockResolvedValue({
+      id: "m-1",
+      matter_code: "BLR-001",
+      title: "Spine matter",
+      created_at: "2026-12-05T10:00:00Z",
+      status: "active",
+    });
+    const { view } = renderDialog();
+    const { element, dialog } = await openDialog(user, view);
+    await waitFor(() =>
+      expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
+    );
+    await fillRequiredMatterFields(user, dialog);
+    await openDetails(user, dialog);
+    await enterText(user, dialog.getByLabelText("Case number"), "WP(C) 7/2026");
+    await user.click(detailsButton(dialog));
+    expect(dialog.getByTestId("new-matter-details")).not.toBeVisible();
+
+    await user.click(createButton(dialog));
+
+    await expectCreatedAndClosed(element);
+    expect(createMatterMock.mock.calls[0]).toStrictEqual([matterPayload({ case_number: "WP(C) 7/2026" })]);
+  });
+
+  it("opens More details by itself when a mistake is in one of its fields", async () => {
+    const user = userEvent.setup();
+    const { view } = renderDialog();
+    const { dialog } = await openDialog(user, view);
+    await waitFor(() =>
+      expect(dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
+    );
+    await fillRequiredMatterFields(user, dialog);
+    await openDetails(user, dialog);
+    await enterText(user, dialog.getByTestId("new-matter-claim-amount"), "12.345");
+    await user.click(detailsButton(dialog));
+    expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(createButton(dialog));
+
+    // Not saved, and the person is shown where the mistake is, with the
+    // cursor in the field that needs fixing.
+    expect(await dialog.findByText(/at most two decimals/)).toBeVisible();
+    expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "true");
+    expect(dialog.getByTestId("new-matter-claim-amount")).toBeVisible();
+    await waitFor(() => expect(dialog.getByTestId("new-matter-claim-amount")).toHaveFocus());
+    expect(createMatterMock).not.toHaveBeenCalled();
+
+    // The same on every refused save, not only the first: closing the
+    // section and trying again must not leave Create doing nothing.
+    await user.click(detailsButton(dialog));
+    expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "false");
+    await user.click(createButton(dialog));
+    await waitFor(() => expect(detailsButton(dialog)).toHaveAttribute("aria-expanded", "true"));
+    expect(dialog.getByText(/at most two decimals/)).toBeVisible();
+    await waitFor(() => expect(dialog.getByTestId("new-matter-claim-amount")).toHaveFocus());
+    expect(createMatterMock).not.toHaveBeenCalled();
+  });
+
+  it("shows what an abandoned attempt left under More details instead of saving it unseen", async () => {
+    const user = userEvent.setup();
+    createMatterMock.mockResolvedValue({
+      id: "m-1",
+      matter_code: "BLR-001",
+      title: "Spine matter",
+      created_at: "2026-12-05T10:00:00Z",
+      status: "active",
+    });
+    const { view } = renderDialog();
+    const first = await openDialog(user, view);
+    await openDetails(user, first.dialog);
+    await enterText(user, first.dialog.getByLabelText("CNR number"), "DLHC010012342026");
+    // Escape keeps what was typed (only Cancel and a successful save clear it).
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(first.element).not.toBeInTheDocument());
+
+    const second = await openDialog(user, view);
+    await waitFor(() =>
+      expect(second.dialog.getByTestId("new-matter-forum-state")).toHaveValue("Delhi"),
+    );
+    // The leftover value is on screen before anything can be saved.
+    expect(detailsButton(second.dialog)).toHaveAttribute("aria-expanded", "true");
+    expect(second.dialog.getByLabelText("CNR number")).toBeVisible();
+    expect(second.dialog.getByLabelText("CNR number")).toHaveValue("DLHC010012342026");
+
+    await fillRequiredMatterFields(user, second.dialog);
+    await user.click(createButton(second.dialog));
+    await expectCreatedAndClosed(second.element);
+    expect(createMatterMock.mock.calls[0]).toStrictEqual([matterPayload({ cnr_number: "DLHC010012342026" })]);
+  });
+
+  it("starts from the short form again the next time it is opened", async () => {
+    const user = userEvent.setup();
+    const { view } = renderDialog();
+    const first = await openDialog(user, view);
+    await openDetails(user, first.dialog);
+    await user.click(first.dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(first.element).not.toBeInTheDocument());
+
+    const second = await openDialog(user, view);
+    expect(detailsButton(second.dialog)).toHaveAttribute("aria-expanded", "false");
+    expect(second.dialog.getByTestId("new-matter-details")).not.toBeVisible();
   });
 
   it("closes after successful creation without waiting for a slow matters refetch", async () => {

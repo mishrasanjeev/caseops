@@ -7,6 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { noPaidProviderHeaders } from "./support/cost-controls";
+import { openNewMatterDetails } from "./support/new-matter";
 import { openStatuteOptions, statuteOption } from "./support/statute-picker";
 
 const BASE =
@@ -401,6 +402,8 @@ test.describe("Ram September 05 reported workflows", () => {
       await dialog.getByLabel("Title", { exact: true }).fill(title);
       await dialog.getByLabel("Matter code", { exact: true }).fill(code);
       await dialog.getByLabel("Practice area", { exact: true }).fill("Civil");
+      // The Temporary E-Case number is on the create form under More details.
+      await openNewMatterDetails(dialog);
       const temp = dialog.getByLabel("Temporary E-Case number", {
         exact: true,
       });
