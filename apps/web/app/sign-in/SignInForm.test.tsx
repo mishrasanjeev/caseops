@@ -110,7 +110,7 @@ describe("SignInForm", () => {
     const user = userEvent.setup();
     render(withClient(<SignInForm />));
 
-    await user.type(screen.getByLabelText("Company slug"), "Not A Slug");
+    await user.type(screen.getByLabelText("Workspace address"), "Not A Slug");
     await user.type(screen.getByLabelText("Work email"), "not-an-email");
     // Password left blank.
     await user.click(screen.getByRole("button", { name: /^Sign in$/ }));
@@ -125,7 +125,7 @@ describe("SignInForm", () => {
     expect(await screen.findByText(/Password is required/i)).toBeInTheDocument();
 
     // aria-invalid and aria-describedby wire-up.
-    const slug = screen.getByLabelText("Company slug");
+    const slug = screen.getByLabelText("Workspace address");
     expect(slug).toHaveAttribute("aria-invalid", "true");
     const describedBy = slug.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
@@ -143,7 +143,7 @@ describe("SignInForm", () => {
     signInMock.mockResolvedValue(buildSession());
 
     render(withClient(<SignInForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster");
+    await user.type(screen.getByLabelText("Workspace address"), "aster");
     await user.type(screen.getByLabelText("Work email"), "asha@ex.com");
     await user.type(screen.getByLabelText("Password"), "correcthorse");
     await user.click(screen.getByRole("button", { name: /^Sign in$/ }));
@@ -175,7 +175,7 @@ describe("SignInForm", () => {
     });
 
     render(withClient(<SignInForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster");
+    await user.type(screen.getByLabelText("Workspace address"), "aster");
     await user.type(screen.getByLabelText("Work email"), "asha@ex.com");
     const password = screen.getByLabelText("Password");
     await user.type(password, "correcthorse{Enter}");
@@ -200,7 +200,7 @@ describe("SignInForm", () => {
     signInMock.mockResolvedValue(buildSession());
 
     render(withClient(<SignInForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster");
+    await user.type(screen.getByLabelText("Workspace address"), "aster");
     await user.type(screen.getByLabelText("Work email"), "asha@ex.com");
     await user.type(screen.getByLabelText("Password"), "correcthorse");
     await user.click(screen.getByRole("button", { name: /^Sign in$/ }));
@@ -226,7 +226,7 @@ describe("SignInForm", () => {
     });
 
     render(withClient(<SignInForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster");
+    await user.type(screen.getByLabelText("Workspace address"), "aster");
     await user.type(screen.getByLabelText("Work email"), "asha@ex.com");
     await user.type(screen.getByLabelText("Password"), "correcthorse");
     await user.click(screen.getByRole("button", { name: /^Sign in$/ }));
@@ -250,7 +250,7 @@ describe("SignInForm", () => {
     const link = screen.getByRole("link", { name: /Forgot password\?/i });
     expect(link).toHaveAttribute("href", "/account/forgot-password");
 
-    await user.type(screen.getByLabelText("Company slug"), "Aster-Legal");
+    await user.type(screen.getByLabelText("Workspace address"), "Aster-Legal");
     await user.type(screen.getByLabelText("Work email"), "Lawyer@Aster.Example");
 
     expect(link).toHaveAttribute(
@@ -281,7 +281,7 @@ describe("SignInForm", () => {
     signInMock.mockRejectedValue(new ApiError(401, "Bad credentials", null));
 
     render(withClient(<SignInForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster");
+    await user.type(screen.getByLabelText("Workspace address"), "aster");
     await user.type(screen.getByLabelText("Work email"), "asha@ex.com");
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: /^Sign in$/ }));

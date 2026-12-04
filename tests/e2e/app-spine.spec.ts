@@ -85,10 +85,10 @@ test.describe("App spine", () => {
     await expect(
       page.getByRole("heading", { name: /Good to have you back/i }),
     ).toBeVisible();
-    // The landing page leads with the work waiting for the person.
-    const needsYou = page.getByRole("region", { name: "Needs you" });
-    await expect(needsYou.getByRole("link", { name: /Hearings this week/ })).toHaveAttribute("href", "/app/hearings");
-    await expect(needsYou.getByRole("link", { name: /Tasks due or overdue/ })).toHaveAttribute("href", "/app/today");
+    // A workspace with no matter yet lands on the three first steps.
+    const firstSteps = page.getByTestId("home-first-steps");
+    await expect(firstSteps.getByRole("link", { name: "Create a matter" })).toHaveAttribute(
+      "href", "/app/matters?new=1");
 
     // Navigate to Matters.
     await page.getByRole("link", { name: "Matters", exact: true }).click();

@@ -83,6 +83,7 @@ Stated here so nobody discovers them mid-build.
 | Temporary E-Case number on the create form | PRD J03, `RAM05-ECASE` | Kept on create, under "More details". Create, edit, bulk import and search still round-trip it. |
 | A completed matter labelled "Dispose" | GBA Law Office PRD, June 2026 | The status reads "Disposed"; the action stays "Dispose". Owner decision, 4 December 2026. |
 | Home and Today as two pages | catalog `overview` group | Today becomes the landing page. `/app` redirects to it. **Not reversed after all: see Correction 3 in section 10.** |
+| Temporary E-Case number shown on the create form without a click | `RAM05-ECASE`, asserted in production | Under More details, as the row above says. The production check opens More details first (section 12). |
 
 ---
 
@@ -963,6 +964,161 @@ builds a date that does not exist on 29 February.
 | A new matter is created in three fields on desktop and phone | Not met as written: five fields and the court, on both. See the first row above. |
 | The first screen of every list shows rows | Not changed. Owner decision. |
 | Bulk import parity tests pass | Unchanged writers; existing tests apply. |
+
+## 13. Phase 5 record
+
+Branch `feat/ux-phase5-first-run-20261205`, stacked on the Phase 4 branch.
+Local only: not pushed, not deployed.
+
+### What a user sees
+
+- **First steps.** The owner of a workspace with no matter lands on Home and
+  sees three steps (create a matter, add its next hearing date, upload its
+  first document) and one button. The button opens New matter directly. The
+  work tiles show beside the steps only when something is waiting that hangs
+  off no matter, such as an IP deadline. Once there is a matter the steps are
+  gone.
+- **Sign-in.** The work email comes first. "Company slug" and "Workspace
+  slug" read "Workspace address" on sign-in, forgot password and new
+  workspace, with an example and where to get it. The messages for an empty
+  or taken address use the same words.
+
+### Corrections to the plan
+
+**Correction 11: the first steps are on Home, not Today.** Home is the landing
+page (Correction 3), so that is where a new owner arrives.
+
+**Correction 12: only the owner is shown the first steps.** Walls,
+restrictions and team scoping hide matters from everyone except the owner. A
+new associate in a firm with three hundred matters can see none of them; that
+person is told "No matters assigned to you yet. Ask an admin to add you to a
+matter.", which is what the Matters page already says, and is not told the
+workspace is empty.
+
+### Not built in this phase
+
+| Plan item | Status | Why |
+|---|---|---|
+| Public home page: one benefit sentence, six grouped features, half the length | Owner decision | The page states claims about a legal product under the existing claim rules, and about 1,270 lines of browser spec assert its present wording and structure. New public wording should be read by the owner before it is built. |
+| Every empty page states what appears there and gives one button | `Partially implemented` | Home only. The other pages keep their present empty states. |
+| Sign-in asks for the workspace only when the email belongs to more than one | `Missing` | Needs the server to look up workspaces by email without revealing whether an email is registered. The form still asks for both. |
+| Steps two and three guided after the first matter | `Missing` | The card goes once a matter exists; the matter's own Overview asks for a hearing. |
+
+### Proof
+
+| What | Where |
+|---|---|
+| Three steps and one button for an owner; neither tiles nor steps until the count is known; nothing claimed when the count failed; an admin, member or viewer who sees no matter is not told the workspace is empty; work that hangs off no matter still shown | `app/app/page.test.tsx` |
+| New matter opens once from its link and takes the marker out of the address | `components/app/NewMatterDialog.test.tsx` |
+| The label, order and messages on the three forms | `sign-in/SignInForm.test.tsx`, `sign-in/NewWorkspaceForm.test.tsx`, `account/forgot-password/page.test.tsx` |
+| A fresh workspace reaches its first matter from the steps; a reload does not reopen the form; a colleague who can see no matter is not shown the steps; the three forms in a browser | `tests/e2e/ux-rework-2026-12-05-first-run.spec.ts` |
+
+### What the independent review changed
+
+An independent review of the Phase 5 diff found seven defects. All were fixed
+before commit.
+
+- **"Sees no matter" was treated as "the workspace has none".** See
+  Correction 12. The first version would have told a walled or unassigned
+  colleague "Your workspace is ready. It has no matters yet." and hidden any
+  IP work waiting for them.
+- **A sentence on sign-in was false.** It said the workspace address is in
+  the invite email. The invite email does not contain it. It now says the
+  firm chose it when it set up CaseOps and to ask the workspace admin.
+- **"Slug" still reached the screen** in the message for an empty address and
+  in the server's message for a taken one. Both now say "workspace address".
+- **A new workspace flashed the work tiles before the steps,** and after the
+  first matter the steps came back for a moment from a remembered count. The
+  page now shows a neutral loading row until the count is known and fresh.
+- **When the count failed the page still said "No matters yet".** It now
+  shows the error and claims nothing.
+- **The address was cleaned in a way the router did not see,** so the marker
+  could come back. It is now replaced the way the framework documents.
+- **The spec claimed more than it proves.** Its header now says what the
+  accessibility sweep covers and what it does not.
+
+## 14. Phase 6 record and close
+
+### Accessibility
+
+`tests/e2e/ux-rework-2026-12-05-first-run.spec.ts` runs the automated WCAG 2.1
+A and AA rules over every surface this rework changed, with its menus open:
+sign-in, Home with the first steps, New matter short and with More details
+open, Home with every sidebar group open, the search box with results listed
+and one picked, the user menu, a matter with More closed and open, the matter
+Hearings tab, the Cause list, Hearings, Ask Workspace before a conversation
+and Admin matter billing; and on a phone the first steps, the drawer with
+every group open and a matter with More open. It fails on any serious or
+critical finding.
+
+The first run found four, all fixed:
+
+- Small muted text on the tinted background was 4.39:1. This hit the sidebar
+  group headers while hovered, the Home tile labels while hovered, and the
+  bench strategy notice, which is a legal caution. They use the darker muted
+  colour (5.91:1).
+- The matter header's list of facts nested each term and value one level too
+  deep for a list of terms. The icon now sits inside the term.
+- With the user menu open the rest of the page was marked hidden from
+  assistive technology while its links could still take focus. That menu is
+  no longer modal.
+
+Also checked by test in earlier phases: every new control is reachable and
+operable by keyboard (the search box, the sidebar groups, More on a matter,
+More details on New matter), and each is at least 44 px tall on a phone.
+
+Not done: a pass at 200% zoom, a pass with a screen reader on a device, and
+any check on the deployed build.
+
+### What needs people, and was not done
+
+| Item | State |
+|---|---|
+| Five-task test with three lawyers new to the product (NFT-028) | Not done. Appendix C is the script. There is no Phase 0 baseline either, so "wrong clicks down by half" cannot be measured yet. |
+| Re-test with the testers whose earlier reports this plan reverses | Not done. |
+| Proof on the deployed build at three widths (NFT-027) | Not done. Nothing in this rework is deployed. |
+| Release sign-off | Not started. No verdict is issued, because there has been no release. |
+| Telling the GBA Law Office that a completed matter now reads "Disposed" | Not done. Owner's call. |
+
+### Decisions for the owner
+
+Each of these would change something a tester verified, or is a product
+choice. None was built.
+
+1. Collapse the Matters and Notices filters behind a Filters button
+   (section 12).
+2. Move audit export, storage and readiness off the Admin page, and open
+   Admin on People, Roles and Teams (section 12).
+3. Take the names of missing settings off the Calendar page (section 12; rule
+   R2 says they should go, a production check says they stay).
+4. Collapse archived Ask Workspace conversations under "Earlier"
+   (section 12).
+5. Rewrite the public home page (section 13).
+6. Whether an ethical wall should also hide the client's name from the walled
+   person on the Clients page and in search (section 10).
+7. Whether to move Dispose into a matter menu, accepting an edit to
+   twenty-four specs, twelve of them production cleanup paths (section 11).
+
+### Where the work is
+
+Nine commits on stacked branches in one worktree, none merged:
+
+| Branch | Commit | Holds |
+|---|---|---|
+| `docs/ux-rework-phase0-20261204` | `653f2416` | Phase 0. Pushed; draft pull request 728. |
+| `feat/ux-phase1-language-20261204` | `12c8e586`, `3c856651`, `e4b06d29` | Phase 1 slice 1. First commit pushed (draft pull request 730); the other two local. |
+| `feat/ux-phase1-ip-admin-labels-20261204` | `3571d252` | Phase 1 slice 2. Local. |
+| `feat/ux-phase2-navigation-20261205` | `75627287` | Phase 2. Local. |
+| `feat/ux-phase3-matter-page-20261205` | `a2c937cd` | Phase 3. Local. |
+| `feat/ux-phase4-forms-20261205` | `e04c2ab9` | Phase 4. Local. |
+| `feat/ux-phase5-first-run-20261205` | this commit | Phases 5 and 6. Local. |
+
+Pushes are held until the release in progress on `main` closes, because
+pull-request checks and production verification share the same runners.
+After that: rebase onto `main`, recount the spec inventory from a real
+listing, push, and run the full checks. The long evidence test and the full
+unit run were last run whole at Phase 2; later phases ran the affected
+suites, the audits and the inventory.
 
 ## Appendix A — Findings from the remaining pages
 

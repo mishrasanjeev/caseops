@@ -224,7 +224,7 @@ export function BenchStrategyPanel({
         ) : null}
 
         <div
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-[10px] leading-snug text-[var(--color-mute-2)]"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-[10px] leading-snug text-[var(--color-mute)]"
           data-testid="bench-strategy-disclaimer"
         >
           <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />

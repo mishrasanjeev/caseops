@@ -610,6 +610,27 @@ describe("NewMatterDialog", () => {
     expect(createMatterMock.mock.calls[0]).toStrictEqual([matterPayload({ cnr_number: "DLHC010012342026" })]);
   });
 
+  it("opens once when reached by the New matter link, and takes the marker out of the address", async () => {
+    window.history.replaceState(null, "", "/app/matters?new=1&status=active");
+    const view = render(withClient(<NewMatterDialog opensFromLink />));
+
+    const dialog = await within(view.baseElement).findByRole("dialog", { name: "New matter" });
+    expect(dialog).toBeVisible();
+    // A reload or the back button must not open it again on someone who closed it.
+    expect(window.location.pathname + window.location.search).toBe("/app/matters?status=active");
+    // The address was replaced with no state of its own, which is how the
+    // router is told about an address change made through the browser.
+    expect(window.history.state).toBeNull();
+  });
+
+  it("stays closed on the same link when it is not the instance that answers it", async () => {
+    window.history.replaceState(null, "", "/app/matters?new=1");
+    const view = render(withClient(<NewMatterDialog />));
+
+    expect(within(view.baseElement).queryByRole("dialog")).toBeNull();
+    expect(window.location.search).toBe("?new=1");
+  });
+
   it("starts from the short form again the next time it is opened", async () => {
     const user = userEvent.setup();
     const { view } = renderDialog();

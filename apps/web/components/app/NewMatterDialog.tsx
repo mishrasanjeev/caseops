@@ -109,8 +109,22 @@ const DETAIL_FIELDS = [
   "description",
 ] as const satisfies readonly (keyof FormValues)[];
 
-export function NewMatterDialog() {
+export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boolean }) {
   const [open, setOpen] = useState(false);
+  // Arriving by the New matter link opens the form once. The marker is then
+  // taken out of the address, so a reload or the back button does not open
+  // the form again on someone who has closed it.
+  useEffect(() => {
+    if (!opensFromLink) return;
+    const address = new URL(window.location.href);
+    if (address.searchParams.get("new") !== "1") return;
+    address.searchParams.delete("new");
+    // A null state, as Next.js documents for the native history calls: the
+    // router then takes the new address as its own. Handing back the
+    // router's state object would leave it believing the marker is still there.
+    window.history.replaceState(null, "", `${address.pathname}${address.search}${address.hash}`);
+    setOpen(true);
+  }, [opensFromLink]);
   const [forumSelection, setForumSelection] = useState<ForumSelection>(
     EMPTY_FORUM_SELECTION,
   );

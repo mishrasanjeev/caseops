@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 859, "app-mobile": 91}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 862, "app-mobile": 92}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 842, "app-mobile": 81}
+APP_COUNTS = {"app-chromium": 845, "app-mobile": 82}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3786,6 +3786,7 @@ UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
 UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
 UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
 UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
+UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4366,6 +4367,26 @@ APP_REQUIRED_NATIVE_CASES = (
         "[mobile][local-only] New matter on a phone: the short form fits and More "
         "details opens in place",
     )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] a new workspace lands on three first steps and reaches its first "
+        "matter in one click",
+    )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] sign-in asks for the work email first and for a workspace address, "
+        "in plain words",
+    )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] the surfaces this rework changed have no serious accessibility "
+        "violation, with their menus open",
+    )),
+    ("app-mobile", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[mobile][local-only] on a phone the first steps, the drawer and a matter have "
+        "no serious accessibility violation",
+    )),
 )
 
 
@@ -4681,13 +4702,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all923_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all927_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 923
+    assert sum(APP_COUNTS.values()) == 927
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

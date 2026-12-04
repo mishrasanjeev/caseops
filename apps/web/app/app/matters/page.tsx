@@ -653,7 +653,7 @@ export default function MattersPage() {
                   </Button>
                 </>
               ) : null}
-              {canCreateMatter ? <NewMatterDialog /> : null}
+              {canCreateMatter ? <NewMatterDialog opensFromLink /> : null}
             </div>
           ) : null
         }

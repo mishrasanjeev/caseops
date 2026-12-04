@@ -29,6 +29,8 @@ import {
 } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
+import { useRole } from "@/lib/capabilities";
+import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 import { useSession } from "@/lib/use-session";
 import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
@@ -56,6 +58,16 @@ export default function DashboardPage() {
   });
 
   const summary = dashboardQuery.data;
+  // A workspace with no matter yet gets the three first steps instead of a
+  // page of zeros and empty lists. "No matter this person can see" is not
+  // that: walls, restrictions and team scoping hide matters from everyone but
+  // the owner, so only the owner's count says the workspace itself is empty.
+  // The count must also be fresh. A count of zero still being refreshed (the
+  // first matter was created a moment ago) is not yet known to be zero.
+  const role = useRole();
+  const seesNoMatters = dashboardQuery.isSuccess && (summary?.total_visible_count ?? 0) === 0;
+  const checkingEmpty = dashboardQuery.isPending || (seesNoMatters && dashboardQuery.isFetching);
+  const emptyWorkspace = seesNoMatters && !dashboardQuery.isFetching && role === "owner";
   const upcoming = summary?.upcoming_hearings ?? [];
   const recent = summary?.recent_matters ?? [];
   const today = todayQuery.data;
@@ -146,20 +158,42 @@ export default function DashboardPage() {
     summary && summary.total_visible_count > 0
       ? `${plural(summary.active_matters_count, "active matter")}, ${summary.intake_matters_count} in intake, ${summary.total_visible_count} in this workspace.`
       : "Your open matters and what is coming up.";
+  // Work that does not hang off a matter (an IP deadline to acknowledge) still
+  // shows for a workspace with no matters; a row of zeros does not.
+  const somethingWaiting = tiles.some((tile) => tile.href === "/app/today" && /^[1-9]/.test(tile.value));
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
         eyebrow="Home"
         title={`Good to have you back, ${userFirstName}.`}
-        description={portfolioLine}
+        description={emptyWorkspace ? "Your workspace is ready. It has no matters yet." : portfolioLine}
         actions={
-          <Button href="/app/matters">
-            Open matters <ArrowUpRight className="h-4 w-4" />
-          </Button>
+          emptyWorkspace || checkingEmpty ? undefined : (
+            <Button href="/app/matters">
+              Open matters <ArrowUpRight className="h-4 w-4" />
+            </Button>
+          )
         }
       />
 
+      {/* Until the count is known the page shows neither the work tiles nor
+          the first steps, so a new workspace never flashes one and then the
+          other. */}
+      {checkingEmpty ? (
+        <div
+          role="status"
+          aria-label="Loading your workspace"
+          data-testid="home-loading"
+          className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
+        >
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className="h-24 w-full rounded-2xl" />
+          ))}
+        </div>
+      ) : null}
+      {emptyWorkspace ? <FirstSteps /> : null}
+      {checkingEmpty || (emptyWorkspace && !somethingWaiting) ? null : (
       <section
         aria-label="Needs you"
         data-testid="home-needs-you"
@@ -169,6 +203,9 @@ export default function DashboardPage() {
           <StatCard key={key} testId={`home-tile-${key}`} {...tile} />
         ))}
       </section>
+      )}
+      {checkingEmpty || emptyWorkspace ? null : (
+        <>
 
       {dashboardQuery.isError ? (
         <QueryErrorState
@@ -185,6 +222,7 @@ export default function DashboardPage() {
         />
       ) : null}
 
+      {dashboardQuery.isError ? null : (
       <section className="grid gap-5 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader className="flex-row items-start justify-between gap-4">
@@ -244,11 +282,12 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : recent.length === 0 ? (
+              // Reached by a person who can see no matter in a workspace that
+              // has some: the same words the Matters page uses for them.
               <EmptyState
                 icon={Briefcase}
-                title="No matters yet"
-                description="Create your first matter to start tracking work."
-                action={<Button href="/app/matters">Create a matter</Button>}
+                title="No matters assigned to you yet"
+                description="Ask an admin to add you to a matter."
               />
             ) : (
               <ul className="flex flex-col gap-2">
@@ -275,7 +314,69 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </section>
+      )}
+        </>
+      )}
     </div>
+  );
+}
+
+const FIRST_STEPS = [
+  {
+    title: "Create your first matter",
+    detail: "Its title, a code, the practice area and the court. Everything else can be added later.",
+  },
+  {
+    title: "Add its next hearing date",
+    detail: "On the matter's Hearings tab. The date then shows here, on Today, on the Calendar and in the Cause list.",
+  },
+  {
+    title: "Upload its first document",
+    detail: "On the matter's Documents tab. Orders, pleadings and notices can then be searched and used in drafts.",
+  },
+] as const;
+
+/** What the owner of a new workspace sees until it has a matter: three steps and one button. */
+function FirstSteps() {
+  return (
+    <section aria-labelledby="home-first-steps-title" data-testid="home-first-steps">
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2" id="home-first-steps-title">
+            Start with one matter
+          </CardTitle>
+          <CardDescription>
+            Three steps put your first case on the calendar. The pages for hearings, tasks and
+            drafts fill in from there.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ol className="flex flex-col gap-5">
+            {FIRST_STEPS.map((step, index) => (
+              <li key={step.title} className="flex items-start gap-4">
+                <span
+                  aria-hidden
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-brand-50)] text-sm font-semibold text-[var(--color-brand-700)]"
+                >
+                  {index + 1}
+                </span>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">{step.title}</p>
+                  <p className="max-w-2xl text-sm text-[var(--color-mute)]">{step.detail}</p>
+                  {index === 0 ? (
+                    <div className="mt-2">
+                      <Button href={NEW_MATTER_LINK} className="min-h-11" data-testid="home-first-steps-create">
+                        Create a matter
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+    </section>
   );
 }
 
@@ -321,7 +422,7 @@ function StatCard({
             <Icon className="h-5 w-5" aria-hidden />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
               {label}
             </div>
             <div className="tabular text-2xl font-semibold tracking-tight text-[var(--color-ink)]">{value}</div>

@@ -59,7 +59,7 @@ describe("NewWorkspaceForm", { timeout: 15_000 }, () => {
     render(withClient(<NewWorkspaceForm />));
 
     await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
-    await user.type(screen.getByLabelText(/Workspace slug/i), "aster-legal");
+    await user.type(screen.getByLabelText(/Workspace address/i), "aster-legal");
     await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
     await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
     await user.type(screen.getByLabelText(/^Password$/i), "weakpass");
@@ -74,7 +74,7 @@ describe("NewWorkspaceForm", { timeout: 15_000 }, () => {
     render(withClient(<NewWorkspaceForm />));
 
     await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
-    await user.type(screen.getByLabelText(/Workspace slug/i), "Aster Legal!");
+    await user.type(screen.getByLabelText(/Workspace address/i), "Aster Legal!");
     await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
     await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
     await user.type(screen.getByLabelText(/^Password$/i), "StrongPass!234");
@@ -113,7 +113,7 @@ describe("NewWorkspaceForm", { timeout: 15_000 }, () => {
 
     render(withClient(<NewWorkspaceForm />));
     await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
-    await user.type(screen.getByLabelText(/Workspace slug/i), "aster-legal");
+    await user.type(screen.getByLabelText(/Workspace address/i), "aster-legal");
     await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
     await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
     await user.type(screen.getByLabelText(/^Password$/i), "StrongPass!234");
@@ -137,19 +137,19 @@ describe("NewWorkspaceForm", { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const { ApiError } = await import("@/lib/api/config");
     startTrialWorkspaceMock.mockRejectedValue(
-      new ApiError(409, "Workspace slug already exists.", null),
+      new ApiError(409, "A workspace with this address already exists. Choose another.", null),
     );
 
     render(withClient(<NewWorkspaceForm />));
     await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
-    await user.type(screen.getByLabelText(/Workspace slug/i), "aster-legal");
+    await user.type(screen.getByLabelText(/Workspace address/i), "aster-legal");
     await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
     await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
     await user.type(screen.getByLabelText(/^Password$/i), "StrongPass!234");
     await user.click(screen.getByTestId("new-workspace-submit"));
 
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith("Workspace slug already exists."),
+      expect(toastError).toHaveBeenCalledWith("A workspace with this address already exists. Choose another."),
     );
     expect(storeSessionMock).not.toHaveBeenCalled();
     expect(routerReplace).not.toHaveBeenCalled();

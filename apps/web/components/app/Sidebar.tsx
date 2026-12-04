@@ -251,7 +251,9 @@ export function SidebarBody({
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
                   "flex min-h-8 items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-[0.18em] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]",
-                  holdsActive && !expanded ? "text-[var(--color-ink)]" : "text-[var(--color-mute-2)]",
+                  // The darker muted colour: the header is tinted on hover and
+                  // focus, where the lighter one falls below the contrast floor.
+                  holdsActive && !expanded ? "text-[var(--color-ink)]" : "text-[var(--color-mute)]",
                 )}
               >
                 <span>{group.label}</span>

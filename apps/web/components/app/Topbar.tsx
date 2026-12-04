@@ -106,7 +106,10 @@ export function Topbar() {
           </span>
         </div>
 
-        <DropdownMenu>
+        {/* Not modal: a modal menu marks the rest of the page as hidden from
+            assistive technology while its links can still take focus. This
+            is a short list of links, so the page stays as it is behind it. */}
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger
             aria-label="Open user menu"
             className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"

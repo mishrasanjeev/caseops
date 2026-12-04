@@ -175,7 +175,7 @@ def register_company_owner(
     normalized_slug = payload.company_slug.lower().strip()
     existing_company = session.scalar(select(Company).where(Company.slug == normalized_slug))
     if existing_company:
-        _raise_conflict("A company with this slug already exists.")
+        _raise_conflict("A workspace with this address already exists. Choose another.")
 
     existing_user = session.scalar(select(User).where(User.email == payload.owner_email.lower()))
     if existing_user:

@@ -104,23 +104,27 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
         className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 lg:grid-cols-5 lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0"
       >
         {facts.map((fact) => (
+          // A list of terms may hold only the term and its value inside each
+          // group, so the icon rides inside the term, placed where it was:
+          // in the tile's left margin, centred on the two lines.
           <div
             key={fact.label}
             className={cn(
-              "flex min-w-0 items-center gap-3 lg:rounded-xl lg:border lg:border-[var(--color-line)] lg:bg-white lg:px-4 lg:py-3",
+              "relative flex min-w-0 flex-col justify-center lg:min-h-[3.875rem] lg:rounded-xl lg:border lg:border-[var(--color-line)] lg:bg-white lg:py-3 lg:pl-16 lg:pr-4",
             )}
           >
-            <span className="hidden h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-bg)] text-[var(--color-ink-3)] lg:inline-flex">
-              <fact.icon className="h-4 w-4" aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
-                {fact.label}
-              </dt>
-              <dd className="break-words text-sm font-medium text-[var(--color-ink)] lg:truncate">
-                {fact.value}
-              </dd>
-            </div>
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+              <span
+                aria-hidden
+                className="absolute left-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg bg-[var(--color-bg)] text-[var(--color-ink-3)] lg:inline-flex"
+              >
+                <fact.icon className="h-4 w-4" />
+              </span>
+              {fact.label}
+            </dt>
+            <dd className="break-words text-sm font-medium text-[var(--color-ink)] lg:truncate">
+              {fact.value}
+            </dd>
           </div>
         ))}
       </dl>

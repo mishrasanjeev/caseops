@@ -18,6 +18,8 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchTodayView: fetchTodayViewMock,
 }));
 
+const { role } = vi.hoisted(() => ({ role: { current: "owner" } }));
+
 vi.mock("@/lib/use-session", () => ({
   useSession: () => ({
     status: "authenticated",
@@ -25,7 +27,7 @@ vi.mock("@/lib/use-session", () => ({
     context: {
       user: { full_name: "QA Owner" },
       company: { slug: "caseops-qa" },
-      membership: { role: "owner" },
+      membership: { role: role.current },
     },
     signOut: vi.fn(),
   }),
@@ -80,6 +82,7 @@ describe("DashboardPage", () => {
     fetchTodayViewMock.mockResolvedValue(EMPTY_TODAY);
     fetchMatterDashboardSummaryMock.mockReset();
     replaceMock.mockReset();
+    role.current = "owner";
   });
 
   // P0-1 (2026-05-15): Home (/app) is the portfolio dashboard. It must
@@ -162,7 +165,7 @@ describe("DashboardPage", () => {
   });
 
   it("counts a missed deadline as overdue, and does not guess at overdue rows in a capped stream", async () => {
-    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+    fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, total_visible_count: 1 });
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
       // The feed carries deadlines missed in the last two weeks as well.
@@ -178,7 +181,7 @@ describe("DashboardPage", () => {
   });
 
   it("adds IP and invoice tiles only when there is something to act on", async () => {
-    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+    fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, total_visible_count: 1 });
     fetchTodayViewMock.mockResolvedValue({
       ...EMPTY_TODAY,
       ip_coverage_actions: [{ coverage_id: "c1" }, { coverage_id: "c2" }],
@@ -194,7 +197,11 @@ describe("DashboardPage", () => {
   });
 
   it("says so when the work feed fails, without showing a zero that is not known", async () => {
-    fetchMatterDashboardSummaryMock.mockResolvedValue({ ...EMPTY_SUMMARY, hearings_next_7_days_count: 2 });
+    fetchMatterDashboardSummaryMock.mockResolvedValue({
+      ...EMPTY_SUMMARY,
+      total_visible_count: 4,
+      hearings_next_7_days_count: 2,
+    });
     fetchTodayViewMock.mockRejectedValue(new Error("feed down"));
 
     render(withClient(<DashboardPage />));
@@ -215,7 +222,95 @@ describe("DashboardPage", () => {
       await screen.findByRole("heading", { name: /Good to have you back/i }),
     ).toBeInTheDocument();
     await waitFor(() => expect(fetchMatterDashboardSummaryMock).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Your open matters and what is coming up.")).toBeInTheDocument();
+    expect(await screen.findByText("Your workspace is ready. It has no matters yet.")).toBeInTheDocument();
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  // UX rework Phase 5 (5 Dec 2026): a workspace with no matter gets three
+  // steps and one button, not a page of zeros and empty lists.
+  it("shows a new workspace the three first steps and nothing else", async () => {
+    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+
+    render(withClient(<DashboardPage />));
+
+    const steps = await screen.findByTestId("home-first-steps");
+    expect(screen.getByRole("heading", { level: 2, name: "Start with one matter" })).toBeInTheDocument();
+    expect([...steps.querySelectorAll("ol > li p:first-of-type")].map((node) => node.textContent)).toEqual([
+      "Create your first matter",
+      "Add its next hearing date",
+      "Upload its first document",
+    ]);
+    // One button on the page, and it opens New matter directly.
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("Create a matter");
+    expect(links[0]).toHaveAttribute("href", "/app/matters?new=1");
+    expect(screen.queryByTestId("home-needs-you")).toBeNull();
+    expect(screen.queryByText("Upcoming hearings")).toBeNull();
+    expect(screen.queryByText("Recently opened")).toBeNull();
+  });
+
+  it("shows neither the tiles nor the first steps until the count is known", async () => {
+    let release: (value: typeof EMPTY_SUMMARY) => void = () => undefined;
+    fetchMatterDashboardSummaryMock.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+
+    render(withClient(<DashboardPage />));
+
+    // A new workspace must not flash the work tiles and then swap to the steps.
+    expect(await screen.findByTestId("home-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("home-needs-you")).toBeNull();
+    expect(screen.queryByTestId("home-first-steps")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Open matters/ })).toBeNull();
+
+    release(EMPTY_SUMMARY);
+    expect(await screen.findByTestId("home-first-steps")).toBeInTheDocument();
+    expect(screen.queryByTestId("home-loading")).toBeNull();
+  });
+
+  it("when the count failed, says so and claims nothing about matters", async () => {
+    fetchMatterDashboardSummaryMock.mockRejectedValue(new Error("summary down"));
+
+    render(withClient(<DashboardPage />));
+
+    expect(await screen.findByText("Could not load your portfolio")).toBeInTheDocument();
+    expect(screen.queryByTestId("home-first-steps")).toBeNull();
+    expect(screen.getByTestId("home-needs-you")).toBeInTheDocument();
+    // Not known to be empty, so nothing says "no matters".
+    expect(screen.queryByText(/No matters/)).toBeNull();
+    expect(screen.queryByText("Recently opened")).toBeNull();
+  });
+
+  // Walls, restrictions and team scoping hide matters from everyone but the
+  // owner. Seeing none is not the workspace having none.
+  it.each(["admin", "member", "viewer"])(
+    "does not tell a %s who can see no matter that the workspace is empty",
+    async (membershipRole) => {
+      role.current = membershipRole;
+      fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+
+      render(withClient(<DashboardPage />));
+
+      expect(await screen.findByText("No matters assigned to you yet")).toBeInTheDocument();
+      expect(screen.getByText("Ask an admin to add you to a matter.")).toBeInTheDocument();
+      expect(screen.queryByTestId("home-first-steps")).toBeNull();
+      expect(screen.queryByText(/It has no matters yet/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Create a matter" })).toBeNull();
+      expect(screen.getByTestId("home-needs-you")).toBeInTheDocument();
+    },
+  );
+
+  it("still shows work that hangs off no matter, beside the first steps", async () => {
+    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+    fetchTodayViewMock.mockResolvedValue({
+      ...EMPTY_TODAY,
+      ip_coverage_actions: [{ coverage_id: "c1" }],
+    });
+
+    render(withClient(<DashboardPage />));
+
+    expect(await screen.findByTestId("home-first-steps")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(tile("ip")).toHaveTextContent("IP deadlines needing you1To decide or acknowledge"),
+    );
   });
 });

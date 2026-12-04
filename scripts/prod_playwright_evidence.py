@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 859, "app-mobile": 91}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 842, "app-mobile": 81}
+APP_PROJECT_COUNTS = {"app-chromium": 862, "app-mobile": 92}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 845, "app-mobile": 82}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -341,6 +341,21 @@ UX_DEC05C_DESKTOP_CASES = (
 UX_DEC05C_MOBILE_CASES = (
     (UX_DEC05C_FILE,
      "[mobile][local-only] New matter on a phone: the short form fits and More details opens in place"),
+)
+# UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces.
+# Local-only cases; no production role runs them.
+UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
+UX_DEC05D_DESKTOP_CASES = (
+    (UX_DEC05D_FILE,
+     "[local-only] a new workspace lands on three first steps and reaches its first matter in one click"),
+    (UX_DEC05D_FILE,
+     "[local-only] sign-in asks for the work email first and for a workspace address, in plain words"),
+    (UX_DEC05D_FILE,
+     "[local-only] the surfaces this rework changed have no serious accessibility violation, with their menus open"),
+)
+UX_DEC05D_MOBILE_CASES = (
+    (UX_DEC05D_FILE,
+     "[mobile][local-only] on a phone the first steps, the drawer and a matter have no serious accessibility violation"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -719,6 +734,9 @@ APP_REQUIRED_CASES = (
     # UX rework Dec05c.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05C_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05C_MOBILE_CASES),
+    # UX rework Dec05d.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05D_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05D_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

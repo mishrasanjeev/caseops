@@ -165,6 +165,8 @@ test("[local-only] a group opened for the current page closes again on leaving, 
 
 test("[local-only] the landing page leads with the work waiting and the user menu holds the personal pages", async ({ page }) => {
   const tenant = await freshTenant(page);
+  // A workspace with a matter: one without any shows the first steps instead.
+  await newMatter(page, tenant, "Landing page matter");
   await page.setViewportSize({ width: 1366, height: 800 });
   await signIn(page, tenant);
   expect(new URL(page.url()).pathname, "Home stays the landing page").toBe("/app");
