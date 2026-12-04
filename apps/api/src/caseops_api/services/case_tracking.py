@@ -135,6 +135,7 @@ from caseops_api.services.provider_spend import (
     settle_provider_spend,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 _MAX_BODY_LENGTH = 500
 _MATTER_SELECTION_TTL = timedelta(minutes=15)
@@ -1504,11 +1505,15 @@ def _snapshot_matching_identity(snapshot: ProviderCaseSnapshot) -> HearingIdenti
 def _resolved_next_hearing_snapshot(
     snapshot: ProviderCaseSnapshot,
     *,
-    as_of: date | None = None,
+    as_of: date,
 ) -> ProviderCaseSnapshot:
-    """Resolve the nearest evidenced upcoming date without prediction."""
+    """Resolve the nearest evidenced upcoming date without prediction.
 
-    today = as_of or datetime.now(UTC).date()
+    ``as_of`` is the tracking company's calendar day: a hearing listed
+    yesterday in India is past even while the server's UTC day says today.
+    """
+
+    today = as_of
     candidates = [
         value
         for value in [snapshot.next_hearing_on, *(event.event_date for event in snapshot.hearings)]
@@ -1542,9 +1547,11 @@ def _validated_sync_snapshot(
     snapshots: list[ProviderCaseSnapshot],
     *,
     identities: tuple[HearingIdentity, ...] = (),
+    as_of: date,
 ) -> ProviderCaseSnapshot:
     return _resolved_next_hearing_snapshot(
-        _verified_sync_snapshot_identity(tracked_case, snapshots, identities=identities)
+        _verified_sync_snapshot_identity(tracked_case, snapshots, identities=identities),
+        as_of=as_of,
     )
 
 
@@ -3944,6 +3951,7 @@ def refresh_bookmark(
             tracked_case,
             results,
             identities=tuple(scope.identity for scope in attempt.hearing_scopes),
+            as_of=company_today(context.company, at=_now()),
         )
     except HTTPException:
         _cancel_provider_attempt(session, attempt)
@@ -6110,6 +6118,7 @@ def poll_tracked_cases(
                     tracked_case,
                     results,
                     identities=tuple(scope.identity for scope in attempt.hearing_scopes),
+                    as_of=company_today(current_context.company, at=_now()),
                 )
                 with session.begin_nested():
                     tracked_case = _converge_snapshot_identity(

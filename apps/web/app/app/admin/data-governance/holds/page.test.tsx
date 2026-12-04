@@ -112,12 +112,20 @@ describe("Legal hold commands", () => {
     expect(await screen.findByText(proposal.reason_reference)).toBeVisible();
     if (success) mocks.list.mockResolvedValue({ holds: [released], has_more: false, next_before_id: null });
     fireEvent.click(await screen.findByRole("button", { name: "Approve release" }));
+    // Aishwarya 2026-12-03 sweep: approving asks first and states the consequence.
+    expect(await screen.findByText(/Preservation ends for the held data classes/)).toBeVisible();
+    expect(mocks.approve).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Release hold" }));
     if (success) {
       expect(await screen.findByText("Hold released. No records were deleted.")).toBeVisible();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Synthetic preservation: released" })).toBeVisible();
     } else {
-      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Preservation evidence changed");
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       expect(screen.getByText(proposal.reason_reference)).toBeVisible();
       expect(screen.getByRole("button", { name: "Synthetic preservation: active" })).toBeVisible();
       expect(screen.queryByText("Hold released. No records were deleted.")).not.toBeInTheDocument();

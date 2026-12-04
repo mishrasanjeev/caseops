@@ -261,7 +261,8 @@ test("BUG-015 client portal [local-only]: Ram publishes exactly the approved evi
 
     await page.getByLabel(`Revocation reason for ${clientName}`).fill("Acceptance client access removed after verification.");
     const revoked = page.waitForResponse(apiResponse(rt, "POST", new RegExp(`/api/admin/portal/ip-grants/${grant!.id}/revoke$`)));
-    await page.getByRole("button", { name: "Revoke" }).click();
+    await page.getByRole("button", { name: "Revoke", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Revoke access" }).click();
     const revokedGrant = await json<{ publishable: boolean; publication_blocked_reason: string | null }>(await revoked, "Revoke client grant");
     expect([revokedGrant.publishable, revokedGrant.publication_blocked_reason]).toEqual([false, "revoked"]);
     await expect(grantSelect.locator(`option[value="${grant!.id}"]`)).toHaveCount(0);

@@ -103,20 +103,28 @@ def test_hearing_follow_up_lists_active_overdue_and_missing_dates(
         next_hearing_on=date.today() - timedelta(days=1),
     )
     missing = _create_matter(client, token, "RAM20-FU-MISS")
-    _create_matter(
+    intake_overdue = _create_matter(
         client,
         token,
         "RAM20-FU-INTAKE",
         status="intake",
         next_hearing_on=date.today() - timedelta(days=2),
     )
+    _create_matter(client, token, "RAM20-FU-INTAKE-NODATE", status="intake")
 
     response = client.get("/api/matters/hearing-follow-up", headers=auth_headers(token))
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["overdue_count"] == 1
+    # Superseded 3 Dec 2026 (Aishwarya, nova-legal, row 2): the overdue queue
+    # was Active-only while the page's own "Past listing date" bucket read every
+    # open status, so the page showed two such sections (6 and 7). Past listing
+    # date now covers every operational matter; missing date stays Active-only.
+    assert body["overdue_count"] == 2
     assert body["missing_date_count"] == 1
-    assert [matter["id"] for matter in body["overdue_matters"]] == [overdue["id"]]
+    assert [matter["id"] for matter in body["overdue_matters"]] == [
+        intake_overdue["id"],
+        overdue["id"],
+    ]
     assert [matter["id"] for matter in body["missing_date_matters"]] == [missing["id"]]
 
 

@@ -94,6 +94,11 @@ from caseops_api.schemas.matter_bulk_updates import (
     MatterBulkUpdateHistoryResponse,
     MatterBulkUpdatePreviewResponse,
 )
+from caseops_api.schemas.matter_document_removal import (
+    MatterDocumentDeleteRequest,
+    MatterDocumentDeletionPreview,
+    MatterDocumentDeletionResult,
+)
 from caseops_api.schemas.matter_imports import (
     BulkMatterImportDryRunResponse,
     MatterImportCommitResponse,
@@ -249,6 +254,10 @@ from caseops_api.services.matter_bulk_updates import (
     matter_bulk_update_template,
     preview_matter_bulk_update,
 )
+from caseops_api.services.matter_document_removal import (
+    delete_matter_document,
+    preview_matter_document_deletion,
+)
 from caseops_api.services.matter_imports import (
     MATTER_IMPORT_DOCUMENT_ARCHIVE_MAX_BYTES,
     MATTER_IMPORT_DOCUMENT_MANIFEST_MAX_BYTES,
@@ -324,6 +333,7 @@ from caseops_api.services.next_hearing import (
     list_next_hearing_history,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 from caseops_api.services.today_view import build_matter_next_action
 
 router = APIRouter()
@@ -353,6 +363,7 @@ InvoiceVoider = Annotated[SessionContext, Depends(require_capability("invoices:v
 TimeEntryWriter = Annotated[SessionContext, Depends(require_capability("time_entries:write"))]
 DocumentUploader = Annotated[SessionContext, Depends(require_capability("documents:upload"))]
 DocumentManager = Annotated[SessionContext, Depends(require_capability("documents:manage"))]
+DocumentDeleter = Annotated[SessionContext, Depends(require_capability("documents:delete"))]
 MatterAccessManager = Annotated[SessionContext, Depends(require_capability("matter_access:manage"))]
 MatterAuditExporter = Annotated[SessionContext, Depends(require_capability("audit:export"))]
 MatterBulkImporter = Annotated[
@@ -420,12 +431,20 @@ def current_company_matter_hearing_portfolio(
     context: CurrentContext,
     session: DbSession,
     hearing_date: Annotated[date | None, Query(alias="date")] = None,
+    upcoming: bool = Query(
+        default=False,
+        description=(
+            "Only hearings on or after the workspace's calendar day; past listing "
+            "dates come from /hearing-follow-up. Ignored when `date` is given."
+        ),
+    ),
     limit: int = Query(default=500, ge=1, le=1000),
 ) -> MatterHearingPortfolioResponse:
     return list_matter_hearing_portfolio(
         session,
         context=context,
         hearing_date=hearing_date,
+        upcoming=upcoming,
         limit=limit,
     )
 
@@ -433,7 +452,7 @@ def current_company_matter_hearing_portfolio(
 @router.get(
     "/hearing-follow-up",
     response_model=MatterHearingFollowUpResponse,
-    summary="Return active matters needing hearing-date follow-up",
+    summary="Return operational matters needing hearing-date follow-up",
 )
 def current_company_matter_hearing_follow_up(
     context: CurrentContext,
@@ -2000,8 +2019,6 @@ def get_current_company_matter_bench_strategy_context(
     judge_limit: int = 5,
     authority_limit: int = 12,
 ) -> BenchStrategyContextResponse:
-    from datetime import date as _date
-
     from caseops_api.db.models import Matter, MatterCauseListEntry
     from caseops_api.services.bench_strategy_context import (
         build_bench_strategy_context,
@@ -2016,7 +2033,7 @@ def get_current_company_matter_bench_strategy_context(
         .join(Matter, Matter.id == MatterCauseListEntry.matter_id)
         .where(MatterCauseListEntry.matter_id == matter_id)
         .where(Matter.company_id == context.company.id)
-        .where(MatterCauseListEntry.listing_date >= _date.today())
+        .where(MatterCauseListEntry.listing_date >= company_today(context.company))
         .order_by(MatterCauseListEntry.listing_date.asc())
         .limit(1)
     )
@@ -3018,6 +3035,43 @@ async def reindex_current_company_matter_attachment(
         job_id=job_id,
     )
     return attachment
+
+
+@router.get(
+    "/{matter_id}/attachments/{attachment_id}/deletion-preview",
+    response_model=MatterDocumentDeletionPreview,
+    summary="List what depends on a matter document before deleting it",
+)
+def get_current_company_matter_attachment_deletion_preview(
+    matter_id: str,
+    attachment_id: str,
+    context: DocumentDeleter,
+    session: DbSession,
+) -> MatterDocumentDeletionPreview:
+    return preview_matter_document_deletion(
+        session, context=context, matter_id=matter_id, attachment_id=attachment_id
+    )
+
+
+@router.delete(
+    "/{matter_id}/attachments/{attachment_id}",
+    response_model=MatterDocumentDeletionResult,
+    summary="Delete a matter document (retained and hidden, never destroyed)",
+)
+def delete_current_company_matter_attachment(
+    matter_id: str,
+    attachment_id: str,
+    payload: MatterDocumentDeleteRequest,
+    context: DocumentDeleter,
+    session: DbSession,
+) -> MatterDocumentDeletionResult:
+    return delete_matter_document(
+        session,
+        context=context,
+        matter_id=matter_id,
+        attachment_id=attachment_id,
+        payload=payload,
+    )
 
 
 @router.get(

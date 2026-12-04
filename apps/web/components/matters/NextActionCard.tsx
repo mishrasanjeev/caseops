@@ -12,6 +12,7 @@ import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/Card";
 import { fetchMatterNextAction } from "@/lib/api/endpoints";
 import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
+import { internalAppHref } from "@/lib/safe-href";
 
 export function NextActionCard({
   matterId,
@@ -68,7 +69,7 @@ export function NextActionCard({
           <p className="mt-0.5 text-xs text-[var(--color-mute)]">{action.detail}</p>
         </div>
         <Link
-          href={action.href}
+          href={internalAppHref(action.href) ?? `/app/matters/${encodeURIComponent(matterId)}`}
           className="inline-flex items-center gap-1 self-center rounded-md border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
           data-testid="matter-next-action-go"
         >

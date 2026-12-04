@@ -186,6 +186,8 @@ export const matterHearingPortfolio = z.object({
   limit: z.number().int().positive(),
   truncated: z.boolean(),
   date: z.string().nullable().optional(),
+  /** The workspace's calendar day the server used; bucket by this, not the browser clock. */
+  today: z.string().nullable().optional(),
 });
 
 export const matterHearingFollowUp = z.object({
@@ -197,6 +199,8 @@ export const matterHearingFollowUp = z.object({
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative().default(0),
   truncated: z.boolean(),
+  /** The workspace's calendar day that decides "past listing date". */
+  today: z.string().nullable().optional(),
 });
 
 export const matterComplianceExtractionRun = z.object({
@@ -205,6 +209,8 @@ export const matterComplianceExtractionRun = z.object({
   matter_id: z.string(),
   court_order_id: z.string().nullable().optional(),
   attachment_id: z.string().nullable().optional(),
+  // The source document was deleted (US-075); it can no longer be processed.
+  attachment_removed: z.boolean().optional().default(false),
   source_type: z.string(),
   trigger: z.string(),
   status: z.string(),
@@ -224,6 +230,7 @@ export const matterComplianceItem = z.object({
   matter_id: z.string(),
   court_order_id: z.string().nullable().optional(),
   attachment_id: z.string().nullable().optional(),
+  attachment_removed: z.boolean().optional().default(false),
   extraction_run_id: z.string(),
   description: z.string(),
   responsible_party: z.string().nullable().optional(),
@@ -2246,6 +2253,8 @@ export const draftingDataField = z.object({
   id: z.string(),
   matter_id: z.string(),
   source_attachment_id: z.string().nullable(),
+  // The source document was deleted (US-075); the value stays usable.
+  source_attachment_removed: z.boolean().optional().default(false),
   field_key: z.string(),
   label: z.string(),
   proposed_value: z.string(),

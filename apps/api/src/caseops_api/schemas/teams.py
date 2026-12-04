@@ -51,6 +51,29 @@ class TeamRecord(BaseModel):
     updated_at: datetime
 
 
+TeamDeletionBlocker = Literal["scoped_matters", "ethical_walls"]
+
+
+class TeamDeletionImpact(BaseModel):
+    """What deleting a team changes, read from the predicate the DELETE enforces."""
+
+    team_id: str
+    team_name: str
+    member_count: int
+    team_scoping_enabled: bool
+    # Matters assigned to this team. With scoping on only the team sees them;
+    # deleting the team would make them firm-wide, so the DELETE refuses.
+    scoped_matter_count: int
+    # Unrevoked, unexpired (including scheduled) walls that exclude this team.
+    live_ethical_wall_count: int
+    # Unrevoked, unexpired grants given to this team; deleting removes them.
+    live_access_grant_count: int
+    shared_ip_queue_count: int
+    shared_ip_view_count: int
+    can_delete: bool
+    blocked_by: list[TeamDeletionBlocker]
+
+
 class TeamListResponse(BaseModel):
     teams: list[TeamRecord]
     team_scoping_enabled: bool

@@ -12,6 +12,7 @@ import type {
   ResearchCitedText,
   ResearchSource,
 } from "@/lib/api/research-answers";
+import { internalAppHref } from "@/lib/safe-href";
 
 const MARKER = /\[(\d{1,2})\]/g;
 
@@ -190,9 +191,9 @@ function AuthorityCard({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <SourceAction action={source.source_action ?? null} compact originSurface="research" />
-        {source.in_app_href ? (
+        {internalAppHref(source.in_app_href) ? (
           <a
-            href={source.in_app_href}
+            href={internalAppHref(source.in_app_href) ?? undefined}
             target="_blank"
             rel="noopener"
             className="inline-flex items-center gap-1 underline"

@@ -310,7 +310,7 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     const confirmation = deferred<AssistantActionPreview>();
     api.confirmAssistantAction.mockReturnValue(confirmation.promise);
     await openA(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect(api.listAssistantTurns).toHaveBeenLastCalledWith(SESSION_A.id, { snapshot: true });
     await beginConfirmation(user);
     await finishRedaction(page);
@@ -391,7 +391,7 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     api.archiveAssistantSession.mockReturnValue(archived.promise);
     api.askWorkspaceAssistant.mockReturnValue(answer.promise);
     await openA(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect(api.listAssistantTurns).toHaveBeenLastCalledWith(SESSION_A.id, { snapshot: true });
     await user.click(screen.getByRole("button", { name: "Clear scope" }));
     expect(api.archiveAssistantSession).toHaveBeenCalledExactlyOnceWith(SESSION_A.id, 7);
@@ -418,7 +418,7 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     api.deleteAssistantSession.mockReturnValue(deletion.promise);
     api.askWorkspaceAssistant.mockReturnValue(answer.promise);
     await openA(user);
-    await user.click(screen.getByRole("button", { name: "Load more messages" }));
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
     expect(api.listAssistantTurns).toHaveBeenLastCalledWith(SESSION_A.id, { snapshot: true });
     await user.click(screen.getByRole("button", { name: "Delete conversation" }));
     await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));

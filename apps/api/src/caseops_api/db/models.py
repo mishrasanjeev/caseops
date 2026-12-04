@@ -884,7 +884,8 @@ class CompanyMembership(Base):
         foreign_keys="MatterCourtSyncJob.requested_by_membership_id",
     )
     uploaded_attachments: Mapped[list[MatterAttachment]] = relationship(
-        back_populates="uploaded_by_membership"
+        back_populates="uploaded_by_membership",
+        foreign_keys="MatterAttachment.uploaded_by_membership_id",
     )
     logged_time_entries: Mapped[list[MatterTimeEntry]] = relationship(
         back_populates="author_membership"
@@ -5883,6 +5884,15 @@ class MatterCourtSyncJob(Base):
 
 class MatterAttachment(Base):
     __tablename__ = "matter_attachments"
+    __table_args__ = (
+        # Removed documents are few; the derived-content filter anti-joins them.
+        Index(
+            "ix_matter_attachments_removed",
+            "id",
+            postgresql_where=text("removed_at IS NOT NULL"),
+            sqlite_where=text("removed_at IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     matter_id: Mapped[str] = mapped_column(
@@ -5974,10 +5984,23 @@ class MatterAttachment(Base):
         default=utcnow,
         nullable=False,
     )
+    # Deletion (Aishwarya 2026-12-03, US-075) is a retained removal: the row,
+    # stored bytes and derived records stay for retention and audit, and
+    # ``db/matter_document_visibility.py`` hides a removed document from every
+    # ORM read. All three are empty for a current document; the reason is
+    # always set on removal, while the member may later be SET NULL.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    removal_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     matter: Mapped[Matter] = relationship(back_populates="attachments")
     uploaded_by_membership: Mapped[CompanyMembership | None] = relationship(
-        back_populates="uploaded_attachments"
+        back_populates="uploaded_attachments",
+        foreign_keys=[uploaded_by_membership_id],
     )
     chunks: Mapped[list[MatterAttachmentChunk]] = relationship(
         back_populates="attachment",
@@ -23066,3 +23089,6 @@ from caseops_api.db import client_kyc_document_models as _client_kyc_models  # n
 ClientKycDocument = _client_kyc_models.ClientKycDocument
 
 ensure_foreign_key_indexes(Base.metadata)
+
+# Every ORM read hides removed matter documents (US-075); see the module.
+from caseops_api.db import matter_document_visibility as _document_visibility  # noqa: E402, F401

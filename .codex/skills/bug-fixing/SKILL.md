@@ -606,3 +606,64 @@ defects that every earlier green run was structurally unable to see:
     provider output including markup, and a read-path normaliser cleans rows the
     defective version already stored, without re-running paid OCR.
 
+### Why the December 3 rows were missed: the brutal version
+
+Aishwarya's workbook of 3 Dec (six rows, nova-legal): a duplicate section we
+had built ourselves, a clock that was right only in the office, a scroll
+container that could never scroll, a delete with no confirmation that also
+widened access on the server, a half-done domain migration, a stored file name
+used as a link, and a record type with no removal path. Full analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-03_AISHWARYA.md`.
+
+19. **Two lists that answer one question share one predicate and one clock,
+    and the page shows one of them.** "Past listing date" appeared twice (6
+    and 7) because a follow-up queue (Active only, server UTC day) sat beside
+    the original bucket (every open status, browser day). A September release
+    run saw the duplicate heading and scoped its locator away. An ambiguous
+    locator is a defect report; never scope it away.
+20. **"Today" for legal work is the tenant's calendar day.** Thirty-six
+    request-path sites read the server's UTC date and were a day wrong from
+    00:00 to 05:30 IST. Tests passed because the workstation is in IST. Use
+    `services/tenant_time.py`; the source audit fails on new server-day reads;
+    freeze time-sensitive tests in the 18:30-24:00 UTC window.
+21. **Layout complaints are closed by geometry with content larger than its
+    container.** The conversation list had `overflow-y-auto` with no bounded
+    height, so it never scrolled; no test opened a conversation taller than
+    the window. Assert positions with a history taller than its panel, a queue
+    longer than one page, on desktop and phone, and implement the tester's
+    exact words ("independent scrolling"), not a nearby convenience.
+22. **Every destructive action confirms, and its server consequences are
+    inventoried first.** Eighteen destructive calls fired on click; behind
+    Teams, foreign keys silently made matters firm-wide and dropped ethical
+    walls, and a test pinned that as expected. Use `components/ui/ConfirmDialog`
+    or a reviewed exception (`lib/destructive-action-audit.test.ts`), and list
+    every CASCADE / SET NULL / access effect before writing the dialog text.
+23. **A migration is done only when every stored value, seed, emitter,
+    display and fixture has moved.** India Code's 22 Nov "fix" taught one
+    validator the new host; 5,160 stored links still pointed at the dead one,
+    handles had changed, and link health sent HEAD to PDFs instead of checking
+    the pages users click. Verify destinations through the provider's API or a
+    rendered page (an SPA returns 200 for everything) and add an audit that
+    forbids the retired host.
+24. **A stored value is never an href.** Corpus rows store a bare PDF file
+    name, which resolved inside the app to "Court not found"; the fixture used
+    an https URL no writer produces. Links go through the typed source action,
+    an in-app route built from ids, or `ExternalSourceLink`
+    (`lib/stored-href-audit.test.ts`); fixtures use the writer's real shape.
+25. **A record users can create by mistake has a governed removal path,
+    enforced at the mechanism.** Matter documents were append-only. Removal is
+    a permission (`documents:delete`), a dependency preview, a retained,
+    audited soft delete, and one ORM hook plus an inventory test, never a
+    per-query filter. Capabilities must also reach open sessions (they now
+    reload once a page's own reads settle, and on tab focus).
+26. **Parallel lanes share one machine and are verified as one tree.** Five
+    lanes running xdist starved a peer's production release; two lanes' specs
+    collided and each lane's audit flagged another lane's code. Cap lane xdist
+    at `-n 2`, run full suites once on the integrated tree, never junction a
+    dependency folder into a harness worktree, and run the independent review
+    on the integrated diff.
+27. **A request added to shared code runs on every page.** The capability
+    reload first read `/api/auth/me` on every page mount and broke IPLF-063B's
+    first-load budget (at most two reads in flight; each API instance serves
+    one request). Background reads in a shared hook, layout or provider wait
+    for the page's own reads to be quiet (`lib/api/activity.ts`).

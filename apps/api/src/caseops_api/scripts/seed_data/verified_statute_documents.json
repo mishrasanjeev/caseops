@@ -16,8 +16,8 @@
         }
       },
       "file": "arbitration-1996.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1978/1/A199626.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1978?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496493",
       "sha256": "85caeeda710bda215e7bfb169a05617f301be6f3698280fb2b595cf6cb9ecf94",
       "source_version": "India Code consolidation as on 2025-05-14",
       "issuing_body": "Ministry of Law and Justice, Government of India",
@@ -141,8 +141,8 @@
       "statute_id": "bns-2023",
       "retrieved_at": "2026-09-07T00:50:44.152126+05:30",
       "file": "bns-2023.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20062/1/a202345.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/20062?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496548",
       "sha256": "ff92dcc72778944011807644b6033b1140ddbe6d7e9f82ac32fd419dae03aa86",
       "source_version": "India Code consolidation as on 2025-10-06",
       "issuing_body": "Ministry of Home Affairs, Government of India",
@@ -179,15 +179,15 @@
         }
       ],
       "source_discrepancies": {
-        "106": "Commencement limitation in this published edition: the publisher's footnote on PDF page 16 expressly excludes section 106(2) from the 1 July 2024 commencement notification (S.O. 850(E), 23 February 2024). Verification of the printed section does not certify commencement of subsection (2). Check subsequent official notifications for the relevant date. Source: https://www.indiacode.nic.in/indiacode/bitstream/123456789/20062/1/a202345.pdf#page=16"
+        "106": "Commencement limitation in this published edition: the publisher's footnote on PDF page 16 expressly excludes section 106(2) from the 1 July 2024 commencement notification (S.O. 850(E), 23 February 2024). Verification of the printed section does not certify commencement of subsection (2). Check subsequent official notifications for the relevant date. Source: https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content#page=16"
       }
     },
     {
       "statute_id": "bnss-2023",
       "retrieved_at": "2026-09-07T17:51:08.753481+05:30",
       "file": "bnss-2023.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20099/1/A202346.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/20099?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496550",
       "sha256": "54b27a4f2786dc5867c2cc23391e8359b3b29125684119acbc652d1630a716d6",
       "source_version": "India Code consolidation as on 2025-10-06",
       "issuing_body": "Ministry of Home Affairs, Government of India",
@@ -792,8 +792,8 @@
       },
       "retrieved_at": "2026-09-07T00:45:44.152156+05:30",
       "file": "companies-2013.pdf",
-      "source_url": "https://www.indiacode.nic.in/bitstream/123456789/2114/5/A2013-18.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2114?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496128",
       "sha256": "d6e286d2a3feec89a7d432a5a572e91af9f0135411b03e57f72b7a8ef72139af",
       "source_version": "India Code A2013-18; retrieved 2026-09-07; cutoff unstated",
       "issuing_body": "Ministry of Corporate Affairs, Government of India",
@@ -1031,8 +1031,8 @@
       "statute_id": "cpc-1908",
       "retrieved_at": "2026-09-07T00:50:44.548938+05:30",
       "file": "cpc-1908.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2191/1/A190805.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2191?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496430",
       "sha256": "8849fc32fdca660d16cf64b0f0ccdc97c453d54006947f67f73420765bd03946",
       "source_version": "India Code consolidation as on 2026-01-10",
       "issuing_body": "Ministry of Law and Justice, Government of India",
@@ -1070,8 +1070,8 @@
       "statute_id": "bsa-2023",
       "retrieved_at": "2026-09-08T10:13:26.8072903+05:30",
       "file": "bsa-2023.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20063/1/aa202347.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/20063?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/fa0f7526-d871-41f2-a644-2a42952211f5/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496549",
       "sha256": "993882ad0ae7ded6ae8087351edd61caeb6faa1a2d6c8fff8c269a9cf149b9ac",
       "source_version": "India Code consolidation as on 2025-10-06",
       "issuing_body": "Ministry of Home Affairs, Government of India",
@@ -1144,8 +1144,8 @@
       "file": "ni-act-1881.pdf",
       "sha256": "fcdc5f55f34d1f30f95267337c8e5c4339fdd0d5e326facf35aa552febfb8357",
       "retrieved_at": "2026-09-08T10:37:25.6164007+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2189/1/a1881-26.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2189?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/82bf1927-5e52-4aab-a876-50552c5952cd/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496318",
       "non_provision_pages": [
         {
           "pages": [
@@ -1182,8 +1182,8 @@
       "file": "limitation-1963.pdf",
       "sha256": "1ad1f2964881272f5ae8769b238ea6ee2bb3e126edbae39dd6bb00794d9f2d82",
       "retrieved_at": "2026-09-08T10:37:26.1202767+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1565/5/A1963-36.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1565?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496389",
       "non_provision_pages": [
         {
           "pages": [
@@ -1229,8 +1229,8 @@
           "kind": "statement_of_objects"
         }
       ],
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1560/1/A1955-25Eng.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1560?view_type=browse",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/526166d6-239d-4b6c-8999-c776179dea69/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496388",
       "issuing_body": "Ministry of Law and Justice, Government of India",
       "source_version": "India Code A1955-25Eng; as on 15 April 2026",
       "sha256": "e0989d90e686ef3eab7a780fbcb745fc3373b534e280fd0cf2e8401ee56725ec",
@@ -1275,8 +1275,8 @@
           "kind": "statement_of_objects"
         }
       ],
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1558/1/A1988-49.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1558?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496166",
       "issuing_body": "Department of Personnel and Training, Ministry of Personnel, Public Grievances and Pensions, Government of India",
       "source_version": "India Code A1988-49; as on 21 May 2025",
       "sha256": "57a0d7960125d42dd392480b18a3fc2ea2ef5d7b134faa9171d82a79ed7c5aaf",
@@ -1316,7 +1316,7 @@
       ],
       "sha256": "8956eaba5db4079674bc16e50c14b210e8872c28e8a18f458f01a8fbcdde1479",
       "retrieved_at": "2026-09-08T11:55:44.1826365+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2065/1/aa2005.pdf",
+      "source_url": null,
       "label_variants": {
         "13": "Term of office and conditions of service."
       },
@@ -1348,7 +1348,7 @@
         }
       ],
       "complete_arrangement_labels": true,
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2065?view_type=browse"
+      "act_url": "https://indiacode.gov.in/handle/123456789/496169"
     },
     {
       "statute_id": "gst-cgst-2017",
@@ -1391,7 +1391,7 @@
       ],
       "sha256": "c4dbd51f0355360e63d8a25560547f9e7e00b3af349d8666265ab60b4610cf24",
       "retrieved_at": "2026-09-08T11:47:04.5551922+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15689/1/A2017-12.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/a348c7f5-37ea-4e15-8d06-93ca42daf206/content",
       "label_variants": {
         "29": "Cancellation 1[or suspension] of registration.",
         "51": "Tax deduction at source.",
@@ -1436,7 +1436,7 @@
         }
       ],
       "complete_arrangement_labels": true,
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/15689?view_type=browse"
+      "act_url": "https://indiacode.gov.in/handle/123456789/496310"
     },
     {
       "statute_id": "transfer-of-property-1882",
@@ -1463,7 +1463,7 @@
       ],
       "sha256": "5223fdf06a0aa3ed14ca62cb2b6b923d42e14a159d7f2c8b8f96cbe1800a7a3a",
       "retrieved_at": "2026-09-08T11:54:31.5410489+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2338/1/A1882-04.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/df9f8770-4efe-4cf9-85ba-1ea884649679/content",
       "label_variants": {
         "77": "Receipts in lieu of interest.",
         "130A": "Transfer of policy of marine insurance."
@@ -1486,7 +1486,7 @@
         }
       ],
       "complete_arrangement_labels": true,
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2338?view_type=browse"
+      "act_url": "https://indiacode.gov.in/handle/123456789/496421"
     },
     {
       "statute_id": "contract-1872",
@@ -1513,7 +1513,7 @@
       ],
       "sha256": "d756d45a58c4cd8440e70a0189ea1fda9d7c5dfcdd6ef31a5f2ecd9cb209c59d",
       "retrieved_at": "2026-09-08T10:37:01.7158745+05:30",
-      "source_url": "https://www.indiacode.nic.in/bitstream/123456789/2187/2/A187209.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/e7571d39-11a7-4a2c-86e3-c515ae43e617/content",
       "label_variants": {
         "24": "Agreements void, if considerations and objects unlawful in part.",
         "139": "Discharge of surety by creditor’s act or omission impairing surety’s eventual remedy.",
@@ -1541,13 +1541,13 @@
         }
       ],
       "complete_arrangement_labels": true,
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/2187?view_type=browse"
+      "act_url": "https://indiacode.gov.in/handle/123456789/496413"
     },
     {
       "statute_id": "consumer-protection-2019",
       "file": "consumer-protection-2019-central-2026.pdf",
       "sha256": "414fb1edd9b0f7fbc2839ad92fb2b29ebfa3b557e70e928ab4a535802199e3e7",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15256/1/eng201935.pdf",
+      "source_url": null,
       "retrieved_at": "2026-09-08T12:01:36.9660461+05:30",
       "source_version": "India Code eng201935; retrieved 08 September 2026",
       "issuing_body": "Department of Consumer Affairs, Government of India",
@@ -1570,14 +1570,14 @@
         }
       ],
       "complete_arrangement_labels": true,
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/15256?view_type=browse"
+      "act_url": "https://indiacode.gov.in/handle/123456789/496115"
     },
     {
       "statute_id": "ndps-1985",
       "retrieved_at": "2026-09-08T10:37:26.7817458+05:30",
       "file": "ndps-1985-central.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1791/5/a1985-61.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1791?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496289",
       "sha256": "ef1b399172971dc8bc6e4da0ae67444f62ee2ea05a983ac26821e96a4e866bd6",
       "source_version": "India Code A1985-61; last update 3 January 2022",
       "issuing_body": "Ministry of Finance, Government of India",
@@ -1966,7 +1966,7 @@
       ],
       "sha256": "03958dcbfb98e714e9b0b432a671a5f874df9ff5beaa4f69fe0931dbc8ea1c8f",
       "retrieved_at": "2026-09-08T11:54:33.1137018+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/4a3677bf-e488-4689-bf30-6ae29255a3ba/content",
       "label_variants": {
         "85": "Presumption as to powers-of-attorney.",
         "47A": "Opinion as to 2[electronic signature], when relevant.",
@@ -1993,7 +1993,7 @@
           "kind": "arrangement"
         }
       ],
-      "act_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf",
+      "act_url": "https://indiacode.gov.in/handle/123456789/488783",
       "complete_arrangement_labels": true,
       "legal_status": "repealed",
       "historical_context": "Retained repealed-law edition. The Bharatiya Sakshya Adhiniyam, 2023 section 170 repeal-and-savings boundary must be checked for the relevant proceeding; source verification does not establish present applicability.",
@@ -2013,8 +2013,8 @@
       "statute_id": "specific-relief-1963",
       "file": "specific-relief-1963-central.pdf",
       "retrieved_at": "2026-09-08T10:37:26.0047401+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1583/7/A1963-47.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/handle/123456789/1583?view_type=browse",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/496392",
       "sha256": "7b90aae6b01d7c9533f5b69a8ccbf00c16ba439e4624561204de236d5cb7f43d",
       "source_version": "India Code A1963-47; retrieved 08 September 2026",
       "issuing_body": "Ministry of Law and Justice, Government of India",
@@ -2133,8 +2133,8 @@
       "issuing_body": "Ministry of Home Affairs, Government of India",
       "sha256": "ae8920ad726fbb6dfdec8d327c4bdda580ca175bcad1ef4212ca868fe4d1ea3a",
       "retrieved_at": "2026-09-08T11:22:43.0670597+05:30",
-      "source_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1860-45.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1860-45.pdf",
+      "source_url": "https://indiacode.gov.in/server/api/core/bitstreams/337c7a03-60c6-4953-8dd6-90e65c343629/content",
+      "act_url": "https://indiacode.gov.in/handle/123456789/488475",
       "section_count": 575,
       "non_provision_pages": [
         {
@@ -2230,9 +2230,9 @@
         "schedule-I": "Retained transcription; six-column offence classification table cell reconciliation pending."
       },
       "file": "crpc-1973-central.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15272/1/the_code_of_criminal_procedure%2C_1973.pdf",
+      "act_url": "https://indiacode.gov.in/handle/123456789/620185",
       "sha256": "5bb6514251a9ec6375b2c894cef5280dab0d1c3cca1e0f4a1e57f29b54033d72",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15272/1/the_code_of_criminal_procedure%2C_1973.pdf",
+      "source_url": null,
       "retrieved_at": "2026-09-08T10:37:27.2984179+05:30",
       "source_version": "India Code CrPC central/state edition; retrieved 2026-09-08",
       "issuing_body": "Ministry of Home Affairs, Government of India",
@@ -2817,8 +2817,8 @@
     {
       "statute_id": "motor-vehicles-1988",
       "file": "motor-vehicles-1988-current.pdf",
-      "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1798/1/aA1988-59.pdf",
-      "act_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1798/1/aA1988-59.pdf",
+      "source_url": null,
+      "act_url": "https://indiacode.gov.in/handle/123456789/619305",
       "sha256": "be5bac906607cb2ac902d5c113c42c7f89142be3591a81ccb825cfbb7ee5d50d",
       "retrieved_at": "2026-09-08T05:52:45.237269+00:00",
       "source_version": "India Code consolidation as on 21 May 2025",
@@ -2903,7 +2903,7 @@
       "sha256": "d001a5b4a1546f6dcf4c6f9c136b63504289627b4e560046fdbc10ee5e59d4d5",
       "retrieved_at": "2026-09-08T05:07:03.6136620+00:00",
       "source_url": "https://www.legislative.gov.in/static/uploads/2025/08/7af1daa22d65f9d04c00ae9b9aa5a799.pdf",
-      "act_url": "https://www.indiacode.nic.in/handle/123456789/15240",
+      "act_url": "https://indiacode.gov.in/handle/123456789/618394",
       "source_publisher": "Legislative Department, Ministry of Law and Justice",
       "issuing_body": "Government of India",
       "source_version": "Constitution of India, Second Diglot Edition 2024 (incl. 106th Amendment, 2023)",

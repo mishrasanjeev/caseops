@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -36,6 +37,7 @@ import {
   type IpCalendarReconciliationCandidate,
   type IpControlReview,
   type IpDailyDocketQueue,
+  type IpDocketQueue,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { downloadControlReviewManifest } from "@/lib/ip/control-review-manifest";
@@ -981,6 +983,7 @@ function SavedQueuesCard({
   onApply: (filters: Record<string, unknown>) => void;
 }) {
   const [name, setName] = useState("");
+  const [deletingQueue, setDeletingQueue] = useState<IpDocketQueue | null>(null);
   const queues = useQuery({ queryKey: ["ip-docket-queues"], queryFn: fetchIpDocketQueues });
 
   const save = useMutation({
@@ -999,7 +1002,6 @@ function SavedQueuesCard({
       toast.success("Queue deleted.");
       await queues.refetch();
     },
-    onError: (error) => toast.error(apiErrorMessage(error, "Could not delete this queue.")),
   });
 
   const rows = queues.data?.queues ?? [];
@@ -1061,7 +1063,7 @@ function SavedQueuesCard({
                   size="sm"
                   variant="ghost"
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(queue.id)}
+                  onClick={() => setDeletingQueue(queue)}
                 >
                   Delete
                 </Button>
@@ -1090,6 +1092,25 @@ function SavedQueuesCard({
             Save queue
           </Button>
         </form> : null}
+        {deletingQueue ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setDeletingQueue(null);
+            }}
+            title={`Delete the queue "${deletingQueue.name}"?`}
+            description={
+              deletingQueue.scope === "team"
+                ? "It is shared with your team, so it disappears for everyone on the team. The dockets it lists are not changed."
+                : "Its saved filters are removed. The dockets it lists are not changed."
+            }
+            confirmLabel="Delete queue"
+            pendingLabel="Deleting…"
+            onConfirm={() => remove.mutateAsync(deletingQueue.id)}
+            errorFallback="Could not delete this queue."
+            testId="ip-docket-queue-delete-dialog"
+          />
+        ) : null}
       </CardContent>
     </Card>
   );

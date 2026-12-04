@@ -69,6 +69,31 @@ export function storeSession(session: AuthSession): void {
   }
 }
 
+/**
+ * Replace the cached capabilities and membership of the signed-in user with a
+ * fresh server read, without rotating tokens. A no-op unless the read is for
+ * the same user and workspace, and silent when nothing changed.
+ */
+export function refreshStoredContext(fresh: StoredContext): void {
+  if (!hasStorage()) return;
+  const current = getStoredContext();
+  if (!current || current.user.id !== fresh.user.id || current.company.id !== fresh.company.id) return;
+  const next: StoredContext = {
+    company: fresh.company,
+    user: fresh.user,
+    membership: fresh.membership,
+    capabilities: fresh.capabilities,
+  };
+  const serialized = JSON.stringify(next);
+  try {
+    if (window.localStorage.getItem(CONTEXT_KEY) === serialized) return;
+    window.localStorage.setItem(CONTEXT_KEY, serialized);
+    window.dispatchEvent(new Event(EVENT_NAME));
+  } catch {
+    // Keep the cached context; the next sign-in or token refresh replaces it.
+  }
+}
+
 export function clearSession(): void {
   if (!hasStorage()) return;
   try {

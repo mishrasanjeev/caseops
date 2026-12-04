@@ -65,7 +65,11 @@ class StatuteCompilerBoundaryTests(unittest.TestCase):
             "body_pages": [2, 4],
             "section_count": 2,
             "non_provision_pages": [{"pages": [1, 1], "kind": "arrangement"}],
-            "source_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1/1/test.pdf",
+            "source_url": (
+                "https://indiacode.gov.in/server/api/core/bitstreams/"
+                "00000000-0000-4000-8000-000000000001/content"
+            ),
+            "act_url": "https://indiacode.gov.in/handle/123456789/1",
             "sha256": "a" * 64,
             "retrieved_at": "2026-09-08T00:00:00+00:00",
             "source_version": "Test publisher edition",
@@ -129,6 +133,18 @@ class StatuteCompilerBoundaryTests(unittest.TestCase):
         self.assertEqual(
             rows["Schedule"]["source_policy"]["contains_provisions"],
             ["Form 1", "Form 2"],
+        )
+
+    def test_provisions_link_their_pdf_page_or_the_act_when_unpublished(self):
+        # India Code no longer publishes some pinned editions (bugs5 row 4); their
+        # provisions then link the Act page instead of a dead PDF page.
+        rows = self.compile()
+        self.assertTrue(all("#page=" in row["source_url"] for row in rows))
+        unpublished = deepcopy(self.spec)
+        unpublished["source_url"] = None
+        rows = self.compile(unpublished)
+        self.assertEqual(
+            {row["source_url"] for row in rows}, {"https://indiacode.gov.in/handle/123456789/1"}
         )
 
     def test_children_cannot_extend_past_declared_complete_container(self):

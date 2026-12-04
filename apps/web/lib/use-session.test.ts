@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { trackApiRequest } from "./api/activity";
 import { ApiError } from "./api/config";
 import { storeSession } from "./session";
 import { useSession } from "./use-session";
@@ -49,17 +50,70 @@ function buildSession() {
 }
 
 describe("useSession", () => {
+  // The context reload is throttled once a minute per page; each test starts an
+  // hour after the previous one so the throttle never leaks between tests.
+  let clock = Date.UTC(2030, 0, 1);
+
   beforeEach(() => {
     window.localStorage.clear();
     apiRequestMock.mockReset();
     apiRequestMock.mockResolvedValue(undefined);
     refreshAccessToken.mockClear();
     vi.useFakeTimers();
+    clock += 60 * 60 * 1000;
+    vi.setSystemTime(clock);
   });
 
   afterEach(() => {
     vi.useRealTimers();
     window.localStorage.clear();
+  });
+
+  it("Aishwarya 2026-12-03 row 6: an open session picks up capabilities granted after sign-in", async () => {
+    // Capabilities are cached at sign-in. Without a reload, an admin who was
+    // already signed in when documents:delete shipped (or whose role gained
+    // it) saw no Delete until the 45-minute token refresh or a new sign-in.
+    const stale = buildSession();
+    storeSession({ ...stale, capabilities: ["documents:upload", "documents:manage"] });
+    apiRequestMock.mockImplementation(async (path: string) => path === "/api/auth/me"
+      ? { company: stale.company, user: stale.user, membership: stale.membership,
+          capabilities: ["documents:upload", "documents:manage", "documents:delete"] }
+      : undefined);
+    const { result } = renderHook(() => useSession());
+    // The reload waits for the page's reads to be quiet, then resolves without
+    // advancing the 45-minute refresh timer.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(apiRequestMock).toHaveBeenCalledWith("/api/auth/me", expect.anything());
+    expect(result.current.context?.capabilities).toContain("documents:delete");
+    expect(refreshAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("IPLF-063B: the context reload never joins a page's first-load reads", async () => {
+    // Each API instance serves one request; a page's first load keeps at most
+    // two reads in flight. The 3 Dec reload fired on mount, beside the page's
+    // own reads, and CI's Intelligent Review check saw three in flight.
+    storeSession({ ...buildSession(), capabilities: ["documents:upload"] });
+    let finishPageRead: () => void = () => undefined;
+    const pageRead = trackApiRequest(() => new Promise<void>((resolve) => { finishPageRead = resolve; }));
+    renderHook(() => useSession());
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(apiRequestMock).not.toHaveBeenCalledWith("/api/auth/me", expect.anything());
+
+    finishPageRead();
+    await pageRead;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(apiRequestMock).not.toHaveBeenCalledWith("/api/auth/me", expect.anything());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(apiRequestMock).toHaveBeenCalledWith("/api/auth/me", expect.anything());
   });
 
   it("starts in anonymous status when storage is empty", () => {

@@ -46,6 +46,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -152,6 +153,7 @@ export default function MatterStrategyPage() {
     status: "active",
   });
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [deletingEntry, setDeletingEntry] = useState<MatterStrategyEntry | null>(null);
 
   const query = useQuery({
     queryKey: ["matters", matterId, "recommendations"],
@@ -267,8 +269,6 @@ export default function MatterStrategyPage() {
       });
       toast.success("Strategy entry deleted");
     },
-    onError: (err) =>
-      toast.error(apiErrorMessage(err, "Could not delete strategy entry.")),
   });
 
   if (query.isPending) {
@@ -482,11 +482,26 @@ export default function MatterStrategyPage() {
                       status: entry.status,
                     });
                   }}
-                  onDelete={() => deleteEntryMutation.mutate(entry.id)}
+                  onDelete={() => setDeletingEntry(entry)}
                 />
               ))}
             </div>
           )}
+          {deletingEntry ? (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setDeletingEntry(null);
+              }}
+              title={`Delete the strategy entry "${deletingEntry.title}"?`}
+              description="Its text is removed from this matter's strategy and cannot be recovered here. Other entries are not changed."
+              confirmLabel="Delete entry"
+              pendingLabel="Deleting…"
+              onConfirm={() => deleteEntryMutation.mutateAsync(deletingEntry.id)}
+              errorFallback="Could not delete strategy entry."
+              testId="strategy-entry-delete-dialog"
+            />
+          ) : null}
         </CardContent>
       </Card>
 

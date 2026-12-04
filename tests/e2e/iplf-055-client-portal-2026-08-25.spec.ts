@@ -242,7 +242,8 @@ test("IPLF-055 completes UJ-27 grant, report, instruction, acknowledgement, and 
   await expect(page.getByText("accepted", { exact: true })).toBeVisible();
 
   await page.getByLabel("Revocation reason for Aster Client Contact").fill("Client access scope completed.");
-  await page.getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke access" }).click();
   await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   await page.goto("/portal/ip/" + docketId);
   await page.waitForURL(/\/portal\/sign-in$/);

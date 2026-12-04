@@ -27,16 +27,19 @@ import type { Matter, MatterHearingFollowUp } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, toLocalCalendarDate } from "@/lib/dates";
 
-type BucketKey = "past-due" | "this-week" | "next-7-30" | "later";
+// Past listing dates are not a bucket here: the "Past listing date" follow-up
+// queue owns them (Aishwarya 2026-12-03 row 2). A second, client-computed past
+// bucket used a different status rule and the browser's clock, so the page
+// showed two "Past listing date" sections with the same matters.
+type BucketKey = "this-week" | "next-7-30" | "later";
 
 const BUCKET_TITLES: Record<BucketKey, string> = {
-  "past-due": "Past listing date",
   "this-week": "This week",
   "next-7-30": "Next 30 days",
   later: "Later",
 };
 
-const BUCKET_ORDER: BucketKey[] = ["past-due", "this-week", "next-7-30", "later"];
+const BUCKET_ORDER: BucketKey[] = ["this-week", "next-7-30", "later"];
 
 /** Rows per follow-up page; Load more reads the next page of one queue. */
 const FOLLOW_UP_PAGE = 50;
@@ -66,13 +69,20 @@ function useFollowUpQueue(queue: FollowUpQueue): FollowUpQuery {
   });
 }
 
-function bucketFor(hearingDate: string): BucketKey {
+/** The server's workspace calendar day, falling back to the browser's own day. */
+function calendarToday(serverToday: string | null | undefined): Date {
+  const fromServer = serverToday ? toLocalCalendarDate(serverToday) : null;
+  if (fromServer) return fromServer;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+function bucketFor(hearingDate: string, today: Date): BucketKey | null {
   const date = toLocalCalendarDate(hearingDate);
   if (!date) return "later";
   const diff = Math.round((date.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
-  if (diff < 0) return "past-due";
+  if (diff < 0) return null;
   if (diff <= 7) return "this-week";
   if (diff <= 30) return "next-7-30";
   return "later";
@@ -86,6 +96,8 @@ export default function AllHearingsPage() {
     queryFn: () =>
       fetchMatterHearingPortfolio({
         date: exactDate || undefined,
+        // Past listing dates come from the follow-up queue below.
+        upcoming: exactDate ? undefined : true,
         limit: 500,
       }),
   });
@@ -102,15 +114,17 @@ export default function AllHearingsPage() {
       (a.next_hearing_on ?? "").localeCompare(b.next_hearing_on ?? ""),
     );
 
+  const today = calendarToday(hearingsQuery.data?.today);
   const buckets: Record<BucketKey, Matter[]> = {
-    "past-due": [],
     "this-week": [],
     "next-7-30": [],
     later: [],
   };
   for (const matter of withHearings) {
-    buckets[bucketFor(matter.next_hearing_on!)].push(matter);
+    const bucket = bucketFor(matter.next_hearing_on!, today);
+    if (bucket) buckets[bucket].push(matter);
   }
+  const upcomingCount = BUCKET_ORDER.reduce((sum, key) => sum + buckets[key].length, 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -144,7 +158,7 @@ export default function AllHearingsPage() {
           ) : null}
           {hearingsQuery.data ? (
             <div className="pb-2 text-sm text-[var(--color-mute)]">
-              {hearingsQuery.data.total_count} matching hearing
+              {hearingsQuery.data.total_count} {exactDate ? "matching" : "upcoming"} hearing
               {hearingsQuery.data.total_count === 1 ? "" : "s"}
               {hearingsQuery.data.truncated
                 ? `; showing first ${hearingsQuery.data.limit}`
@@ -158,7 +172,7 @@ export default function AllHearingsPage() {
         <section className="grid gap-4 lg:grid-cols-2" aria-label="Hearing date follow-up">
           <FollowUpCard
             title="Past listing date"
-            description="Active matters whose stored next-hearing date has passed."
+            description="Open matters whose listing date has passed. Record the outcome or the next date."
             queue="overdue"
             query={overdueQuery}
             loadMoreLabel="Load more past-listing matters"
@@ -186,14 +200,14 @@ export default function AllHearingsPage() {
           error={hearingsQuery.error}
           onRetry={hearingsQuery.refetch}
         />
-      ) : withHearings.length === 0 ? (
+      ) : (exactDate ? withHearings.length : upcomingCount) === 0 ? (
         <EmptyState
           icon={Gavel}
-          title={exactDate ? "No hearings on this date" : "No hearings scheduled"}
+          title={exactDate ? "No hearings on this date" : "No upcoming hearings"}
           description={
             exactDate
               ? "Choose another date or clear the filter to see the full hearing portfolio."
-              : "Add a next-hearing date to any matter and it will show up here bucketed by urgency."
+              : "Add a next-hearing date to any matter and it will show up here bucketed by urgency. Matters whose listing date has passed are under Past listing date."
           }
         />
       ) : exactDate ? (
@@ -228,13 +242,11 @@ export default function AllHearingsPage() {
                     {BUCKET_TITLES[key]} ({list.length})
                   </CardTitle>
                   <CardDescription>
-                    {key === "past-due"
-                      ? "Listings that appear to have already occurred — record the outcome or reschedule."
-                      : key === "this-week"
-                        ? "Hearings in the next 7 days."
-                        : key === "next-7-30"
-                          ? "Hearings between 8 and 30 days out."
-                          : "Further out — keep an eye on filing deadlines."}
+                    {key === "this-week"
+                      ? "Hearings today and in the next 7 days."
+                      : key === "next-7-30"
+                        ? "Hearings between 8 and 30 days out."
+                        : "Further out — keep an eye on filing deadlines."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>

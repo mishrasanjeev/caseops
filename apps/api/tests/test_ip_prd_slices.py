@@ -71,7 +71,7 @@ def test_source_action_contract_fails_closed_and_redirects_official(
 ) -> None:
     unauthorized = client.get(
         "/api/source-actions/open",
-        params={"url": "https://www.indiacode.nic.in/document.pdf"},
+        params={"url": "https://indiacode.gov.in/document.pdf"},
         follow_redirects=False,
     )
     assert unauthorized.status_code == 401
@@ -98,7 +98,7 @@ def test_source_action_contract_fails_closed_and_redirects_official(
         "/api/source-actions/inspect",
         headers=headers,
         json={
-            "source_reference": "https://www.indiacode.nic.in/document.pdf",
+            "source_reference": "https://indiacode.gov.in/document.pdf",
             "verified": True,
         },
     )
@@ -106,11 +106,11 @@ def test_source_action_contract_fails_closed_and_redirects_official(
     redirect = client.get(
         "/api/source-actions/open",
         headers=headers,
-        params={"url": "https://www.indiacode.nic.in/document.pdf"},
+        params={"url": "https://indiacode.gov.in/document.pdf"},
         follow_redirects=False,
     )
     assert redirect.status_code == 307
-    assert redirect.headers["location"] == "https://www.indiacode.nic.in/document.pdf"
+    assert redirect.headers["location"] == "https://indiacode.gov.in/document.pdf"
     assert redirect.headers["referrer-policy"] == "no-referrer"
 
 
@@ -125,7 +125,7 @@ def test_statute_curator_contract_quarantines_and_rejects_stale_write(
             short_name="TM Act",
             long_name="Trade Marks Act, 1999",
             enacted_year=1999,
-            source_url="https://www.indiacode.nic.in/handle/123456789/1999",
+            source_url="https://indiacode.gov.in/handle/123456789/1999",
         )
         section = StatuteSection(
             statute_id=statute.id,
@@ -134,7 +134,7 @@ def test_statute_curator_contract_quarantines_and_rejects_stale_write(
             section_text="A trade mark shall not be registered where confusion is likely.",
             section_text_source="indiacode_scrape",
             source_publisher="India Code",
-            section_url="https://www.indiacode.nic.in/handle/123456789/1999",
+            section_url="https://indiacode.gov.in/handle/123456789/1999",
             verification_status="unverified",
             source_version=1,
         )

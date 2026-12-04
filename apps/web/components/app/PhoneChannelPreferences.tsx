@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -59,6 +60,7 @@ export function PhoneChannelPreferences(): React.JSX.Element {
   const [codeChannel, setCodeChannel] = useState<PhoneChannel>("sms");
   const [code, setCode] = useState("");
   const [editing, setEditing] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [agreed, setAgreed] = useState<Record<PhoneChannel, boolean>>({
     sms: false,
     whatsapp: false,
@@ -106,7 +108,6 @@ export function PhoneChannelPreferences(): React.JSX.Element {
       settle(data);
       toast.success("Mobile number removed");
     },
-    onError: (error) => toast.error(apiErrorMessage(error, "Could not remove the number.")),
   });
 
   if (query.isPending) {
@@ -165,7 +166,7 @@ export function PhoneChannelPreferences(): React.JSX.Element {
                 size="sm"
                 variant="ghost"
                 disabled={remove.isPending}
-                onClick={() => remove.mutate()}
+                onClick={() => setConfirmingRemove(true)}
               >
                 Remove number
               </Button>
@@ -323,6 +324,21 @@ export function PhoneChannelPreferences(): React.JSX.Element {
             );
           })}
         </ul>
+        {confirmingRemove ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setConfirmingRemove(false);
+            }}
+            title={`Remove ${status.phone_masked ?? "your mobile number"}?`}
+            description="Text and WhatsApp hearing reminders stop at once. Adding a number again needs a new verification code."
+            confirmLabel="Remove number"
+            pendingLabel="Removing…"
+            onConfirm={() => remove.mutateAsync()}
+            errorFallback="Could not remove the number."
+            testId="phone-remove-dialog"
+          />
+        ) : null}
       </CardContent>
     </Card>
   );

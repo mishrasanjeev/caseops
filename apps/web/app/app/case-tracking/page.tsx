@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -36,7 +37,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { API_BASE_URL, apiErrorMessage } from "@/lib/api/config";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   createCaseTrackingBookmark,
   fetchCaseTrackingSupportMatrix,
@@ -58,6 +59,7 @@ import {
   type MatterAwareSearchResult,
 } from "@/lib/api/case-tracking-matter-resolution";
 import { matterCaseIdentityGapMessage } from "@/lib/case-tracking-identity-gap";
+import { apiOrExternalHref } from "@/lib/safe-href";
 
 // Bookmark search and paging run on the server (Nov 27 workbook, row 6): a
 // bookmark on a page the browser has not loaded is still found, and the count
@@ -77,6 +79,8 @@ export default function CaseTrackingPage() {
   const [courtCode, setCourtCode] = useState(searchParams.get("courtCode") ?? "");
   const initialCourtName = searchParams.get("court");
   const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
+  // Aishwarya 2026-12-03 sweep: "Delete bookmark" asks first.
+  const [deletingBookmark, setDeletingBookmark] = useState<CaseTrackingBookmarkRecord | null>(null);
   const [linkedCandidateToken, setLinkedCandidateToken] = useState<string | null>(null);
   const [bookmarkSearch, setBookmarkSearch] = useState(
     () => searchParams.get(BOOKMARK_SEARCH_PARAM) ?? "",
@@ -624,15 +628,30 @@ export default function CaseTrackingPage() {
                           },
                         })
                       }
-                      onArchive={() =>
-                        updateMutation.mutate({
-                          bookmarkId: bookmark.id,
-                          input: { is_archived: true },
-                        })
-                      }
+                      onArchive={() => setDeletingBookmark(bookmark)}
                     />
                   ))}
                 </div>
+                {deletingBookmark ? (
+                  <ConfirmDialog
+                    open
+                    onOpenChange={(open) => {
+                      if (!open) setDeletingBookmark(null);
+                    }}
+                    title={`Delete the bookmark "${deletingBookmark.name || deletingBookmark.tracked_case.case_title}"?`}
+                    description="CaseOps stops tracking this case for you and sends no more updates about it. The matter and its hearings are not changed. To track it again, search for the case and bookmark it."
+                    confirmLabel="Delete bookmark"
+                    pendingLabel="Deleting…"
+                    onConfirm={() =>
+                      updateMutation.mutateAsync({
+                        bookmarkId: deletingBookmark.id,
+                        input: { is_archived: true },
+                      })
+                    }
+                    errorFallback="Could not delete the bookmark."
+                    testId="case-tracking-bookmark-delete-dialog"
+                  />
+                ) : null}
                 {bookmarks.isFetchNextPageError ? (
                   <p role="alert" className="text-sm text-[var(--color-danger)]">
                     {apiErrorMessage(bookmarks.error, "Could not load more bookmarks. Try again.")}
@@ -895,11 +914,8 @@ function BookmarkRow({
 }
 
 function UpdateRow({ update }: { update: CaseTrackingUpdateRecord }) {
-  const sourceHref = update.source_url
-    ? update.source_url.startsWith("/api/")
-      ? `${API_BASE_URL}${update.source_url}`
-      : update.source_url
-    : null;
+  // An authenticated /api/ path or an absolute web address; a bare reference is never a link.
+  const sourceHref = apiOrExternalHref(update.source_url);
   return (
     <div
       className="space-y-2 p-3"

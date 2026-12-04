@@ -371,6 +371,10 @@ describe("MatterDocumentsPage", () => {
     expect(await screen.findByText("Signed vakalatnama.pdf")).toBeInTheDocument();
 
     await userEvent.click(screen.getByTestId("matter-google-drive-revoke"));
+    // Aishwarya 2026-12-03 sweep: revoking asks first and names the account.
+    await screen.findByText(/stops reading files from lawyer@example.com in every matter/);
+    expect(revokeGoogleDriveConnectionMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Revoke connection" }));
     await waitFor(() =>
       expect(revokeGoogleDriveConnectionMock).toHaveBeenCalledTimes(1),
     );

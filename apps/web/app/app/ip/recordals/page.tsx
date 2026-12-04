@@ -68,10 +68,12 @@ import {
   type IpRegistryWorkspace,
   type IpTitleInterest,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { useSession } from "@/lib/use-session";
+import { externalHref } from "@/lib/safe-href";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]";
@@ -156,7 +158,7 @@ function displayDate(value: string | null) {
 }
 
 function todayInput() {
-  return new Date().toISOString().slice(0, 10);
+  return todayLocalDateInput();
 }
 
 function localDateTimeInput() {
@@ -1104,7 +1106,7 @@ function assessTitle(docket: IpDocket, allDockets: IpDocket[], documents: IpDocu
   for (let index = 1; index < ownership.length; index += 1) {
     const previous = ownership[index - 1]; const current = ownership[index];
     if (previous.effective_until) {
-      const nextDay = new Date(`${previous.effective_until}T00:00:00`); nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      const nextDay = new Date(`${previous.effective_until}T00:00:00Z`); nextDay.setUTCDate(nextDay.getUTCDate() + 1);
       if (nextDay.toISOString().slice(0, 10) < current.effective_from) issues.push(`Title gap from ${nextDay.toISOString().slice(0, 10)} to ${current.effective_from}.`);
     }
   }
@@ -1147,7 +1149,7 @@ function EvidencePanel({ recordal, docket, documents, registry, deadlines }: { r
     <EvidenceSection icon={<FileText className="h-4 w-4" />} title="Documents">{documents.filter((document) => recordal.supporting_instrument_refs_json.includes(document.id) || recordal.filing_evidence_refs_json.includes(document.id) || recordal.acceptance_evidence_refs_json.includes(document.id)).map((document) => <EvidenceRow key={document.id} title={documentTitle(document)} detail={`${document.taxonomy_label} · ${document.confidentiality}${document.is_privileged ? " · privileged" : ""}`} />)}</EvidenceSection>
     <EvidenceSection icon={<Scale className="h-4 w-4" />} title="Fees and costs">{docket.cost_items.filter((cost) => recordal.fee_cost_item_refs_json.includes(cost.id)).map((cost) => <EvidenceRow key={cost.id} title={cost.description} detail={`${cost.currency} ${cost.amount_withheld ? "withheld" : ((cost.amount_minor ?? 0) / 100).toFixed(2)} · ${cost.reconciliation_status}`} />)}</EvidenceSection>
     <EvidenceSection icon={<ShieldCheck className="h-4 w-4" />} title="Deadlines">{deadlines.map((deadline) => <EvidenceRow key={deadline.id} title={deadline.title} detail={`${readable(deadline.state)} · ${deadline.result_on ? displayDate(deadline.result_on) : "date unconfirmed"}`} />)}</EvidenceSection>
-    <EvidenceSection icon={<Link2 className="h-4 w-4" />} title="Registry sources">{registry.flatMap((item) => item.snapshots.map((snapshot) => <EvidenceRow key={snapshot.id} title={item.link.normalized_identifier} detail={`${item.link.match_status} · retrieved ${displayDate(snapshot.source_retrieved_at)}`} href={snapshot.source_url} />))}</EvidenceSection>
+    <EvidenceSection icon={<Link2 className="h-4 w-4" />} title="Registry sources">{registry.flatMap((item) => item.snapshots.map((snapshot) => <EvidenceRow key={snapshot.id} title={item.link.normalized_identifier} detail={`${item.link.match_status} · retrieved ${displayDate(snapshot.source_retrieved_at)}`} href={externalHref(snapshot.source_url) ?? undefined} />))}</EvidenceSection>
   </div>;
 }
 
@@ -1155,7 +1157,7 @@ function EvidenceSection({ icon, title, children }: { icon: ReactNode; title: st
 function EvidenceRow({ title, detail, href }: { title: string; detail: string; href?: string }) { return <div className="min-w-0 py-3"><p className="break-words font-medium">{href ? <a className="inline-flex items-center gap-1 underline" href={href} target="_blank" rel="noreferrer">{title}<ArrowUpRight className="h-3.5 w-3.5" /></a> : title}</p><p className="break-words text-sm text-[var(--color-mute)]">{detail}</p></div>; }
 
 function HistoryPanel({ events }: { events: IpRecordalWorkspace["transactions"] }) {
-  return <div className="@container min-w-0 overflow-x-auto"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Sequence</th><th className="p-2">Transaction</th><th className="p-2">Effective</th><th className="p-2">Reason</th><th className="p-2">Source</th></tr></thead><tbody>{events.map((event) => { const sourceUrl = typeof event.payload_json.source_url === "string" ? event.payload_json.source_url : null; return <tr key={event.id} className="border-b border-[var(--color-line)] align-top"><td data-label="Sequence" className="p-2">{event.sequence}</td><td data-label="Transaction" className="p-2 font-medium">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</td><td data-label="Effective" className="p-2">{displayDate(event.effective_at)}</td><td data-label="Reason" className="p-2">{event.reason ?? "Not recorded"}</td><td data-label="Source" className="p-2">{sourceUrl ? <a className="inline-flex items-center gap-1 underline" href={sourceUrl} target="_blank" rel="noreferrer">{event.source_reference ?? "Open source"}<ArrowUpRight className="h-3.5 w-3.5" /></a> : event.source_reference ?? "Internal"}</td></tr>; })}</tbody></table></div>;
+  return <div className="@container min-w-0 overflow-x-auto"><table className="w-full text-left text-sm @min-[720px]:min-w-[720px] @max-[720px]:stacked-table"><thead><tr className="border-b border-[var(--color-line)]"><th className="p-2">Sequence</th><th className="p-2">Transaction</th><th className="p-2">Effective</th><th className="p-2">Reason</th><th className="p-2">Source</th></tr></thead><tbody>{events.map((event) => { const sourceUrl = externalHref(event.payload_json.source_url); return <tr key={event.id} className="border-b border-[var(--color-line)] align-top"><td data-label="Sequence" className="p-2">{event.sequence}</td><td data-label="Transaction" className="p-2 font-medium">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</td><td data-label="Effective" className="p-2">{displayDate(event.effective_at)}</td><td data-label="Reason" className="p-2">{event.reason ?? "Not recorded"}</td><td data-label="Source" className="p-2">{sourceUrl ? <a className="inline-flex items-center gap-1 underline" href={sourceUrl} target="_blank" rel="noreferrer">{event.source_reference ?? "Open source"}<ArrowUpRight className="h-3.5 w-3.5" /></a> : event.source_reference ?? "Internal"}</td></tr>; })}</tbody></table></div>;
 }
 
 function CheckGroup({ legend, rows, selected, onChange }: { legend: string; rows: Array<{ id: string; label: string }>; selected: string[]; onChange: (ids: string[]) => void }) {

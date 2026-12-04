@@ -7,13 +7,36 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import event, inspect, text
-from sqlalchemy.orm import defer, sessionmaker
+from sqlalchemy.orm import Load, sessionmaker
 from sqlalchemy.sql.selectable import Select
 
 from caseops_api.db.models import MatterAttachment, utcnow
 
 NATIVE_ATTACHMENT_COLUMN = "native_local_processing_only"
-HISTORICAL_ATTACHMENT_LOAD = defer(MatterAttachment.native_local_processing_only, raiseload=True)
+# Matter document removal (20261203_0040) added these; dated protocol schemas
+# predate them, so historical loads must not select them either.
+REMOVAL_ATTACHMENT_COLUMNS = ("removed_at", "removed_by_membership_id", "removal_reason")
+REMOVAL_MIGRATION = "20261203_0040"
+HISTORICAL_ATTACHMENT_LOAD = (
+    Load(MatterAttachment)
+    .defer(MatterAttachment.native_local_processing_only, raiseload=True)
+    .defer(MatterAttachment.removed_at, raiseload=True)
+    .defer(MatterAttachment.removed_by_membership_id, raiseload=True)
+    .defer(MatterAttachment.removal_reason, raiseload=True)
+)
+
+
+def ignore_document_removal(monkeypatch):
+    """Run today's ORM against a schema from before matter document removal.
+
+    The removal criteria (``db/matter_document_visibility.py``) name
+    ``removed_at``, which a dated protocol schema does not have. These protocol
+    tests never delete a document, so the criteria would hide nothing; the
+    removal guard itself is proven by the document removal tests.
+    """
+    from caseops_api.db import matter_document_visibility
+
+    monkeypatch.setattr(matter_document_visibility, "_CRITERIA", ())
 
 
 def seed_historical_attachment(
@@ -61,9 +84,16 @@ def historical_attachment_sessions(engine):
 
 
 def project_current_worker_attachment_column(engine, cfg, *, historical_revision):
-    """Use the real new column only for current-worker tests of an older protocol."""
+    """Use the real new columns only for current-worker tests of an older protocol.
+
+    Today's worker reads every current attachment column, so both later
+    additive migrations are projected: the native-processing flag and the
+    matter document removal fields.
+    """
     revision_sql = text("SELECT version_num FROM alembic_version")
-    migration = ScriptDirectory.from_config(cfg).get_revision("20261108_0003")
+    scripts = ScriptDirectory.from_config(cfg)
+    migration = scripts.get_revision("20261108_0003")
+    removal = scripts.get_revision(REMOVAL_MIGRATION)
     with engine.begin() as connection:
         assert connection.dialect.name == "postgresql"
         revision = connection.scalar(revision_sql)
@@ -72,13 +102,15 @@ def project_current_worker_attachment_column(engine, cfg, *, historical_revision
             column["name"] for column in inspect(connection).get_columns("matter_attachments")
         }
         assert NATIVE_ATTACHMENT_COLUMN not in before
+        assert not before & set(REMOVAL_ATTACHMENT_COLUMNS)
         with Operations.context(MigrationContext.configure(connection)):
             migration.module.upgrade()
+            removal.module.upgrade()
         after = {
             column["name"]: column
             for column in inspect(connection).get_columns("matter_attachments")
         }
-        assert set(after) == before | {NATIVE_ATTACHMENT_COLUMN}
+        assert set(after) == before | {NATIVE_ATTACHMENT_COLUMN, *REMOVAL_ATTACHMENT_COLUMNS}
         assert after[NATIVE_ATTACHMENT_COLUMN]["nullable"] is False
         assert str(after[NATIVE_ATTACHMENT_COLUMN]["type"]) == "BOOLEAN"
         retained_native = connection.scalar(text(
@@ -91,5 +123,6 @@ def project_current_worker_attachment_column(engine, cfg, *, historical_revision
         "event": "fixture_current_worker_attachment_schema_projection",
         "historical_revision": historical_revision,
         "projected_migration": migration.revision,
+        "projected_removal_migration": removal.revision,
         "retained_catalogue_test": False,
     }))

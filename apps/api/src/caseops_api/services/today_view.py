@@ -71,7 +71,7 @@ from caseops_api.db.models import (
 from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.session_context import SessionContext
-from caseops_api.services.tenant_time import tenant_today
+from caseops_api.services.tenant_time import company_today, tenant_today
 
 
 @dataclass(frozen=True)
@@ -636,7 +636,7 @@ def build_matter_next_action(
 
     Returns None if nothing demands attention on this matter.
     """
-    today = today or date.today()
+    today = today or company_today(context.company)
     horizon_end = today + timedelta(days=7)
 
     # Reuse the per-stream queries by reading just one matter's slice.

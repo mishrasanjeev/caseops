@@ -23,6 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Dialog,
   DialogContent,
@@ -51,9 +52,11 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   createTeam,
   deleteTeam,
+  getTeamDeletionImpact,
   listTeams,
   setTeamScoping,
   type Team,
+  type TeamDeletionImpact,
   type TeamKind,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
@@ -87,15 +90,8 @@ export default function TeamsAdminPage() {
       toast.error(apiErrorMessage(err, "Could not update scoping.")),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (teamId: string) => deleteTeam(teamId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["teams", "list"] });
-      toast.success("Team deleted.");
-    },
-    onError: (err) =>
-      toast.error(apiErrorMessage(err, "Could not delete team.")),
-  });
+  // Aishwarya 2026-12-03: the row button only asks; DeleteTeamDialog deletes.
+  const [deleting, setDeleting] = useState<Team | null>(null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -172,29 +168,174 @@ export default function TeamsAdminPage() {
                 <TeamRow
                   key={team.id}
                   team={team}
-                  onDelete={() => deleteMutation.mutate(team.id)}
-                  deleting={
-                    deleteMutation.isPending &&
-                    deleteMutation.variables === team.id
-                  }
+                  onDelete={() => setDeleting(team)}
                 />
               ))}
             </ul>
           )}
         </>
       )}
+      {deleting ? (
+        <DeleteTeamDialog
+          key={deleting.id}
+          team={deleting}
+          onClose={() => setDeleting(null)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function DeleteTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  // Read fresh on every open: the dialog states what the DELETE will do, from
+  // the impact read the server uses to refuse a delete that widens access. The
+  // DELETE can still refuse (IP responsibility, or a change since the read); the
+  // refusal shows in the dialog and the impact is read again.
+  const impactQuery = useQuery({
+    queryKey: ["teams", "deletion-impact", team.id],
+    queryFn: ({ signal }) => getTeamDeletionImpact(team.id, { signal }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (teamId: string) => deleteTeam(teamId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["teams", "list"] });
+      toast.success("Team deleted.");
+    },
+    onError: () => {
+      void impactQuery.refetch();
+    },
+  });
+  const impact = impactQuery.data;
+  const members = impact?.member_count ?? team.member_count;
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`Delete team "${team.name}"?`}
+      description={
+        <>
+          {members === 0
+            ? "The team has no members. "
+            : `Its ${plural(members, "member")} will be taken off the team; their accounts and other teams are not affected. `}
+          This cannot be undone.
+        </>
+      }
+      confirmLabel="Delete team"
+      pendingLabel="Deleting…"
+      onConfirm={() => deleteMutation.mutateAsync(team.id)}
+      errorFallback="Could not delete the team."
+      confirmDisabled={!impact || !impact.can_delete}
+      testId="team-delete-dialog"
+    >
+      <TeamDeletionConsequences
+        impact={impact}
+        loading={impactQuery.isPending}
+        failed={impactQuery.isError}
+        onRetry={() => void impactQuery.refetch()}
+      />
+    </ConfirmDialog>
+  );
+}
+
+function TeamDeletionConsequences({
+  impact,
+  loading,
+  failed,
+  onRetry,
+}: {
+  impact: TeamDeletionImpact | undefined;
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  if (failed) {
+    return (
+      <p data-testid="team-delete-impact-error">
+        Could not check what this team controls, so it cannot be deleted yet.{" "}
+        <button type="button" className="font-medium underline" onClick={onRetry}>
+          Check again
+        </button>
+      </p>
+    );
+  }
+  if (loading || !impact) {
+    return (
+      <p className="inline-flex items-center gap-2 text-[var(--color-mute)]">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Checking what this team controls…
+      </p>
+    );
+  }
+  const lines: Array<{ key: string; text: string; blocks?: boolean }> = [];
+  if (impact.scoped_matter_count > 0) {
+    lines.push(
+      impact.blocked_by.includes("scoped_matters")
+        ? {
+            key: "matters",
+            blocks: true,
+            text: `${plural(impact.scoped_matter_count, "matter")} ${impact.scoped_matter_count === 1 ? "is" : "are"} assigned to this team and team scoping is on, so only its members can see them. Deleting the team would open them to the rest of the firm. Move them to another team or firm-wide first.`,
+          }
+        : {
+            key: "matters",
+            text: `${plural(impact.scoped_matter_count, "matter")} ${impact.scoped_matter_count === 1 ? "is" : "are"} assigned to this team and will have no team. Team scoping is off, so who can see them does not change.`,
+          },
+    );
+  }
+  if (impact.live_ethical_wall_count > 0) {
+    lines.push({
+      key: "walls",
+      blocks: true,
+      text: `${plural(impact.live_ethical_wall_count, "ethical wall")} ${impact.live_ethical_wall_count === 1 ? "excludes" : "exclude"} this team. Deleting the team would lift ${impact.live_ethical_wall_count === 1 ? "it" : "them"}; revoke ${impact.live_ethical_wall_count === 1 ? "it" : "them"} first if that is intended.`,
+    });
+  }
+  if (impact.live_access_grant_count > 0) {
+    lines.push({
+      key: "grants",
+      text: `${plural(impact.live_access_grant_count, "access grant")} given to this team will be removed, and its members lose that access.`,
+    });
+  }
+  const shared = [
+    impact.shared_ip_queue_count > 0 ? plural(impact.shared_ip_queue_count, "IP docket queue") : null,
+    impact.shared_ip_view_count > 0 ? plural(impact.shared_ip_view_count, "saved portfolio view") : null,
+  ].filter((part): part is string => part !== null);
+  if (shared.length > 0) {
+    lines.push({
+      key: "shared",
+      text: `${shared.join(" and ")} shared with this team will be deleted.`,
+    });
+  }
+  if (lines.length === 0) {
+    return <p>No matters, access grants or ethical walls refer to this team.</p>;
+  }
+  return (
+    <ul className="flex list-disc flex-col gap-1.5 pl-5" data-testid="team-delete-consequences">
+      {lines.map((line) => (
+        <li
+          key={line.key}
+          className={line.blocks ? "font-medium text-[var(--color-danger-text)]" : undefined}
+        >
+          {line.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function TeamRow({
   team,
   onDelete,
-  deleting,
 }: {
   team: Team;
   onDelete: () => void;
-  deleting: boolean;
 }) {
   return (
     <li className="rounded-xl border border-[var(--color-line)] bg-white p-4">
@@ -234,14 +375,10 @@ function TeamRow({
             size="sm"
             variant="ghost"
             onClick={onDelete}
-            disabled={deleting}
+            aria-haspopup="dialog"
             data-testid={`team-delete-${team.slug}`}
           >
-            {deleting ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <Trash2 className="h-4 w-4" aria-hidden />
-            )}
+            <Trash2 className="h-4 w-4" aria-hidden />
             Delete
           </Button>
         </div>
