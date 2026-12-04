@@ -1,8 +1,9 @@
 ## December 3 - actor-lock race test read a stale waiter query
 
-**Partially implemented** (landed in code on `fix/actor-lock-observer-race`,
-proven locally; Implemented once it merges and the PostgreSQL shards pass on
-main). On PR #718's CI (run 47070113981, job 144127068178, merge ref on
+**Implemented** (merged in #719 as `d934645c1`; the full CI dispatch
+47221798094 on main `9c99f650a` passed all 32 PostgreSQL shards and their
+aggregate "Postgres + pgvector validation"; the change is test-only).
+History: on PR #718's CI (run 47070113981, job 144127068178, merge ref on
 `ce718f420`), "Postgres + pgvector shard 11/32" failed once:
 `test_private_event_actor_overlap[matter-patent-correction-dispose-same-actor-autoflush]`
 asserted `'FROM companies' in waiter["query"]` but the waiter's query was the
