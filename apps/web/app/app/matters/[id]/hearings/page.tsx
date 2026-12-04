@@ -79,8 +79,23 @@ import type {
 } from "@/lib/api/schemas";
 import type { WorkspaceCourtOrder, WorkspaceHearing } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, hearingTimeLabel } from "@/lib/dates";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import {
+  codeLabel,
+  CALENDAR_PROVIDER_LABELS,
+  CALENDAR_SYNC_STATUS_LABELS,
+  HEARING_DATE_HOLD_LABELS,
+  HEARING_DATE_REASON_LABELS,
+  HEARING_DATE_SOURCE_LABELS,
+} from "@/lib/display-labels";
+
+/** A hearing's day, followed by its time of day only when one is recorded. */
+function hearingWhen(hearing: WorkspaceHearing): string {
+  const time = hearingTimeLabel(hearing);
+  const day = formatDateTime(hearingDate(hearing));
+  return time ? `${day} · ${time}` : day;
+}
 
 function formatDateTime(value: string | null | undefined): string {
   // scheduled_for is a SQL Date — no time component is meaningful.
@@ -206,18 +221,44 @@ export default function MatterHearingsPage() {
     queryFn: fetchCalendarSyncStatus,
     enabled: canSyncOutlook,
   });
+  // A sync record names its connection, and the connection names the
+  // calendar. Each record is shown under its own calendar: a Google record
+  // used to appear under the Outlook button because records were keyed by
+  // hearing alone.
+  const calendarConnections = outlookStatusQuery.data?.connections ?? [];
+  const providerByConnection = new Map(
+    calendarConnections.map((connection) => [connection.id, connection.provider]),
+  );
   const outlookSyncsByHearing = new Map<string, CalendarEventSyncRecord>();
+  const otherSyncsByHearing = new Map<string, OtherCalendarSync[]>();
   for (const sync of outlookStatusQuery.data?.syncs ?? []) {
-    if (sync.source_type === "matter_hearing") {
-      outlookSyncsByHearing.set(sync.source_id, sync);
+    if (sync.source_type !== "matter_hearing") continue;
+    const provider = providerByConnection.get(sync.calendar_connection_id) ?? "";
+    if (provider === "outlook") {
+      const known = outlookSyncsByHearing.get(sync.source_id);
+      if (!known || sync.updated_at > known.updated_at) {
+        outlookSyncsByHearing.set(sync.source_id, sync);
+      }
+      continue;
     }
+    const others = otherSyncsByHearing.get(sync.source_id) ?? [];
+    const index = others.findIndex((other) => other.provider === provider);
+    if (index === -1) {
+      others.push({ provider, sync });
+    } else if (sync.updated_at > others[index].sync.updated_at) {
+      others[index] = { provider, sync };
+    }
+    otherSyncsByHearing.set(sync.source_id, others);
   }
   // BUG-044 (Hari 2026-05-11): pre-emptively detect "no Outlook
   // connection at all" so we render a Connect-Outlook link instead of
   // a Sync button that we know will 409. Disable the action, not just
   // the error (per feedback_root_cause_patterns_2026_04_22 rule #5).
-  const hasOutlookConnection =
-    (outlookStatusQuery.data?.connections.length ?? 0) > 0;
+  // The same test the Calendar page and the sync endpoint use: a revoked or
+  // failed connection cannot sync, so it must not offer the Sync button.
+  const hasOutlookConnection = calendarConnections.some(
+    (connection) => connection.provider === "outlook" && connection.status === "connected",
+  );
   const remindersByHearing = new Map<string, MatterReminderRecord[]>();
   for (const r of remindersQuery.data?.reminders ?? []) {
     const list = remindersByHearing.get(r.hearing_id) ?? [];
@@ -636,7 +677,7 @@ export default function MatterHearingsPage() {
                       {hearingTitle(h)}
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
-                      Scheduled: {formatDateTime(hearingDate(h))}
+                      Scheduled: {hearingWhen(h)}
                     </div>
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
@@ -650,6 +691,7 @@ export default function MatterHearingsPage() {
                       <HearingOutlookSync
                         hearing={h}
                         sync={outlookSyncsByHearing.get(h.id)}
+                        otherSyncs={otherSyncsByHearing.get(h.id) ?? []}
                         hasConnection={hasOutlookConnection}
                         isPending={
                           outlookSyncMutation.isPending &&
@@ -716,7 +758,7 @@ export default function MatterHearingsPage() {
                       {hearingTitle(h)}
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
-                      Heard: {formatDateTime(hearingDate(h))}
+                      Heard: {hearingWhen(h)}
                     </div>
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
@@ -727,6 +769,7 @@ export default function MatterHearingsPage() {
                       <HearingOutlookSync
                         hearing={h}
                         sync={outlookSyncsByHearing.get(h.id)}
+                        otherSyncs={otherSyncsByHearing.get(h.id) ?? []}
                         hasConnection={hasOutlookConnection}
                         isPending={
                           outlookSyncMutation.isPending &&
@@ -1156,7 +1199,7 @@ export function NextHearingProvenanceSection({
                             {formatDateTime(suggestion.suggested_date)}
                           </div>
                           <div className="text-xs text-[var(--color-mute)]">
-                            {suggestion.source} - {suggestion.reason ?? "review required"}
+                            {codeLabel(suggestion.source, HEARING_DATE_SOURCE_LABELS)} - {codeLabel(suggestion.reason, HEARING_DATE_HOLD_LABELS) || "review required"}
                           </div>
                         </div>
                         <StatusBadge status={suggestion.confidence_label} />
@@ -1212,7 +1255,7 @@ export function NextHearingProvenanceSection({
                         {row.new_date ? formatDateTime(row.new_date) : "Not set"}
                       </div>
                       <div className="text-xs text-[var(--color-mute)]">
-                        {row.source} - {row.change_reason ?? "updated"}{" "}
+                        {codeLabel(row.source, HEARING_DATE_SOURCE_LABELS)} - {codeLabel(row.change_reason, HEARING_DATE_REASON_LABELS) || "Updated"}{" "}
                         {row.manual_lock ? "- manual lock" : ""}
                       </div>
                     </li>
@@ -1396,7 +1439,7 @@ function ComplianceExtractionRuns({
                       ? "Uploaded order document (source document removed)"
                       : "Uploaded order document"
                     : "Court order"}{" "}
-                  - {run.status}
+                  - {codeLabel(run.status)}
                 </div>
                 <div className="text-[var(--color-mute)]">
                   {run.skip_reason ?? run.error_message_redacted ?? "Source text reviewed"}
@@ -1576,7 +1619,7 @@ function ProceedingSignalRow({
       </td>
       <td data-label="Direction" className="border-b border-[var(--color-line)] px-3 py-3 align-top">
         <div className="font-medium text-[var(--color-ink)]">
-          {PROCEEDING_SIGNAL_LABELS[signal.signal_type] ?? signal.signal_type}
+          {PROCEEDING_SIGNAL_LABELS[signal.signal_type] ?? codeLabel(signal.signal_type)}
         </div>
         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--color-mute)]">
           {signal.source_snippet}
@@ -2200,27 +2243,72 @@ function MockFact({ label, value }: { label: string; value: string }) {
   );
 }
 
+type OtherCalendarSync = { provider: string; sync: CalendarEventSyncRecord };
+
+const SYNC_FAILED = new Set(["failed", "dead_letter"]);
+
+/** One calendar's state for a hearing, in words: status, last sync, last error. */
+function calendarSyncLine(sync: CalendarEventSyncRecord): string {
+  const parts = [codeLabel(sync.sync_status, CALENDAR_SYNC_STATUS_LABELS)];
+  if (sync.last_synced_at) {
+    parts.push(
+      `last synced ${new Date(sync.last_synced_at).toLocaleString(undefined, {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+    );
+  }
+  if (sync.last_error) parts.push(sync.last_error);
+  return parts.join(" · ");
+}
+
+/** Sync state for a hearing, one line per calendar, each under its own name. */
+function CalendarSyncLines({
+  hearingId,
+  syncs,
+}: {
+  hearingId: string;
+  syncs: OtherCalendarSync[];
+}) {
+  if (syncs.length === 0) return null;
+  return (
+    <ul className="flex basis-full flex-col gap-1 text-xs text-[var(--color-mute)]">
+      {syncs.map(({ provider, sync }) => (
+        <li key={sync.id} data-testid={`hearing-calendar-sync-${provider || "other"}-${hearingId}`}>
+          {codeLabel(provider, CALENDAR_PROVIDER_LABELS) || "Another calendar"}:{" "}
+          {calendarSyncLine(sync)}
+          {SYNC_FAILED.has(sync.sync_status) || sync.last_error ? (
+            <>
+              {" "}
+              <Link href="/app/calendar" className="underline">
+                Open Calendar
+              </Link>{" "}
+              to reconnect and sync again.
+            </>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function HearingOutlookSync({
   hearing,
   sync,
+  otherSyncs,
   hasConnection,
   isPending,
   onSync,
 }: {
   hearing: WorkspaceHearing;
   sync: CalendarEventSyncRecord | undefined;
+  otherSyncs: OtherCalendarSync[];
   hasConnection: boolean;
   isPending: boolean;
   onSync: () => void;
 }) {
-  const lastSynced = sync?.last_synced_at
-    ? new Date(sync.last_synced_at).toLocaleString(undefined, {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
   // BUG-044 (Hari 2026-05-11): if the user has no Outlook connection,
   // the Sync button always 409s. Render a Connect-Outlook link
   // instead — the action the user actually needs. Disable the broken
@@ -2243,6 +2331,11 @@ function HearingOutlookSync({
         <span className="text-[var(--color-mute)]">
           Connect Outlook to sync this hearing.
         </span>
+        {/* A record left by a disconnected Outlook account is still shown. */}
+        <CalendarSyncLines
+          hearingId={hearing.id}
+          syncs={sync ? [{ provider: "outlook", sync }, ...otherSyncs] : otherSyncs}
+        />
       </div>
     );
   }
@@ -2270,14 +2363,11 @@ function HearingOutlookSync({
         )}
       </Button>
       {sync ? (
-        <span className="text-[var(--color-mute)]">
-          {sync.sync_status}
-          {lastSynced ? ` · ${lastSynced}` : ""}
-          {sync.last_error ? ` · ${sync.last_error}` : ""}
-        </span>
+        <span className="text-[var(--color-mute)]">Outlook: {calendarSyncLine(sync)}</span>
       ) : (
-        <span className="text-[var(--color-mute)]">Not synced</span>
+        <span className="text-[var(--color-mute)]">Not synced to Outlook</span>
       )}
+      <CalendarSyncLines hearingId={hearing.id} syncs={otherSyncs} />
     </div>
   );
 }
@@ -2329,7 +2419,7 @@ function HearingReminderStrip({
               })
             : "?"}
           {" · "}
-          {r.status}
+          {codeLabel(r.status)}
         </span>
       ))}
     </div>

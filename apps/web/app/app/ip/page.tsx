@@ -299,7 +299,7 @@ export default function IpDocketPage() {
       <PageHeader
         eyebrow="Intellectual property"
         title="Trademark docket"
-        description="Form-versioned particulars, evidence links, deadline control, title history, and costs anchored to existing CaseOps owners."
+        description="Each trade mark with its filing details, documents, deadlines, ownership history and costs."
         actions={
           canWrite || canConfigure ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2">

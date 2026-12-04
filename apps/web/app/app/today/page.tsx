@@ -40,6 +40,13 @@ import {
   type TodayIpCoverageAction,
 } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
+import {
+  codeLabel,
+  DRAFT_TYPE_LABELS,
+  INVOICE_STATUS_LABELS,
+  PRIORITY_LABELS,
+  TASK_STATUS_LABELS,
+} from "@/lib/display-labels";
 
 export default function TodayPage() {
   const query = useQuery({
@@ -363,7 +370,7 @@ function TasksCard({
                 </span>
               </div>
               <p className="text-xs text-[var(--color-mute)]">
-                {t.priority} · {t.status} · {t.matter.title}
+                {codeLabel(t.priority, PRIORITY_LABELS)} · {codeLabel(t.status, TASK_STATUS_LABELS)} · {t.matter.title}
               </p>
             </li>
           ))}
@@ -420,7 +427,7 @@ function DraftsInReviewCard({
                   {d.matter.matter_code} — {d.title}
                 </Link>
                 <span className="tabular text-xs text-[var(--color-mute)]">
-                  {d.template_type ?? d.draft_type}
+                  {codeLabel(d.template_type ?? d.draft_type, DRAFT_TYPE_LABELS)}
                 </span>
               </div>
               <p className="text-xs text-[var(--color-mute)]">{d.matter.title}</p>
@@ -490,7 +497,7 @@ function OverdueInvoicesCard({
                 </span>
               </div>
               <p className="text-xs text-red-900/80">
-                Due {formatDate(inv.due_on)} · {inv.status} · {inv.matter.title}
+                Due {formatDate(inv.due_on)} · {codeLabel(inv.status, INVOICE_STATUS_LABELS)} · {inv.matter.title}
               </p>
             </li>
           ))}

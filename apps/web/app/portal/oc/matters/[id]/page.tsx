@@ -43,6 +43,7 @@ import {
 } from "@/lib/api/portal";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { gstinError, panError } from "@/lib/tax-identifiers";
+import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalOcMatterDetailPage() {
   const params = useParams<{ id: string }>();
@@ -151,7 +152,7 @@ function OverviewCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-        <Row label="Status" value={<Badge tone="brand">{matter.status}</Badge>} />
+        <Row label="Status" value={<Badge tone="brand">{codeLabel(matter.status, MATTER_STATUS_LABELS)}</Badge>} />
         <Row label="Practice area" value={matter.practice_area ?? "—"} />
         <Row
           label="Court"
@@ -641,7 +642,7 @@ function InvoicesCard({ matterId }: { matterId: string }) {
                       {inv.due_on ? ` · Due ${inv.due_on}` : ""}
                     </span>
                   </div>
-                  <Badge tone="neutral">{inv.status}</Badge>
+                  <Badge tone="neutral">{codeLabel(inv.status)}</Badge>
                 </li>
               ))}
             </ul>

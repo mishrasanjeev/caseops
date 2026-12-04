@@ -1,8 +1,8 @@
 # CaseOps UX rework plan — 2026-12-04
 
-Status: Phase 0 in progress. Rules, PRD entry, label inventory and page review
-are in this branch; the baseline test with lawyers is not done. No application
-code has changed. See section 8.
+Status: Phase 0 is in pull request 728 (baseline test with lawyers not done).
+Phase 1 has started: slice 1 is recorded in section 9, with two corrections to
+this plan.
 Successor to `docs/UX_REVIEW_2026-08-16.md`.
 
 Goal: a lawyer who has never seen CaseOps can find a matter, add a hearing,
@@ -134,8 +134,13 @@ Journeys J03, J08, J14. Modules M02, M08, M13/M14. Rule R2.
    text contains a snake_case token, an ALL_CAPS_WITH_UNDERSCORES token, or a
    banned pipeline term.
 3. Status shows as a state. "Dispose" badge becomes "Disposed".
-4. Matters table: the per-row Intake / Active / On hold / Dispose buttons
-   become one "Change status" menu. Dispose asks once for confirmation.
+   **On hold, owner decision needed.** "Dispose" is a customer requirement,
+   not drift; see section 9.
+4. ~~Matters table: the per-row Intake / Active / On hold / Dispose buttons
+   become one "Change status" menu. Dispose asks once for confirmation.~~
+   **Withdrawn: the review misread the screen.** The row already has one
+   status dropdown and a separate Dispose button that opens a dialog asking
+   for a reason. See section 9.
 5. Hearing times: show the date only unless a time was entered. Today shows
    "Dec 08, 2026, 05:30 AM" for a date-only hearing. Treat as a bug under the
    bug-fixing protocol: reproduce, fix, verdict.
@@ -304,6 +309,135 @@ they touch different files apart from the catalog.
 
 Frontend rules on `main` live in `CODEX.md`, not `AGENTS.md`; the rules were
 added there.
+
+## 9. Phase 1 record
+
+### Slice 1 (branch `feat/ux-phase1-language-20261204`)
+
+| Plan item | State | Evidence |
+|---|---|---|
+| 1 Shared label helper | Done for lawyer-facing and portal pages | `apps/web/lib/display-labels.ts`; 78 uses of `codeLabel` in 40 files |
+| 2 Leak test | Done as a source audit, with a recorded baseline | `apps/web/lib/raw-code-display-audit.test.ts` |
+| 3 "Disposed" as a state | On hold, owner decision | below |
+| 4 Row status menu | Withdrawn, no change needed | below |
+| 5 Hearing time | Fixed in code, not deployed | `matters/[id]/page.test.tsx`, `lib/dates.test.ts` |
+| 6 Calendar sync under the right calendar | Fixed in code, not deployed | `matters/[id]/hearings/page.test.tsx` |
+| 7 Wording | Done for the listed screens | Notices, bench strategy, suggested counsel, Home, Mailbox, Drive, matter billing, top bar, IP docket, Ask Workspace |
+
+### Correction 1: "Dispose" is a customer requirement
+
+The plan called the "Dispose" badge drift and said it should read "Disposed".
+It is not drift. `docs/PRD_GBA_LAW_OFFICE_REQUIREMENTS_2026-06-06.md` says
+(lines 26, 93, 284-293) that GBA Law Office wants the label to be exactly
+"Dispose", not "Close" or "Closed", and the June 27 audit aligned every
+surface to that word. The same PRD lists, as a question still open with GBA,
+whether "Disposed" is acceptable in badges and reports. No answer is recorded.
+
+A house rule does not outrank a customer's stated words, so nothing was
+changed. The wording now lives in one constant, `DISPOSED_MATTER_LABEL`, so
+either answer is a one-line change. Tests that pin the word, including one
+production-only spec, are listed in the Phase 1 pull request.
+
+### Correction 2: the Matters row was already right
+
+The review said every Matters row carried four live buttons. That was a
+misreading of the page text. The row has one dropdown (Intake, Active, On
+hold) and, for users who may dispose, a separate Dispose button. Dispose opens
+a dialog that requires a written reason before "Confirm disposal". Reopen
+works the same way and returns the matter to Intake. This already meets the
+repo's lifecycle rules, so FT-138 needs no code.
+
+### What the audit covers and what it does not
+
+The audit reads every shipped component and fails when a status, type,
+source, priority or similar field is printed as a page child without passing
+through a function. It also counts hand-written underscore replacement per
+file; a count may only go down.
+
+Its first run on 4 December found 214 raw sites, far more than the eight
+seen by eye. In its final form it also reads text props and calls that hand a
+value back unchanged, and stands as follows.
+
+- 78 uses of `codeLabel` in 40 files replace raw prints on lawyer-facing and
+  portal pages.
+- 11 are reviewed exceptions, shown exactly as stored on purpose: the matter
+  audit trail's action and target (the audit export filters on them); notice
+  type and role on a matter (text a person typed); playbook clause type (a
+  rule matches only on the exact value); the source paragraph of a
+  translation (document text); the recommended next action (a sentence); and
+  one button label built from a local value.
+- 137 remain pending in 43 files and cannot grow. 135 are on IP workspace,
+  Admin and platform-admin pages, left for a separate change because
+  production-only specs assert stored codes there (for example
+  `in_app · queued`), so each needs its spec read first. 1 is the skip reason
+  of a compliance run on the matter Hearings tab, which
+  `tests/e2e/hari-2026-06-08-bugs.spec.ts` asserts as stored. 1 is the
+  priority badge on Intake: its values are single words, so nothing a user
+  sees is wrong, and any edit to that file trips the data-governance change
+  check on a local variable named `requests`.
+- 168 hand-written underscore replacements in 84 files are recorded and
+  capped. They print words already, so they are a consistency debt, not a
+  leak.
+
+The audit matches on a field's name and reads source, not rendered pages. It
+does not see a bare variable, a field whose name is not on its list, or text
+that arrives from the server already composed, such as the configuration
+names on the Calendar setup panel. That panel moves to Admin in Phase 4,
+item 8.
+
+### What the independent review changed
+
+An independent review of the whole diff ran before the first commit and
+found defects the green unit run had not. All were fixed before commit.
+
+- The label helper capitalised any single lower-case word, and the scripted
+  conversion had applied it to fields that hold typed text and document
+  text: "gst" read "Gst", and a translation's source paragraph was trimmed
+  and re-cased. The helper now rewrites only codes that contain an
+  underscore or have an entry in a label map, and those fields are reviewed
+  exceptions instead.
+- "Sync to Outlook" was still offered for a disconnected Outlook account,
+  where the server refuses it. The row now uses the same test as the
+  Calendar page: provider is Outlook and status is connected.
+- A production-only spec asserts the lower-case badge "new" on the calendar
+  conflicts page. With the corrected helper that text is unchanged.
+- The hold reason of a suggested hearing date and research result sources
+  such as `ecourts-hc` were still printed as stored. Both now have labels.
+- A label map lookup could read an inherited key (`constructor`). It now
+  reads own entries only.
+- The Mailbox status filter and row badge used different words for the same
+  status. The badge now uses the filter's words.
+
+### The two defects
+
+**Hearing shown at 05:30 AM.** Root cause: the matter overview formatted
+`hearing_on`, a calendar day, as an instant. Midnight UTC reads as 05:30 AM
+in India. The Hearings tab was fixed for the same fault on 18 April 2026
+(commit 94d06a95); the overview card kept the old path. Fix: a calendar day
+never gains a time of day; the time is shown only when the hearing records
+one, through the same helper the Calendar uses. Verdict: `Inconclusive`. The
+new unit tests fail on the old code and pass on the new, but no browser spec
+has run against a deployed build.
+
+**Google status under the Outlook button.** Root cause: a sync record names
+its connection but not its calendar, and the page keyed records by hearing
+alone and treated any connection as Outlook. Fix: each record is shown under
+its own calendar's name, in words, with a link to Calendar when it needs
+attention. The Outlook button is offered only when an Outlook connection
+exists. Verdict: `Inconclusive`, for the same reason.
+
+### Still to do in Phase 1
+
+- A browser spec for both defects, registered in the app inventories, and a
+  pass on the deployed build.
+- The 137 pending sites: 135 on IP, Admin and platform-admin pages, the
+  compliance-run skip reason together with the spec that asserts it, and
+  the Intake priority badge.
+- Owner decision on "Dispose" versus "Disposed".
+- The Drive row badge still builds its words by hand; a browser spec asserts
+  the current text, so it changes together with that spec.
+- The matter page says "Disposed" in one toast and "Dispose" on the badge;
+  both follow the owner decision above.
 
 ## Appendix A — Findings from the remaining pages
 

@@ -207,7 +207,7 @@ export default function DrivePage() {
       <PageHeader
         eyebrow="Drive"
         title="Document review queue"
-        description="Google Drive and OneDrive/SharePoint candidates."
+        description="Files from Google Drive, OneDrive and SharePoint waiting to be added to a matter."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button

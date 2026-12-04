@@ -28,6 +28,7 @@ import {
   updateTenantPlaybook,
   updateTenantPlaybookRule,
 } from "@/lib/api/contracts";
+import { codeLabel } from "@/lib/display-labels";
 
 /**
  * Clause types the clause extractor assigns (services/contract_intelligence.py
@@ -238,7 +239,7 @@ function PlaybookDetail({ playbookId, onChanged }: { playbookId: string; onChang
                   <div className="min-w-0 break-words">
                     <div className="font-medium">{rule.rule_name}</div>
                     <div className="text-xs text-[var(--color-mute)]">
-                      <span className="font-mono">{rule.clause_type}</span> · {rule.severity} severity
+                      <span className="font-mono">{rule.clause_type}</span> · {codeLabel(rule.severity)} severity
                       {rule.keyword_pattern ? <> · expects &ldquo;{rule.keyword_pattern}&rdquo;</> : null}
                       {rule.is_archived ? " · archived" : ""}
                     </div>

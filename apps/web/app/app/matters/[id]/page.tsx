@@ -50,7 +50,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, hearingTimeLabel, isCalendarDate } from "@/lib/dates";
 import {
   claimAmountInputValue,
   claimCurrencyOptions,
@@ -59,13 +59,15 @@ import {
 } from "@/lib/matter-claim";
 import { normalizeMatterCodeInput } from "@/lib/matter-code";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import { codeLabel } from "@/lib/display-labels";
 
 function formatDate(
   value: string | null | undefined,
   withTime = false,
 ): string {
   if (!value) return "—";
-  if (!withTime) {
+  // A bare calendar day never gains a time of day, whatever the caller asks.
+  if (!withTime || isCalendarDate(value)) {
     return formatLegalDate(value, {
       day: "2-digit",
       month: "short",
@@ -1114,7 +1116,7 @@ export default function MatterOverviewPage() {
               <OrderBadges order={latestOrder} />
               {latestOrder.source ? (
                 <span className="mt-1 inline-flex w-fit items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[var(--color-mute)]">
-                  {latestOrder.source}
+                  {codeLabel(latestOrder.source)}
                 </span>
               ) : null}
             </div>
@@ -1191,13 +1193,18 @@ export default function MatterOverviewPage() {
                 >
                   <div className="flex flex-col">
                     <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {h.hearing_type ?? "Hearing"}
+                      {codeLabel(h.hearing_type) || "Hearing"}
                     </span>
-                    <span className="text-xs text-[var(--color-mute)]">
-                      {formatDate(
-                        h.hearing_on ?? h.scheduled_for ?? h.listing_date,
-                        true,
-                      )}
+                    <span
+                      className="text-xs text-[var(--color-mute)]"
+                      data-testid={`matter-overview-hearing-when-${h.id}`}
+                    >
+                      {[
+                        formatDate(h.hearing_on ?? h.scheduled_for ?? h.listing_date),
+                        hearingTimeLabel(h),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </div>
                   <StatusBadge status={h.status ?? "pending"} />
@@ -1274,7 +1281,7 @@ export default function MatterOverviewPage() {
                     </p>
                   ) : null}
                   <p className="mt-0.5 text-xs text-[var(--color-mute-2)]">
-                    {event.actor_name ?? "system"} · {event.event_type}
+                    {event.actor_name ?? "CaseOps (automatic)"}
                   </p>
                 </li>
               ))}

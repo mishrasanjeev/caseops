@@ -84,6 +84,7 @@ import type {
   ContractTypeKey,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
 
 type Workspace = {
   contract: {
@@ -454,7 +455,7 @@ export default function ContractDetailPage() {
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1 break-words">
               <div className="text-xs uppercase tracking-[0.08em] text-[var(--color-mute)]">
-                {contract.contract_code} · {contract.contract_type}
+                {contract.contract_code} · {codeLabel(contract.contract_type, CONTRACT_TYPE_LABELS)}
               </div>
               <CardTitle as="h1" className="text-lg">
                 {contract.title}
@@ -1032,7 +1033,7 @@ export default function ContractDetailPage() {
                         </div>
                         <div>
                           <dt className="text-[var(--color-mute)]">Priority</dt>
-                          <dd className="capitalize">{o.priority}</dd>
+                          <dd className="capitalize">{codeLabel(o.priority)}</dd>
                         </div>
                       </dl>
                     </li>
@@ -1404,7 +1405,7 @@ export default function ContractDetailPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                            {r.clause_type.replace(/_/g, " ")} · severity {r.severity}
+                            {r.clause_type.replace(/_/g, " ")} · severity {codeLabel(r.severity)}
                           </div>
                           <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                             {r.rule_name}

@@ -26,6 +26,7 @@ import {
 import type { Matter, MatterHearingFollowUp } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, toLocalCalendarDate } from "@/lib/dates";
+import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
 // Past listing dates are not a bucket here: the "Past listing date" follow-up
 // queue owns them (Aishwarya 2026-12-03 row 2). A second, client-computed past
@@ -375,7 +376,7 @@ function HearingRow({
           {matter.title}
         </div>
         <div className="truncate text-xs text-[var(--color-mute)]">
-          {matter.court_name ?? matter.forum_level ?? matter.matter_code}
+          {matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code)}
           {matter.judge_name ? ` · ${matter.judge_name}` : ""}
         </div>
       </div>
