@@ -57,11 +57,11 @@ describe("CauseListPage", () => {
     downloadCauseListPdfMock.mockResolvedValue(undefined);
   });
 
-  it("shows Dispose as the disposed status filter label", () => {
+  it("shows Disposed as the disposed status filter label", () => {
     render(withClient(<CauseListPage />));
 
     const statusSelect = screen.getByLabelText("Status");
-    expect(within(statusSelect).getByRole("option", { name: "Dispose" })).toHaveValue(
+    expect(within(statusSelect).getByRole("option", { name: "Disposed" })).toHaveValue(
       "disposed",
     );
     expect(within(statusSelect).queryByRole("option", { name: "Closed" })).not.toBeInTheDocument();

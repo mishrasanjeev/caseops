@@ -459,7 +459,7 @@ describe("NewMatterDialog", () => {
     const listboxElement = await controlledBy(view, statusTrigger);
     const listbox = mountedWithin(view, listboxElement);
     expect(listbox.getByText("Active")).toBeInTheDocument();
-    expect(listbox.queryByText("Dispose")).not.toBeInTheDocument();
+    expect(listbox.queryByText(/^Disposed?$/)).not.toBeInTheDocument();
     expect(listbox.queryByText("Close")).not.toBeInTheDocument();
     expect(listbox.queryByText("Closed")).not.toBeInTheDocument();
     // Escape goes to the focused element; send it only while this listbox has focus.

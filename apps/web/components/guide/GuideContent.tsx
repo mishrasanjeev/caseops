@@ -672,7 +672,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   </li>
                   <li>
                     <strong>Status.</strong> Active matters use the normal lifecycle
-                    states. A completed matter is marked <strong>Dispose</strong> in the
+                    states. A completed matter is marked <strong>Disposed</strong> in the
                     UI and is stored by the API as <code>disposed</code>. Older
                     integrations that still submit <code>closed</code> are normalized to
                     <code>disposed</code> during the compatibility window.

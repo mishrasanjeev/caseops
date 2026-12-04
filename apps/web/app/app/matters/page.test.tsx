@@ -171,7 +171,7 @@ describe("MattersPage", () => {
 
     const statusSelect = await screen.findByLabelText("Status for ACME-1");
     expect(
-      within(statusSelect).queryByRole("option", { name: "Dispose" }),
+      within(statusSelect).queryByRole("option", { name: /^Disposed?$/ }),
     ).toBeNull();
     expect(screen.getByTestId("matter-dispose-trigger")).toBeInTheDocument();
   });

@@ -81,6 +81,7 @@ Stated here so nobody discovers them mid-build.
 | Every sidebar group starts expanded so no destination disappears | `Sidebar.tsx`, 24 Nov workbook row 3 | Sidebar shows 9 links. Every destination stays reachable through More, search and the command bar. The tester's complaint (could not find a page) is answered by search, and re-tested with that tester. |
 | All navigation destinations preserved as sidebar links | `UX_REVIEW_2026-08-16.md` item 4 | Routes preserved; links grouped. |
 | Temporary E-Case number on the create form | PRD J03, `RAM05-ECASE` | Kept on create, under "More details". Create, edit, bulk import and search still round-trip it. |
+| A completed matter labelled "Dispose" | GBA Law Office PRD, June 2026 | The status reads "Disposed"; the action stays "Dispose". Owner decision, 4 December 2026. |
 | Home and Today as two pages | catalog `overview` group | Today becomes the landing page. `/app` redirects to it. |
 
 ---
@@ -134,8 +135,8 @@ Journeys J03, J08, J14. Modules M02, M08, M13/M14. Rule R2.
    text contains a snake_case token, an ALL_CAPS_WITH_UNDERSCORES token, or a
    banned pipeline term.
 3. Status shows as a state. "Dispose" badge becomes "Disposed".
-   **On hold, owner decision needed.** "Dispose" is a customer requirement,
-   not drift; see section 9.
+   **Done by owner decision of 4 December 2026.** "Dispose" was a customer
+   requirement, not drift; see section 9.
 4. ~~Matters table: the per-row Intake / Active / On hold / Dispose buttons
    become one "Change status" menu. Dispose asks once for confirmation.~~
    **Withdrawn: the review misread the screen.** The row already has one
@@ -318,7 +319,7 @@ added there.
 |---|---|---|
 | 1 Shared label helper | Done for lawyer-facing and portal pages | `apps/web/lib/display-labels.ts`; 78 uses of `codeLabel` in 40 files |
 | 2 Leak test | Done as a source audit, with a recorded baseline | `apps/web/lib/raw-code-display-audit.test.ts` |
-| 3 "Disposed" as a state | On hold, owner decision | below |
+| 3 "Disposed" as a state | Done, by owner decision; not deployed | below |
 | 4 Row status menu | Withdrawn, no change needed | below |
 | 5 Hearing time | Fixed in code, not deployed | `matters/[id]/page.test.tsx`, `lib/dates.test.ts` |
 | 6 Calendar sync under the right calendar | Fixed in code, not deployed | `matters/[id]/hearings/page.test.tsx` |
@@ -333,10 +334,20 @@ It is not drift. `docs/PRD_GBA_LAW_OFFICE_REQUIREMENTS_2026-06-06.md` says
 surface to that word. The same PRD lists, as a question still open with GBA,
 whether "Disposed" is acceptable in badges and reports. No answer is recorded.
 
-A house rule does not outrank a customer's stated words, so nothing was
-changed. The wording now lives in one constant, `DISPOSED_MATTER_LABEL`, so
-either answer is a one-line change. Tests that pin the word, including one
-production-only spec, are listed in the Phase 1 pull request.
+A house rule does not outrank a customer's stated words, so slice 1 changed
+nothing and put the wording in one constant, `DISPOSED_MATTER_LABEL`.
+
+**Decision, 4 December 2026.** The owner chose "Disposed" for the status. The
+badge, the status filters on Matters and Cause list, the user guide and the
+public product description now read "Disposed". The action (the button and
+its dialog) stays "Dispose", and the stored value stays `disposed`. The GBA
+requirement document carries a dated note rather than being rewritten. GBA
+has not been asked; telling them is the owner's call.
+
+The two browser specs that check New matter offers no such status
+(`ram-2026-07-15-bugs.spec.ts`, and the production-only
+`ram-2026-07-15-prod.spec.ts`) match the option by a case-insensitive
+substring, so they still guard both spellings and were left as they are.
 
 ### Correction 2: the Matters row was already right
 
@@ -433,11 +444,8 @@ exists. Verdict: `Inconclusive`, for the same reason.
 - The 137 pending sites: 135 on IP, Admin and platform-admin pages, the
   compliance-run skip reason together with the spec that asserts it, and
   the Intake priority badge.
-- Owner decision on "Dispose" versus "Disposed".
 - The Drive row badge still builds its words by hand; a browser spec asserts
   the current text, so it changes together with that spec.
-- The matter page says "Disposed" in one toast and "Dispose" on the badge;
-  both follow the owner decision above.
 
 ## Appendix A — Findings from the remaining pages
 

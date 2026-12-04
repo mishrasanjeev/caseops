@@ -14,13 +14,15 @@
  */
 
 /**
- * The label for a completed matter. GBA Law Office asked for exactly
- * "Dispose", not "Closed" or "Disposed"
- * (docs/PRD_GBA_LAW_OFFICE_REQUIREMENTS_2026-06-06.md, lines 26, 93 and 284-293).
- * Whether a badge may read "Disposed" is recorded there as an open question,
- * so the wording stays in this one constant until it is answered.
+ * The status of a completed matter, as a reader sees it. A status is a state
+ * ("Disposed"); the action that leads to it is a verb ("Dispose matter").
+ *
+ * Owner decision, 4 December 2026. It supersedes the June 2026 wording, when
+ * the badge read "Dispose" to match the GBA Law Office source document
+ * (docs/PRD_GBA_LAW_OFFICE_REQUIREMENTS_2026-06-06.md). The action button,
+ * the dialog and the stored value `disposed` are unchanged.
  */
-export const DISPOSED_MATTER_LABEL = "Dispose";
+export const DISPOSED_MATTER_LABEL = "Disposed";
 
 export const MATTER_STATUS_LABELS: Record<string, string> = {
   intake: "Intake",

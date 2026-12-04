@@ -43,7 +43,7 @@ Every public claim is classified as one of: live, review-first, provider-gated, 
 
 - Intake queue to matter creation
 - Matter cockpit with Overview, Timeline, Tasks & Deadlines, Documents, Notices, Drafts, Hearings, AI Recommendations, Strategy Plan, Predictive Intelligence, Intelligence Review, Knowledge Graph, Statutes, Communications, Billing, and Matter Audit
-- Lifecycle terminology uses **Dispose** in the UI and **disposed** in API responses for completed matters
+- A completed matter reads **Disposed** in the UI; the action that completes it is **Dispose**; API responses use **disposed**
 - Legacy **closed** input is normalized to **disposed** during the compatibility window
 - Server-side roles, capabilities, and matter access restrictions enforce tenant-private access on route/query/write boundaries
 - Next-hearing provenance records source, source reference, actor, old date, new date, reason, timestamp, manual lock, and conflict suggestions

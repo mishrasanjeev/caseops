@@ -20,6 +20,7 @@ import {
   type CauseListRowOverride,
 } from "@/lib/api/endpoints";
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
+import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
 type RowEdit = { court_number: string; item_number: string; lawyers_appearing: string };
@@ -173,7 +174,7 @@ export default function CauseListPage() {
               <option value="intake">Intake</option>
               <option value="active">Active</option>
               <option value="on_hold">On hold</option>
-              <option value="disposed">Dispose</option>
+              <option value="disposed">{DISPOSED_MATTER_LABEL}</option>
             </select>
           </Field>
           <Field label="Source">

@@ -54,6 +54,7 @@ import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
+import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 import {
   claimFilterError,
   formatClaimAmount,
@@ -105,7 +106,7 @@ type MatterStatusValue = (typeof MATTER_STATUSES)[number]["value"];
 const MATTER_STATUS_LABELS: Record<string, string> = Object.fromEntries(
   MATTER_STATUSES.map((status) => [status.value, status.label]),
 );
-MATTER_STATUS_LABELS.disposed = "Disposed";
+MATTER_STATUS_LABELS.disposed = DISPOSED_MATTER_LABEL;
 
 function formatDate(value: string | null | undefined): string {
   // Legal calendar dates (next_hearing_on etc.) are SQL Date values
@@ -485,7 +486,7 @@ export default function MattersPage() {
               <SelectItem value="intake">Intake</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="on_hold">On hold</SelectItem>
-              <SelectItem value="disposed">Dispose</SelectItem>
+              <SelectItem value="disposed">{DISPOSED_MATTER_LABEL}</SelectItem>
             </SelectContent>
           </Select>
         </div>
