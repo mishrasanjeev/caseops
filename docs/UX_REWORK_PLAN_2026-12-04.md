@@ -321,8 +321,8 @@ added there.
 | 2 Leak test | Done as a source audit, with a recorded baseline | `apps/web/lib/raw-code-display-audit.test.ts` |
 | 3 "Disposed" as a state | Done, by owner decision; not deployed | below |
 | 4 Row status menu | Withdrawn, no change needed | below |
-| 5 Hearing time | Fixed in code, not deployed | `matters/[id]/page.test.tsx`, `lib/dates.test.ts` |
-| 6 Calendar sync under the right calendar | Fixed in code, not deployed | `matters/[id]/hearings/page.test.tsx` |
+| 5 Hearing time | Fixed in code, not deployed | `matters/[id]/page.test.tsx`, `lib/dates.test.ts`, browser spec below |
+| 6 Calendar sync under the right calendar | Fixed in code, not deployed | `matters/[id]/hearings/page.test.tsx`, browser spec below |
 | 7 Wording | Done for the listed screens | Notices, bench strategy, suggested counsel, Home, Mailbox, Drive, matter billing, top bar, IP docket, Ask Workspace |
 
 ### Correction 1: "Dispose" is a customer requirement
@@ -427,8 +427,8 @@ in India. The Hearings tab was fixed for the same fault on 18 April 2026
 (commit 94d06a95); the overview card kept the old path. Fix: a calendar day
 never gains a time of day; the time is shown only when the hearing records
 one, through the same helper the Calendar uses. Verdict: `Inconclusive`. The
-new unit tests fail on the old code and pass on the new, but no browser spec
-has run against a deployed build.
+unit tests and the browser spec fail on the old code and pass on the new, but
+nothing has run against a deployed build.
 
 **Google status under the Outlook button.** Root cause: a sync record names
 its connection but not its calendar, and the page keyed records by hearing
@@ -437,10 +437,29 @@ its own calendar's name, in words, with a link to Calendar when it needs
 attention. The Outlook button is offered only when an Outlook connection
 exists. Verdict: `Inconclusive`, for the same reason.
 
+### Browser spec
+
+`tests/e2e/ux-rework-2026-12-04-hearings.spec.ts` proves both fixes in a real
+browser on the loopback stack, with the browser set to India time and the
+calendar providers played by the repository's emulator. Three desktop cases
+and one phone case; each creates its own tenant, so all four are local-only.
+
+| Case | On the unfixed build | On the fixed build |
+|---|---|---|
+| A hearing entered with only a date | Fails: the overview card reads "18 Dec 2026, 05:30 am" | Passes: the date alone; a recorded time shows as "10:30 Asia/Kolkata" |
+| A Google Calendar record | Fails: "Sync to Outlook" is offered over the Google record | Passes: "Google Calendar: Synced", then "Waiting to be removed from the calendar" after disconnecting; Outlook offers Connect |
+| Outlook connected, then disconnected | Fails: "Sync to Outlook" is still offered after disconnecting | Passes: Sync works while connected; Connect replaces it afterwards |
+| Phone | Fails as the Google case | Passes, with no sideways scroll |
+
+Both runs were local, on 4 December 2026: the fixed build from this branch
+and the unfixed build from `main` at `7414aad96`. The spec is registered in
+the app configuration and pinned in the three spec inventories; the app
+projects now list 847 desktop and 88 phone cases.
+
 ### Still to do in Phase 1
 
-- A browser spec for both defects, registered in the app inventories, and a
-  pass on the deployed build.
+- A pass on the deployed build. The browser spec's cases are local-only, so
+  proof on production needs a production role in the release verification.
 - The 137 pending sites: 135 on IP, Admin and platform-admin pages, the
   compliance-run skip reason together with the spec that asserts it, and
   the Intake priority badge.

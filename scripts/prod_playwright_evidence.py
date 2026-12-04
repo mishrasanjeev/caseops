@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 844, "app-mobile": 87}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 827, "app-mobile": 77}
+APP_PROJECT_COUNTS = {"app-chromium": 847, "app-mobile": 88}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 830, "app-mobile": 78}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -271,6 +271,25 @@ NOVA_DEC03_MOBILE_CASES = (
      "row 5 [mobile]: the judgment opens readably on a phone without sideways scroll"),
     (NOVA_DEC03_DOCUMENT_FILE,
      "row 6 [mobile]: document delete and the Roles permission work on a phone"),
+)
+# UX rework Phase 1, 4 Dec 2026: loopback browser proof for the hearing-day and
+# calendar-sync defects. Local-only cases; no production role runs them.
+UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
+UX_DEC04_DESKTOP_CASES = (
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] a hearing entered with only a date shows no time of day, "
+     "and a recorded time is shown as recorded"),
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] a Google Calendar record shows under Google Calendar in "
+     "words, never under Sync to Outlook"),
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] Sync to Outlook works while Outlook is connected and is "
+     "replaced by Connect once it is disconnected"),
+)
+UX_DEC04_MOBILE_CASES = (
+    (UX_DEC04_FILE,
+     "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone "
+     "without sideways scroll"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -637,6 +656,9 @@ APP_REQUIRED_CASES = (
     # Aishwarya workbook 3 Dec 2026: every row on desktop and phone.
     *(("app-chromium", file, (file, title)) for file, title in NOVA_DEC03_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in NOVA_DEC03_MOBILE_CASES),
+    # UX rework Phase 1, 4 Dec 2026.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC04_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC04_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

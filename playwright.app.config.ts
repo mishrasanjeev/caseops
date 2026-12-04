@@ -105,6 +105,8 @@ export default defineConfig({
     // Aishwarya workbook 2026-12-03 (reported in nova-legal; production runs
     // as the test-legal tester): every row, desktop and phone.
     /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+    // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
+    /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -205,6 +207,7 @@ export default defineConfig({
         /nova-2026-11-27-matter\.spec\.ts$/,
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+        /ux-rework-2026-12-04-hearings\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,
