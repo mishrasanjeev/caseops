@@ -69,6 +69,39 @@ reminder recipients, compliance review recipients, court number absent from
 calendar/Today/mobile, matter overview missing filing number and owner.
 Recorded by Sanjeev Kumar.
 
+Verdicts (production release `ce718f420`, PR #714, API
+`caseops-api-00551-8bf`, web `caseops-web-00527-t6v`; prod-verify
+`47152949606` as the test-legal tester: ram-dec02 desktop 6/6 and mobile 1/1,
+supporting research-answer 7/7, none skipped, all on the first attempt):
+
+- BUG-001: Properly fixed (`ram-2026-12-02-ocr-tables.spec.ts:212`). The
+  tester's own reported rendition (matter 40ca1c24, attachment 030d8659),
+  whose stored rows still hold the provider HTML, now draws its OCR and
+  translation tables as tables with no tags on desktop and at 375 px. Owner-only
+  check: a new OCR & Translate through the paid provider and the translated PDF
+  download are proven against the offline Sarvam double only (local journey and
+  Docker acceptance on `1af1d4cf9`); production automation stops at the no-paid
+  boundary.
+- BUG-002: Properly fixed (`research-answer-layout-2026-11-26.spec.ts:254`,
+  full width aligned with the question card at 1280-1920 px and 80-150% zoom;
+  `:268`, 375 px phone).
+- BUG-003: Properly fixed (`ram-2026-12-02-ask-workspace-modules.spec.ts:131`,
+  the answer cites the recorded litigation strategy and billing from their
+  Matter tabs). The answer text came from the deterministic offline model (the
+  no-paid marker); source selection, permission gates and citations ran on the
+  production code.
+- BUG-004: Properly fixed (`ram-2026-12-02-cause-list.spec.ts:197`, a QA
+  matter prints its court number and Responsible lawyer and per-list edits
+  stay on the list; `:204`, the tester's own matter 9587 shows its recorded
+  court number and lawyer on 01-12-2026).
+- Bug-005: Properly fixed (`ram-2026-12-02-invoice-view.spec.ts:107` desktop,
+  `:114` phone at 393 px).
+- Bug-006: Properly fixed (`ram-2026-12-02-assistant-conversations.spec.ts:145`,
+  PDF and TXT downloads open as documents, every conversation is reachable, and
+  delete removes the conversation and resets the page).
+
+Release record: `docs/runbooks/release-signoff-2026-12-03-ce718f4.md`.
+
 ## November 28 - workbooks "CaseOps_Bugs(ll) (1)" (Ram, test-legal, 4 rows) and "Caseops Bugs (4)" (nova-legal, 10 rows), 27 Nov
 
 Branch `fix/bugs7-20261127` (seven fix lanes, an independent review of the
