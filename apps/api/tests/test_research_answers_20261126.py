@@ -170,7 +170,7 @@ def _section(statute_id: str, short: str, long: str, number: str, text: str) -> 
         row.exact_source_version = "consolidated-2026-11-01"
         row.source_locator_type = "section_deep_link"
         row.link_health_status = "available"
-        row.section_url = f"https://www.indiacode.nic.in/show-data?actid={statute_id}&n={number}"
+        row.section_url = f"https://indiacode.gov.in/show-data?actid={statute_id}&n={number}"
         row.is_active = True
         session.commit()
         return row.id

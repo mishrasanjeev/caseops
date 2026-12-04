@@ -79,6 +79,7 @@ from caseops_api.services.drafting_targets import (
     compatible_trademark_templates,
     load_ip_drafting_target,
 )
+from caseops_api.services.india_code_links import normalise_india_code_url
 from caseops_api.services.ip_draft_validation import (
     IpDraftValidationReport,
     evaluate_ip_draft_version,
@@ -108,6 +109,7 @@ from caseops_api.services.private_retrieval import (
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.statute_selection import repealed_edition_caution
+from caseops_api.services.tenant_time import company_today
 
 logger = logging.getLogger(__name__)
 
@@ -962,7 +964,7 @@ def _build_messages(
                 parts.append(
                     f"  bare text not yet indexed; verify at: {url}"
                     if url
-                    else "  bare text not yet indexed; refer to indiacode.nic.in"
+                    else "  bare text not yet indexed; refer to indiacode.gov.in"
                 )
         parts.append(
             "\nREQUIRED PHRASING when quoting: 'Section X of the <long "
@@ -1770,7 +1772,7 @@ def _attached_statute_refs(session: Session, matter_id: str) -> list[dict]:
             "section_number": section.section_number,
             "section_label": section.section_label,
             "section_text": section.section_text,
-            "section_url": section.section_url,
+            "section_url": normalise_india_code_url(section.section_url, statute_id=statute.id),
             "relevance": ref.relevance,
             "legal_status": section.legal_status,
         }
@@ -1827,8 +1829,6 @@ def generate_draft_version(
     bench_context = None
     if draft.template_type in _BENCH_AWARE_TEMPLATES:
         try:
-            from datetime import date as _date
-
             from caseops_api.db.models import MatterCauseListEntry
             from caseops_api.services.bench_strategy_context import (
                 build_bench_strategy_context,
@@ -1837,7 +1837,7 @@ def generate_draft_version(
             next_listing_id = session.scalar(
                 select(MatterCauseListEntry.id)
                 .where(MatterCauseListEntry.matter_id == matter.id)
-                .where(MatterCauseListEntry.listing_date >= _date.today())
+                .where(MatterCauseListEntry.listing_date >= company_today(context.company))
                 .order_by(MatterCauseListEntry.listing_date.asc())
                 .limit(1)
             )

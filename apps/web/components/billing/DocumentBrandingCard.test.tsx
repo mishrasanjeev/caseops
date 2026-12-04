@@ -129,6 +129,10 @@ describe("DocumentBrandingCard (ENH-001)", () => {
     const user = userEvent.setup();
     render(withClient(<DocumentBrandingCard enabled />));
     await user.click(await screen.findByTestId("branding-logo-remove"));
+    // Aishwarya 2026-12-03 sweep: removing asks first.
+    await screen.findByTestId("branding-logo-remove-dialog");
+    expect(removeBrandingImageMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove logo" }));
     await waitFor(() => expect(removeBrandingImageMock).toHaveBeenCalledWith("logo"));
     await waitFor(() => expect(screen.queryByTestId("branding-logo-remove")).not.toBeInTheDocument());
   });

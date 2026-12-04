@@ -1,6 +1,7 @@
 import { clearSession, getStoredContext, storeSession } from "@/lib/session";
 import type { AuthSession } from "@/lib/api/schemas";
 
+import { trackApiRequest } from "./activity";
 import {
   API_BASE_URL,
   ApiError,
@@ -110,7 +111,9 @@ export async function consumeResponseWithTimeout<T>(
   }, timeoutMs);
   try {
     // JSON readers keep cancellation and the deadline through body consumption.
-    return await consume(await fetch(input, { ...guardedInit, signal: controller.signal }), controller.signal);
+    return await trackApiRequest(async () => consume(
+      await fetch(input, { ...guardedInit, signal: controller.signal }), controller.signal,
+    ));
   } catch (error) {
     if (timedOut) {
       throw new NetworkError(

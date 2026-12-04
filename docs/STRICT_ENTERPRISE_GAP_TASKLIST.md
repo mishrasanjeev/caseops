@@ -1,8 +1,9 @@
 ## December 3 - actor-lock race test read a stale waiter query
 
-**Partially implemented** (landed in code on `fix/actor-lock-observer-race`,
-proven locally; Implemented once it merges and the PostgreSQL shards pass on
-main). On PR #718's CI (run 47070113981, job 144127068178, merge ref on
+**Implemented** (merged in #719 as `d934645c1`; the full CI dispatch
+47221798094 on main `9c99f650a` passed all 32 PostgreSQL shards and their
+aggregate "Postgres + pgvector validation"; the change is test-only).
+History: on PR #718's CI (run 47070113981, job 144127068178, merge ref on
 `ce718f420`), "Postgres + pgvector shard 11/32" failed once:
 `test_private_event_actor_overlap[matter-patent-correction-dispose-same-actor-autoflush]`
 asserted `'FROM companies' in waiter["query"]` but the waiter's query was the
@@ -7204,6 +7205,18 @@ reads are not available to the verifier.
   limit was not captured; the document-processing scheduler stayed
   ENABLED, so the stop came before any pause took effect. No limit was
   raised.
+- **Second occurrence (2026-12-03, release `ce718f420`):** attempt 1 stopped
+  later, inside the 6/6 activation sequence, at the court worker `activate`
+  ("gcloud control-plane deadline exceeded"). API and web already served the
+  release, migration `20261202_0001` was applied and document admission was
+  back on, but court and AI admission stayed false and the document, court,
+  AI and case-tracking cadences stayed paused. Attempt 2 stopped at the first
+  `prepare`. The workstation had 0.4 GB free under peer test load and gcloud
+  CLI start-up took 54-86 s. Attempt 3, with the unchanged script after
+  memory was freed (21 GB free, `gcloud run jobs describe` 10.7 s), passed
+  and restored every flag and cadence. The gap therefore covers a stop
+  partway through activation as well as before it. Status stays Missing.
+  Evidence: [release-signoff-2026-12-03-ce718f4.md](runbooks/release-signoff-2026-12-03-ce718f4.md).
 
 ## EH-UI-PARITY-01 — mutating API routes with no screen (2026-11-29)
 

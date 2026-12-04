@@ -40,6 +40,10 @@ CAPABILITY_ROLES: dict[str, frozenset[MembershipRole]] = {
     # --- documents + processing ---
     "documents:upload": _ALL_FEE_EARNERS,
     "documents:manage": _STAFF,
+    # Deleting a matter document (a retained removal, US-075) is granted to
+    # owner and admin only; any other employee needs a custom role that
+    # explicitly includes it (Aishwarya 2026-12-03).
+    "documents:delete": _OWNER_ADMIN,
     # --- contracts ---
     "contracts:create": frozenset({_OWNER, _ADMIN, _PARTNER, _MEMBER}),
     "contracts:edit": _ALL_FEE_EARNERS,

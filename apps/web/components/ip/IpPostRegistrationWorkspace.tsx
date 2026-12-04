@@ -33,6 +33,7 @@ import {
   type IpPostRegistrationActionKind,
   type IpPostRegistrationKind,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiFieldErrors } from "@/lib/api/config";
 
 const SELECT_CLASS =
@@ -340,7 +341,7 @@ export function IpPostRegistrationWorkspace({
               originKind: "registry_event",
               proceedingNumber: number || null,
               identifierSource: numberSource,
-              identifierEffectiveFrom: new Date().toISOString().slice(0, 10),
+              identifierEffectiveFrom: todayLocalDateInput(),
             });
           }}
         >

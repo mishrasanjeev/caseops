@@ -78,6 +78,7 @@ from caseops_api.services.notification_delivery import (
     process_notification_delivery_intent,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import tenant_today
 
 _CONFIRMED_DEADLINE_STATES = {"confirmed", "overdue"}
 _FILING_EVENT_KINDS = {"filing", "renewal_filing"}
@@ -1131,7 +1132,14 @@ def list_renewal_portfolio(
     reminders_by_term: dict[str, list[NotificationDeliveryIntent]] = {}
     for intent in intents:
         reminders_by_term.setdefault(str(intent.schedule_source_id), []).append(intent)
-    today = date.today()
+    # The same zone the module's renewal alerts use: the IP workspace's
+    # configured timezone, else the company's.
+    configured_zone = session.scalar(
+        select(IpWorkspaceConfiguration.timezone).where(
+            IpWorkspaceConfiguration.company_id == context.company.id
+        )
+    )
+    today = tenant_today(configured_zone or context.company.timezone, at=_now())
     items = [
         _workflow_record(
             session,

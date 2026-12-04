@@ -42,6 +42,7 @@ REQUIRED_JOBS = (
     "Prod Playwright (nov27-a)",
     "Prod Playwright (nov27-b)",
     "Prod Playwright (ram-dec02)",
+    "Prod Playwright (nova-dec03)",
     "Prod Playwright (test-legal-readonly)",
     "Prod Playwright (legacy)",
     "Prod Playwright (supporting)",
@@ -51,7 +52,7 @@ REQUIRED_JOBS = (
 )
 NEW_PARTITION_SUITES = (
     "test-legal-write-oct13-a", "test-legal-write-oct13-b", "batch3", "batch4", "batch5",
-    "uday-nov29", "ram-dec02",
+    "uday-nov29", "ram-dec02", "nova-dec03",
 )
 MATRIX_ALIAS_SUITES = ("tester-index", *NEW_PARTITION_SUITES)
 BATCH5_NATIVE_ROLES = ("batch5-desktop", "batch5-mobile")
@@ -307,7 +308,7 @@ def assert_no_resume(state):
 def test_private_resume_accepts_two_later_serial_clean_runs_after_historical_breach(monkeypatch):
     inventory, state = evidence(monkeypatch)
     original = copy.deepcopy(inventory)
-    assert len(REQUIRED_JOBS) == 19
+    assert len(REQUIRED_JOBS) == 20
 
     result = resume(inventory)
 
@@ -363,7 +364,7 @@ def _regular_dispatch_inventory(jobs):
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester",
         "prod-batch5-tester", "prod-uday-nov29-tester", "prod-nov27-tester",
-        "prod-ram-dec02-tester",
+        "prod-ram-dec02-tester", "prod-nova-dec03-tester",
     ], "Complete regular QA partition inventory changed"
     regular = {"Resolve exact production release", "Record exact-release evidence"}
     for key in partitions:
@@ -376,7 +377,7 @@ def test_private_resume_required_jobs_are_exactly_the_regular_dispatch_inventory
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = yaml.safe_load(workflow_path.read_text())["jobs"]
     regular = _regular_dispatch_inventory(jobs)
-    assert len(regular) == 19 and set(REQUIRED_JOBS) == regular
+    assert len(regular) == 20 and set(REQUIRED_JOBS) == regular
     assert "prod-test-legal-write-oct13" not in jobs
     assert "Prod Playwright (test-legal-write-oct13)" not in regular
     assert "Scheduled read-only statute verification" not in regular
@@ -525,7 +526,7 @@ def test_private_resume_inventory_rejects_existing_non_qa_job_repurposed_as_matr
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = copy.deepcopy(yaml.safe_load(workflow_path.read_text())["jobs"])
     regular = _regular_dispatch_inventory(jobs)
-    assert regular == set(REQUIRED_JOBS) and len(regular) == 19
+    assert regular == set(REQUIRED_JOBS) and len(regular) == 20
     original_ids = set(jobs)
     original_steps = copy.deepcopy(jobs[job_id]["steps"])
     assert jobs[job_id]["name"] != "Prod Playwright (${{ matrix.suite }})"
@@ -585,7 +586,7 @@ def test_private_resume_requires_each_current_matrix_alias_to_complete(
         result = original_gh(arguments)
         if arguments[:2] != ["run", "view"]:
             return result
-        assert len(result["jobs"]) == 19
+        assert len(result["jobs"]) == 20
         job = next(row for row in result["jobs"]
                    if row["name"] == f"Prod Playwright ({suite})")
         job["name"] += f" ({suite})"

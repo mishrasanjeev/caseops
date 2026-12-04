@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -56,6 +57,7 @@ type TemplateFields = Parameters<typeof createEmailTemplate>[0];
 export default function AdminEmailTemplatesPage() {
   const queryClient = useQueryClient();
   const [editor, setEditor] = useState<EmailTemplateRecord | "new" | null>(null);
+  const [archiving, setArchiving] = useState<EmailTemplateRecord | null>(null);
 
   const query = useQuery({
     queryKey: ["admin", "email-templates"],
@@ -106,7 +108,6 @@ export default function AdminEmailTemplatesPage() {
       toast.success("Template archived.");
       await refreshTemplateLists();
     },
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not archive.")),
   });
 
   return (
@@ -161,7 +162,7 @@ export default function AdminEmailTemplatesPage() {
                 template={template}
                 busy={saveMutation.isPending || archiveMutation.isPending || editor !== null}
                 onEdit={() => setEditor(template)}
-                onArchive={() => archiveMutation.mutate(template.id)}
+                onArchive={() => setArchiving(template)}
               >
                 {original ? (
                   <TemplateForm
@@ -182,6 +183,21 @@ export default function AdminEmailTemplatesPage() {
           description="Click 'New template' above to create one."
         />
       )}
+      {archiving ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setArchiving(null);
+          }}
+          title={`Archive the template "${archiving.name}"?`}
+          description="It leaves this list and can no longer be chosen when composing email. Emails already sent are not changed. Archived templates cannot be restored here."
+          confirmLabel="Archive template"
+          pendingLabel="Archiving…"
+          onConfirm={() => archiveMutation.mutateAsync(archiving.id)}
+          errorFallback="Could not archive the template."
+          testId="email-template-archive-dialog"
+        />
+      ) : null}
     </div>
   );
 }

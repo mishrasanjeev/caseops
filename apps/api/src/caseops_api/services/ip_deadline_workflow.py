@@ -111,6 +111,7 @@ from caseops_api.services.notification_delivery import (
     enqueue_notification_delivery_intent,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 
 def _now() -> datetime:
@@ -3360,7 +3361,7 @@ def deadline_workspace(
             .order_by(IpDeadline.created_at.desc())
         ).all()
     )
-    today = date.today()
+    today = company_today(context.company)
     exceptions: list[IpDeadlineExceptionRecord] = []
     for row in deadlines:
         if row.state in {"completed", "superseded", "cancelled"}:

@@ -70,8 +70,12 @@ test.describe("Teams admin (Sprint 8c)", () => {
     await expect(list.getByText(teamName)).toBeVisible();
     await expect(list.getByText(teamSlug)).toBeVisible();
 
-    // Delete the team via the UI button (data-testid includes slug).
+    // Delete the team via the UI button (data-testid includes slug). It asks
+    // first (Aishwarya 2026-12-03); the team goes only after Delete team.
     await page.getByTestId(`team-delete-${teamSlug}`).click();
+    const confirmDelete = page.getByRole("alertdialog", { name: `Delete team "${teamName}"?` });
+    await expect(confirmDelete).toBeVisible();
+    await confirmDelete.getByRole("button", { name: "Delete team", exact: true }).click();
 
     // Confirm removal — the row with that slug is gone.
     await expect(page.getByText(teamSlug)).toHaveCount(0, { timeout: 10_000 });

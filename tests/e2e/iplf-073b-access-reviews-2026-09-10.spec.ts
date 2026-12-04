@@ -131,6 +131,10 @@ test(`IPLF-073 ${kind} independent review revokes through canonical owner and re
     await owner.getByRole("button", { name: new RegExp(title) }).click();
     await expect(owner.getByText(/Decision: revoke/)).toBeVisible();
     await owner.getByRole("button", { name: "Finalize review" }).click();
+    // Aishwarya 2026-12-03 sweep: finalizing applies the revocations, so it asks first.
+    const finalizeDialog = owner.getByTestId("access-review-finalize-dialog");
+    await expect(finalizeDialog).toContainText("1 access grant is revoked at once");
+    await finalizeDialog.getByRole("button", { name: "Finalize review", exact: true }).click();
     await expect(owner.getByText("Review finalized. Requested revocations applied.")).toBeVisible();
     await noErrors(owner);
     for (const page of [owner, reviewer]) {

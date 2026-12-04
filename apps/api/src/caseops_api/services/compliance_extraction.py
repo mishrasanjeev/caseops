@@ -33,7 +33,6 @@ from caseops_api.db.models import (
     MatterTaskStatus,
     ModelRun,
     NotificationDeliveryChannel,
-    utcnow,
 )
 from caseops_api.schemas.compliance import (
     ComplianceExtractionRunRecord,
@@ -62,6 +61,7 @@ from caseops_api.services.llm import (
     generate_structured,
 )
 from caseops_api.services.matter_access import assert_access
+from caseops_api.services.matter_document_removal import matter_document_was_removed
 from caseops_api.services.matter_operational_guard import (
     MatterNotOperationalError,
     assert_operational_matter,
@@ -79,6 +79,7 @@ from caseops_api.services.tenant_ai_policy import (
     is_model_allowed,
     resolve_tenant_policy,
 )
+from caseops_api.services.tenant_time import record_today
 
 PARSER_VERSION = "caseops-compliance-extraction-v1"
 _MAX_SOURCE_CHARS = 12000
@@ -169,6 +170,7 @@ def _run_record(run: MatterComplianceExtractionRun) -> ComplianceExtractionRunRe
         matter_id=run.matter_id,
         court_order_id=run.court_order_id,
         attachment_id=run.attachment_id,
+        attachment_removed=matter_document_was_removed(run, run.attachment_id),
         source_type=run.source_type,
         trigger=run.trigger,
         status=run.status,
@@ -190,6 +192,7 @@ def _item_record(item: MatterComplianceItem) -> ComplianceItemRecord:
         matter_id=item.matter_id,
         court_order_id=item.court_order_id,
         attachment_id=item.attachment_id,
+        attachment_removed=matter_document_was_removed(item, item.attachment_id),
         extraction_run_id=item.extraction_run_id,
         description=item.description,
         responsible_party=item.responsible_party,
@@ -994,6 +997,10 @@ def run_compliance_extraction_for_order(
 def _attachment_source_identity(attachment: MatterAttachment) -> tuple[object, ...]:
     linked = attachment.linked_court_order
     return (
+        # A document deleted while extraction ran (US-075) must not gain runs or
+        # items: the post-lock refresh is a column load, which the removal
+        # criteria never filter, so the removal itself is part of the identity.
+        attachment.removed_at,
         attachment.document_type,
         attachment.processing_status,
         attachment.extracted_text,
@@ -1090,7 +1097,7 @@ def run_compliance_extraction_for_attachment(
     order_date = (
         linked_order.order_date
         if linked_order is not None
-        else attachment.document_date or utcnow().date()
+        else attachment.document_date or record_today(matter)
     )
     # Standalone workers prepare before the persistence fence. Nested callers
     # already own their transaction; this must not commit or roll back it.
@@ -1184,10 +1191,10 @@ def run_compliance_extraction_for_attachment(
         return run, []
 
 
-def _priority_for_item(item: MatterComplianceItem) -> str:
+def _priority_for_item(item: MatterComplianceItem, *, today: date) -> str:
     if item.due_on is None:
         return MatterTaskPriority.MEDIUM
-    days = (item.due_on - date.today()).days
+    days = (item.due_on - today).days
     return MatterTaskPriority.HIGH if days <= 3 else MatterTaskPriority.MEDIUM
 
 
@@ -1252,7 +1259,7 @@ def _activate_item(
             )[:4000],
             due_on=item.due_on,
             status=MatterTaskStatus.TODO,
-            priority=_priority_for_item(item),
+            priority=_priority_for_item(item, today=record_today(matter)),
         )
         session.add(task)
         session.flush()

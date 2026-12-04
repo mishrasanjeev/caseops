@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { IpJournalFeedStatus, IpPublicJournalDocument } from "@/lib/api/endpoints";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const STAMP = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -138,9 +139,9 @@ export function JournalFeedPanel({
                       </span>
                     ) : null}
                     {item.workspace_status ? <span>{WORKSPACE_STATUS[item.workspace_status] ?? item.workspace_status}</span> : null}
-                    <a className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)]" href={item.source_url} target="_blank" rel="noreferrer">
+                    <ExternalSourceLink className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)]" href={item.source_url} fallback="Official PDF">
                       Official PDF <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                    </a>
+                    </ExternalSourceLink>
                   </span>
                 </li>
               ))}
@@ -155,9 +156,9 @@ export function JournalFeedPanel({
               <ul className="mt-1 list-disc space-y-0.5 pl-5">
                 {status.review_items.map((item) => (
                   <li key={item.id} className="break-words">
-                    <a className="font-medium text-[var(--color-brand-700)]" href={item.source_url} target="_blank" rel="noreferrer">
+                    <ExternalSourceLink className="font-medium text-[var(--color-brand-700)]" href={item.source_url}>
                       Journal {item.journal_number}, PDF {item.page_end > item.page_start ? `pages ${item.page_start}-${item.page_end}` : `page ${item.page_start}`}
-                    </a>
+                    </ExternalSourceLink>
                     {item.application_number ? ` · application ${item.application_number}` : ""}
                     {item.review_reason ? ` · ${item.review_reason.replaceAll("_", " ").replaceAll(",", ", ")}` : ""}
                   </li>

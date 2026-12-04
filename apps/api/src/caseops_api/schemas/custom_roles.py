@@ -22,6 +22,9 @@ class CapabilityRecord(BaseModel):
     # Human-readable explanation for why a capability is undelegable.
     # `None` when the capability can be assigned via a custom role.
     protected_reason: str | None = None
+    # What the capability lets a member do, in product words, where the
+    # short label alone is ambiguous (Admin -> Roles, Aishwarya 2026-12-03).
+    description: str | None = None
 
 
 class CapabilityCatalogResponse(BaseModel):

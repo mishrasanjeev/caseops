@@ -56,6 +56,7 @@ from caseops_api.schemas.ip_portfolio import (
 from caseops_api.services.ip_portfolio_search import portfolio_target_search_predicate
 from caseops_api.services.matter_access import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 MAX_LIMIT = 200
 DEFAULT_LIMIT = 50
@@ -461,7 +462,7 @@ def _scoped_query(
                 and_(
                     IpDeadline.state.in_(("confirmed", "overdue")),
                     IpDeadline.result_on.is_not(None),
-                    IpDeadline.result_on < date.today(),
+                    IpDeadline.result_on < company_today(context.company),
                 )
             )
         statement = statement.where(
@@ -631,10 +632,11 @@ def _scoped_query(
     return statement
 
 
-def _deadline_counts(session: Session, *, company_id: str, docket_ids: list[str]) -> dict:
+def _deadline_counts(
+    session: Session, *, company_id: str, docket_ids: list[str], today: date
+) -> dict:
     if not docket_ids:
         return {}
-    today = date.today()
     rows = session.execute(
         select(
             IpDeadline.docket_id,
@@ -661,6 +663,7 @@ def _portfolio_details(
     company_id: str,
     application_ids: list[str],
     docket_ids: list[str],
+    today: date,
 ) -> dict[str, dict[str, list]]:
     details = {
         application_id: {
@@ -714,7 +717,6 @@ def _portfolio_details(
             if provenance not in bucket["provenance"]:
                 bucket["provenance"].append(provenance)
 
-    today = date.today()
     for scope in session.scalars(
         select(TrademarkApplicationScope).where(
             TrademarkApplicationScope.company_id == company_id,
@@ -941,7 +943,7 @@ def _portfolio_counts(
         func.trim(func.coalesce(projection.c.office, "")) != "",
         func.trim(func.coalesce(projection.c.jurisdiction, "")) != "",
     )
-    today = date.today()
+    today = company_today(context.company)
     unconfirmed_dockets = select(IpDeadline.docket_id).where(
         IpDeadline.company_id == context.company.id,
         IpDeadline.state.in_(("candidate", "provisional")),
@@ -1065,12 +1067,16 @@ def _portfolio_rows(
     application_ids = [application.id for application, _asset, _docket in visible]
     docket_ids = [docket.id for _a, _s, docket in visible]
     matter_ids = list({docket.matter_id for _a, _s, docket in visible if docket.matter_id})
-    deadlines = _deadline_counts(session, company_id=context.company.id, docket_ids=docket_ids)
+    today = company_today(context.company)
+    deadlines = _deadline_counts(
+        session, company_id=context.company.id, docket_ids=docket_ids, today=today
+    )
     details = _portfolio_details(
         session,
         company_id=context.company.id,
         application_ids=application_ids,
         docket_ids=docket_ids,
+        today=today,
     )
     primary_identifiers = _primary_application_identifiers(
         session,
@@ -1375,6 +1381,7 @@ def list_ip_portfolio_families(
         session,
         company_id=context.company.id,
         docket_ids=[docket.id for _a, _s, docket, _family_key in visible],
+        today=company_today(context.company),
     )
     primary_identifiers = _primary_application_identifiers(
         session,

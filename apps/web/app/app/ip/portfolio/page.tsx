@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/Badge";
 import { IpPortfolioRenewalTracker, PortfolioDateEditor, PortfolioDateEditButton, PortfolioDateValue,
   type EditablePortfolioDates } from "@/components/ip/IpPortfolioDates";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CappedList } from "@/components/ui/CappedList";
 import {
   Dialog,
@@ -162,6 +163,7 @@ export default function IpPortfolioPage() {
   const [columns, setColumns] = useState<ColumnKey[]>(DEFAULT_COLUMNS);
   const [selectedViewId, setSelectedViewId] = useState("none");
   const [saveOpen, setSaveOpen] = useState(false);
+  const [confirmingViewDelete, setConfirmingViewDelete] = useState(false);
   const [viewName, setViewName] = useState("");
   const [viewMode, setViewMode] = useState<"list" | "grid" | "families" | "tracker">("list");
   const [editingDates, setEditingDates] = useState<EditablePortfolioDates | null>(null);
@@ -243,10 +245,10 @@ export default function IpPortfolioPage() {
     mutationFn: deleteIpPortfolioSavedView,
     onSuccess: async () => {
       setSelectedViewId("none");
+      setSaveOpen(false);
       toast.success("Saved view removed.");
       await queryClient.invalidateQueries({ queryKey: ["ip", "portfolio", "views"] });
     },
-    onError: (error) => toast.error(apiErrorMessage(error, "Could not remove this view.")),
   });
 
   const previewExport = useMutation({
@@ -725,7 +727,7 @@ export default function IpPortfolioPage() {
               <Button
                 variant="ghost"
                 disabled={removeView.isPending}
-                onClick={() => removeView.mutate(selectedView.id)}
+                onClick={() => setConfirmingViewDelete(true)}
               >
                 <Trash2 className="h-4 w-4" aria-hidden /> Delete
               </Button>
@@ -739,6 +741,25 @@ export default function IpPortfolioPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {confirmingViewDelete && selectedView?.editable ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirmingViewDelete(false);
+          }}
+          title={`Delete the saved view "${selectedView.name}"?`}
+          description={
+            selectedView.scope === "team"
+              ? "It is shared with your team, so it disappears for everyone on the team. The portfolio records are not changed."
+              : "Its saved filters and columns are removed. The portfolio records are not changed."
+          }
+          confirmLabel="Delete view"
+          pendingLabel="Deleting…"
+          onConfirm={() => removeView.mutateAsync(selectedView.id)}
+          errorFallback="Could not remove this view."
+          testId="portfolio-view-delete-dialog"
+        />
+      ) : null}
     </div>
   );
 }

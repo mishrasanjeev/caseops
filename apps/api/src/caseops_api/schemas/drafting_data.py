@@ -22,6 +22,8 @@ class DraftingDataFieldRecord(BaseModel):
     id: str
     matter_id: str
     source_attachment_id: str | None
+    # The source document was deleted (US-075): show it as removed.
+    source_attachment_removed: bool = False
     field_key: str
     label: str
     proposed_value: str

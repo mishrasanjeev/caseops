@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { whenApiQuiet } from "@/lib/api/activity";
 import { apiRequest, refreshAccessToken } from "@/lib/api/client";
 import {
   type StoredContext,
   clearSession,
   getStoredContext,
+  refreshStoredContext,
   subscribeSession,
 } from "@/lib/session";
 
@@ -14,6 +16,39 @@ import {
 // Refreshing every 45 min keeps the session alive indefinitely while the
 // tab is open, and leaves a comfortable margin for clock skew + retries.
 const REFRESH_INTERVAL_MS = 45 * 60 * 1000;
+
+// Capabilities are cached at sign-in. A role change, or a release that adds a
+// capability (Aishwarya 2026-12-03 row 6: documents:delete), must reach a tab
+// that is already open: read the context again after load and whenever the tab
+// becomes visible, at most once a minute across every hook instance. The read
+// waits until the page's own API reads have been quiet, so it never joins a
+// first-load burst (IPLF-063B allows at most two reads in flight).
+const CONTEXT_RELOAD_MIN_INTERVAL_MS = 60 * 1000;
+const CONTEXT_RELOAD_QUIET_MS = 2_000;
+let lastContextReloadAt = Number.NEGATIVE_INFINITY;
+
+function isStoredContext(value: unknown): value is StoredContext {
+  const row = value as Partial<StoredContext> | null | undefined;
+  return Boolean(
+    row && typeof row.company?.id === "string" && typeof row.user?.id === "string"
+      && typeof row.membership?.id === "string" && Array.isArray(row.capabilities)
+      && row.capabilities.every((item) => typeof item === "string"),
+  );
+}
+
+async function reloadStoredContext(): Promise<void> {
+  const now = Date.now();
+  const sinceLast = now - lastContextReloadAt;
+  // A clock set backwards never blocks the reload.
+  if (sinceLast >= 0 && sinceLast < CONTEXT_RELOAD_MIN_INTERVAL_MS) return;
+  lastContextReloadAt = now;
+  try {
+    const fresh = await apiRequest<unknown>("/api/auth/me", {});
+    if (isStoredContext(fresh)) refreshStoredContext(fresh);
+  } catch {
+    // Keep the cached context; an expired session is handled by the API client.
+  }
+}
 
 export type SessionState = {
   status: "loading" | "authenticated" | "anonymous";
@@ -58,6 +93,25 @@ export function useSession(): SessionState & { signOut: () => Promise<void> } {
       void refreshAccessToken();
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
+  }, [state.status]);
+
+  useEffect(() => {
+    if (state.status !== "authenticated") return;
+    const unmounted = new AbortController();
+    const reloadWhenQuiet = () => {
+      void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+        if (quiet) void reloadStoredContext();
+      });
+    };
+    reloadWhenQuiet();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reloadWhenQuiet();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      unmounted.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [state.status]);
 
   const signOut = useCallback(async () => {

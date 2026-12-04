@@ -342,6 +342,8 @@ test("IPLF-025B production schedules, supersedes, and cancels unknown-time remin
       response.request().method() === "PATCH",
   );
   await page.getByRole("button", { name: "Cancel hearing" }).click();
+  // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first.
+  await page.getByTestId("ip-hearing-cancel-dialog").getByRole("button", { name: "Cancel hearing", exact: true }).click();
   expect((await cancellation).status()).toBe(200);
   const afterCancellation = await page.request.get(
     `${PROD_API_BASE_URL}/api/ip/hearings?docket_id=${encodeURIComponent(docketId)}`,

@@ -38,6 +38,7 @@ from caseops_api.db.models import (
 from caseops_api.services import document_jobs, document_processing, embeddings
 from tests.fixtures_historical_attachments import (
     HISTORICAL_ATTACHMENT_LOAD,
+    ignore_document_removal,
     project_current_worker_attachment_column,
 )
 from tests.fixtures_historical_migrations import historical_database
@@ -163,6 +164,7 @@ def _historical_identity_columns(engine):
 
 @pytest.fixture
 def protocol_database(pg_engine, monkeypatch, document_protocol_template):
+    ignore_document_removal(monkeypatch)
     with temporary_http_database(pg_engine.url, template=document_protocol_template) as engine:
         url = engine.url
         cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))

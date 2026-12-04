@@ -82,6 +82,7 @@ from caseops_api.services.pine_labs import redact_provider_payload
 from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.provider_costs import estimate_payment_gateway_cost_minor
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_id_today
 
 PINE_LABS_UAT_SCENARIOS: tuple[tuple[str, str], ...] = (
     ("plan_payment_success", "Plan payment success"),
@@ -1480,7 +1481,7 @@ def create_credit_note(
         amount_minor=payload.amount_minor,
         tax_amount_minor=payload.tax_amount_minor,
         tds_adjustment_minor=payload.tds_adjustment_minor,
-        issued_on=payload.issued_on or date.today(),
+        issued_on=payload.issued_on or company_id_today(session, payload.company_id),
         attachment_storage_key=payload.evidence_ref,
         created_by_platform_admin_id=platform_admin.id,
     )

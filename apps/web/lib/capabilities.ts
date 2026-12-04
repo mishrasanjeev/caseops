@@ -48,6 +48,9 @@ export type Capability =
   // documents
   | "documents:upload"
   | "documents:manage"
+  // Deleting a matter document (retained, never destroyed). Owner and admin
+  // only by default; other employees need a custom role that includes it.
+  | "documents:delete"
   // contracts
   | "contracts:create"
   | "contracts:edit"
@@ -242,6 +245,7 @@ const GOVERNANCE: Capability[] = [
   "portal:manage_grants",
   "notifications:manage",
   "legal_holds:manage",
+  "documents:delete",
   "ip:import",
   "ip:fees_manage",
   "ip:rules_propose",

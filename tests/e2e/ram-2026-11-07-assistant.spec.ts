@@ -268,7 +268,7 @@ test("retained assistant history continues beyond 50 and opens only its reauthor
     return url.pathname.endsWith(`/sessions/${fixture.history.id}/turns`)
       && url.searchParams.get("snapshot") === "true";
   });
-  await page.getByRole("button", { name: "Load more messages", exact: true }).click();
+  await page.getByRole("button", { name: "Load earlier messages", exact: true }).click();
   const snapshot = await response;
   expect(snapshot.status()).toBe(200);
   const full = await snapshot.json() as AssistantTurnPage;
@@ -281,7 +281,7 @@ test("retained assistant history continues beyond 50 and opens only its reauthor
   await expect.poll(() => visibleTurnIds(page)).toEqual(expected.map((turn) => turn.id));
   expect(expected.length).toBeGreaterThanOrEqual(52);
   expect(new Set(expected.map((turn) => turn.id)).size).toBe(expected.length);
-  await expect(page.getByRole("button", { name: "Load more messages", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Load earlier messages", exact: true })).toHaveCount(0);
   const citedTurn = expected.find((turn) => turn.render_status === "visible" && turn.citations.length > 0);
   expect(citedTurn, "retained fixture requires an authorized factual answer with a citation").toBeTruthy();
   const citation = citedTurn!.citations[0];
@@ -302,9 +302,9 @@ test("retained assistant history continues beyond 50 and opens only its reauthor
   await page.goto("/app/assistant");
   await page.getByRole("button", { name: fixture.history.title, exact: true }).click();
   await expect.poll(() => visibleTurnIds(page)).toEqual(fixture.first.items.map((turn) => turn.id));
-  await expect(page.getByRole("button", { name: "Load more messages", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load earlier messages", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 393, height: 851 });
-  const more = page.getByRole("button", { name: "Load more messages", exact: true });
+  const more = page.getByRole("button", { name: "Load earlier messages", exact: true });
   await more.scrollIntoViewIfNeeded();
   await expect(more).toBeInViewport();
   const control = await more.boundingBox();
@@ -334,7 +334,7 @@ test("retained assistant history continues beyond 50 and opens only its reauthor
         const url = new URL(response.url());
         return url.pathname.endsWith(`/sessions/${fixture.history.id}/turns`) && url.searchParams.get("snapshot") === "true";
       });
-      await page.getByRole("button", { name: "Load more messages", exact: true }).click();
+      await page.getByRole("button", { name: "Load earlier messages", exact: true }).click();
       const continuation = await next;
       expect(continuation.status(), "successful-but-redacted real history response").toBe(200);
       const fresh = await continuation.json() as AssistantTurnPage;
@@ -387,7 +387,7 @@ test("a delayed real history page cannot contaminate another retained session", 
   try {
     await page.getByRole("button", { name: fixture.history.title, exact: true }).click();
     await expect.poll(() => visibleTurnIds(page)).toEqual(fixture.first.items.map((turn) => turn.id));
-    await page.getByRole("button", { name: "Load more messages", exact: true }).click();
+    await page.getByRole("button", { name: "Load earlier messages", exact: true }).click();
     await ready;
     await page.getByRole("button", { name: fixture.other.title, exact: true }).click();
     await expect.poll(() => visibleTurnIds(page)).toEqual(otherPage.items.map((turn) => turn.id));

@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { InAppNotificationCenter } from "@/components/app/InAppNotificationCenter";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { IpAccessWorkspace } from "@/components/ip/IpAccessWorkspace";
 import { IpDomainAvailability } from "@/components/ip/IpDomainAvailability";
 import { IpDeadlineGovernanceCard } from "@/components/ip/IpDeadlineGovernanceCard";
@@ -110,14 +111,16 @@ import {
   updateIpSharedHearing,
   updateTrademarkApplicationPhase,
 } from "@/lib/api/endpoints";
+import { todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { deadlineExceptionLabel, normalJurisdiction, sameJurisdiction } from "@/lib/ip/governance";
 import { recordStatusLabel } from "@/lib/ip/portfolio-status";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
+import { externalHref } from "@/lib/safe-href";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayLocalDateInput();
 const FORM_SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
 const IP_FORM_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3";
@@ -134,16 +137,6 @@ type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
 
 function requestedWorkspaceTab(value: string | null): WorkspaceTab {
   return WORKSPACE_TABS.includes(value as WorkspaceTab) ? (value as WorkspaceTab) : "docket";
-}
-
-function verifiedHttpSource(reference: string | null | undefined): string | null {
-  if (!reference) return null;
-  try {
-    const parsed = new URL(reference);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? reference : null;
-  } catch {
-    return null;
-  }
 }
 
 export default function IpDocketPage() {
@@ -1587,6 +1580,8 @@ function HearingWorkflowCard({
   const [inAppReminder, setInAppReminder] = useState(true);
   const [previewing, setPreviewing] = useState(false);
   const [rescheduleDates, setRescheduleDates] = useState<Record<string, string>>({});
+  // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first.
+  const [cancellingHearing, setCancellingHearing] = useState<IpSharedHearing | null>(null);
   const [confirmationTimes, setConfirmationTimes] = useState<Record<string, string>>({});
   const parsedOffsets = parseReminderOffsetsHours(offsets);
   const offsetValues = parsedOffsets.ok ? parsedOffsets.hours : [];
@@ -1663,6 +1658,14 @@ function HearingWorkflowCard({
       toast.success("Hearing updated; dependent reminders were superseded.");
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not update hearing.")),
+  });
+  const cancelHearing = useMutation({
+    mutationFn: (hearingId: string) =>
+      updateIpSharedHearing({ docketId: docket.id, hearingId, status: "cancelled" }),
+    onSuccess: (hearing) => {
+      cacheHearing(hearing);
+      toast.success("Hearing cancelled; dependent reminders were superseded.");
+    },
   });
   const sync = useMutation({
     mutationFn: ({ provider, hearingId }: { provider: string; hearingId: string }) =>
@@ -1858,7 +1861,7 @@ function HearingWorkflowCard({
                   ) : null}
                   <Input aria-label={`Reschedule ${hearing.purpose}`} className="w-full min-w-0 max-w-full sm:w-52 sm:shrink-0" type="date" value={rescheduleDates[hearing.id] ?? hearing.hearing_on} onChange={(event) => setRescheduleDates((current) => ({ ...current, [hearing.id]: event.target.value }))} />
                   <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => update.mutate({ hearingId: hearing.id, hearingOn: rescheduleDates[hearing.id] ?? hearing.hearing_on })}>Reschedule</Button>
-                  <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => update.mutate({ hearingId: hearing.id, status: "cancelled" })}>Cancel hearing</Button>
+                  <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => setCancellingHearing(hearing)}>Cancel hearing</Button>
                   {connectedProviders.has("outlook") ? <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => sync.mutate({ provider: "outlook", hearingId: hearing.id })}>Sync Outlook</Button> : null}
                   {connectedProviders.has("google_calendar") ? <Button className="w-full sm:w-auto" size="sm" variant="secondary" onClick={() => sync.mutate({ provider: "google_calendar", hearingId: hearing.id })}>Sync Google Calendar</Button> : null}
                 </div>
@@ -1866,6 +1869,22 @@ function HearingWorkflowCard({
             );
           })}
         </div>
+        {cancellingHearing ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setCancellingHearing(null);
+            }}
+            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${cancellingHearing.hearing_on}?`}
+            description="It is marked cancelled and its pending reminders are cancelled with it. Record a new hearing if the matter is listed again."
+            confirmLabel="Cancel hearing"
+            cancelLabel="Keep hearing"
+            pendingLabel="Cancelling…"
+            onConfirm={() => cancelHearing.mutateAsync(cancellingHearing.id)}
+            errorFallback="Could not cancel hearing."
+            testId="ip-hearing-cancel-dialog"
+          />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -1886,8 +1905,8 @@ function DeadlineProvenance({
     queryFn: () => fetchIpDeadlineDependencies(deadline.id),
     enabled: open,
   });
-  const ruleSource = verifiedHttpSource(rule?.source_reference);
-  const calendarSource = verifiedHttpSource(calendar?.source_reference);
+  const ruleSource = externalHref(rule?.source_reference);
+  const calendarSource = externalHref(calendar?.source_reference);
 
   return (
     <div className="mt-2 min-w-0 text-xs">

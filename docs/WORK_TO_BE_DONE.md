@@ -1,6 +1,8 @@
 ## December3 - IP workspace included in every plan (J14/M14, J08/M08, J19/M21)
 
-**Partially implemented: landed in code, not deployed or verified in production.**
+**Partially implemented: deployed in `9c99f650a` (#716, #722) on 2026-12-04
+and passed exact-release production verification `47254814597`; the items
+under Remaining are still open.**
 Owner decision 2026-12-03 supersedes the November 22 paid add-on. Every company
 holds every IP entitlement key whatever its plan or subscription status
 (`ip_capability_catalog.included_ip_entitlements`). Capability, tenant setup,
@@ -37,13 +39,14 @@ Owner decisions (2026-12-03):
   approved IP India provider contract and licence;
 - filing operations turn on behind a filing-transaction screen.
 
-That screen is the IP docket's filing record (IPLF-039I, UJ-32). It is on a
-branch stacked on #716, and filing operations default on with it. Mobile
-shows the phase in words and points pre-filing records to the web.
+That screen is the IP docket's filing record (IPLF-039I, UJ-32), merged in
+#722, and filing operations default on with it. Mobile shows the phase in
+words and points pre-filing records to the web.
 
 Remaining:
-- deploy;
-- a production readiness readback on a tenant without the add-on;
+- a production readiness readback by a signed-in member of a tenant that
+  never held the add-on (production verification exercises the IP surfaces
+  through the dedicated QA tenants);
 - the owner ends any add-on item still active in production;
 - the IP India registry adapter, after the provider contract and licence;
 - a decision on gating "create as Filed" and Filed imports, which onboarding

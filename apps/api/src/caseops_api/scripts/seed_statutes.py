@@ -26,6 +26,8 @@ from sqlalchemy.orm import Session
 from caseops_api.db.models import Statute, StatuteSection, StatuteSourceVersion
 from caseops_api.db.session import get_session_factory
 from caseops_api.scripts.official_statute_release import load_release_bundle
+from caseops_api.services.india_code_links import MAP_PATH as INDIA_CODE_MAP_PATH
+from caseops_api.services.india_code_links import india_code_link_scope
 
 logger = logging.getLogger("seed_statutes")
 
@@ -47,11 +49,19 @@ def _same_utc_instant(left: datetime | None, right: datetime | None) -> bool:
 SEED_PATH = Path(__file__).resolve().parent / "seed_data" / "statutes.json"
 
 
+def _india_code_links_checked_at() -> datetime:
+    """When the migrated India Code addresses in the release bundle were verified."""
+
+    payload = json.loads(INDIA_CODE_MAP_PATH.read_text(encoding="utf-8"))
+    return datetime.fromisoformat(payload["verified_at"]).astimezone(UTC)
+
+
 def _apply_verified_release_source(
     row: StatuteSection,
     source: dict[str, object],
     *,
     now: datetime,
+    link_checked_at: datetime | None = None,
 ) -> bool:
     if row.verification_status in _RELEASE_MANAGED_STATUSES:
         # Release-owned rows have no human reviewer and retain the signed
@@ -85,6 +95,9 @@ def _apply_verified_release_source(
         # existing release row's timestamp so rerunning the seed remains
         # idempotent while still using ``now`` for a newly created row.
         retrieved_at = row.section_text_fetched_at or now
+    # A link is checked when its address was verified: the pinned retrieval for
+    # an unmoved publisher, the India Code migration check for a moved one.
+    link_checked_at = link_checked_at or retrieved_at
     expected_hash = str(source["source_sha256"])
     prior_hash = row.source_sha256
     editorial_notes = str(source["editorial_notes"]) if source.get("editorial_notes") else None
@@ -108,7 +121,7 @@ def _apply_verified_release_source(
         and row.source_policy_json == dict(source["source_policy"])
         and (editorial_notes is None or row.editorial_notes == editorial_notes)
         and row.link_health_status == str(source["link_health_status"])
-        and _same_utc_instant(row.link_last_checked_at, retrieved_at)
+        and _same_utc_instant(row.link_last_checked_at, link_checked_at)
         and row.link_last_error is None
         and row.section_url == str(source["source_url"])
         and row.verification_status == str(source.get("verification_status", "verified_official"))
@@ -135,7 +148,7 @@ def _apply_verified_release_source(
     if editorial_notes is not None:
         row.editorial_notes = editorial_notes
     row.link_health_status = str(source["link_health_status"])
-    row.link_last_checked_at = retrieved_at
+    row.link_last_checked_at = link_checked_at
     row.link_last_error = None
     row.section_url = str(source["source_url"])
     row.source_version = (row.source_version or 1) + int(
@@ -205,6 +218,7 @@ def _seed(session: Session) -> tuple[int, int, int, int]:
 
     now = datetime.now(UTC)
     documents, official_sources = load_release_bundle()
+    india_code_checked_at = _india_code_links_checked_at()
     verified_sources = dict(official_sources)
     for act in seeds:
         if act["id"] not in documents:
@@ -323,7 +337,16 @@ def _seed(session: Session) -> tuple[int, int, int, int]:
                     updated_at=now,
                 )
                 if verified_source is not None:
-                    if _apply_verified_release_source(row, verified_source, now=now):
+                    if _apply_verified_release_source(
+                        row,
+                        verified_source,
+                        now=now,
+                        link_checked_at=(
+                            india_code_checked_at
+                            if india_code_link_scope(str(verified_source["source_url"]))
+                            else None
+                        ),
+                    ):
                         admitted.append((row, ""))
                     applied_verified_keys.add((act_id, num))
                 if num in placeholder_numbers:
@@ -364,7 +387,16 @@ def _seed(session: Session) -> tuple[int, int, int, int]:
                         "section_deep_link" if sec.get("section_url") else "act_landing_page"
                     )
                 if verified_source is not None:
-                    if _apply_verified_release_source(row, verified_source, now=now):
+                    if _apply_verified_release_source(
+                        row,
+                        verified_source,
+                        now=now,
+                        link_checked_at=(
+                            india_code_checked_at
+                            if india_code_link_scope(str(verified_source["source_url"]))
+                            else None
+                        ),
+                    ):
                         admitted.append((row, prior_text))
                     applied_verified_keys.add((act_id, num))
                 row.updated_at = now

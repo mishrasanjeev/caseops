@@ -25,6 +25,7 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import tenant_today
 
 
 def _now() -> datetime:
@@ -274,10 +275,14 @@ def review_calendar_event_candidate(
             status_code=status.HTTP_409_CONFLICT,
             detail="Matter next hearing is manually locked; explicit override is required.",
         )
+    # The hearing is on the workspace's calendar day of the event, not the UTC
+    # day: an event at 01:30 in India starts at 20:00 UTC the day before.
+    starts_at = row.starts_at if row.starts_at.tzinfo else row.starts_at.replace(tzinfo=UTC)
+    hearing_on = tenant_today(context.company.timezone, at=starts_at)
     hearing = MatterHearing(
         company_id=matter.company_id,
         matter_id=matter.id,
-        hearing_on=row.starts_at.date(),
+        hearing_on=hearing_on,
         forum_name=row.location or matter.court_name or "Provider calendar",
         judge_name=matter.judge_name,
         purpose=row.title[:255],
@@ -285,7 +290,7 @@ def review_calendar_event_candidate(
     )
     session.add(hearing)
     session.flush()
-    matter.next_hearing_on = row.starts_at.date()
+    matter.next_hearing_on = hearing_on
     matter.next_hearing_source = MatterNextHearingSource.MANUAL
     matter.next_hearing_source_ref_type = "calendar_event_candidate"
     matter.next_hearing_source_ref_id = row.id

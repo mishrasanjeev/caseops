@@ -560,6 +560,7 @@ def test_mandatory_titles_survive_both_redactors_unchanged():
     cases += [case for _, rows in evidence.UDAY_NOV29_MANDATORY_CASES.values() for case in rows]
     cases += [case for _, rows in evidence.NOV27_MANDATORY_CASES.values() for case in rows]
     cases += [case for _, rows in evidence.RAM_DEC02_MANDATORY_CASES.values() for case in rows]
+    cases += [case for _, rows in evidence.NOVA_DEC03_MANDATORY_CASES.values() for case in rows]
     browser_redacted = re.compile(
         r"https?://|\S*\?\S+|\bBearer\s|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
         r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
@@ -1275,6 +1276,155 @@ def test_ram_dec02_reserved_roles_refuse_unreviewed_invocations(capture, invocat
     assert all("--list" in command for command, _ in state.calls)
 
 
+NOVA_DEC03_ROLES = {
+    "nova-dec03-desktop": "nova-dec03-prod-chromium",
+    "nova-dec03-mobile": "nova-dec03-prod-mobile",
+}
+NOVA_DEC03_FILES = {
+    "aishwarya-2026-12-03-assistant-composer.spec.ts",
+    "aishwarya-2026-12-03-court-source.spec.ts",
+    "aishwarya-2026-12-03-document-delete.spec.ts",
+    "aishwarya-2026-12-03-hearings-past-listing.spec.ts",
+    "aishwarya-2026-12-03-india-code-link.spec.ts",
+    "aishwarya-2026-12-03-team-delete-confirm.spec.ts",
+}
+
+
+def _nova_dec03_source_cases():
+    """Derive every production Nova Dec03 case per role from the spec sources."""
+    roles = {invocation: Counter() for invocation in NOVA_DEC03_ROLES}
+    # The same files the prod-ram NOVA_DEC03_SPECS pattern selects.
+    paths = sorted((ROOT / "tests/e2e").glob("aishwarya-2026-12-03-*.spec.ts"))
+    assert {path.name for path in paths} == NOVA_DEC03_FILES
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        # Top-level tests only: a describe() title would change the evidence title path.
+        assert "test(`" not in source and "test.describe(" not in source, path.name
+        titles = re.findall(r'(?<![.\w])test\(\s*"((?:[^"\\]|\\.)*)"', source)
+        assert titles, path.name
+        for title in titles:
+            assert "[local-only]" not in title, (path.name, title)
+            role = "nova-dec03-mobile" if "[mobile]" in title else "nova-dec03-desktop"
+            roles[role][(path.name, title)] += 1
+    return roles
+
+
+def test_nova_dec03_mandatory_inventory_is_every_production_case_in_the_specs():
+    derived = _nova_dec03_source_cases()
+    assert set(evidence.NOVA_DEC03_MANDATORY_CASES) == set(NOVA_DEC03_ROLES)
+    for invocation, (project, cases) in evidence.NOVA_DEC03_MANDATORY_CASES.items():
+        assert project == NOVA_DEC03_ROLES[invocation]
+        assert Counter(cases) == derived[invocation], invocation
+        assert len(set(cases)) == len(cases)
+        assert all(("[mobile]" in title) is invocation.endswith("-mobile") for _, title in cases)
+    assert {
+        file for _, cases in evidence.NOVA_DEC03_MANDATORY_CASES.values() for file, _ in cases
+    } == NOVA_DEC03_FILES
+    assert {key: len(cases) for key, (_, cases) in evidence.NOVA_DEC03_MANDATORY_CASES.items()} == {
+        "nova-dec03-desktop": 6, "nova-dec03-mobile": 6,
+    }
+    # The same journeys are pinned for the App CI projects; none skips locally.
+    app = {(project, file, titles[-1]) for project, file, titles in evidence.APP_REQUIRED_CASES}
+    skips = {(project, file, titles[-1]) for project, file, titles in evidence.APP_EXPECTED_SKIPS}
+    for invocation, (_, cases) in evidence.NOVA_DEC03_MANDATORY_CASES.items():
+        project = "app-mobile" if invocation.endswith("-mobile") else "app-chromium"
+        for file, title in cases:
+            assert (project, file, title) in app, (file, title)
+            assert (project, file, title) not in skips, (file, title)
+
+
+@pytest.mark.parametrize("invocation", list(NOVA_DEC03_ROLES))
+def test_nova_dec03_full_envelope_requires_every_owned_case_to_actually_pass(capture, invocation):
+    table = evidence.NOVA_DEC03_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    project, cases = table[invocation]
+    assert state.run() == 0
+    evidence.validate(state.root, [invocation], BASE)
+    completion = json.loads((state.path / "completion.json").read_text(encoding="utf-8"))
+    assert completion["completed"] is True and completion["test_count"] == len(cases)
+    assert not list(ET.parse(state.path / "results.xml").iter("skipped"))
+    rows = json.loads((state.path / "results.json").read_text(encoding="utf-8"))["tests"]
+    assert Counter((row["file"], row["title_path"][-1]) for row in rows) == Counter(cases)
+    assert all(
+        row["project_name"] == project and row["status"] == "expected"
+        and [result["status"] for result in row["results"]] == ["passed"]
+        for row in rows
+    )
+
+
+@pytest.mark.parametrize("invocation", list(NOVA_DEC03_ROLES))
+@pytest.mark.parametrize("damage", [
+    "expected_failure", "skipped", "missing_case", "duplicate", "extra_case", "substitution",
+    "wrong_title", "wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag",
+])
+@pytest.mark.parametrize("phase", ["run", "validate"])
+def test_nova_dec03_full_envelope_rejects_nonpositive_partial_or_substituted_evidence(
+    capture, monkeypatch, invocation, damage, phase,
+):
+    table = evidence.NOVA_DEC03_MANDATORY_CASES
+    state = _batch4_capture(capture, invocation, table)
+    if damage == "missing_case" and len(table[invocation][1]) == 1:
+        # Dropping a one-case role's only case leaves no inventory at all; the
+        # generic producer refuses that before any role check can accept it.
+        _damage_batch4_capture(state, invocation, damage, table)
+        with monkeypatch.context() as producer:
+            if phase == "validate":
+                producer.setattr(evidence, "_check_nova_dec03_evidence", lambda *a, **kw: None)
+            assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["incomplete_reason"] == "empty_or_duplicate_inventory"
+        return
+    if damage in {"expected_failure", "skipped"}:
+        reason = "mandatory_nova_dec03_case_not_passed"
+    elif damage in {"wrong_project", "wrong_config", "parallel_workers", "missing_retry_flag"}:
+        reason = "nova_dec03_role_binding_mismatch"
+    else:
+        reason = "mandatory_nova_dec03_case_inventory_mismatch"
+    _damage_batch4_capture(state, invocation, damage, table)
+    if phase == "run":
+        assert state.run() == 1
+        assert not (state.path / "completion.json").exists()
+        exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+        assert exit_marker["completed"] is False
+        assert exit_marker["incomplete_reason"] == reason
+        if damage not in {"expected_failure", "skipped"}:
+            assert all("--list" in command for command, _ in state.calls)
+        return
+    # An older producer accepting a malformed but internally consistent envelope
+    # must still be refused by the independent final validation.
+    with monkeypatch.context() as producer:
+        producer.setattr(evidence, "_check_nova_dec03_evidence", lambda *a, **kw: None)
+        assert state.run() == 0
+    with pytest.raises(evidence.EvidenceError, match=f"^{reason}$"):
+        evidence.validate(state.root, [invocation], BASE)
+
+
+def test_nova_dec03_validation_rejects_a_missing_required_role(capture):
+    state = _batch4_capture(capture, "nova-dec03-desktop", evidence.NOVA_DEC03_MANDATORY_CASES)
+    assert state.run() == 0
+    evidence.validate(state.root, ["nova-dec03-desktop"], BASE)
+    with pytest.raises(evidence.EvidenceError, match="^missing_or_oversized_report$"):
+        evidence.validate(state.root, ["nova-dec03-desktop", "nova-dec03-mobile"], BASE)
+
+
+@pytest.mark.parametrize("invocation,role", [
+    ("nova-dec03-tablet", "nova-dec03-desktop"),
+    ("legacy", "nova-dec03-desktop"),
+    ("legacy", "nova-dec03-mobile"),
+])
+def test_nova_dec03_reserved_roles_refuse_unreviewed_invocations(capture, invocation, role):
+    # A generic or unknown invocation bound to a reserved Nova Dec03 project is never accepted.
+    state = _batch4_capture(capture, role, evidence.NOVA_DEC03_MANDATORY_CASES)
+    state.path = state.root / evidence.EVIDENCE / invocation
+    assert evidence.run(
+        state.root, invocation, state.args, env=state.env, launch=state.launch,
+    ) == 1
+    exit_marker = json.loads((state.path / "exit.json").read_text(encoding="utf-8"))
+    assert exit_marker["incomplete_reason"] == "unreviewed_nova_dec03_invocation"
+    assert all("--list" in command for command, _ in state.calls)
+
+
 def _damage_stored_mandatory_rows(document, damage):
     """Per-row and execution damage that leaves the role binding untouched."""
     row = document["tests"][-1]
@@ -1305,7 +1455,7 @@ def _damage_stored_mandatory_rows(document, damage):
 
 @pytest.mark.parametrize("invocation", [
     *BATCH3_EXPECTED_CASES, *evidence.BATCH4_MANDATORY_CASES, *evidence.UDAY_NOV29_MANDATORY_CASES,
-    *evidence.RAM_DEC02_MANDATORY_CASES,
+    *evidence.RAM_DEC02_MANDATORY_CASES, *evidence.NOVA_DEC03_MANDATORY_CASES,
 ])
 @pytest.mark.parametrize(("damage", "kind"), [
     ("row_project", "inventory"), ("row_retries", "inventory"), ("row_repeat", "inventory"),
@@ -1320,11 +1470,14 @@ def test_mandatory_case_checker_pins_row_and_execution_rules_of_stored_evidence(
     # them on its own, against the stored (validate-phase) receipt.
     batch = ("batch3" if invocation.startswith("batch3-")
              else "uday_nov29" if invocation.startswith("uday-nov29-")
-             else "ram_dec02" if invocation.startswith("ram-dec02-") else "batch4")
+             else "ram_dec02" if invocation.startswith("ram-dec02-")
+             else "nova_dec03" if invocation.startswith("nova-dec03-") else "batch4")
     if batch == "uday_nov29":
         state = _batch4_capture(capture, invocation, evidence.UDAY_NOV29_MANDATORY_CASES)
     elif batch == "ram_dec02":
         state = _batch4_capture(capture, invocation, evidence.RAM_DEC02_MANDATORY_CASES)
+    elif batch == "nova_dec03":
+        state = _batch4_capture(capture, invocation, evidence.NOVA_DEC03_MANDATORY_CASES)
     else:
         state = (_batch3_capture if batch == "batch3" else _batch4_capture)(capture, invocation)
     assert state.run() == 0
@@ -2400,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 838, "app-mobile": 81}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 844, "app-mobile": 87}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3076,7 +3229,7 @@ def _assert_native_manifest(workflow):
         "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
         "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
         "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-        "scheduled-statute-verification",
+        "prod-nova-dec03-tester", "scheduled-statute-verification",
     ):
         job = workflow["jobs"][job_name]
         steps = {step.get("name"): step for step in job["steps"]}
@@ -3149,6 +3302,8 @@ def test_all_production_invocations_have_native_capture_and_success_artifacts():
         *NOV27_REVIEWED_ROLES,
         "ram-dec02-desktop",
         "ram-dec02-mobile",
+        "nova-dec03-desktop",
+        "nova-dec03-mobile",
         "legacy",
         "test-legal-readonly",
         "ip-a0",
@@ -3552,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 821, "app-mobile": 71}
+APP_COUNTS = {"app-chromium": 827, "app-mobile": 77}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3621,6 +3776,12 @@ RAM_DEC02_ASK_FILE = "ram-2026-12-02-ask-workspace-modules.spec.ts"
 RAM_DEC02_CAUSE_LIST_FILE = "ram-2026-12-02-cause-list.spec.ts"
 RAM_DEC02_INVOICE_FILE = "ram-2026-12-02-invoice-view.spec.ts"
 RAM_DEC02_ASSISTANT_FILE = "ram-2026-12-02-assistant-conversations.spec.ts"
+NOVA_DEC03_HEARINGS_FILE = "aishwarya-2026-12-03-hearings-past-listing.spec.ts"
+NOVA_DEC03_ASSISTANT_FILE = "aishwarya-2026-12-03-assistant-composer.spec.ts"
+NOVA_DEC03_TEAMS_FILE = "aishwarya-2026-12-03-team-delete-confirm.spec.ts"
+NOVA_DEC03_INDIA_CODE_FILE = "aishwarya-2026-12-03-india-code-link.spec.ts"
+NOVA_DEC03_COURT_FILE = "aishwarya-2026-12-03-court-source.spec.ts"
+NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4057,6 +4218,61 @@ APP_REQUIRED_NATIVE_CASES = (
         RAM_DEC02_INVOICE_FILE,
         "Bug-005 [mobile] View opens the invoice on a phone without sideways scroll",
     )),
+    # Aishwarya workbook 3 Dec 2026: every row on desktop and phone.
+    ("app-chromium", NOVA_DEC03_ASSISTANT_FILE, (
+        NOVA_DEC03_ASSISTANT_FILE,
+        "row 1: reopened conversation shows the latest message and a reachable question "
+        "box",
+    )),
+    ("app-chromium", NOVA_DEC03_HEARINGS_FILE, (
+        NOVA_DEC03_HEARINGS_FILE,
+        "row 2: one Past listing date section, each matter once",
+    )),
+    ("app-chromium", NOVA_DEC03_TEAMS_FILE, (
+        NOVA_DEC03_TEAMS_FILE,
+        "row 3: deleting a team with members asks first, Cancel keeps it, Delete removes "
+        "it",
+    )),
+    ("app-chromium", NOVA_DEC03_INDIA_CODE_FILE, (
+        NOVA_DEC03_INDIA_CODE_FILE,
+        "row 4: the Statutes India Code link opens the migrated Act, and section sources "
+        "never use the retired host",
+    )),
+    ("app-chromium", NOVA_DEC03_COURT_FILE, (
+        NOVA_DEC03_COURT_FILE,
+        "row 5: a court case's Source document opens that judgment in the viewer, not a "
+        "court profile",
+    )),
+    ("app-chromium", NOVA_DEC03_DOCUMENT_FILE, (
+        NOVA_DEC03_DOCUMENT_FILE,
+        "row 6: an admin deletes a wrongly uploaded document after reviewing its "
+        "dependencies; Roles lists documents:delete",
+    )),
+    ("app-mobile", NOVA_DEC03_ASSISTANT_FILE, (
+        NOVA_DEC03_ASSISTANT_FILE,
+        "row 1 [mobile]: reopened conversation shows the latest message and a reachable "
+        "question box on a phone",
+    )),
+    ("app-mobile", NOVA_DEC03_HEARINGS_FILE, (
+        NOVA_DEC03_HEARINGS_FILE,
+        "row 2 [mobile]: one Past listing date section, each matter once on a phone",
+    )),
+    ("app-mobile", NOVA_DEC03_TEAMS_FILE, (
+        NOVA_DEC03_TEAMS_FILE,
+        "row 3 [mobile]: the team delete confirmation works on a phone",
+    )),
+    ("app-mobile", NOVA_DEC03_INDIA_CODE_FILE, (
+        NOVA_DEC03_INDIA_CODE_FILE,
+        "row 4 [mobile]: the India Code link and section sources work on a phone",
+    )),
+    ("app-mobile", NOVA_DEC03_COURT_FILE, (
+        NOVA_DEC03_COURT_FILE,
+        "row 5 [mobile]: the judgment opens readably on a phone without sideways scroll",
+    )),
+    ("app-mobile", NOVA_DEC03_DOCUMENT_FILE, (
+        NOVA_DEC03_DOCUMENT_FILE,
+        "row 6 [mobile]: document delete and the Roles permission work on a phone",
+    )),
 )
 
 
@@ -4372,13 +4588,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all892_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all904_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 892
+    assert sum(APP_COUNTS.values()) == 904
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

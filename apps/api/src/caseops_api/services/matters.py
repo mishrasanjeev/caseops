@@ -161,7 +161,11 @@ from caseops_api.services.matter_billing import (
     render_invoice_pdf,
     resolve_time_entry_rate,
 )
-from caseops_api.services.matter_operational_guard import matter_is_operational
+from caseops_api.services.matter_document_removal import matter_document_was_removed
+from caseops_api.services.matter_operational_guard import (
+    matter_is_operational,
+    operational_matter_clause,
+)
 from caseops_api.services.matter_tags import slugify_tag
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
@@ -183,6 +187,7 @@ from caseops_api.services.storage_governance import (
     get_storage_upload_policy,
     record_storage_quota_blocked_upload,
 )
+from caseops_api.services.tenant_time import company_today, record_today
 from caseops_api.services.workspace_conduct import require_for_locked_native_write
 
 logger = logging.getLogger(__name__)
@@ -880,6 +885,7 @@ def _court_order_record(order: MatterCourtOrder) -> MatterCourtOrderRecord:
         bench_name=order.bench_name,
         judge_names=judge_names,
         order_attachment_id=order.order_attachment_id,
+        order_attachment_removed=matter_document_was_removed(order, order.order_attachment_id),
         order_kind=order.order_kind,
         is_interim_order=bool(order.is_interim_order),
         stay_status=order.stay_status,
@@ -1107,7 +1113,9 @@ def _notice_reply_tracking_status(
         return "reply_sent", None
     if attachment.notice_reply_due_on is None:
         return "reply_pending", None
-    days_remaining = (attachment.notice_reply_due_on - (today or datetime.now(UTC).date())).days
+    if today is None:
+        today = record_today(attachment)
+    days_remaining = (attachment.notice_reply_due_on - today).days
     if days_remaining < 0:
         return "reply_overdue", days_remaining
     if days_remaining == 0:
@@ -2623,15 +2631,13 @@ def get_matter_dashboard_summary(
     upcoming_limit: int = 50,
     recent_limit: int = 5,
 ) -> MatterDashboardSummaryResponse:
-    effective_today = today or date.today()
+    effective_today = today or matter_calendar_today(context)
     week_out = effective_today + timedelta(days=7)
     upcoming_page_size = max(1, min(upcoming_limit, 100))
     recent_page_size = max(1, min(recent_limit, 20))
     visible_filter = visible_matters_filter(session, context=context)
     tenant_filter = Matter.company_id == context.company.id
-    operational_filter = Matter.status.notin_(
-        (MatterStatus.DISPOSED.value, "closed")
-    )
+    operational_filter = operational_matter_clause()
 
     total_visible_count = session.scalar(
         select(func.count(Matter.id)).where(tenant_filter, visible_filter)
@@ -2710,6 +2716,17 @@ def get_matter_dashboard_summary(
     )
 
 
+def matter_calendar_today(context: SessionContext) -> date:
+    """The tenant's calendar day, which governs listing dates and "overdue".
+
+    The server runs in UTC; between midnight and 05:30 in India its own
+    ``date.today()`` is still yesterday, so a hearing listed yesterday was not
+    yet "past" on the server while the browser already said it was.
+    """
+
+    return company_today(context.company)
+
+
 PORTFOLIO_IDLE_DAYS = 30
 
 
@@ -2726,14 +2743,14 @@ def get_matter_portfolio_health(
     so a larger book showed wrong totals and buckets with no sign of a cap.
     """
 
-    effective_today = today or date.today()
+    effective_today = today or matter_calendar_today(context)
     week_out = effective_today + timedelta(days=7)
     idle_page_size = max(1, min(idle_limit, 50))
     scope = (
         Matter.company_id == context.company.id,
         visible_matters_filter(session, context=context),
     )
-    operational_filter = Matter.status.notin_((MatterStatus.DISPOSED.value, "closed"))
+    operational_filter = operational_matter_clause()
 
     def buckets(column: Any) -> list[MatterCountBucket]:
         rows = session.execute(
@@ -2792,22 +2809,34 @@ def list_matter_hearing_portfolio(
     *,
     context: SessionContext,
     hearing_date: date | None = None,
+    upcoming: bool = False,
     limit: int = 500,
+    today: date | None = None,
 ) -> MatterHearingPortfolioResponse:
+    """Visible operational matters with a next-hearing date.
+
+    ``upcoming`` keeps only hearings on or after the tenant's calendar day.
+    Past listing dates are the hearing follow-up queue's job
+    (:func:`list_matter_hearing_follow_up`); the two reads share one
+    operational rule and one calendar day, so together they list every such
+    matter exactly once. An exact ``hearing_date`` is the user's explicit
+    choice and is applied as given.
+    """
+
+    effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 1000))
     visible_filter = visible_matters_filter(session, context=context)
     tenant_filter = Matter.company_id == context.company.id
-    operational_filter = Matter.status.notin_(
-        (MatterStatus.DISPOSED.value, "closed")
-    )
     filters = [
         tenant_filter,
         visible_filter,
-        operational_filter,
+        operational_matter_clause(),
         Matter.next_hearing_on.is_not(None),
     ]
     if hearing_date is not None:
         filters.append(Matter.next_hearing_on == hearing_date)
+    elif upcoming:
+        filters.append(Matter.next_hearing_on >= effective_today)
     total_count = session.scalar(select(func.count(Matter.id)).where(*filters)) or 0
     rows = list(
         session.scalars(
@@ -2827,6 +2856,7 @@ def list_matter_hearing_portfolio(
         total_count=total_count,
         limit=page_size,
         truncated=total_count > len(rows),
+        today=effective_today,
     )
 
 
@@ -2839,17 +2869,26 @@ def list_matter_hearing_follow_up(
     offset: int = 0,
     queue: str | None = None,
 ) -> MatterHearingFollowUpResponse:
-    effective_today = today or date.today()
+    effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 500))
     offset = max(0, offset)
     visible_filter = visible_matters_filter(session, context=context)
-    active_filters = [
-        Matter.company_id == context.company.id,
-        visible_filter,
-        Matter.status == MatterStatus.ACTIVE.value,
+    scope_filters = [Matter.company_id == context.company.id, visible_filter]
+    # Past listing date: every operational matter (Intake and On hold too), the
+    # same rule the hearing portfolio uses, so a matter is never in one list and
+    # missing from the other. Missing date stays Active-only: a matter still in
+    # Intake is not expected to have a listing yet.
+    overdue_filters = [
+        *scope_filters,
+        operational_matter_clause(),
+        Matter.next_hearing_on < effective_today,
     ]
-    overdue_filters = [*active_filters, Matter.next_hearing_on < effective_today]
-    missing_filters = [*active_filters, Matter.next_hearing_on.is_(None)]
+    missing_filters = [
+        *scope_filters,
+        Matter.status == MatterStatus.ACTIVE.value,
+        Matter.is_active.is_(True),
+        Matter.next_hearing_on.is_(None),
+    ]
 
     overdue_count = session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
     missing_count = session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
@@ -2896,6 +2935,7 @@ def list_matter_hearing_follow_up(
         limit=page_size,
         offset=offset,
         truncated=overdue_more or missing_more,
+        today=effective_today,
     )
 
 
@@ -6512,7 +6552,7 @@ def create_matter_attachment(
                     parent.notice_reply_sent_on = (
                         attachment.notice_reply_sent_on
                         or attachment.document_date
-                        or datetime.now(UTC).date()
+                        or company_today(context.company)
                     )
                     _sync_notice_reply_deadline(
                         session,

@@ -29,6 +29,7 @@ import {
   listStatuteSections,
 } from "@/lib/api/endpoints";
 import { REPEALED_ACT_NOTE } from "@/lib/statute-status";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 
 function sectionStateLabel(state: string): string {
   if (state === "verified_selectable") return "Verified text";
@@ -103,15 +104,14 @@ export default function StatuteDetailPage() {
         }
         actions={
           statute.source_url ? (
-            <a
+            <ExternalSourceLink
               href={statute.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              fallback="Act landing page"
               className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
             >
               Act landing page
               <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-            </a>
+            </ExternalSourceLink>
           ) : undefined
         }
       />
@@ -153,15 +153,14 @@ export default function StatuteDetailPage() {
                         <Badge tone="neutral">Source-backed</Badge>
                       </div>
                     </div>
-                    <a
+                    <ExternalSourceLink
                       href={event.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      fallback="Source"
                       className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-600)] hover:underline"
                     >
                       Source
                       <ExternalLink className="h-3 w-3" aria-hidden />
-                    </a>
+                    </ExternalSourceLink>
                   </div>
                   {event.summary ? (
                     <p className="text-xs text-[var(--color-ink-2)]">

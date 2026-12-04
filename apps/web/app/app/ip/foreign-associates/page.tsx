@@ -65,6 +65,7 @@ import { linkInvoiceChoices } from "@/lib/ip/foreign-associate-invoice";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
+import { externalHref, internalAppHref } from "@/lib/safe-href";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-mute)]";
@@ -364,7 +365,7 @@ function ServerReason({ blocker }: { blocker: IpForeignAssociateCreateBlocker | 
   return (
     <>
       {blocker.message}
-      {blocker.href && blocker.action_label ? <> <NewTabLink href={blocker.href}>{blocker.action_label}</NewTabLink></> : null}
+      {internalAppHref(blocker.href) && blocker.action_label ? <> <NewTabLink href={internalAppHref(blocker.href) as string}>{blocker.action_label}</NewTabLink></> : null}
     </>
   );
 }
@@ -1314,5 +1315,5 @@ function ReminderPanel({ workspace, docket, canWrite }: { workspace: IpForeignAs
 }
 
 function HistoryPanel({ workspace }: { workspace: IpForeignAssociateWorkspace }) {
-  return <Card><CardHeader><CardTitle as="h3">Instruction history</CardTitle></CardHeader><CardContent className="space-y-3">{workspace.transactions.map((event) => <div key={event.id} className="min-w-0 border-b border-[var(--color-line)] pb-3 last:border-0"><div className="flex min-w-0 flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="break-words font-semibold">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</p><p className="break-words text-sm text-[var(--color-mute)]">{event.reason}</p></div><span className="text-xs text-[var(--color-mute)]">{DATE.format(new Date(event.effective_at))}</span></div><div className="mt-2 flex min-w-0 flex-wrap gap-2">{event.evidence_refs_json.map((reference) => reference.startsWith("https://") ? <a key={reference} href={reference} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" />Open source</Button></a> : <Badge key={reference} tone="neutral">{reference}</Badge>)}</div></div>)}</CardContent></Card>;
+  return <Card><CardHeader><CardTitle as="h3">Instruction history</CardTitle></CardHeader><CardContent className="space-y-3">{workspace.transactions.map((event) => <div key={event.id} className="min-w-0 border-b border-[var(--color-line)] pb-3 last:border-0"><div className="flex min-w-0 flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="break-words font-semibold">{readable(String(event.payload_json.transaction_kind ?? event.event_kind))}</p><p className="break-words text-sm text-[var(--color-mute)]">{event.reason}</p></div><span className="text-xs text-[var(--color-mute)]">{DATE.format(new Date(event.effective_at))}</span></div><div className="mt-2 flex min-w-0 flex-wrap gap-2">{event.evidence_refs_json.map((reference) => externalHref(reference) ? <a key={reference} href={externalHref(reference) ?? undefined} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><Button size="sm" variant="outline"><ExternalLink className="h-4 w-4" />Open source</Button></a> : <Badge key={reference} tone="neutral">{reference}</Badge>)}</div></div>)}</CardContent></Card>;
 }

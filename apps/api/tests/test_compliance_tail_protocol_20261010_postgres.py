@@ -61,7 +61,9 @@ from caseops_api.services.llm import LLMCompletion, LLMProviderError
 from tests.fixtures_historical_attachments import (
     HISTORICAL_ATTACHMENT_LOAD,
     NATIVE_ATTACHMENT_COLUMN,
+    REMOVAL_ATTACHMENT_COLUMNS,
     historical_attachment_sessions,
+    ignore_document_removal,
 )
 from tests.fixtures_postgres_client import temporary_http_database
 from tests.test_compliance_participant_fence_20261010_postgres import _mutate, _seed, _UploadPhase
@@ -177,6 +179,7 @@ def test_captured_head_accepts_future_descendant_and_rejects_invalid_graph(tmp_p
 
 @pytest.fixture
 def tail_database(pg_engine, monkeypatch, compliance_tail_template):
+    ignore_document_removal(monkeypatch)
     cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
     current_head = _capture_current_head(cfg)
@@ -300,6 +303,11 @@ def _install(database, *, frozen_in_flight=False):
         for row in before["index"]:
             assert NATIVE_ATTACHMENT_COLUMN not in row
             row[NATIVE_ATTACHMENT_COLUMN] = False
+            # Matter document removal (20261203_0040) adds nullable columns;
+            # no historical row is removed by the upgrade.
+            for column in REMOVAL_ATTACHMENT_COLUMNS:
+                assert column not in row
+                row[column] = None
     assert _snapshot(database) == before, "Installing a protocol must not rewrite historical rows"
     with database.engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == target

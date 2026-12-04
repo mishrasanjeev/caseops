@@ -56,6 +56,27 @@ _GROUP_LABELS: dict[str, str] = {
 }
 
 
+# Labels and descriptions for capabilities whose generated label ("delete")
+# does not say enough on its own in Admin -> Roles.
+_CAPABILITY_LABELS: dict[str, str] = {
+    "documents:upload": "Upload documents",
+    "documents:manage": "Manage documents",
+    "documents:delete": "Delete documents",
+}
+_CAPABILITY_DESCRIPTIONS: dict[str, str] = {
+    "documents:upload": "Upload documents to matters and start OCR & Translate.",
+    "documents:manage": (
+        "Edit document metadata, retry or reindex processing, and review OCR and "
+        "translation versions."
+    ),
+    "documents:delete": (
+        "Delete a matter document after reviewing what is linked to it. The document "
+        "is hidden everywhere and retained for audit; it is never destroyed. Off by "
+        "default for every role except Owner and Admin."
+    ),
+}
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -149,7 +170,9 @@ def list_capability_catalog() -> CapabilityCatalogResponse:
     for capability in sorted(known_capabilities()):
         prefix = capability.split(":", 1)[0]
         group = _GROUP_LABELS.get(prefix, prefix.replace("_", " ").title())
-        label = capability.split(":", 1)[-1].replace("_", " ").replace(":", " ")
+        label = _CAPABILITY_LABELS.get(
+            capability, capability.split(":", 1)[-1].replace("_", " ").replace(":", " ")
+        )
         is_owner_only = capability in owner_only
         is_delegable = capability in delegable
         if is_delegable:
@@ -171,6 +194,7 @@ def list_capability_catalog() -> CapabilityCatalogResponse:
                 owner_only=is_owner_only,
                 custom_role_delegable=is_delegable,
                 protected_reason=protected_reason,
+                description=_CAPABILITY_DESCRIPTIONS.get(capability),
             )
         )
     return CapabilityCatalogResponse(capabilities=rows)

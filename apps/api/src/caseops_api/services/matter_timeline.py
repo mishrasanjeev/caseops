@@ -37,6 +37,7 @@ from caseops_api.schemas.matters import (
 )
 from caseops_api.services.matter_access import assert_access, can_access_ip_docket
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import record_today
 
 TimelineEventKind = Literal[
     "hearing",
@@ -174,6 +175,7 @@ def build_matter_timeline(
             _events_from_hearings(
                 session=session,
                 matter_id=matter.id,
+                today=record_today(matter),
                 sort=sort,
                 from_date=from_date,
                 to_date=to_date,
@@ -438,6 +440,7 @@ def _events_from_hearings(
     *,
     session: Session,
     matter_id: str,
+    today: date,
     sort: TimelineSort,
     from_date: date | None,
     to_date: date | None,
@@ -462,7 +465,6 @@ def _events_from_hearings(
         session.scalars(stmt)
     )
     out: list[TimelineEvent] = []
-    today = date.today()
     for row in rows:
         pieces = [row.forum_name]
         if row.judge_name:

@@ -1,0 +1,1552 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-12-03T14:25:21+00:00",
+  "publisher": "India Code, Legislative Department, Government of India",
+  "current_origin": "https://indiacode.gov.in",
+  "legacy_hosts": [
+    "www.indiacode.nic.in",
+    "indiacode.nic.in"
+  ],
+  "method": "India Code moved from www.indiacode.nic.in (DSpace 6, retired: deep links now\nend in an Akamai error) to indiacode.gov.in (DSpace 9). Handles were not\ncarried over, so a host swap produces wrong or dead links. This tool resolves\nevery Act CaseOps pins to its current India Code item from the publisher's own\nREST metadata and records the evidence:\n\n* Act identity: one CENTRAL item in the publisher's Acts collection with the\n  exact Act number and year and the same title (or the one Repeal Acts /\n  Constitution item with that exact title). Zero or several candidates are\n  refused, never guessed.\n* Edition identity: a pinned PDF is mapped to a current bitstream only when the\n  publisher's stored checksum (MD5) and size equal the pinned file, whose\n  SHA-256 must equal the manifest's, AND the delivered rendition (India Code\n  stamps \"India Code\" on every page) has the same page count and the same text\n  on every page once that stamp is removed, so ``#page=N`` still lands on the\n  compiled page. Otherwise the edition is recorded as not republished and its\n  provisions link to the Act page.",
+  "acts": {
+    "arbitration-1996": {
+      "title": "The Arbitration and Conciliation Act, 1996",
+      "act_number": "26",
+      "act_year": "1996",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "51601006-0e76-4a81-83ce-739f3a021112",
+      "item_handle": "123456789/496493",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496493",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "26,equals",
+          "f.date_act_year": "1996,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496493",
+            "The Arbitration and Conciliation Act, 1996"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Arbitration and Conciliation Act, 1996",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1978?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15521"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1978/1/A199626.pdf",
+        "pinned_file": "arbitration-1996.pdf",
+        "pinned_sha256": "85caeeda710bda215e7bfb169a05617f301be6f3698280fb2b595cf6cb9ecf94",
+        "pinned_md5": "d302757da65fde1d7fd44d6b61d6c875",
+        "pinned_size": 723060,
+        "item_bitstreams": [
+          {
+            "uuid": "c368a901-3738-47f6-acb8-9885147945ec",
+            "name": "a1996-26.pdf",
+            "size": 690365,
+            "checksum": "b1cc93e4a533a3d1a0882fab87b7aca8",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "ecb286ee-cd67-4afd-96e8-f2b41e5a6182",
+            "name": "h199626.pdf",
+            "size": 985201,
+            "checksum": "433ad31bd64a0d6a0a3438ceee7c163d",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A199626",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "bns-2023": {
+      "title": "The Bharatiya Nyaya Sanhita, 2023",
+      "act_number": "45",
+      "act_year": "2023",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "4bb3e636-ed67-4731-8fb1-7ebfd83e1584",
+      "item_handle": "123456789/496548",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496548",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "45,equals",
+          "f.date_act_year": "2023,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496548",
+            "The Bharatiya Nyaya Sanhita, 2023"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Bharatiya Nyaya Sanhita, 2023",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/20062?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/20063"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20062/1/a202345.pdf",
+        "pinned_file": "bns-2023.pdf",
+        "pinned_sha256": "ff92dcc72778944011807644b6033b1140ddbe6d7e9f82ac32fd419dae03aa86",
+        "pinned_md5": "3cf1b92932fdd8a3f2d5d07aee8df4ab",
+        "pinned_size": 896392,
+        "item_bitstreams": [
+          {
+            "uuid": "8007a80e-259b-429d-9ca4-1a2f474b5000",
+            "name": "a2023-45.pdf",
+            "size": 896392,
+            "checksum": "3cf1b92932fdd8a3f2d5d07aee8df4ab",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "6fbf2dcc-065a-4f99-870b-7dc4b9e5d5eb",
+            "name": "Hh202345.pdf",
+            "size": 40886959,
+            "checksum": "57c8b979cf9c08123b2fec5f2bb24f82",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "8007a80e-259b-429d-9ca4-1a2f474b5000",
+        "bitstream_name": "a2023-45.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/8007a80e-259b-429d-9ca4-1a2f474b5000/content",
+          "sha256": "d4449e9995b21fd52627811d08f9d21feda6a3678b7e5355b651242d152167f5",
+          "size": 1115210,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a2023-45.pdf\"",
+          "page_count": 112,
+          "pinned_page_count": 112,
+          "pages_with_equal_text": 112,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "bnss-2023": {
+      "title": "The Bharatiya Nagarik Suraksha Sanhita, 2023",
+      "act_number": "46",
+      "act_year": "2023",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "72592ac7-d084-4545-95d3-0c98dc49fac3",
+      "item_handle": "123456789/496550",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496550",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "46,equals",
+          "f.date_act_year": "2023,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496550",
+            "The Bharatiya Nagarik Suraksha Sanhita, 2023"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Bharatiya Nagarik Suraksha Sanhita, 2023",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/20099?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/20062"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20099/1/A202346.pdf",
+        "pinned_file": "bnss-2023.pdf",
+        "pinned_sha256": "54b27a4f2786dc5867c2cc23391e8359b3b29125684119acbc652d1630a716d6",
+        "pinned_md5": "094d5c40b82e4793a2860a5fe01470cb",
+        "pinned_size": 1948217,
+        "item_bitstreams": [
+          {
+            "uuid": "db9d80cb-c213-4f84-8282-b798fdf530e6",
+            "name": "202346.pdf",
+            "size": 76345954,
+            "checksum": "7508ffb219e9231c3b459f6956905f27",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "73f93470-5f6a-4f0f-bc23-1309e32b9554",
+            "name": "A2023-46.pdf",
+            "size": 1948141,
+            "checksum": "7dced9581ad2b03a48777b12f48c8356",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A202346",
+          "handles": [
+            "123456789/492381",
+            "123456789/510552",
+            "123456789/510551"
+          ]
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "bsa-2023": {
+      "title": "The Bharatiya Sakshya Adhiniyam, 2023",
+      "act_number": "47",
+      "act_year": "2023",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "9e461245-2c13-4171-9d9d-267425c01e1d",
+      "item_handle": "123456789/496549",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496549",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "47,equals",
+          "f.date_act_year": "2023,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496549",
+            "The Bharatiya Sakshya Adhiniyam, 2023"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Bharatiya Sakshya Adhiniyam, 2023",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/20063?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/20064"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/20063/1/aa202347.pdf",
+        "pinned_file": "bsa-2023.pdf",
+        "pinned_sha256": "993882ad0ae7ded6ae8087351edd61caeb6faa1a2d6c8fff8c269a9cf149b9ac",
+        "pinned_md5": "9fb6668350de639cdc92b53ea7cd6f90",
+        "pinned_size": 525216,
+        "item_bitstreams": [
+          {
+            "uuid": "fa0f7526-d871-41f2-a644-2a42952211f5",
+            "name": "a2023-47.pdf",
+            "size": 525216,
+            "checksum": "9fb6668350de639cdc92b53ea7cd6f90",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "8030a10a-410a-4a11-9a00-4dcc432242b9",
+            "name": "hh202347.pdf",
+            "size": 17230362,
+            "checksum": "a1d186c0d1b3bed939fc149b50d1d4d8",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "fa0f7526-d871-41f2-a644-2a42952211f5",
+        "bitstream_name": "a2023-47.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/fa0f7526-d871-41f2-a644-2a42952211f5/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/fa0f7526-d871-41f2-a644-2a42952211f5/content",
+          "sha256": "554b2b4ae3d9f09bf31e6e1ba2b2cb8a4e7f4f5ffd6f3156736752cbbce116d5",
+          "size": 642831,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a2023-47.pdf\"",
+          "page_count": 54,
+          "pinned_page_count": 54,
+          "pages_with_equal_text": 54,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "companies-2013": {
+      "title": "The Companies Act, 2013",
+      "act_number": "18",
+      "act_year": "2013",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "f5bbbf6b-4247-400f-80fa-38c605132a8f",
+      "item_handle": "123456789/496128",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496128",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "18,equals",
+          "f.date_act_year": "2013,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496128",
+            "The Companies Act, 2013"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Companies Act, 2013",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2114?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2114"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/bitstream/123456789/2114/5/A2013-18.pdf",
+        "pinned_file": "companies-2013.pdf",
+        "pinned_sha256": "d6e286d2a3feec89a7d432a5a572e91af9f0135411b03e57f72b7a8ef72139af",
+        "pinned_md5": "8fbc9f0bac407a09c3e981d396b03f28",
+        "pinned_size": 3281971,
+        "item_bitstreams": [
+          {
+            "uuid": "95902c38-5947-4457-a431-5062e234cab0",
+            "name": "A2013-18.pdf",
+            "size": 3461202,
+            "checksum": "79660e3991f7b40e850ae39b25435b94",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A2013-18",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "consumer-protection-2019": {
+      "title": "The Consumer Protection Act, 2019",
+      "act_number": "35",
+      "act_year": "2019",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "1b6c1754-47b1-411e-9607-1712a9caf368",
+      "item_handle": "123456789/496115",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496115",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "35,equals",
+          "f.date_act_year": "2019,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496115",
+            "The Consumer Protection Act, 2019"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Consumer Protection Act, 2019",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/15256?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15389"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15256/1/eng201935.pdf",
+        "pinned_file": "consumer-protection-2019-central-2026.pdf",
+        "pinned_sha256": "414fb1edd9b0f7fbc2839ad92fb2b29ebfa3b557e70e928ab4a535802199e3e7",
+        "pinned_md5": "ab898d82ba2d7b5d4bc38891f37d4a83",
+        "pinned_size": 450383,
+        "item_bitstreams": [
+          {
+            "uuid": "a4008e1f-39ef-4859-98ed-613ccdd2c835",
+            "name": "hindi201935.pdf",
+            "size": 11285954,
+            "checksum": "d62f7005f0d200bdfa67e04eea77b78b",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "0fafbf84-a511-49f7-a923-9bc4f5c54e68",
+            "name": "A2019-35.pdf",
+            "size": 522094,
+            "checksum": "65ad52af67bb15aaa948f971dc66cba9",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "eng201935",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "contract-1872": {
+      "title": "The Indian Contract Act, 1872",
+      "act_number": "9",
+      "act_year": "1872",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "0e782442-f035-4d53-aace-81b1552a8cf2",
+      "item_handle": "123456789/496413",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496413",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "9,equals",
+          "f.date_act_year": "1872,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496413",
+            "The Indian Contract Act, 1872"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Indian Contract Act, 1872",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2187?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15302"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/bitstream/123456789/2187/2/A187209.pdf",
+        "pinned_file": "contract-1872.pdf",
+        "pinned_sha256": "d756d45a58c4cd8440e70a0189ea1fda9d7c5dfcdd6ef31a5f2ecd9cb209c59d",
+        "pinned_md5": "b094f4c1758322ecb63419f5488dbd9d",
+        "pinned_size": 568075,
+        "item_bitstreams": [
+          {
+            "uuid": "e7571d39-11a7-4a2c-86e3-c515ae43e617",
+            "name": "a1872-9.pdf",
+            "size": 568075,
+            "checksum": "b094f4c1758322ecb63419f5488dbd9d",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "b8516d55-a010-4616-91b3-954251074b2c",
+            "name": "H1872-09.pdf",
+            "size": 1117112,
+            "checksum": "c28f2b41e598098427cd3b16c97f89cb",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "e7571d39-11a7-4a2c-86e3-c515ae43e617",
+        "bitstream_name": "a1872-9.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/e7571d39-11a7-4a2c-86e3-c515ae43e617/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/e7571d39-11a7-4a2c-86e3-c515ae43e617/content",
+          "sha256": "85a7a066098255c93001d678aeaf483f91d3080918363c03b78d40c3eeb8b386",
+          "size": 712769,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1872-9.pdf\"",
+          "page_count": 53,
+          "pinned_page_count": 53,
+          "pages_with_equal_text": 53,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "cpc-1908": {
+      "title": "The Code of Civil Procedure, 1908",
+      "act_number": "5",
+      "act_year": "1908",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "3d38ec80-965e-4df0-a2d2-3d97cb1dc702",
+      "item_handle": "123456789/496430",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496430",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "5,equals",
+          "f.date_act_year": "1908,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496430",
+            "The Code of Civil Procedure, 1908"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Code of Civil Procedure, 1908",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2191?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15303"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2191/1/A190805.pdf",
+        "pinned_file": "cpc-1908.pdf",
+        "pinned_sha256": "8849fc32fdca660d16cf64b0f0ccdc97c453d54006947f67f73420765bd03946",
+        "pinned_md5": "beff5b67c2ca89b7cb5ab39bc895e4eb",
+        "pinned_size": 3275360,
+        "item_bitstreams": [
+          {
+            "uuid": "fc9dad3f-97a9-4216-843b-934665693468",
+            "name": "a1908-05.pdf",
+            "size": 3292034,
+            "checksum": "d81e2d6debb2cec01bfbdc07eafe91ff",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "9ae36c59-a627-43a2-b107-8fac68b529f4",
+            "name": "h19085.pdf",
+            "size": 4827421,
+            "checksum": "8e4af4dbe14dc9ea90ad20fcf856016d",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A190805",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "gst-cgst-2017": {
+      "title": "The Central Goods and Services Tax Act, 2017",
+      "act_number": "12",
+      "act_year": "2017",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "1f98f6d0-ec9d-42f0-bd50-dc34d25998e1",
+      "item_handle": "123456789/496310",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496310",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "12,equals",
+          "f.date_act_year": "2017,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496310",
+            "The Central Goods and Services Tax Act, 2017"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Central Goods and Services Tax Act, 2017",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/15689?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15300"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15689/1/A2017-12.pdf",
+        "pinned_file": "gst-cgst-2017-central-2026.pdf",
+        "pinned_sha256": "c4dbd51f0355360e63d8a25560547f9e7e00b3af349d8666265ab60b4610cf24",
+        "pinned_md5": "f5ebe9c55bab5f98d2b1d3aa83259b98",
+        "pinned_size": 1270266,
+        "item_bitstreams": [
+          {
+            "uuid": "a348c7f5-37ea-4e15-8d06-93ca42daf206",
+            "name": "a2017-12.pdf",
+            "size": 1270266,
+            "checksum": "f5ebe9c55bab5f98d2b1d3aa83259b98",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "905c79e4-f31a-46ec-9e14-0276103680e0",
+            "name": "h201712.pdf",
+            "size": 4129228,
+            "checksum": "366e6185188a002ad6d5339e3b9138bb",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "a348c7f5-37ea-4e15-8d06-93ca42daf206",
+        "bitstream_name": "a2017-12.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/a348c7f5-37ea-4e15-8d06-93ca42daf206/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/a348c7f5-37ea-4e15-8d06-93ca42daf206/content",
+          "sha256": "219dd2b8243663e34d7de211ad6b3d4f9f619e9545c96c413b2f44eb09a5c69c",
+          "size": 1657040,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a2017-12.pdf\"",
+          "page_count": 131,
+          "pinned_page_count": 131,
+          "pages_with_equal_text": 131,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "hindu-marriage-1955": {
+      "title": "The Hindu Marriage Act, 1955",
+      "act_number": "25",
+      "act_year": "1955",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "33e4083a-e967-4091-b91f-915b4d3f95a8",
+      "item_handle": "123456789/496388",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496388",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "25,equals",
+          "f.date_act_year": "1955,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496388",
+            "The Hindu Marriage Act, 1955"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Hindu Marriage Act, 1955",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1560?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15302"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1560/1/A1955-25Eng.pdf",
+        "pinned_file": "hindu-marriage-1955-publisher.pdf",
+        "pinned_sha256": "e0989d90e686ef3eab7a780fbcb745fc3373b534e280fd0cf2e8401ee56725ec",
+        "pinned_md5": "8ca941bbe07cffefa74745cc292742d4",
+        "pinned_size": 355565,
+        "item_bitstreams": [
+          {
+            "uuid": "526166d6-239d-4b6c-8999-c776179dea69",
+            "name": "a1955-25.pdf",
+            "size": 355565,
+            "checksum": "8ca941bbe07cffefa74745cc292742d4",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "b96d9cfb-2e84-4958-8094-da4fb189d437",
+            "name": "H1955-25Hi.pdf",
+            "size": 424790,
+            "checksum": "352557fbc6cdd3197fc987744e500d15",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "526166d6-239d-4b6c-8999-c776179dea69",
+        "bitstream_name": "a1955-25.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/526166d6-239d-4b6c-8999-c776179dea69/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/526166d6-239d-4b6c-8999-c776179dea69/content",
+          "sha256": "f219e8e6c6e6cf4b2f73b3b7dcbfabcddc3ccd2cc11d98cdf6b2757cb74d9e9e",
+          "size": 362571,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1955-25.pdf\"",
+          "page_count": 17,
+          "pinned_page_count": 17,
+          "pages_with_equal_text": 17,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "limitation-1963": {
+      "title": "The Limitation Act, 1963",
+      "act_number": "36",
+      "act_year": "1963",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "5e69d11a-63e7-4a63-b86f-e063bcdeaee2",
+      "item_handle": "123456789/496389",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496389",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "36,equals",
+          "f.date_act_year": "1963,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496389",
+            "The Limitation Act, 1963"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Limitation Act, 1963",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1565?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15389"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1565/5/A1963-36.pdf",
+        "pinned_file": "limitation-1963.pdf",
+        "pinned_sha256": "1ad1f2964881272f5ae8769b238ea6ee2bb3e126edbae39dd6bb00794d9f2d82",
+        "pinned_md5": "fe1e10b7af7075e7e9b2484189bb1d36",
+        "pinned_size": 353329,
+        "item_bitstreams": [
+          {
+            "uuid": "2b19e13a-0ee5-4ccb-9259-c2827d4567de",
+            "name": "H1963-36.pdf",
+            "size": 679574,
+            "checksum": "d719df40f76329471d57a69dac231b48",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "af37573a-01d1-4093-9b71-289aa4a19a82",
+            "name": "A1963-36.pdf",
+            "size": 403127,
+            "checksum": "38f4889f784583098409c8cb022f7a2d",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A1963-36",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "motor-vehicles-1988": {
+      "title": "The Motor Vehicles Act, 1988",
+      "act_number": "59",
+      "act_year": "1988",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "2bbbcc40-38f1-4b15-ae94-646b85db4ee7",
+      "item_handle": "123456789/619305",
+      "act_url": "https://indiacode.gov.in/handle/123456789/619305",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "59,equals",
+          "f.date_act_year": "1988,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/619305",
+            "The Motor Vehicles Act, 1988"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Motor Vehicles Act, 1988",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1798/1/aA1988-59.pdf"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2188"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1798/1/aA1988-59.pdf",
+        "pinned_file": "motor-vehicles-1988-current.pdf",
+        "pinned_sha256": "be5bac906607cb2ac902d5c113c42c7f89142be3591a81ccb825cfbb7ee5d50d",
+        "pinned_md5": "5d7f69facf8e4c84bf315805f0c3a31c",
+        "pinned_size": 3740289,
+        "item_bitstreams": [
+          {
+            "uuid": "ff22069e-6909-482b-aafe-5d1d0a5aaea5",
+            "name": "Hh198859.pdf",
+            "size": 7805110,
+            "checksum": "4642b699735d77c93652b21ae71cbeb5",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "a09c9061-bfb4-4e00-8192-3599a940601b",
+            "name": "A1988-59.pdf",
+            "size": 3862719,
+            "checksum": "682ee2892c1261f41554f00eb7feb582",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "aA1988-59",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "ndps-1985": {
+      "title": "The Narcotic Drugs and Psychotropic Substances Act, 1985",
+      "act_number": "61",
+      "act_year": "1985",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "fe1456eb-e02e-41f2-8338-f134677bbe99",
+      "item_handle": "123456789/496289",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496289",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "61,equals",
+          "f.date_act_year": "1985,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496289",
+            "The Narcotic Drugs and Psychotropic Substances Act, 1985"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Narcotic Drugs and Psychotropic Substances Act, 1985",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1791?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/1791"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1791/5/a1985-61.pdf",
+        "pinned_file": "ndps-1985-central.pdf",
+        "pinned_sha256": "ef1b399172971dc8bc6e4da0ae67444f62ee2ea05a983ac26821e96a4e866bd6",
+        "pinned_md5": "c153e6393f6cd4eda14971dd9338939b",
+        "pinned_size": 719612,
+        "item_bitstreams": [
+          {
+            "uuid": "4da9dc2c-4135-41e5-aaf3-80fb94fc4b97",
+            "name": "H1985-61.pdf",
+            "size": 1096922,
+            "checksum": "7e819255287201e6305bf3f0eaafd308",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "a3e9b820-d14b-4202-8ac5-bb98722a1038",
+            "name": "A1985-61.pdf",
+            "size": 704035,
+            "checksum": "734110e8ab42cf93cd03e2345cc019f0",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "a1985-61",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "ni-act-1881": {
+      "title": "The Negotiable Instruments Act, 1881",
+      "act_number": "26",
+      "act_year": "1881",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "38b01c2d-f1b8-4b1f-a8bf-86b4da3b72a0",
+      "item_handle": "123456789/496318",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496318",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "26,equals",
+          "f.date_act_year": "1881,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496318",
+            "The Negotiable Instruments Act, 1881"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Negotiable Instruments Act, 1881",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2189?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2189"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2189/1/a1881-26.pdf",
+        "pinned_file": "ni-act-1881.pdf",
+        "pinned_sha256": "fcdc5f55f34d1f30f95267337c8e5c4339fdd0d5e326facf35aa552febfb8357",
+        "pinned_md5": "f1b9d00a228db0ebb157e01a3cc0f500",
+        "pinned_size": 397176,
+        "item_bitstreams": [
+          {
+            "uuid": "82bf1927-5e52-4aab-a876-50552c5952cd",
+            "name": "a1881-26.pdf",
+            "size": 397176,
+            "checksum": "f1b9d00a228db0ebb157e01a3cc0f500",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "54478714-cfdd-4e30-bdd5-6c5d473868ac",
+            "name": "H1881-26.pdf",
+            "size": 1018692,
+            "checksum": "68944f608b514e0378a9dd26361456eb",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "82bf1927-5e52-4aab-a876-50552c5952cd",
+        "bitstream_name": "a1881-26.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/82bf1927-5e52-4aab-a876-50552c5952cd/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/82bf1927-5e52-4aab-a876-50552c5952cd/content",
+          "sha256": "ed3e9db7f37052a1bc1cd665500910c5e123de888bce0375585e9a766bf38501",
+          "size": 468685,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1881-26.pdf\"",
+          "page_count": 32,
+          "pinned_page_count": 32,
+          "pages_with_equal_text": 32,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "prevention-of-corruption-1988": {
+      "title": "The Prevention of Corruption Act, 1988",
+      "act_number": "49",
+      "act_year": "1988",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "5b300920-4878-4e39-8d87-fa87d4953f09",
+      "item_handle": "123456789/496166",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496166",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "49,equals",
+          "f.date_act_year": "1988,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496166",
+            "The Prevention of Corruption Act, 1988"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Prevention of Corruption Act, 1988",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1558?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15389"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1558/1/A1988-49.pdf",
+        "pinned_file": "prevention-of-corruption-1988-publisher.pdf",
+        "pinned_sha256": "57a0d7960125d42dd392480b18a3fc2ea2ef5d7b134faa9171d82a79ed7c5aaf",
+        "pinned_md5": "a3a7e35c91f9d16235a2a9126e176eac",
+        "pinned_size": 399275,
+        "item_bitstreams": [
+          {
+            "uuid": "54dfd58e-7946-4041-b25d-5e0c85ba9aca",
+            "name": "a1988-49.pdf",
+            "size": 422755,
+            "checksum": "87b59f65f35822432225a172bc7166f0",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "794883ce-e792-4c02-bc56-b4aaaec1e131",
+            "name": "HH198849.pdf",
+            "size": 860967,
+            "checksum": "623869ddec2bdf8c1a179eb5b6efe153",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A1988-49",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "rti-2005": {
+      "title": "The Right to Information Act, 2005",
+      "act_number": "22",
+      "act_year": "2005",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "37520cf3-5c3f-4c0b-aa4a-5985e6f522bf",
+      "item_handle": "123456789/496169",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496169",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "22,equals",
+          "f.date_act_year": "2005,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496169",
+            "The Right to Information Act, 2005"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Right to Information Act, 2005",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2065?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15240"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2065/1/aa2005.pdf",
+        "pinned_file": "rti-2005-publisher-aa.pdf",
+        "pinned_sha256": "8956eaba5db4079674bc16e50c14b210e8872c28e8a18f458f01a8fbcdde1479",
+        "pinned_md5": "2290e15afa8d65557b4a24c8b995ff23",
+        "pinned_size": 355456,
+        "item_bitstreams": [
+          {
+            "uuid": "78f68a27-8902-4081-8d53-a3932264ca52",
+            "name": "A2005-22.pdf",
+            "size": 388220,
+            "checksum": "2a4a894d20f056070d9feb3b2df1d67a",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "3cfec817-8b3b-4fc4-9395-f04bfcca1a1f",
+            "name": "H2005-22.pdf",
+            "size": 1081860,
+            "checksum": "cbf422e0634cdbf0a47cfb25541dc7d9",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "aa2005",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "specific-relief-1963": {
+      "title": "The Specific Relief Act, 1963",
+      "act_number": "47",
+      "act_year": "1963",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "e0a1c7bb-8bed-47d7-a0b6-9fd3c8a3944c",
+      "item_handle": "123456789/496392",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496392",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "47,equals",
+          "f.date_act_year": "1963,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496392",
+            "The Specific Relief Act, 1963"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Specific Relief Act, 1963",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1583?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15390"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1583/7/A1963-47.pdf",
+        "pinned_file": "specific-relief-1963-central.pdf",
+        "pinned_sha256": "7b90aae6b01d7c9533f5b69a8ccbf00c16ba439e4624561204de236d5cb7f43d",
+        "pinned_md5": "36375f0a859405f7ad24ba7c5e9cab54",
+        "pinned_size": 259229,
+        "item_bitstreams": [
+          {
+            "uuid": "21290a53-8b91-49f5-aef6-c174cdc5c098",
+            "name": "H1963-47.pdf",
+            "size": 806314,
+            "checksum": "cd021fa828d9cb0fa436e80089f39d36",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "aba411f8-4c8d-4c8e-af29-64d442ae80f0",
+            "name": "A1963-47.pdf",
+            "size": 330828,
+            "checksum": "a2945b31bf7306ef595389c53d87c894",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "A1963-47",
+          "handles": []
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "transfer-of-property-1882": {
+      "title": "The Transfer of Property Act, 1882",
+      "act_number": "4",
+      "act_year": "1882",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "2b436b95-ae89-4c5f-ab70-3d5ef5ffd8e8",
+      "item_handle": "123456789/496421",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496421",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "4,equals",
+          "f.date_act_year": "1882,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496421",
+            "The Transfer of Property Act, 1882"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Transfer of Property Act, 1882",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/2338?view_type=browse"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15304"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/2338/1/A1882-04.pdf",
+        "pinned_file": "transfer-of-property-1882-publisher.pdf",
+        "pinned_sha256": "5223fdf06a0aa3ed14ca62cb2b6b923d42e14a159d7f2c8b8f96cbe1800a7a3a",
+        "pinned_md5": "765e702a927c908ae119f5d9f88380fb",
+        "pinned_size": 565764,
+        "item_bitstreams": [
+          {
+            "uuid": "df9f8770-4efe-4cf9-85ba-1ea884649679",
+            "name": "a1882-04.pdf",
+            "size": 565764,
+            "checksum": "765e702a927c908ae119f5d9f88380fb",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "46ef5a73-e407-4a94-94de-b9b0ef1ed4fd",
+            "name": "H1882-04.pdf",
+            "size": 1255782,
+            "checksum": "ad53adba4788c8fb2e4557bba8e05321",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "df9f8770-4efe-4cf9-85ba-1ea884649679",
+        "bitstream_name": "a1882-04.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/df9f8770-4efe-4cf9-85ba-1ea884649679/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/df9f8770-4efe-4cf9-85ba-1ea884649679/content",
+          "sha256": "28f73f2e4ab32913b7bd2c1d46fba41f4dd86ba845502823cc47d77cace3b623",
+          "size": 690838,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1882-04.pdf\"",
+          "page_count": 46,
+          "pinned_page_count": 46,
+          "pages_with_equal_text": 46,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "patents-1970": {
+      "title": "The Patents Act, 1970",
+      "act_number": "39",
+      "act_year": "1970",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "a49ad42b-f2dc-4ee2-9884-11ef0839798d",
+      "item_handle": "123456789/495964",
+      "act_url": "https://indiacode.gov.in/handle/123456789/495964",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "39,equals",
+          "f.date_act_year": "1970,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/495964",
+            "The Patents Act, 1970"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Patents Act, 1970",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1392?view_type=browse"
+      ],
+      "legacy_catalog_urls": [],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1392/1/a197039.pdf",
+        "pinned_file": "patents-1970-central-2026.pdf",
+        "pinned_sha256": "759fc6f2833eaf2eab8f7f66b0441246bcb543ef5283682eb6427fbff725e135",
+        "pinned_md5": "f2159f413ca376ffb5d08bbba90f8ab3",
+        "pinned_size": 683099,
+        "item_bitstreams": [
+          {
+            "uuid": "9e02bd6e-8946-4131-9eec-b1a0dd71cf80",
+            "name": "a1970-39.pdf",
+            "size": 683099,
+            "checksum": "f2159f413ca376ffb5d08bbba90f8ab3",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "9e02bd6e-8946-4131-9eec-b1a0dd71cf80",
+        "bitstream_name": "a1970-39.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/9e02bd6e-8946-4131-9eec-b1a0dd71cf80/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/9e02bd6e-8946-4131-9eec-b1a0dd71cf80/content",
+          "sha256": "583f2461d79572692d9046e5ac13bb7cff82eedb7863c565da02d9a0893cb8f6",
+          "size": 714957,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1970-39.pdf\"",
+          "page_count": 72,
+          "pinned_page_count": 72,
+          "pages_with_equal_text": 72,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "designs-2000": {
+      "title": "The Designs Act, 2000",
+      "act_number": "16",
+      "act_year": "2000",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "cd8f2852-7085-432b-a264-7b73a6f01fff",
+      "item_handle": "123456789/495965",
+      "act_url": "https://indiacode.gov.in/handle/123456789/495965",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "16,equals",
+          "f.date_act_year": "2000,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/495965",
+            "The Designs Act, 2000"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Designs Act, 2000",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1917?view_type=browse"
+      ],
+      "legacy_catalog_urls": [],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1917/1/A2000-16.pdf",
+        "pinned_file": "designs-2000.pdf",
+        "pinned_sha256": "feb73c760a844ae61cc25d95215eda5fab78896aa38b31663868188995c98f55",
+        "pinned_md5": "b338099dbb9bcd51c1bc283035f7c8b9",
+        "pinned_size": 368168,
+        "item_bitstreams": [
+          {
+            "uuid": "94cc7bf7-96c1-4dbe-b3b3-9b3287296573",
+            "name": "a2000-16.pdf",
+            "size": 368168,
+            "checksum": "b338099dbb9bcd51c1bc283035f7c8b9",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "3140bff9-0cb1-4bb5-acc5-bde40380c83b",
+            "name": "h200016.pdf",
+            "size": 486682,
+            "checksum": "cdd0116fb4e790777ee3fa4736d40d70",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "94cc7bf7-96c1-4dbe-b3b3-9b3287296573",
+        "bitstream_name": "a2000-16.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/94cc7bf7-96c1-4dbe-b3b3-9b3287296573/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/94cc7bf7-96c1-4dbe-b3b3-9b3287296573/content",
+          "sha256": "25d76416d93f1c4b510189f8857941a8228437f7494382b228fdbd74e9e87be5",
+          "size": 414466,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a2000-16.pdf\"",
+          "page_count": 18,
+          "pinned_page_count": 18,
+          "pages_with_equal_text": 18,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "copyright-1957": {
+      "title": "The Copyright Act, 1957",
+      "act_number": "14",
+      "act_year": "1957",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "6b893162-631a-453b-a7b9-89685716889b",
+      "item_handle": "123456789/496733",
+      "act_url": "https://indiacode.gov.in/handle/123456789/496733",
+      "identity_evidence": {
+        "query": {
+          "f.identifier_collection": "ACT,equals",
+          "f.identifier_act_number": "14,equals",
+          "f.date_act_year": "1957,equals"
+        },
+        "central_candidates": [
+          [
+            "123456789/496733",
+            "The Copyright Act, 1957"
+          ]
+        ],
+        "rule": "one CENTRAL ACT item with this Act number, year and title",
+        "accepted_title": "The Copyright Act, 1957",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/handle/123456789/1367?view_type=browse"
+      ],
+      "legacy_catalog_urls": [],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/1367/1/A195714.pdf",
+        "pinned_file": "copyright-1957-current.pdf",
+        "pinned_sha256": "da4144b68419cf81bbf10979183ed1cf3fbe3795188995d1efc85fd7d65713bd",
+        "pinned_md5": "f73acc1d33f1b43af3366fbb92616a6c",
+        "pinned_size": 593425,
+        "item_bitstreams": [
+          {
+            "uuid": "696240f0-b1ef-42f3-972d-9d03b1a6066f",
+            "name": "a1957-14.pdf",
+            "size": 593425,
+            "checksum": "f73acc1d33f1b43af3366fbb92616a6c",
+            "checksum_algorithm": "MD5"
+          },
+          {
+            "uuid": "db4e0e06-34f2-407f-83d9-11c9d70f2e1a",
+            "name": "h195714.pdf",
+            "size": 907577,
+            "checksum": "99f77d5231efdaa1ae03f7fc42faf4cd",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "696240f0-b1ef-42f3-972d-9d03b1a6066f",
+        "bitstream_name": "a1957-14.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/696240f0-b1ef-42f3-972d-9d03b1a6066f/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/696240f0-b1ef-42f3-972d-9d03b1a6066f/content",
+          "sha256": "fc1e8ab7dee763fcda531eedc44de835c8e2bc4b9aaaf8cf29730e45b4289523",
+          "size": 615402,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"a1957-14.pdf\"",
+          "page_count": 50,
+          "pinned_page_count": 50,
+          "pages_with_equal_text": 50,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "crpc-1973": {
+      "title": "The Code of Criminal Procedure 1973, 02 of 1974 (Rep., Act 46 of 2023)",
+      "act_number": "2",
+      "act_year": "1974",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "973d60aa-105c-4a2f-94f1-7640f0b5d6a7",
+      "item_handle": "123456789/620185",
+      "act_url": "https://indiacode.gov.in/handle/123456789/620185",
+      "identity_evidence": {
+        "query": {
+          "scope": "51639377-cbe3-4c6d-91bb-7823ed0ecd14",
+          "query": "Code of Criminal Procedure",
+          "collection": "Repeal Acts (123456789/487807)"
+        },
+        "rule": "one Repeal Acts item titled 'code of criminal procedure, 2 of 1974 (Rep., ...)'",
+        "accepted_title": "The Code of Criminal Procedure 1973, 02 of 1974 (Rep., Act 46 of 2023)",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15272/1/the_code_of_criminal_procedure%2C_1973.pdf"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15272"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/bitstream/123456789/15272/1/the_code_of_criminal_procedure%2C_1973.pdf",
+        "pinned_file": "crpc-1973-central.pdf",
+        "pinned_sha256": "5bb6514251a9ec6375b2c894cef5280dab0d1c3cca1e0f4a1e57f29b54033d72",
+        "pinned_md5": "5f12b1988ec56df54228ba80739c114c",
+        "pinned_size": 1879339,
+        "item_bitstreams": [
+          {
+            "uuid": "f40e830f-5fd8-4220-87f9-88a60b35d3de",
+            "name": "1974-2.pdf",
+            "size": 8961665,
+            "checksum": "1a05c9e82626b7b1b244cd0fcc96037c",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "other_items_searched": {
+          "file_stem": "the_code_of_criminal_procedure,_1973",
+          "handles": [
+            "123456789/569109",
+            "123456789/569122",
+            "123456789/569150",
+            "123456789/569113",
+            "123456789/569125",
+            "123456789/549625",
+            "123456789/549863",
+            "123456789/569136",
+            "123456789/569152",
+            "123456789/569118"
+          ]
+        },
+        "status": "not_republished",
+        "reason": "No original bitstream on India Code has the pinned file's checksum and size."
+      }
+    },
+    "iea-1872": {
+      "title": "The Indian Evidence Act, 1872, 1 of 1872 (Rep., Act 47 of 2023)",
+      "act_number": "1",
+      "act_year": "1872",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "b62073e0-4d33-4348-8eda-d92af40af24b",
+      "item_handle": "123456789/488783",
+      "act_url": "https://indiacode.gov.in/handle/123456789/488783",
+      "identity_evidence": {
+        "query": {
+          "scope": "51639377-cbe3-4c6d-91bb-7823ed0ecd14",
+          "query": "The Indian Evidence Act",
+          "collection": "Repeal Acts (123456789/487807)"
+        },
+        "rule": "one Repeal Acts item titled 'indian evidence act, 1 of 1872 (Rep., ...)'",
+        "accepted_title": "The Indian Evidence Act, 1872, 1 of 1872 (Rep., Act 47 of 2023)",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2188"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1872-1.pdf",
+        "pinned_file": "iea-1872-repealed-edition.pdf",
+        "pinned_sha256": "03958dcbfb98e714e9b0b432a671a5f874df9ff5beaa4f69fe0931dbc8ea1c8f",
+        "pinned_md5": "f47a212a5c95d0ee89d0b05eb0d736c8",
+        "pinned_size": 639810,
+        "item_bitstreams": [
+          {
+            "uuid": "4a3677bf-e488-4689-bf30-6ae29255a3ba",
+            "name": "A1872-1.pdf",
+            "size": 639810,
+            "checksum": "f47a212a5c95d0ee89d0b05eb0d736c8",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "4a3677bf-e488-4689-bf30-6ae29255a3ba",
+        "bitstream_name": "A1872-1.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/4a3677bf-e488-4689-bf30-6ae29255a3ba/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/4a3677bf-e488-4689-bf30-6ae29255a3ba/content",
+          "sha256": "06729a1f84e186ae953798766696a736c344dcbd94da2b0cc2a474e7859378ce",
+          "size": 822186,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"A1872-1.pdf\"",
+          "page_count": 61,
+          "pinned_page_count": 61,
+          "pages_with_equal_text": 61,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "ipc-1860": {
+      "title": "The Indian Penal Code, 45 of 1860 (Rep., Act 45 of 2023)",
+      "act_number": "45",
+      "act_year": "1860",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "972afbe0-a2de-415d-9df5-8d70038056ad",
+      "item_handle": "123456789/488475",
+      "act_url": "https://indiacode.gov.in/handle/123456789/488475",
+      "identity_evidence": {
+        "query": {
+          "scope": "51639377-cbe3-4c6d-91bb-7823ed0ecd14",
+          "query": "Indian Penal Code",
+          "collection": "Repeal Acts (123456789/487807)"
+        },
+        "rule": "one Repeal Acts item titled 'indian penal code, 45 of 1860 (Rep., ...)'",
+        "accepted_title": "The Indian Penal Code, 45 of 1860 (Rep., Act 45 of 2023)",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1860-45.pdf"
+      ],
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2263"
+      ],
+      "edition": {
+        "legacy_url": "https://www.indiacode.nic.in/indiacode/repealedfileopen?rfilename=A1860-45.pdf",
+        "pinned_file": "ipc-1860-repealed-edition.pdf",
+        "pinned_sha256": "ae8920ad726fbb6dfdec8d327c4bdda580ca175bcad1ef4212ca868fe4d1ea3a",
+        "pinned_md5": "20aa1bf6aeb485091f061758a3f8bca1",
+        "pinned_size": 1104850,
+        "item_bitstreams": [
+          {
+            "uuid": "337c7a03-60c6-4953-8dd6-90e65c343629",
+            "name": "A1860-45.pdf",
+            "size": 1104850,
+            "checksum": "20aa1bf6aeb485091f061758a3f8bca1",
+            "checksum_algorithm": "MD5"
+          }
+        ],
+        "bitstream_uuid": "337c7a03-60c6-4953-8dd6-90e65c343629",
+        "bitstream_name": "A1860-45.pdf",
+        "bitstream_url": "https://indiacode.gov.in/server/api/core/bitstreams/337c7a03-60c6-4953-8dd6-90e65c343629/content",
+        "delivered": {
+          "url": "https://indiacode.gov.in/server/api/core/bitstreams/337c7a03-60c6-4953-8dd6-90e65c343629/content",
+          "sha256": "fa8878e0208e0942e51bcf7e437efa7b6d25baecb04f4cd83da30df44c977f85",
+          "size": 1155037,
+          "content_type": "application/pdf;charset=UTF-8",
+          "content_disposition": "inline;filename=\"A1860-45.pdf\"",
+          "page_count": 119,
+          "pinned_page_count": 119,
+          "pages_with_equal_text": 119,
+          "comparison": "per-page character multiset after removing the publisher's 'India Code' stamp"
+        },
+        "status": "republished_byte_identical"
+      }
+    },
+    "constitution-india": {
+      "title": "The Constitution of India in English 2026",
+      "act_number": null,
+      "act_year": "1950",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "544213ec-4072-44b2-a6fc-69fb84df2001",
+      "item_handle": "123456789/618394",
+      "act_url": "https://indiacode.gov.in/handle/123456789/618394",
+      "identity_evidence": {
+        "query": {
+          "scope": "d5475e8d-1998-4ac8-8694-82f941074bb7",
+          "collection": "Constitution of India (123456789/618379)"
+        },
+        "rule": "one item titled 'The Constitution of India in English 2026'",
+        "accepted_title": "The Constitution of India in English 2026",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/15240"
+      ],
+      "legacy_catalog_urls": [],
+      "edition": {
+        "status": "not_india_code",
+        "source_url": "https://www.legislative.gov.in/static/uploads/2025/08/7af1daa22d65f9d04c00ae9b9aa5a799.pdf",
+        "pinned_sha256": "d001a5b4a1546f6dcf4c6f9c136b63504289627b4e560046fdbc10ee5e59d4d5"
+      }
+    },
+    "income-tax-1961": {
+      "status": "not_india_code",
+      "act_url": "https://www.incometaxindia.gov.in/income-tax-act",
+      "legacy_catalog_urls": [
+        "https://www.indiacode.nic.in/handle/123456789/2435"
+      ],
+      "reason": "Pinned to the issuing department's own publication."
+    }
+  }
+}

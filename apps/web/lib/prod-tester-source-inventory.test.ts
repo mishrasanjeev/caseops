@@ -399,6 +399,30 @@ const ramDec02Cases = [
 ] as const;
 const ramDec02Keys = new Set(ramDec02Cases.map(([project, titles]) => JSON.stringify([project, titles])));
 const isRamDec02 = (row: Case) => row.file.startsWith("ram-2026-12-02-");
+// Aishwarya workbook 3 Dec 2026 (reported in nova-legal; production runs as the
+// test-legal tester), matched by exact identity: every row on desktop and phone.
+const novaDec03DesktopCases = [
+  ["aishwarya-2026-12-03-assistant-composer.spec.ts", "row 1: reopened conversation shows the latest message and a reachable question box"],
+  ["aishwarya-2026-12-03-hearings-past-listing.spec.ts", "row 2: one Past listing date section, each matter once"],
+  ["aishwarya-2026-12-03-team-delete-confirm.spec.ts", "row 3: deleting a team with members asks first, Cancel keeps it, Delete removes it"],
+  ["aishwarya-2026-12-03-india-code-link.spec.ts", "row 4: the Statutes India Code link opens the migrated Act, and section sources never use the retired host"],
+  ["aishwarya-2026-12-03-court-source.spec.ts", "row 5: a court case's Source document opens that judgment in the viewer, not a court profile"],
+  ["aishwarya-2026-12-03-document-delete.spec.ts", "row 6: an admin deletes a wrongly uploaded document after reviewing its dependencies; Roles lists documents:delete"],
+] as const;
+const novaDec03MobileCases = [
+  ["aishwarya-2026-12-03-assistant-composer.spec.ts", "row 1 [mobile]: reopened conversation shows the latest message and a reachable question box on a phone"],
+  ["aishwarya-2026-12-03-hearings-past-listing.spec.ts", "row 2 [mobile]: one Past listing date section, each matter once on a phone"],
+  ["aishwarya-2026-12-03-team-delete-confirm.spec.ts", "row 3 [mobile]: the team delete confirmation works on a phone"],
+  ["aishwarya-2026-12-03-india-code-link.spec.ts", "row 4 [mobile]: the India Code link and section sources work on a phone"],
+  ["aishwarya-2026-12-03-court-source.spec.ts", "row 5 [mobile]: the judgment opens readably on a phone without sideways scroll"],
+  ["aishwarya-2026-12-03-document-delete.spec.ts", "row 6 [mobile]: document delete and the Roles permission work on a phone"],
+] as const;
+const novaDec03Cases = [
+  ...novaDec03DesktopCases.map(([file, title]) => ["app-chromium", [file, title]] as const),
+  ...novaDec03MobileCases.map(([file, title]) => ["app-mobile", [file, title]] as const),
+] as const;
+const novaDec03Keys = new Set(novaDec03Cases.map(([project, titles]) => JSON.stringify([project, titles])));
+const isNovaDec03 = (row: Case) => row.file.startsWith("aishwarya-2026-12-03-");
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -525,6 +549,7 @@ describe("complete independent App CI project inventory", () => {
   let nov27Kyc: Case[];
   let dec02: Case[];
   let ramDec02: Case[];
+  let novaDec03: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -544,10 +569,11 @@ describe("complete independent App CI project inventory", () => {
     nov27Kyc = all.filter(isNov27Kyc);
     dec02 = all.filter(isDec02);
     ramDec02 = all.filter(isRamDec02);
+    novaDec03 = all.filter(isNovaDec03);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row) && !isRamDec02(row));
+      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -584,7 +610,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row) && !isRamDec02(row),
+          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -635,10 +661,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 838, "app-mobile": 81 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 844, "app-mobile": 87 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -719,6 +745,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(ramDec02.map(row => row.id)).size).toBe(ramDec02Cases.length);
     expect(ramDec02.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(ramDec02.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 1 });
+  });
+
+  it("requires every exact Aishwarya Dec03 workbook identity outside the prior cohorts", () => {
+    expect(novaDec03.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...novaDec03Keys].sort());
+    expect(new Set(novaDec03.map(row => row.id)).size).toBe(novaDec03Cases.length);
+    expect(novaDec03.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(novaDec03.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 6 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
@@ -1224,6 +1258,30 @@ describe("separate mandatory Ram December 2 production source inventory", () => 
     expect(new Set(cases.map(row => row.id)).size).toBe(7);
     for (const [project, titles] of [
       ["ram-dec02-prod-chromium", ramDec02DesktopCases], ["ram-dec02-prod-mobile", ramDec02MobileCases],
+    ] as const) {
+      expect(cases.filter(row => row.project === project).map(row => JSON.stringify(row.titles)).sort())
+        .toEqual(titles.map(([file, title]) => JSON.stringify([file, title])).sort());
+    }
+    for (const row of cases) {
+      expect(row.titles.at(-1)!.includes("[mobile]"), row.project).toBe(row.project.endsWith("-mobile"));
+    }
+    expect(cases.every(row => !row.titles.some(title => title.includes("[local-only]")))).toBe(true);
+  });
+});
+
+const novaDec03Projects = { "nova-dec03-prod-chromium": 6, "nova-dec03-prod-mobile": 6 };
+
+describe("separate mandatory Aishwarya December 3 production source inventory", () => {
+  let cases: Case[];
+
+  beforeAll(() => { cases = collectProjects(novaDec03Projects); });
+
+  it("collects every production case per role exactly and splits desktop from mobile", () => {
+    expect(counts(cases.map(row => row.project))).toEqual(novaDec03Projects);
+    expect(cases.every(row => row.results.length === 0 && row.retries === 0 && row.repeat === 0)).toBe(true);
+    expect(new Set(cases.map(row => row.id)).size).toBe(12);
+    for (const [project, titles] of [
+      ["nova-dec03-prod-chromium", novaDec03DesktopCases], ["nova-dec03-prod-mobile", novaDec03MobileCases],
     ] as const) {
       expect(cases.filter(row => row.project === project).map(row => JSON.stringify(row.titles)).sort())
         .toEqual(titles.map(([file, title]) => JSON.stringify([file, title])).sort());
