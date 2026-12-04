@@ -7204,6 +7204,18 @@ reads are not available to the verifier.
   limit was not captured; the document-processing scheduler stayed
   ENABLED, so the stop came before any pause took effect. No limit was
   raised.
+- **Second occurrence (2026-12-03, release `ce718f420`):** attempt 1 stopped
+  later, inside the 6/6 activation sequence, at the court worker `activate`
+  ("gcloud control-plane deadline exceeded"). API and web already served the
+  release, migration `20261202_0001` was applied and document admission was
+  back on, but court and AI admission stayed false and the document, court,
+  AI and case-tracking cadences stayed paused. Attempt 2 stopped at the first
+  `prepare`. The workstation had 0.4 GB free under peer test load and gcloud
+  CLI start-up took 54-86 s. Attempt 3, with the unchanged script after
+  memory was freed (21 GB free, `gcloud run jobs describe` 10.7 s), passed
+  and restored every flag and cadence. The gap therefore covers a stop
+  partway through activation as well as before it. Status stays Missing.
+  Evidence: [release-signoff-2026-12-03-ce718f4.md](runbooks/release-signoff-2026-12-03-ce718f4.md).
 
 ## EH-UI-PARITY-01 — mutating API routes with no screen (2026-11-29)
 
