@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 847, "app-mobile": 88}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 830, "app-mobile": 78}
+APP_PROJECT_COUNTS = {"app-chromium": 852, "app-mobile": 89}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 835, "app-mobile": 79}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -290,6 +290,25 @@ UX_DEC04_MOBILE_CASES = (
     (UX_DEC04_FILE,
      "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone "
      "without sideways scroll"),
+)
+# UX rework Phase 2, 5 Dec 2026: loopback browser proof for the regrouped sidebar,
+# the landing page and the search box. Local-only cases; no production role runs them.
+UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
+UX_DEC05_DESKTOP_CASES = (
+    (UX_DEC05_FILE,
+     "[local-only] the sidebar shows the daily links and keeps every other page one group away"),
+    (UX_DEC05_FILE,
+     "[local-only] a group opened for the current page closes again on leaving, unless the person opened it"),
+    (UX_DEC05_FILE,
+     "[local-only] the landing page leads with the work waiting and the user menu holds the personal pages"),
+    (UX_DEC05_FILE,
+     "[local-only] the search box finds a page, a matter and a client, and Enter still opens Research"),
+    (UX_DEC05_FILE,
+     "[local-only] the search box never shows a matter the person is walled from"),
+)
+UX_DEC05_MOBILE_CASES = (
+    (UX_DEC05_FILE,
+     "[mobile][local-only] the phone drawer shows the daily links, opens a group, and search fits the screen"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -659,6 +678,9 @@ APP_REQUIRED_CASES = (
     # UX rework Phase 1, 4 Dec 2026.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC04_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC04_MOBILE_CASES),
+    # UX rework Phase 2, 5 Dec 2026.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

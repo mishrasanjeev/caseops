@@ -16,6 +16,7 @@ import { expect, request, test } from "@playwright/test";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
+import { revealSidebarLink } from "./support/sidebar";
 
 const PASSWORD = "MobileProof2026!Strong";
 
@@ -107,8 +108,10 @@ test.describe("Mobile / responsive proofs [mobile]", () => {
     // Snapshot the capability-visible navigation, then exercise every link in
     // the real mobile drawer. This catches regrouping defects that a single
     // desktop link cannot: an item below the fold must remain reachable, fit
-    // horizontally, navigate, and close the drawer. User guide is last in the
-    // navigation order and opens /app/guide inside the authenticated shell.
+    // horizontally, navigate, and close the drawer. Every group but the
+    // daily links starts closed, so the snapshot reads the links from the DOM
+    // and the walk opens the group that holds each one, as a user would.
+    // User guide opens /app/guide inside the authenticated shell.
     const destinations = await drawer.locator("nav ul a[href]").evaluateAll((links) =>
       links.map((link) => ({
         label: link.getAttribute("aria-label") ?? link.textContent?.trim() ?? "",
@@ -130,11 +133,7 @@ test.describe("Mobile / responsive proofs [mobile]", () => {
       }
 
       const drawerNav = drawer.locator("nav");
-      const link = drawerNav.getByRole("link", {
-        name: destination.label,
-        exact: true,
-      });
-      await link.scrollIntoViewIfNeeded();
+      const link = await revealSidebarLink(drawer, destination.label);
       await expect(
         link,
         `${destination.label} should be reachable in the mobile drawer`,

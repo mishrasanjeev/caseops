@@ -1,0 +1,347 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { capabilities, listClientsMock, listMattersMock, pushMock, toastErrorMock } = vi.hoisted(() => ({
+  capabilities: { current: [] as string[] },
+  listClientsMock: vi.fn(),
+  listMattersMock: vi.fn(),
+  pushMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listClients: listClientsMock,
+  listMatters: listMattersMock,
+}));
+
+vi.mock("@/lib/use-session", () => ({
+  useSession: () => ({
+    context: { membership: { role: "member" }, capabilities: capabilities.current },
+  }),
+}));
+
+vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
+
+import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
+
+import { matchingPages, WorkspaceSearch } from "./WorkspaceSearch";
+
+function renderSearch() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <WorkspaceSearch />
+    </QueryClientProvider>,
+  );
+}
+
+const box = () => screen.getByRole("combobox", { name: "Search the workspace" });
+/** The panel once it shows the answer for the words in the box. */
+async function settled(query: string) {
+  const panel = await screen.findByTestId("workspace-search-results");
+  await waitFor(() => {
+    expect(panel).toHaveAttribute("data-query", query);
+    expect(panel).toHaveAttribute("aria-busy", "false");
+  });
+  return panel;
+}
+const optionNames = () =>
+  screen.getAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim());
+
+const MATTERS = {
+  matters: [
+    { id: "m-1", title: "Rao v. Union of India", matter_code: "MTR-2026-014", client_name: "Rao Exports" },
+    { id: "m-2", title: "Rao Exports arbitration", matter_code: "MTR-2026-031", client_name: null },
+  ],
+  next_cursor: null,
+};
+const CLIENTS = {
+  clients: [
+    { id: "c-1", name: "Rao Exports", primary_contact_name: "Meera Rao" },
+    { id: "c-2", name: "Blue Harbour Shipping", primary_contact_name: "Anil Kumar" },
+  ],
+  next_cursor: null,
+};
+
+describe("WorkspaceSearch", () => {
+  beforeEach(() => {
+    capabilities.current = ["clients:view", "workspace:admin"];
+    listClientsMock.mockReset().mockResolvedValue(CLIENTS);
+    listMattersMock.mockReset().mockResolvedValue(MATTERS);
+    pushMock.mockReset();
+    toastErrorMock.mockReset();
+  });
+
+  it("keeps Enter opening Research with the typed words when nothing is picked", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "  section 138 dishonour {Enter}");
+
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=section%20138%20dishonour");
+  });
+
+  it("asks for two characters instead of searching for one", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "a{Enter}");
+
+    expect(toastErrorMock).toHaveBeenCalledWith("Type at least two characters to search.");
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(listMattersMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("lists pages, matters and clients that match, then Research last", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+
+    const results = await screen.findByRole("listbox", { name: "Search results" });
+    await within(results).findByText("Rao v. Union of India");
+    await within(results).findByRole("group", { name: "Clients" });
+    expect(listMattersMock).toHaveBeenCalledWith({ q: "rao", limit: 5 });
+    expect(optionNames()).toEqual([
+      "Rao v. Union of IndiaMTR-2026-014 · Rao Exports",
+      "Rao Exports arbitrationMTR-2026-031",
+      "Rao ExportsMeera Rao",
+      "Search judgments and statutes for “rao”Enter",
+    ]);
+    expect(box()).toHaveAttribute("aria-expanded", "true");
+    // Nothing is picked until the person picks it.
+    expect(screen.getAllByRole("option").every((option) => option.getAttribute("aria-selected") === "false")).toBe(true);
+
+    await user.click(within(results).getByText("Rao Exports arbitration"));
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters/m-2");
+    expect(box()).toHaveValue("");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("opens a picked result with the arrow keys and Enter, wrapping at both ends", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "billing");
+    await settled("billing");
+    // Pages only: "Billing" and "Matter billing" from the navigation catalog.
+    expect(optionNames()?.slice(0, 2).map((name) => name?.replace(/(Billing|Matter billing).*/, "$1"))).toEqual([
+      "Billing",
+      "Matter billing",
+    ]);
+
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByTestId("workspace-search-research")).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    const picked = screen.getAllByRole("option").find((option) => option.getAttribute("aria-selected") === "true");
+    expect(picked).toHaveTextContent(/^Matter billing/);
+    expect(box()).toHaveAttribute("aria-activedescendant", picked?.id);
+
+    await user.keyboard("{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/admin/matter-billing");
+  });
+
+  it("never offers a page or a list the person has no access to", async () => {
+    capabilities.current = [];
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "billing");
+    const results = await settled("billing");
+
+    // Admin pages need workspace:admin; the client list needs clients:view.
+    expect(within(results).queryByRole("group", { name: "Pages" })).toBeNull();
+    expect(listClientsMock).not.toHaveBeenCalled();
+    expect(within(results).queryByRole("group", { name: "Clients" })).toBeNull();
+    // And the box does not speak of a list this person cannot open.
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    await user.clear(box());
+    await user.type(box(), "zzqx");
+    expect(await screen.findByText("No page or matter matches “zzqx”.")).toBeInTheDocument();
+    expect(screen.queryByText(/client/i)).toBeNull();
+  });
+
+  it("keeps the picked row when matters arrive later and are listed above it", async () => {
+    let release: (value: typeof MATTERS) => void = () => undefined;
+    listMattersMock.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    // The client is listed first while matters are still loading.
+    await screen.findByText("Meera Rao");
+    expect(screen.getByTestId("workspace-search-results")).toHaveAttribute("aria-busy", "true");
+    await user.keyboard("{ArrowDown}");
+    const client = screen.getAllByRole("option")[0];
+    expect(client).toHaveTextContent("Rao ExportsMeera Rao");
+    expect(client).toHaveAttribute("aria-selected", "true");
+
+    release(MATTERS);
+    await settled("rao");
+    // Two matters are now above the client; the pick has not moved to them.
+    expect(optionNames()?.[0]).toMatch(/^Rao v\. Union of India/);
+    const picked = screen.getAllByRole("option").filter((option) => option.getAttribute("aria-selected") === "true");
+    expect(picked).toHaveLength(1);
+    expect(picked[0]).toHaveTextContent("Rao ExportsMeera Rao");
+
+    await user.keyboard("{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/clients/c-1");
+  });
+
+  it("drops the pick when the words change, so Enter searches for what is now typed", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "bil");
+    await settled("bil");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+
+    // Typed on, and Enter pressed before the list has caught up.
+    await user.type(box(), "l dispute{Enter}");
+
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=bill%20dispute");
+  });
+
+  it("does not pick the row the pointer happens to rest on", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    await settled("rao");
+    await user.hover(screen.getAllByRole("option")[0]);
+    expect(screen.getAllByRole("option").every((option) => option.getAttribute("aria-selected") === "false")).toBe(true);
+
+    await user.keyboard("{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=rao");
+  });
+
+  it("says when a group shows only its first five, with the total where it is known", async () => {
+    listMattersMock.mockResolvedValue({
+      matters: Array.from({ length: 5 }, (_, index) => ({
+        id: `m-${index}`,
+        title: `Portfolio dispute ${index}`,
+        matter_code: `MTR-${index}`,
+        client_name: null,
+      })),
+      next_cursor: "more",
+    });
+    listClientsMock.mockResolvedValue({
+      clients: Array.from({ length: 7 }, (_, index) => ({
+        id: `c-${index}`,
+        name: `Portfolio Client ${index}`,
+        primary_contact_name: null,
+      })),
+      next_cursor: null,
+    });
+    // Enough access for more than five pages to match "po".
+    capabilities.current = ["clients:view", "ip:read", "portal:manage_grants"];
+    const allowed = (capability: string) => capabilities.current.includes(capability);
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "po");
+    const panel = await settled("po");
+
+    for (const group of ["Pages", "Matters", "Clients"] as const) {
+      expect(within(panel).getByRole("group", { name: new RegExp(`^${group}`) }).querySelectorAll('[role="option"]'))
+        .toHaveLength(5);
+    }
+    const pageTotal = matchingPages("po", allowed).length;
+    expect(pageTotal).toBeGreaterThan(5);
+    expect(screen.getByTestId("workspace-search-more-pages")).toHaveTextContent(
+      `First 5 of ${pageTotal} shown. Type more to narrow.`,
+    );
+    // The server says only that more matters match, not how many.
+    expect(screen.getByTestId("workspace-search-more-matters")).toHaveTextContent("First 5 shown. Type more to narrow.");
+    expect(screen.getByTestId("workspace-search-more-clients")).toHaveTextContent("First 5 of 7 shown. Type more to narrow.");
+    expect(within(panel).getByRole("group", { name: "Clients. First 5 of 7 shown; type more to narrow." })).toBeInTheDocument();
+  });
+
+  it("says nothing about more when a group shows everything it found", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    await settled("rao");
+
+    expect(screen.queryByText(/Type more to narrow/)).toBeNull();
+  });
+
+  it("keeps the list to options only, with its messages in a live region beside it", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "zzqx");
+    const panel = await settled("zzqx");
+    const list = within(panel).getByRole("listbox", { name: "Search results" });
+    expect([...list.children].every((child) => ["option", "group"].includes(child.getAttribute("role") ?? ""))).toBe(true);
+    expect(within(list).queryByRole("status")).toBeNull();
+    expect(within(panel).getByRole("status")).toHaveTextContent("No page, matter or client matches “zzqx”.");
+    expect(box()).toHaveAttribute("aria-controls", list.id);
+  });
+
+  it("says when nothing matches and when a list could not be searched", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "zzqx");
+    expect(await screen.findByText("No page, matter or client matches “zzqx”.")).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-search-research")).toHaveTextContent(
+      "Search judgments and statutes for “zzqx”",
+    );
+
+    listMattersMock.mockRejectedValue(new Error("down"));
+    await user.clear(box());
+    await user.type(box(), "harbour");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not search matters. Try again in a moment.");
+    // The list that did load is still shown.
+    expect(screen.getByText("Blue Harbour Shipping")).toBeInTheDocument();
+  });
+
+  it("finds every page a person may open by that page's own name, listed first", () => {
+    for (const command of PRODUCT_GUIDE_CATALOG.commands) {
+      const found = matchingPages(command.label, () => true);
+      expect(found[0]?.id, command.label).toBe(command.id);
+      // Capitals and stray spaces make no difference.
+      expect(matchingPages(`  ${command.label.toUpperCase()} `, () => true)[0]?.id).toBe(command.id);
+    }
+    expect(matchingPages("court date", () => true).map((command) => command.label)).toContain("Hearings");
+    expect(matchingPages("billing", () => false).map((command) => command.label)).toEqual([]);
+    expect(matchingPages("   ", () => true)).toEqual([]);
+  });
+
+  it("closes on Escape without clearing what was typed, and Ctrl+K or Cmd+K returns to the box", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    await screen.findByRole("listbox");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(box()).toHaveValue("rao");
+
+    box().blur();
+    expect(document.activeElement).not.toBe(box());
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(document.activeElement).toBe(box());
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+
+    box().blur();
+    fireEvent.keyDown(window, { key: "K", metaKey: true });
+    expect(document.activeElement).toBe(box());
+    // A plain "k" typed anywhere else is left alone.
+    box().blur();
+    fireEvent.keyDown(window, { key: "k" });
+    expect(document.activeElement).not.toBe(box());
+  });
+});

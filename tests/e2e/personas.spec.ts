@@ -64,8 +64,8 @@ async function runPersonaFlow(page: Page, persona: Persona): Promise<void> {
   await expect(
     page.getByRole("heading", { name: /Good to have you back/i }),
   ).toBeVisible();
-  // First-time owners see the "0 total in workspace" hint.
-  await expect(page.getByText(/total in workspace/i)).toBeVisible();
+  // First-time owners land on the work tiles, with nothing due yet.
+  await expect(page.getByTestId("home-tile-tasks")).toContainText("Nothing due");
 
   // Click through via the sidebar — the client-side transition has to
   // survive the queryKey reconciliation between dashboard (useQuery)

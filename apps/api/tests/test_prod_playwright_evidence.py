@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 847, "app-mobile": 88}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 852, "app-mobile": 89}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 830, "app-mobile": 78}
+APP_COUNTS = {"app-chromium": 835, "app-mobile": 79}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3783,6 +3783,7 @@ NOVA_DEC03_INDIA_CODE_FILE = "aishwarya-2026-12-03-india-code-link.spec.ts"
 NOVA_DEC03_COURT_FILE = "aishwarya-2026-12-03-court-source.spec.ts"
 NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
 UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
+UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4294,6 +4295,34 @@ APP_REQUIRED_NATIVE_CASES = (
         "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone "
         "without sideways scroll",
     )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the sidebar shows the daily links and keeps every other page one group away",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] a group opened for the current page closes again on leaving, "
+        "unless the person opened it",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the landing page leads with the work waiting and the user menu "
+        "holds the personal pages",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the search box finds a page, a matter and a client, and Enter "
+        "still opens Research",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the search box never shows a matter the person is walled from",
+    )),
+    ("app-mobile", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[mobile][local-only] the phone drawer shows the daily links, opens a group, and "
+        "search fits the screen",
+    )),
 )
 
 
@@ -4609,13 +4638,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all908_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all914_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 908
+    assert sum(APP_COUNTS.values()) == 914
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

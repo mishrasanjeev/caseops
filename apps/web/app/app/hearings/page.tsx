@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -129,6 +130,7 @@ export default function AllHearingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ScheduleViews current="hearings" />
       <PageHeader
         eyebrow="Hearings"
         title="Hearings across your portfolio"

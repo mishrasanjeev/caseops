@@ -94,10 +94,11 @@ test("Ram 2026-09-20 dashboard counts, hearing filters, follow-up queues and cou
 
   await signIn(page);
   await expect(page.getByRole("heading", { name: /Good to have you back/i })).toBeVisible();
-  await expect(page.getByText("53", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("56 total in workspace", { exact: true })).toBeVisible();
-  await expect(page.getByText("6", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("3", { exact: true }).first()).toBeVisible();
+  // Home states the portfolio counts in one line and the week's hearings on a tile.
+  await expect(
+    page.getByText("53 active matters, 3 in intake, 56 in this workspace.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByTestId("home-tile-hearings")).toContainText("Hearings this week6");
 
   await page.goto("/app/hearings");
   await page.getByLabel("Exact hearing date").fill(exactDate);

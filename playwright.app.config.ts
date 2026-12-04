@@ -107,6 +107,8 @@ export default defineConfig({
     /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+    // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.
+    /ux-rework-2026-12-05-navigation\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -208,6 +210,7 @@ export default defineConfig({
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
         /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+        /ux-rework-2026-12-05-navigation\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

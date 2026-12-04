@@ -506,6 +506,188 @@ succeeded" and "No change" read in a different case from their neighbours.
 - The Drive row badge still builds its words by hand; a browser spec asserts
   the current text, so it changes together with that spec.
 
+## 10. Phase 2 record
+
+Branch `feat/ux-phase2-navigation-20261205`, stacked on the Phase 1 slice 2
+branch. Local only: not pushed, not deployed.
+
+### What a user sees
+
+- **Sidebar.** Eight daily links are always in view, with no header: Home,
+  Today, Matters, Calendar, Notices, Research, Drafting, Clients. Under them
+  are three groups that start closed: Intellectual property (12 pages), More
+  (16) and Admin (10). A group a person opens stays open in that browser. The
+  group that holds the page being read shows open while the person is on that
+  page and closes again on leaving, so arriving somewhere by a link or by
+  search never leaves a long list open for good. The phone drawer is the same
+  list.
+- **User menu.** Notifications, User guide, and Admin for a person who can
+  open Admin. Each is also in the sidebar under the same name.
+- **Schedule switcher.** Calendar, Hearings and Cause list each carry the same
+  three links, so the two pages under More are one click from Calendar.
+- **Home.** The four counters are gone. Home leads with the work waiting for
+  the person: Hearings this week, Tasks due or overdue, Deadlines due or
+  overdue and Drafts to review, plus IP deadlines and Overdue invoices only
+  when there
+  are some. Each tile opens the page with the detail. The matter counts moved
+  into one line under the greeting. "Authorities indexed" is not shown on
+  Home; Research already states how many judgments it searches.
+- **Search.** The box in the top bar lists matching pages, matters and clients
+  as the person types, then "Search judgments and statutes" last. Enter with
+  nothing picked opens Research with the typed words, as before. The arrow
+  keys pick a result; Ctrl+K or Cmd+K puts the cursor in the box.
+
+### Corrections to the plan
+
+**Correction 3: Home stays the landing page.** The plan made Today the landing
+page. A redirect from Home to Today was added and removed twice in May 2026
+after the owner reported that Home never loaded and sign-in felt slow, and the
+production-only `pg-004-today-cockpit-2026-05-01-prod.spec.ts` now fails any
+build where `/app` leaves the dashboard. About seventeen specs wait for `/app`
+or for the Home greeting after sign-in. Home therefore stays at `/app` and in
+the sidebar, Today stays its own page, and Home shows a summary of the Today
+feed instead. The daily list is eight links, not seven.
+
+**Correction 4: Intellectual property and Admin stay sidebar groups.** The
+plan made Intellectual property one link with its twelve pages as navigation
+inside the IP area, and moved Admin to the user menu only. Both would have
+taken pages out of the shared navigation that tester reports put there: the
+July 2026 report that Judge aliases could not be found in the navigation, and
+the IP specs that read the current page from the sidebar. As closed groups
+they add two headers, not twenty-two links, and no proof is lost. Admin is in
+the user menu as well.
+
+**Correction 5: the catalog has no `placement` field.** A command's group is
+its placement. The catalog validator now refuses a daily group of more than
+eight commands, which is the rule the field was meant to carry.
+
+**Correction 6: Hearings and Cause list are not merged into Calendar.** They
+remain three pages joined by the switcher. Merging them would change three
+pages with their own production proofs for no gain a user would see.
+
+### Not built in this phase
+
+| Plan item | Status | Why |
+|---|---|---|
+| Search over documents and notices | `Missing` | No endpoint searches documents across matters, and a notice has no page of its own to open. Both need server work, with its own access tests. |
+| Command-bar actions: New matter, New hearing, New draft, New notice | `Missing` | No page opens its create form from a link today. They belong with the form work in Phase 4. |
+| Today as the landing page | Replaced | Correction 3. |
+
+### Proof
+
+| What | Where |
+|---|---|
+| Daily links, closed groups, remembered groups, the current page's group | `components/app/Sidebar.test.tsx` |
+| Daily group never grows past eight; every command keeps a group | `scripts/product_guide_catalog.py`, `apps/api/tests/test_product_guide_catalog_gate.py` |
+| User menu links and the admin-only link | `components/app/Topbar.test.tsx` |
+| Schedule switcher | `components/app/ScheduleViews.test.tsx` |
+| Home tiles, a capped feed shown as "25+", the failure state, no redirect | `app/app/page.test.tsx` |
+| Search: results by group, keyboard, capability filter, failure, a capped group says so, every page found by its own name, Enter opens Research | `components/app/WorkspaceSearch.test.tsx` |
+| The matter search never returns a walled, ungranted or other-tenant matter; the client list stops at the firm | `apps/api/tests/test_workspace_search_sources_20261205.py` |
+| All of the above in a browser, desktop and phone, including a walled member whose search responses are read off the wire | `tests/e2e/ux-rework-2026-12-05-navigation.spec.ts` |
+
+The browser spec has five desktop cases and one phone case; each creates its
+own tenant, so all six are local-only. It is registered in the app
+configuration and pinned in the spec inventories; the app projects list 852
+desktop and 89 phone cases.
+
+Existing specs that reached a link now inside a closed group open the group
+first through one helper, `tests/e2e/support/sidebar.ts`. Twelve existing spec files
+changed, three of them production-only. On 5 December 2026 the changed cases
+ran on the loopback stack from this branch and passed, including the
+production-only drawer walk (`ram-2026-08-16-prod.spec.ts`) in its
+local-bootstrap mode. The two production-only Judge aliases specs sign in to
+the production workspace and could not be run locally; their local twins,
+which carry the same edit, passed.
+
+### What the independent review changed
+
+An independent review of the Phase 2 diff, run after the unit tests and the
+browser cases were green, found ten defects. All were fixed before commit.
+
+- **Search picked a row by its position.** Matters arrive after clients and
+  are listed above them, so Enter could open a different row from the one
+  highlighted, and a row picked before typing on could be opened for the new
+  words. The pick is now held by the result's own identity and dropped
+  whenever the words change, and resting the pointer on a row no longer picks
+  it. Three unit tests pin this.
+- **Two specs still asserted Home's old counter text**: `personas.spec.ts`,
+  which runs in the app CI job, and `ram-2026-09-20-bugs.spec.ts`. Both now
+  assert the new line and tiles.
+- **The new browser spec could pass a "nothing found" check too early**, on
+  the previous search's rows or before the server answered. The panel now
+  names the words it is showing and says while it is waiting; the spec waits
+  on both, and on the server's answer to those exact words.
+- **The security wording claimed more than is true for clients.** See "Found,
+  not changed" below. The code comment, the API test's stated scope and the
+  PRD now say exactly what is hidden.
+- **A sidebar unit test had become hollow.** It checked that a person without
+  Admin has no Admin link, which is now true of everyone while the group is
+  closed. It asserts instead that the group and its link are not rendered.
+- **The list of results held its own status messages**, which a list of
+  options may not. They moved to a live region beside the list, and the
+  picked row is scrolled into view.
+- **Home's deadline tile said "this week"** although the feed also carries
+  deadlines missed in the last two weeks. It reads "Deadlines due or overdue"
+  and counts the overdue ones. A stream that stopped at its cap no longer
+  states an overdue count taken from the capped rows.
+- **Phone sizes.** Switcher links and result rows are 44 px tall on a phone.
+  The result panel hangs from the top bar and is shorter, so it clears the
+  on-screen keyboard.
+- **Ctrl+K** ignores a key event with no key (browser autofill), does not open
+  the panel while a dialog holds the focus, and leaves the arrow keys to an
+  input method that is composing a character.
+- **Names.** The user-menu links use the sidebar's names, Notifications and
+  Admin. The box's messages do not mention clients to a person who cannot
+  open Clients.
+
+Another existing case, a sidebar walk in `app-spine.spec.ts` driven by a list
+of labels, was missed by the search for link names and failed on the first
+local run. It now opens the group that holds each page.
+
+The full unit run then failed two of the repository's own audits on the new
+code, both rightly. The search box cut each group to five rows without saying
+so; each group now states "First 5 of 12 shown" (for matters, where the
+server gives no total, "First 5 shown") and asks for more words. The schedule
+switcher's fixed list of three paths is entered in the stored-link audit as a
+reviewed exception.
+
+### Found, not changed
+
+- **Client names and ethical walls.** A client is a firm-wide record. The
+  Clients page lists every client by name to anyone who may open Clients and
+  hides only the matters behind a wall or a restriction
+  (`test_client_matter_links.py`). A person walled from a client's only matter
+  therefore still sees that client's name on the Clients page, and in search
+  as well, since search shows the same list. Whether a wall should also hide
+  the client is a decision for the owner; search will follow whatever the
+  Clients list returns.
+- **Client search runs in the browser** over the full list the Clients page
+  loads. A firm with a very large client list would need a server-side client
+  search.
+- **The Notifications page is headed "Preferences"** while every link to it
+  says Notifications. Left for the wording work in Phase 5.
+- `ram-2026-08-16-prod.spec.ts` keeps its own list of sidebar pages, which was
+  out of step with the catalog before this change: Forum aliases is missing
+  and IP client portal is listed under a different capability. It passes for
+  the production tester, who holds neither.
+
+
+### Done-when check
+
+| Plan condition | Result |
+|---|---|
+| Sidebar fits 1024 x 768 without scrolling | Met with groups closed; asserted in the browser spec. An opened group can scroll. |
+| Every destination in at most two steps | Met: open the group, open the page. |
+| Every destination by search | Met for pages a person may open: a page is found by its name or its keywords. |
+| Tenant and ethical-wall tests cover search | Met: API tests and a browser case. |
+| The phone drawer shows the same links | Met. |
+
+### Still to do in Phase 2
+
+- Proof on a deployed build, at three widths.
+- The two `Missing` rows above.
+
 ## Appendix A — Findings from the remaining pages
 
 Walked on the deployed build, signed in to the QA workspace, read-only.

@@ -24,6 +24,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { CappedList } from "@/components/ui/CappedList";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -469,6 +470,7 @@ export default function CalendarPage() {
   return (
     <div className="flex flex-col gap-5">
       <OAuthCallbackNotice area="calendar" />
+      <ScheduleViews current="calendar" />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">

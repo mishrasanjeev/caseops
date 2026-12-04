@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -141,6 +142,7 @@ export default function CauseListPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      <ScheduleViews current="cause-list" />
       <PageHeader
         title="Cause list"
         description="Generate a date-wise printable cause list from visible hearings and imported cause-list entries."

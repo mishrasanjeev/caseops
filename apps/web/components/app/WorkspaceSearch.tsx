@@ -1,0 +1,392 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
+import { toast } from "sonner";
+
+import { Input } from "@/components/ui/Input";
+import { listClients, listMatters } from "@/lib/api/endpoints";
+import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
+import { cn } from "@/lib/cn";
+import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
+
+// One box for finding things in the workspace: a page, a matter, a client, or
+// judgments and statutes. It adds no endpoint. Matters come from the Matters
+// list and clients from the Clients list, so this box shows a person exactly
+// what those two pages already show them and nothing more: a matter behind an
+// ethical wall or a restriction is never sent to this browser, and the client
+// list is offered only to a person who may open Clients. (A client is a
+// firm-wide record: the Clients page lists every client by name, with only
+// the matters the person may see. The same holds here.)
+//
+// Enter with nothing picked opens Research with the typed words, which is what
+// this box has always done. The arrow keys pick one of the listed results.
+const MIN_CHARS = 2;
+const PER_GROUP = 5;
+const RESEARCH = "research";
+
+type Result = {
+  id: string;
+  group: "Pages" | "Matters" | "Clients";
+  label: string;
+  detail: string;
+  href: string;
+};
+
+const GROUP_ICON = { Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact } as const;
+
+function useDebounced(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+function matches(text: string | null | undefined, words: string[]): boolean {
+  const haystack = (text ?? "").toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+/** Lower is better: the page's own name before a word in its name before a keyword. */
+function pageRank(label: string, keywords: readonly string[], query: string, words: string[]): number | null {
+  const name = label.toLowerCase();
+  if (name === query) return 0;
+  if (name.startsWith(query)) return 1;
+  if (matches(name, words)) return 2;
+  if (matches(`${name} ${keywords.join(" ")}`, words)) return 3;
+  return null;
+}
+
+/** Every page a person may open that matches the words, best match first. */
+export function matchingPages(query: string, allows: (capability: Capability) => boolean) {
+  const lowered = query.trim().toLowerCase();
+  const words = lowered.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return PRODUCT_GUIDE_CATALOG.commands
+    .filter((command) => command.required_capabilities.every(allows))
+    .map((command) => ({ command, rank: pageRank(command.label, command.keywords, lowered, words) }))
+    .filter((entry): entry is typeof entry & { rank: number } => entry.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ command }) => command);
+}
+
+export function WorkspaceSearch() {
+  const router = useRouter();
+  const listId = `workspace-search${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState("");
+  const [open, setOpen] = useState(false);
+  // The picked result is remembered by its own id, never by its position:
+  // matters arrive after pages and clients and are listed above clients, so a
+  // position would point at a different row once they land. Null means nothing
+  // is picked and Enter opens Research.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [shortcut, setShortcut] = useState("Ctrl K");
+
+  const typed = value.trim();
+  const query = useDebounced(typed, 200);
+  // The list follows the box a fifth of a second behind, so it does not
+  // flicker on every key. Whatever was picked is dropped on each change.
+  const searching = open && typed.length >= MIN_CHARS && query.length >= MIN_CHARS;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+
+  const role = useRole();
+  const resolved = useResolvedCapabilities();
+  const canSeeClients = useCapability("clients:view");
+
+  const mattersQuery = useQuery({
+    queryKey: ["workspace-search", "matters", query],
+    queryFn: () => listMatters({ q: query, limit: PER_GROUP }),
+    enabled: searching,
+    staleTime: 30_000,
+  });
+  // The Clients page keeps the same list under the same key.
+  const clientsQuery = useQuery({
+    queryKey: ["clients", "list"],
+    queryFn: () => listClients(),
+    enabled: searching && canSeeClients,
+    staleTime: 60_000,
+  });
+
+  // Each group shows its first five and says so when there are more, so a
+  // short list is never mistaken for the whole answer.
+  const pageMatches = searching
+    ? matchingPages(query, (capability) =>
+        resolved ? resolved.includes(capability) : can(role, capability),
+      )
+    : [];
+  const shownPages = pageMatches.slice(0, PER_GROUP);
+  const pages: Result[] = shownPages.map((command) => ({
+    id: `page-${command.id}`,
+    group: "Pages" as const,
+    label: command.label,
+    detail: command.summary,
+    href: command.href,
+  }));
+  // The server returns at most five matters and a cursor when more match.
+  const matterMatches = searching ? (mattersQuery.data?.matters ?? []) : [];
+  const matters: Result[] = matterMatches.map((matter) => ({
+    id: `matter-${matter.id}`,
+    group: "Matters" as const,
+    label: matter.title,
+    detail: [matter.matter_code, matter.client_name].filter(Boolean).join(" · "),
+    href: `/app/matters/${matter.id}`,
+  }));
+  const clientMatches =
+    searching && canSeeClients
+      ? (clientsQuery.data?.clients ?? []).filter((client) =>
+          matches(`${client.name} ${client.primary_contact_name ?? ""}`, words),
+        )
+      : [];
+  const shownClients = clientMatches.slice(0, PER_GROUP);
+  const clients: Result[] = shownClients.map((client) => ({
+    id: `client-${client.id}`,
+    group: "Clients" as const,
+    label: client.name,
+    detail: client.primary_contact_name ?? "",
+    href: `/app/clients/${client.id}`,
+  }));
+  const firstOf = (shown: number, total: number) =>
+    total > shown ? `First ${shown} of ${total} shown` : null;
+  const capNote: Record<Result["group"], string | null> = {
+    Pages: firstOf(shownPages.length, pageMatches.length),
+    Matters:
+      searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
+    Clients: firstOf(shownClients.length, clientMatches.length),
+  };
+  const results = [...pages, ...matters, ...clients];
+  // The last option is always Research; it is also what Enter does unpicked.
+  const optionIds = [...results.map((result) => result.id), RESEARCH];
+  const loading = searching && (mattersQuery.isFetching || (canSeeClients && clientsQuery.isPending));
+  const failed = [
+    mattersQuery.isError ? "matters" : null,
+    canSeeClients && clientsQuery.isError ? "clients" : null,
+  ].filter(Boolean);
+  const lists = canSeeClients ? "matters and clients" : "matters";
+  const kinds = canSeeClients ? "page, matter or client" : "page or matter";
+
+  const domId = (id: string) => `${listId}-${id}`;
+  const pickedShown = searching && picked !== null && optionIds.includes(picked) ? picked : null;
+
+  useEffect(() => {
+    if (!pickedShown) return;
+    // Keep the picked row in view while arrowing through a list that scrolls.
+    document.getElementById(`${listId}-${pickedShown}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [pickedShown, listId]);
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/.test(window.navigator.platform)) setShortcut("⌘K");
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      // Autofill can send a keydown with no key at all.
+      if (typeof event.key !== "string" || event.key.toLowerCase() !== "k") return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      event.preventDefault();
+      const input = inputRef.current;
+      input?.focus();
+      // An open dialog keeps focus inside itself; then there is nothing to open.
+      if (!input || document.activeElement !== input) return;
+      input.select();
+      setOpen(true);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function openResearch() {
+    if (typed.length < MIN_CHARS) {
+      toast.error("Type at least two characters to search.");
+      return;
+    }
+    setOpen(false);
+    setPicked(null);
+    router.push(`/app/research?q=${encodeURIComponent(typed)}`);
+  }
+
+  function go(result: Result) {
+    setOpen(false);
+    setPicked(null);
+    setValue("");
+    router.push(result.href);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = pickedShown ? results.find((entry) => entry.id === pickedShown) : undefined;
+    if (result) go(result);
+    else openResearch();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Arrow keys belong to the input method while it is composing a character.
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (typed.length < MIN_CHARS) return;
+    event.preventDefault();
+    setOpen(true);
+    if (!searching) return;
+    const at = pickedShown ? optionIds.indexOf(pickedShown) : -1;
+    const next =
+      event.key === "ArrowDown"
+        ? (at + 1) % optionIds.length
+        : (at <= 0 ? optionIds.length : at) - 1;
+    setPicked(optionIds[next]);
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex-1 max-w-md md:relative"
+      role="search"
+      aria-label="Workspace search"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <div className="relative">
+        <Search
+          className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-mute-2)]"
+          aria-hidden
+        />
+        <Input
+          ref={inputRef}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setPicked(null);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={handleKeyDown}
+          placeholder="Search matters, clients, pages and judgments"
+          className="pl-8 md:pr-16"
+          aria-label="Search the workspace"
+          type="search"
+          role="combobox"
+          aria-expanded={searching}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={pickedShown ? domId(pickedShown) : undefined}
+          autoComplete="off"
+          data-testid="workspace-search-input"
+        />
+        <kbd
+          aria-hidden
+          className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-mute)] md:block"
+        >
+          {shortcut}
+        </kbd>
+      </div>
+      {searching ? (
+        // On a phone the panel hangs from the top bar across the screen, and
+        // stays short enough to clear the on-screen keyboard; from a tablet up
+        // it hangs from the box.
+        <div
+          data-testid="workspace-search-results"
+          data-query={query}
+          aria-busy={loading}
+          // Clicking a result must not blur the box before the click lands.
+          onMouseDown={(event) => event.preventDefault()}
+          className="absolute inset-x-3 top-full z-40 max-h-[45vh] overflow-y-auto rounded-lg border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)] md:inset-x-auto md:left-0 md:mt-1 md:max-h-[70vh] md:w-[30rem] md:max-w-[calc(100vw-20rem)]"
+        >
+          <div id={listId} role="listbox" aria-label="Search results">
+            {(["Pages", "Matters", "Clients"] as const).map((group) => {
+              const rows = results.filter((result) => result.group === group);
+              if (rows.length === 0) return null;
+              const Icon = GROUP_ICON[group];
+              const note = capNote[group];
+              return (
+                <div
+                  key={group}
+                  role="group"
+                  aria-label={note ? `${group}. ${note}; type more to narrow.` : group}
+                  className="pb-1"
+                >
+                  <div
+                    aria-hidden
+                    className="flex items-baseline justify-between gap-3 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute-2)]"
+                  >
+                    <span>{group}</span>
+                    {note ? (
+                      <span className="font-medium normal-case tracking-normal" data-testid={`workspace-search-more-${group.toLowerCase()}`}>
+                        {note}. Type more to narrow.
+                      </span>
+                    ) : null}
+                  </div>
+                  {rows.map((result) => (
+                    <div
+                      key={result.id}
+                      id={domId(result.id)}
+                      role="option"
+                      aria-selected={pickedShown === result.id}
+                      onClick={() => go(result)}
+                      className={cn(
+                        "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 hover:bg-[var(--color-bg-2)] md:min-h-10",
+                        pickedShown === result.id && "bg-[var(--color-bg-2)]",
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-[var(--color-ink)]">
+                          {result.label}
+                        </span>
+                        {result.detail ? (
+                          <span className="block truncate text-xs text-[var(--color-mute)]">
+                            {result.detail}
+                          </span>
+                        ) : null}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+            <div
+              id={domId(RESEARCH)}
+              role="option"
+              aria-selected={pickedShown === RESEARCH}
+              onClick={openResearch}
+              data-testid="workspace-search-research"
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 hover:bg-[var(--color-bg-2)] md:min-h-10",
+                pickedShown === RESEARCH && "bg-[var(--color-bg-2)]",
+              )}
+            >
+              <LibraryBig className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-ink)]">
+                Search judgments and statutes for “{typed}”
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
+                <CornerDownLeft className="h-3 w-3" aria-hidden />
+                Enter
+              </span>
+            </div>
+          </div>
+          {/* Said to a screen reader as they change; kept outside the list,
+              which may hold only its options. */}
+          <p role="status" className="border-t border-[var(--color-line)] px-2.5 py-2 text-xs text-[var(--color-mute)] empty:hidden">
+            {loading
+              ? `Searching ${lists}…`
+              : failed.length === 0 && results.length === 0
+                ? `No ${kinds} matches “${query}”.`
+                : ""}
+          </p>
+          {failed.length > 0 ? (
+            <p role="alert" className="px-2.5 py-2 text-xs text-[var(--color-danger-700)]">
+              Could not search {failed.join(" or ")}. Try again in a moment.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </form>
+  );
+}

@@ -3,6 +3,7 @@ import type { APIRequestContext } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
 import { createNoPaidApiContext } from "./support/cost-controls";
+import { openSidebarGroup, revealSidebarLink } from "./support/sidebar";
 
 const PASSWORD = "SpinePass123!";
 
@@ -83,7 +84,10 @@ test.describe("App spine", () => {
     await expect(
       page.getByRole("heading", { name: /Good to have you back/i }),
     ).toBeVisible();
-    await expect(page.getByText(/Active matters/i)).toBeVisible();
+    // The landing page leads with the work waiting for the person.
+    const needsYou = page.getByRole("region", { name: "Needs you" });
+    await expect(needsYou.getByRole("link", { name: /Hearings this week/ })).toHaveAttribute("href", "/app/hearings");
+    await expect(needsYou.getByRole("link", { name: /Tasks due or overdue/ })).toHaveAttribute("href", "/app/today");
 
     // Navigate to Matters.
     await page.getByRole("link", { name: "Matters", exact: true }).click();
@@ -228,7 +232,9 @@ test.describe("App spine", () => {
       { label: "Admin", heading: /Admin & governance/ },
     ];
     for (const stub of stubs) {
-      await page.getByRole("link", { name: stub.label, exact: true }).click();
+      // Research and Drafting are daily links; the rest sit in a group that
+      // starts closed, so open the group that holds each one first.
+      await (await revealSidebarLink(page, stub.label)).click();
       await expect(page.getByRole("heading", { name: stub.heading })).toBeVisible();
     }
   });
@@ -255,6 +261,7 @@ test.describe("App spine", () => {
     await page.getByRole("button", { name: /^Sign in$/ }).click();
     await page.waitForURL("**/app");
 
+    await openSidebarGroup(page, "more");
     await page.getByRole("link", { name: "Contracts", exact: true }).click();
     await page.waitForURL(/\/app\/contracts$/);
     await expect(
@@ -316,7 +323,13 @@ test.describe("App spine", () => {
       await expect(
         page.getByRole("link", { name: "Home", exact: true }),
       ).toBeVisible();
-      // Members never see the Admin entry in the sidebar.
+      // Members never see the Admin entry in the sidebar. A closed group
+      // hides its links from every user, so the proof is that the Admin
+      // group and its link are absent from the page, while the More group
+      // (which a member does get) has rendered.
+      await expect(page.getByTestId("sidebar-group-more")).toBeVisible();
+      await expect(page.getByTestId("sidebar-group-admin")).toHaveCount(0);
+      await expect(page.locator('a[href="/app/admin"]')).toHaveCount(0);
       await expect(
         page.getByRole("link", { name: "Admin", exact: true }),
       ).toHaveCount(0);

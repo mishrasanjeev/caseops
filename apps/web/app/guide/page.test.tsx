@@ -12,7 +12,7 @@ function section(id: string): HTMLElement {
 describe("public guide current-product content", () => {
   it("shows the refreshed guide version and keeps one rendered section per catalog entry", () => {
     render(<GuidePage />);
-    expect(PRODUCT_GUIDE_CATALOG.content_version).toBe("2026.12.02.1");
+    expect(PRODUCT_GUIDE_CATALOG.content_version).toBe("2026.12.05.1");
     expect(screen.getByText("User guide · v7 · 2026")).toBeInTheDocument();
     expect(document.querySelectorAll("article > section[id]")).toHaveLength(
       PRODUCT_GUIDE_CATALOG.sections.length,

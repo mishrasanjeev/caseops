@@ -1,12 +1,13 @@
 "use client";
 
-import { LogOut, Menu, Search } from "lucide-react";
+import { Bell, BookOpenText, LogOut, Menu, Wrench } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FormEvent } from "react";
 import { toast } from "sonner";
 
 import { SidebarBody } from "@/components/app/Sidebar";
+import { WorkspaceSearch } from "@/components/app/WorkspaceSearch";
 import { Avatar, AvatarFallback, initialsFrom } from "@/components/ui/Avatar";
 import {
   Dialog,
@@ -25,9 +26,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
-import { Input } from "@/components/ui/Input";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { apiErrorMessage } from "@/lib/api/config";
+import { useCapability } from "@/lib/capabilities";
 import { useSession } from "@/lib/use-session";
 
 export function Topbar() {
@@ -36,11 +37,7 @@ export function Topbar() {
   const { context, signOut } = useSession();
   const user = context?.user;
   const company = context?.company;
-  // Topbar search routes to the Research workspace. A federated search
-  // over matters + contracts + authorities is Sprint K scope; today we
-  // route to /app/research which hits the authority corpus. Honest + it
-  // works end-to-end with the 5,714-doc corpus.
-  const [searchValue, setSearchValue] = useState("");
+  const canAdminister = useCapability("workspace:admin");
   // Ram-BUG-005 (2026-04-22): mobile users had no way to open the
   // sidebar nav (it's hidden md:flex). The hamburger renders only
   // below md and pops the same nav body inside a left-anchored
@@ -64,18 +61,8 @@ export function Topbar() {
     }
   }
 
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = searchValue.trim();
-    if (trimmed.length < 2) {
-      toast.error("Type at least two characters to search.");
-      return;
-    }
-    router.push(`/app/research?q=${encodeURIComponent(trimmed)}`);
-  }
-
   return (
-    <header className="flex h-16 items-center gap-3 border-b border-[var(--color-line)] bg-white px-4 md:px-6">
+    <header className="relative flex h-16 items-center gap-3 border-b border-[var(--color-line)] bg-white px-4 md:px-6">
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogTrigger asChild>
           <Tooltip label="Open navigation menu">
@@ -104,25 +91,7 @@ export function Topbar() {
           </DialogContent>
         </DialogPortal>
       </Dialog>
-      <form
-        onSubmit={handleSearchSubmit}
-        className="relative flex-1 max-w-md"
-        role="search"
-        aria-label="Workspace search"
-      >
-        <Search
-          className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-mute-2)]"
-          aria-hidden
-        />
-        <Input
-          value={searchValue}
-          onChange={(e) => setSearchValue(e.target.value)}
-          placeholder="Search judgments and statutes"
-          className="pl-8"
-          aria-label="Search judgments and statutes (Enter opens Research)"
-          type="search"
-        />
-      </form>
+      <WorkspaceSearch />
       {/* Nov 24 workbook row 1: the search form stops growing at max-w-md, so
           without ml-auto this group sat after the search box instead of at the
           header's right edge. Workspace label and firm name stay stacked with
@@ -161,6 +130,30 @@ export function Topbar() {
               Per `feedback_fix_vs_mitigation`: no impossible actions
               in the UI.
             */}
+            <DropdownMenuSeparator />
+            {/* Pages a person looks for under their own name. Each is a real
+                page that is also in the sidebar (More and Admin) under the
+                same name, so these are shortcuts, not the only way in. */}
+            <DropdownMenuItem asChild>
+              <Link href="/app/notification-preferences" data-testid="user-menu-notifications">
+                <Bell className="h-4 w-4" aria-hidden />
+                Notifications
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/app/guide" data-testid="user-menu-guide">
+                <BookOpenText className="h-4 w-4" aria-hidden />
+                User guide
+              </Link>
+            </DropdownMenuItem>
+            {canAdminister ? (
+              <DropdownMenuItem asChild>
+                <Link href="/app/admin" data-testid="user-menu-admin">
+                  <Wrench className="h-4 w-4" aria-hidden />
+                  Admin
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} data-testid="sign-out">
               <LogOut className="h-4 w-4" aria-hidden />
