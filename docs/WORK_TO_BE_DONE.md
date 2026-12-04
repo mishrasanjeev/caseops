@@ -16,6 +16,10 @@ own workspace setup. Registry sync reports `provider_not_configured` because
 the only registry adapter (`ipindia-registry`) is blocked pending a provider
 contract.
 
+Owner decision 2026-12-04: deadline and notification automation are available
+in every enabled IP workspace, with no separate per-workspace switch. Registry
+sync stays a per-workspace choice. Status: landed in code, not yet deployed.
+
 Owner decisions (2026-12-03):
 - notification automation is in-app only, and the product-wide external email
   switch stays untouched;
