@@ -44,6 +44,7 @@ from caseops_api.services.capabilities import (
     resolve_membership_capabilities,
     static_capabilities_for_role,
 )
+from caseops_api.services.document_jobs import run_document_processing_job
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_ethical_walls import _create_matter, _invite_member
 
@@ -653,14 +654,23 @@ def test_preview_lists_every_dependent_and_delete_changes_none_of_them(
             document_id
         )
         assert session.get(MatterHearing, seeded["hearing_id"]) is not None
-        # Queued processing and in-flight OCR were stopped.
+        # Queued processing stays with the document execution protocol (a
+        # PostgreSQL trigger rejects status writes outside a claimed attempt):
+        # the worker claims it, finds the document hidden and fails it.
         job = session.scalar(
             select(DocumentProcessingJob).where(
                 DocumentProcessingJob.attachment_id == document_id,
                 DocumentProcessingJob.action == "reindex",
             )
         )
+        assert job.status == "queued"
+        job_id = job.id
+    assert run_document_processing_job(job_id) is True
+    with get_session_factory()() as session:
+        job = session.get(DocumentProcessingJob, job_id)
         assert job.status == "failed"
+        assert job.error_message == "The document was deleted before processing started."
+        # In-flight OCR was stopped.
         rendition = session.scalar(
             select(MatterAttachmentRendition).execution_options(
                 include_removed_matter_documents=True
