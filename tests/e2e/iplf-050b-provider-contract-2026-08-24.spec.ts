@@ -95,11 +95,18 @@ test("IPLF-050 registers adapters and blocks unapproved registry calls", async (
   expect(configured.status(), await configured.text()).toBe(200);
   const configuration = await configured.json();
   expect(configuration.ready_for_manual_docketing).toBe(true);
+  // The registry itself stays blocked; the published Trade Marks Journal is
+  // the one registry source that can be switched on.
   expect(configuration.provider_adapters).toEqual([
     expect.objectContaining({
       provider: "ipindia-registry",
       adapter_status: "blocked_pending_provider_contract",
       implemented_capabilities: [],
+    }),
+    expect.objectContaining({
+      provider: "ipindia-tm-journal",
+      adapter_status: "implemented",
+      commercial_terms_status: "public_source_terms_reviewed",
     }),
   ]);
 
