@@ -113,6 +113,9 @@ class JournalFeedRunResult:
     external_requests: int = 0
     workspace_runs: dict[str, int] = field(default_factory=dict)
     hits_created: int = 0
+    # Registry sync from the journal (``ip_registry_journal_sync``); ``None``
+    # when the pass ended before that stage.
+    registry_sync: Any = None
 
 
 def _now() -> datetime:
@@ -619,7 +622,14 @@ def run_ip_india_journal_feed(
         .select_from(IpJournalFeedSetting)
         .where(IpJournalFeedSetting.enabled.is_(True))
     )
-    if not subscribed:
+    # Registry sync reads the same public store, so a workspace that switched
+    # it on with the journal as provider is a subscriber of the source too.
+    from caseops_api.services.ip_registry_journal_sync import (
+        journal_registry_sync_configurations,
+        run_journal_registry_sync,
+    )
+
+    if not subscribed and not journal_registry_sync_configurations(session):
         # Nobody uses the feed: send no request to the public source.
         return JournalFeedRunResult(status="no_subscribers")
     result = JournalFeedRunResult(status="ran")
@@ -630,6 +640,7 @@ def run_ip_india_journal_feed(
         result.external_requests = client.requests_made
         client.close()
     _compare_for_workspaces(session, now=current, result=result)
+    result.registry_sync = run_journal_registry_sync(session, settings=settings)
     return result
 
 

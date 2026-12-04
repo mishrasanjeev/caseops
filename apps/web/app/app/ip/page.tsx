@@ -1005,6 +1005,12 @@ function IpWorkspaceSetupCard({
                 Activation blocked: {selectedAdapter.activation_blockers.join(", ")}
               </div>
             ) : null}
+            {selectedAdapter.limitations.length ? (
+              <ul className="mt-2 list-disc break-words pl-4 text-xs text-[var(--color-mute)]"
+                data-testid="ip-provider-limitations">
+                {selectedAdapter.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
+              </ul>
+            ) : null}
           </div>
         ) : null}
 

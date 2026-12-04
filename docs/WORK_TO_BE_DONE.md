@@ -20,6 +20,16 @@ Owner decision 2026-12-04: deadline and notification automation are available
 in every enabled IP workspace, with no separate per-workspace switch. Registry
 sync stays a per-workspace choice. Status: landed in code, not yet deployed.
 
+Owner decision 2026-12-04: registry sync from the IP India Trade Marks Journal
+(`ipindia-tm-journal`, `services/ip_registry_journal_sync.py`). It supersedes
+"ships Waiting on a provider" below for trade marks: readiness no longer adds
+`provider_not_configured`, and a workspace admin can switch registry sync on.
+Status: Partially implemented. Landed in code with native tests; not deployed;
+no production pass has run. Coverage is publication facts only, never register
+status. Missing: patents and designs journals; an index on
+`ip_public_journal_entries.application_number`; a production readback of one
+candidate, confirmation and snapshot.
+
 Owner decisions (2026-12-03):
 - notification automation is in-app only, and the product-wide external email
   switch stays untouched;
