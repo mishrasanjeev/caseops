@@ -7656,6 +7656,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/journal-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Journal Search */
+        get: operations["journal_search_api_ip_journal_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/nice-classes": {
         parameters: {
             query?: never;
@@ -32371,6 +32388,80 @@ export interface components {
         IpJournalPublicationSearchResponse: {
             /** Publications */
             publications?: components["schemas"]["IpJournalPublicationResponse"][];
+        };
+        /**
+         * IpJournalSearchCoverage
+         * @description What the archive holds, so a result set is never read as the register.
+         */
+        IpJournalSearchCoverage: {
+            /** Earliest Journal Date */
+            earliest_journal_date: string | null;
+            /** Files Pending */
+            files_pending: number;
+            /** Files Read */
+            files_read: number;
+            /** Latest Journal Date */
+            latest_journal_date: string | null;
+        };
+        /** IpJournalSearchItem */
+        IpJournalSearchItem: {
+            /** Application Number */
+            application_number: string | null;
+            /** Classification */
+            classification: string | null;
+            /** Design Number */
+            design_number: string | null;
+            /** Event Date */
+            event_date: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Journal Date
+             * Format: date
+             */
+            journal_date: string;
+            /** Journal Number */
+            journal_number: string;
+            /** Journal Page */
+            journal_page: string | null;
+            /**
+             * Notice Kind
+             * @enum {string}
+             */
+            notice_kind: "patent_publication" | "patent_examination_report" | "patent_grant" | "design_registration" | "trade_mark_advertisement";
+            /** Office */
+            office: string | null;
+            /** Parties */
+            parties?: string[];
+            /** Patent Number */
+            patent_number: string | null;
+            /** Pdf Page End */
+            pdf_page_end: number;
+            /** Pdf Page Start */
+            pdf_page_start: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "patent_design" | "trademark";
+            /** Source Url */
+            source_url: string;
+            /** Summary */
+            summary: string | null;
+            /** Title */
+            title: string | null;
+        };
+        /** IpJournalSearchResponse */
+        IpJournalSearchResponse: {
+            coverage: components["schemas"]["IpJournalSearchCoverage"];
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items?: components["schemas"]["IpJournalSearchItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
         };
         /** IpLifecycleImpactRow */
         IpLifecycleImpactRow: {
@@ -69355,6 +69446,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrademarkInternationalWorkspaceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_search_api_ip_journal_search_get: {
+        parameters: {
+            query: {
+                kind?: ("patent_publication" | "patent_examination_report" | "patent_grant" | "design_registration") | null;
+                limit?: number;
+                offset?: number;
+                published_from?: string | null;
+                published_to?: string | null;
+                q: string;
+                source?: "patent_design" | "trademark";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpJournalSearchResponse"];
                 };
             };
             /** @description Validation Error */

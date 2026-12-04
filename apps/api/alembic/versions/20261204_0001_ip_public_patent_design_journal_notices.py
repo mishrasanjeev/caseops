@@ -10,8 +10,8 @@ and design registrations, with page lineage and a text hash. It has no tenant
 column and no tenant writes it. Applicant and agent addresses are not stored.
 
 MIGRATION-LOCK-RISK: acknowledged. The new table and its indexes are empty.
-The one index on an existing table, ``ip_public_journal_entries
-(application_number)``, is built on a platform-owned store that only the
+The two indexes on an existing table, ``ip_public_journal_entries
+(application_number)`` and its PostgreSQL trigram search index, are built on a platform-owned store that only the
 scheduled journal job writes and that has held data since 2026-11-22; the build
 runs under the lock and statement budgets below.
 MIGRATION-ROLLBACK: restore-forward. Downgrade refuses before DDL because the
@@ -52,6 +52,7 @@ def upgrade() -> None:
         sa.Column("office", sa.String(80), nullable=True),
         sa.Column("event_date", sa.Date(), nullable=True),
         sa.Column("fields_json", sa.JSON(), nullable=False),
+        sa.Column("search_text", sa.Text(), nullable=True),
         sa.Column("text_sha256", sa.String(64), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.ForeignKeyConstraint(
@@ -98,6 +99,19 @@ def upgrade() -> None:
         "ip_public_journal_entries",
         ["application_number"],
     )
+    if op.get_bind().dialect.name == "postgresql":
+        # Journal search matches words with LIKE; trigram indexes keep that
+        # bounded as the archive grows. pg_trgm is installed by 20260708_0001.
+        op.execute(
+            "CREATE INDEX ix_ip_public_journal_notices_search_trgm "
+            "ON ip_public_journal_notices USING gin (search_text gin_trgm_ops)"
+        )
+        op.execute(
+            "CREATE INDEX ix_ip_public_journal_entries_search_trgm "
+            "ON ip_public_journal_entries USING gin "
+            "(lower(coalesce(mark_text, '') || ' ' || coalesce(proprietor_name, '')) "
+            "gin_trgm_ops)"
+        )
 
 
 def downgrade() -> None:

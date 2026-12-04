@@ -23,6 +23,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -189,6 +190,8 @@ class IpPublicJournalNotice(Base):
     office: Mapped[str | None] = mapped_column(String(80), nullable=True)
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     fields_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Lower-cased title, party names and printed row, for journal search.
+    search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

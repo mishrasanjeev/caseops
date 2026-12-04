@@ -365,6 +365,7 @@ export default function IpDocketPage() {
       <nav aria-label="Other IP work" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
         <Link href="/app/ip/patents" className="w-fit text-sm text-brand-700 underline">Patent disclosures</Link>
         <Link href="/app/ip/specialist" className="w-fit text-sm text-brand-700 underline">Specialist IP intake</Link>
+        <Link href="/app/ip/journal-search" className="w-fit text-sm text-brand-700 underline">Journal search</Link>
       </nav>
 
       <Tabs value={activeTab} onValueChange={changeTab} className="min-w-0">

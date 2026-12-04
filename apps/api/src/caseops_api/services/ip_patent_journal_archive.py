@@ -48,6 +48,7 @@ from caseops_api.services.ip_india_patent_journal_parser import (
     PARSER_VERSION,
     parse_patent_journal_pages,
 )
+from caseops_api.services.ip_journal_search import notice_search_text
 
 LISTING_CHECK_INTERVAL = timedelta(hours=20)
 # Files run to tens of megabytes and thousands of pages; two per pass keeps the
@@ -188,6 +189,11 @@ def _store_document(
                 office=notice.office,
                 event_date=notice.event_date,
                 fields_json=notice.fields,
+                search_text=(
+                    notice_search_text(notice.title, list(notice.party_names), notice.fields)
+                    if notice.status == "parsed"
+                    else None
+                ),
                 text_sha256=notice.text_sha256,
                 created_at=now,
             )
