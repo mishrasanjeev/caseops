@@ -807,10 +807,10 @@ function IpWorkspaceSetupCard({
     providerKey: configuration?.provider_keys_json[0] ?? "",
     acceptTerms: Boolean(configuration?.provider_keys_json[0]) && Boolean(configuration?.provider_terms_version)
       && configuration?.provider_terms_accepted_at != null,
+    // Deadline and notification automation are on with the workspace; only
+    // registry sync is still switched on here.
     automations: {
       registry_sync: configuration?.enabled_automations_json.includes("registry_sync") ?? false,
-      deadline_automation: configuration?.enabled_automations_json.includes("deadline_automation") ?? false,
-      notification_automation: configuration?.enabled_automations_json.includes("notification_automation") ?? false,
     },
   };
   const [configurationEdits, setConfigurationEdits] = useState<Partial<typeof currentForm>>({});
@@ -897,8 +897,8 @@ function IpWorkspaceSetupCard({
     onSuccess: async (result) => {
       toast.success(
         result.configuration?.enabled_automations_json.length
-          ? "IP workspace and tested automations enabled for this tenant."
-          : "Manual IP workspace enabled; provider automation remains disabled.",
+          ? "IP workspace and registry sync enabled for this tenant."
+          : "IP workspace enabled; registry sync remains off.",
       );
       await onChanged();
     },
@@ -1094,8 +1094,11 @@ function IpWorkspaceSetupCard({
         </div>
 
         <fieldset className="min-w-0 rounded-lg border border-[var(--color-line)] p-3">
-          <legend className="px-1 text-sm font-semibold">Affected automation only</legend>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-semibold">Optional automation</legend>
+          <p className="break-words text-xs text-[var(--color-mute)]" data-testid="ip-default-automations">
+            Deadline automation and notification automation are on whenever this workspace is enabled.
+          </p>
+          <div className="mt-2 grid gap-2">
             {(Object.keys(automations) as Array<keyof typeof automations>).map((feature) => (
               <label key={feature} className="flex min-w-0 items-start gap-2 text-sm">
                 <input

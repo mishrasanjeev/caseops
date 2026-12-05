@@ -117,6 +117,13 @@ Rule governance also defaults to true. In production it still follows
 expiry that has passed, turns the feature off for every tenant. Tenants still
 opt in through their own IP workspace setup.
 
+**Automations that follow the workspace (2026-12-04).** Deadline automation and
+notification automation are available as soon as the workspace is enabled; the
+workspace's `enabled_automations_json` no longer gates them, and enabling needs
+no dry-run test for them. Registry sync is the only automation still listed
+there. An incident kill switch stops any of the three until its evidenced
+release.
+
 **Waiting on a provider.** Registry sync needs an IP office registry provider
 that can pass the workspace connection test. The only adapter today,
 `ipindia-registry`, is `blocked_pending_provider_contract`, so readiness adds

@@ -13,7 +13,9 @@ settings therefore default true, and production sets no override:
 - rule governance (still from its committed state file).
 
 Each flag is still a platform kill switch, and tenants still opt in through
-their own IP workspace setup.
+their own IP workspace setup. Since 2026-12-04 deadline and notification
+automation need no further switch once the workspace is enabled; see
+``test_ip_default_on_automations_20261204``.
 
 Filing operations joined them once the web filing record could append the
 office's submission, acknowledgement and acceptance (owner decision
@@ -217,8 +219,9 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
         "tenant_disabled",
         "provider_not_configured",
     ]
+    # Owner decision 2026-12-04: these two follow the workspace, not a switch.
     for feature_id in ("deadline_automation", "notification_automation"):
-        assert after[feature_id]["blocked_reasons"] == ["tenant_disabled"], feature_id
+        assert after[feature_id]["available"] is True, (feature_id, after[feature_id])
 
 
 def test_a_retained_registry_automation_still_reports_a_mobile_reason(

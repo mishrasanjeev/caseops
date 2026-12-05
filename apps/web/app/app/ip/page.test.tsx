@@ -1860,6 +1860,12 @@ describe("IpDocketPage", () => {
     );
     expect(screen.getByText(/unverified legal coverage/i)).toBeVisible();
     expect(screen.getByLabelText("registry sync")).toBeDisabled();
+    // Deadline and notification automation follow the workspace; they have no switch.
+    expect(screen.queryByLabelText("deadline automation")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("notification automation")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ip-default-automations")).toHaveTextContent(
+      "Deadline automation and notification automation are on whenever this workspace is enabled.",
+    );
     expect(screen.getByRole("button", { name: "Test provider connection" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Test source open" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Test notification (dry run)" })).toBeVisible();
