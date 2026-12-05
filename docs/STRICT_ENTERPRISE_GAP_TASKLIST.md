@@ -7242,3 +7242,38 @@ user-facing routes without a web or mobile caller.
   API-only. Bulk import and bulk update lack claim and tag columns.
 
 Recorded by Sanjeev Kumar.
+
+## EH-TENANT-FK-01 — a communication's client was not checked against the firm (2026-12-05)
+
+**Partially implemented.** Found by code review on 5 December 2026, not by a
+tester. Logging a communication and sending a Matter email stored `client_id`
+from the request as sent. `communications.client_id` is a plain foreign key to
+`clients.id`, so a user of one firm could save a row pointing at another
+firm's client, and a saved row against a foreign-key failure showed whether a
+client id existed in any firm. Send-email also delivered the message before
+the row was written, so an unknown id sent an email and then failed without a
+log row.
+
+- **Writer check (Implemented in code, not deployed):** log, preview-email and
+  send-email resolve the id through `client_access.get_client_model` before
+  any side effect. A client outside the firm answers 404 "Client not found.",
+  the same as an unknown id, and nothing is written or sent. Any client of the
+  firm may be named, linked to the Matter or not.
+  `apps/api/tests/test_communication_client_tenant_scope_20261205.py` covers
+  it and audits every `Communication(...)` constructor from source. Not
+  verified on a deployed build.
+- **Read paths (reviewed, no change needed):** no reader resolves `client_id`
+  to a client record. The Matter communications list returns the id only; the
+  timeline, client portal, workspace assistant and IP modules do not read the
+  column.
+- **Existing rows (Missing):** the read-only audit query in that test module
+  (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) has not been run on production. It
+  cannot find emails sent with an unknown id (no row was written; look for 5xx
+  on `POST /api/matters/{id}/communications/send-email` in request logs) or
+  rows already cleared by `ON DELETE SET NULL`.
+- **Database backstop (Missing):** the column has no firm-scoped foreign key.
+  `clients` already carries `uq_clients_id_company`, and the patent-family
+  table uses `(client_id, company_id)`; the same constraint on
+  `communications` needs a migration, after the audit comes back clean.
+
+Recorded by Sanjeev Kumar.
