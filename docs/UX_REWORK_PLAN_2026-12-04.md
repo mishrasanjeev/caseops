@@ -1073,6 +1073,53 @@ The first run found four, all fixed:
   assistive technology while its links could still take focus. That menu is
   no longer modal.
 
+A later run, on 5 December 2026, met one more after an audit export: the text
+of the green notice was 4.26:1 on its tint. The fault was not that page's. It
+was in every coloured notice in the product, because notices are drawn by a
+library (sonner) in the library's own colours. The numbers are worked out
+from its stylesheet; the automated rule's own readings in a browser, on a
+local build, agree to within 0.01 before and after:
+
+| Notice | Text on its tint, before | After | Border against the page, before | After |
+|---|---|---|---|---|
+| Success | 4.26:1 | 7.41:1 | 1.11:1 | 4.40:1 |
+| Information | 4.35:1 | 7.98:1 | 1.19:1 | 4.24:1 |
+| Warning | 3.08:1 | 6.08:1 | 1.12:1 | 4.77:1 |
+| Error | 4.35:1 | 7.62:1 | 1.18:1 | 5.03:1 |
+| Plain | 17.93:1 | not changed | 1.12:1 | not changed |
+
+The floor is 4.5:1 for text. The close button takes the same two colours as
+the text, and a description takes the title's colour, so each has the same
+reading; under the pointer the close button turns near-white and reads
+6.07:1 to 8.23:1. An action button inside a notice keeps the library's white
+on near-black, 17.93:1. The app raises only success and error notices today
+(340 and 366 call sites); no screen raises a warning, an information or a
+plain notice.
+
+Fixed on branch `fix/notice-contrast-20261205`, stacked on the follow-ups
+branch of section 15, local only. One rule in `app/globals.css` gives each type house colours: its
+lightest tint, its 700 shade for text, and the lightest shade that keeps the
+border at 3:1 against the page (success 500, information brand 500, warning
+600, error 500). Information uses the brand scale because the theme has one
+information shade and no tint for it. No colour was added. The rule sits
+outside the stylesheet layers and is more specific than the library's own,
+because the library adds its stylesheet to the page after ours. The notice
+list names the light theme outright, which is the library's default, so the
+library's dark colours cannot replace these.
+
+Proof: `lib/toast-contrast.test.ts` reads the installed library's stylesheet
+and our rule, computes every ratio above and fails on the library's colours.
+`tests/e2e/ux-rework-2026-12-05-toast-contrast.spec.ts` raises a success and
+an error notice from Notification preferences on the loopback stack, holds
+each fully shown, and requires the automated contrast rule to pass it and
+its colours to be the house colours; it shows the three kinds no screen
+raises by changing the type on the live notice. The border's ratio is
+computed; the browser check confirms its colour. Not checked: a notice with a
+description in a browser, a title that wraps onto a second line (the rule
+gives no verdict on one), a phone, and the deployed build. The plain notice
+keeps the library's neutral colours and its 1.12:1 border; nothing raises
+one.
+
 Also checked by test in earlier phases: every new control is reachable and
 operable by keyboard (the search box, the sidebar groups, More on a matter,
 More details on New matter), and each is at least 44 px tall on a phone.
@@ -1487,8 +1534,11 @@ Recorded and not changed, each for the owner:
 - **A communication can be saved against any client id.** The id is not
   checked against the firm or against the rule. This is on `main` today and is
   a defect of its own, not part of this change.
-- **Every success notice is 4.26:1 on its tint,** under the 4.5:1 the product
+- **Every success notice was 4.26:1 on its tint,** under the 4.5:1 the product
   holds small text to. The accessibility sweep met it after the audit export.
+  Fixed for every kind of notice on branch `fix/notice-contrast-20261205`;
+  section 14 has the numbers and the proof. The audit export page is now
+  checked with the notice on screen.
 - **The Admin page has two top-level headings,** its own and the "More admin
   controls on the way" panel's, and that panel still announces work to come.
 - **Other pages still name machinery:** the matter Documents page says
