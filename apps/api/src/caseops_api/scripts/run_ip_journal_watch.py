@@ -4,6 +4,7 @@ import logging
 
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.ip_journal_feed import run_ip_india_journal_feed
+from caseops_api.services.ip_patent_journal_archive import run_patent_journal_archive
 from caseops_api.services.ip_watch import run_journal_watch_scheduler
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,25 @@ def main() -> int:
             registry.skipped_inaccessible,
             registry.failed_pairs,
         )
+    # The public Patent and Design Journal archive: newest unread issue first,
+    # then a bounded backfill. Off when its platform flag is off.
+    with session_factory() as session:
+        archive = run_patent_journal_archive(session)
+    logger.info(
+        "patent journal archive status=%s listing_checked=%s check=%s/%s discovered=%s "
+        "fetched=%s failed=%s notices=%s review=%s pending=%s requests=%s",
+        archive.status,
+        archive.listing_checked,
+        archive.check_status,
+        archive.check_reason,
+        archive.documents_discovered,
+        archive.documents_fetched,
+        archive.documents_failed,
+        archive.notices_stored,
+        archive.review_notices,
+        archive.documents_pending,
+        archive.external_requests,
+    )
     return 0
 
 

@@ -61,6 +61,8 @@ ON_BY_DEFAULT = (
     "ip_notification_automation_enabled",
     "ip_watch_enabled",
     "ip_journal_feed_enabled",
+    # The public Patent and Design Journal archive (2026-12-04).
+    "ip_patent_journal_archive_enabled",
     "ip_costs_enabled",
     "ip_rule_governance_enabled",
     "ip_workflow_commands_enabled",

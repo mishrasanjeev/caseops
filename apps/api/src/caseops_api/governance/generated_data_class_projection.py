@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "47f0c080788ba2c18476211e04a76dd2de08ee72473237aaca4654c88a16887a"
-MAP_SCHEMA_FINGERPRINT = "cb65f790967d212443c79c7a33db1e02272bf224c60ee9d6a99088b60f1c03da"
+MAP_DOCUMENT_FINGERPRINT = "8dd4ae6c8415bf4c0e302cffde2e5df7097593f2d771502e9ec867138acbe902"
+MAP_SCHEMA_FINGERPRINT = "a4dd98540dda8251710460f047316de0b448945c24bdbd948071bb3d144f76c3"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "a58fbbbf35e1493550264d8f478f5f5d64a0f478b9ba86ebc9b143d67aa2b639"
+ORM_SCHEMA_FINGERPRINT = "6221e64cff3c03a0049130a8e4c068c10998290daf68b80afae1d57cc2f7865f"
 
-PROJECTION_ID = "fda3fc4da99e6174c3088567a68e12d885858c19ca2a19b81d02cb527548fad9"
+PROJECTION_ID = "46713a818c5bb95a3c86015a774b7885aa316aa19992ae89583bb4ef78e1fbff"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -224,6 +224,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "ip_public_journal_checks",
         "ip_public_journal_documents",
         "ip_public_journal_entries",
+        "ip_public_journal_notices",
         "ip_registry_diffs",
         "ip_registry_links",
         "ip_registry_snapshots",
