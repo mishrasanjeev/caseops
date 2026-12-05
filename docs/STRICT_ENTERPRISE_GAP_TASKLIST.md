@@ -7277,3 +7277,66 @@ log row.
   `communications` needs a migration, after the audit comes back clean.
 
 Recorded by Sanjeev Kumar.
+
+## EH-TENANT-FK-02 — request ids stored in plain firm foreign keys: audit (2026-12-05)
+
+**Partially implemented.** Follow-up to `EH-TENANT-FK-01`: a read-only audit of
+every other column with the same shape, on commit `b247c470`. No file under
+`apps/api/src` was changed. Nothing here has run on PostgreSQL or on a deployed
+build.
+
+Method: `caseops_api.db` declares 456 single-column foreign keys to firm-owned
+tables (a table that carries `company_id`, or whose rows hang from one through
+a NOT NULL foreign key). 36 of them also sit under a composite
+`(id, company_id)` key, so the database refuses another firm's row. The other
+420 columns (80 referenced tables; 161 point at `company_memberships`, 65 at
+`matters`) depend on the writer alone. Every write of those columns in
+`services` and `api/routes` was located from source (constructors, attribute
+assignments, generic update loops, `values(...)`) and its value traced back
+through helper calls to where it came from: 712 write sites in 118 files. The
+same scan flags the `EH-TENANT-FK-01` writer when it is run against the pre-fix
+file.
+
+- **Firm-checked or server-set (Implemented in code, not database-enforced):**
+  701 write sites. 454 are set by the server (the session's own membership, a
+  row created in the same request, a value copied from a stored row). 247 take
+  the id from a firm-scoped lookup. The 53 sites whose value starts at a
+  request field were each read by hand, as were about 45 lookups that scope
+  through a parent record instead of `company_id`; the remaining lookups rest
+  on an automatic check that their code filters by firm.
+- **Finding, firm user (Missing):**
+  `POST /api/admin/matter-billing/{profile_id}/rates`
+  (`services/matter_billing.py:296`) stores `membership_id` from the request as
+  sent. A workspace admin of one firm can save a billing rate that names a
+  member of another firm. An id that does not exist raises an unhandled
+  foreign-key error instead, so the two answers show whether a membership id
+  exists in any firm. The column cascades on delete, so removing that member in
+  the other firm deletes this firm's rate. The rates list returns the id only.
+- **Finding, platform operator (Missing):** five finance writers store the firm
+  and the record ids from the request without checking that the records belong
+  to that firm: credit notes (`subscription_id`, `payment_order_id`,
+  `refund_record_id`), TDS rows (`subscription_id`, `invoice_id`,
+  `credit_note_id`), refunds (`subscription_id`, `payment_order_id`) and
+  chargebacks (`payment_order_id`) in `services/production_safety.py`, and
+  manual invoices (`subscription_id`) in `services/saas_billing.py:2742`. Only
+  a platform operator can call them, so this is a record consistency gap, not a
+  way for one firm to reach another. An unknown id raises the same unhandled
+  foreign-key error.
+- **Tests (failing by design):**
+  `apps/api/tests/test_cross_firm_reference_audit_20261205.py` holds one
+  failing test per unchecked column (11) and two passing controls; on
+  `b247c470` with SQLite the run is 11 failed, 2 passed, each failure being
+  "a row naming the other firm's record was written". The branch that carries
+  them must not merge until the writers are fixed.
+- **Existing rows (Missing):** no production query has been run for billing
+  rates or finance records that cross firms.
+- **Database backstop (Missing):** the 420 columns have no firm-scoped foreign
+  key, so the writer is the only check for each of them.
+- **Not covered:** columns that hold ids without a foreign key (JSON lists,
+  plain strings); `scripts/`; raw SQL; whether the 36 composite-protected
+  columns answer another firm's id the same way as an unknown one; read paths
+  that take an id without storing it. 16 of the 420 columns have no writer in
+  `services` or `api/routes`, and 69 are written only through attribute
+  assignments that the scan matched by column name.
+
+Recorded by Sanjeev Kumar.
