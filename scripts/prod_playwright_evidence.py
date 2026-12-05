@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 868, "app-mobile": 93}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 851, "app-mobile": 83}
+APP_PROJECT_COUNTS = {"app-chromium": 869, "app-mobile": 93}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 852, "app-mobile": 83}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -377,6 +377,13 @@ UX_DEC05E_DESKTOP_CASES = (
 UX_DEC05E_MOBILE_CASES = (
     (UX_DEC05E_FILE,
      "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"),
+)
+# UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast).
+# A local-only desktop case; no production role runs it.
+UX_DEC05F_FILE = "ux-rework-2026-12-05-toast-contrast.spec.ts"
+UX_DEC05F_DESKTOP_CASES = (
+    (UX_DEC05F_FILE,
+     "[local-only] every kind of notice keeps its text at 4.5:1 or better, the coloured kinds on house colours"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -761,6 +768,8 @@ APP_REQUIRED_CASES = (
     # UX rework Dec05e.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05E_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05E_MOBILE_CASES),
+    # UX rework Dec05f.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05F_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

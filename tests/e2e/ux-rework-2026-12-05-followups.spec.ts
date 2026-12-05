@@ -27,6 +27,7 @@ import { loadAxeBuilder } from "./support/external-journey-loaders";
 import { showListFilters } from "./support/list-filters";
 import { expectMatterLifecycleOffered, openMatterLifecycle } from "./support/matter-menu";
 import { expectNothingOffScreenSideways } from "./support/overflow";
+import { dismissToast, holdToastFullyShown } from "./support/toasts";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
 
@@ -543,13 +544,13 @@ test("[local-only] Admin opens on people, roles and teams, and audit export, sto
   await page.getByTestId("download-audit-export").click();
   expect((await exported).status()).toBe(200);
   expect((await download).suggestedFilename()).toMatch(/\.jsonl$/);
-  // The green "downloaded" notice is left to go before the page is checked.
-  // Its text is 4.26:1 on its tint, under 4.5:1: a fault of every success
-  // notice in the product, recorded in the plan (section 15) and not changed
-  // here. Whether it is on screen when the check runs is a matter of timing,
-  // so the check is made to run without it.
-  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 20_000 });
+  // The page is checked with the green "downloaded" notice on screen and
+  // fully shown: one that is still fading reads lighter than its colours.
+  // It is then closed, so it cannot fade out under the next page's check.
+  const downloaded = page.locator("[data-sonner-toast]");
+  await holdToastFullyShown(downloaded);
   await expectAccessible(page, "Audit trail export");
+  await dismissToast(downloaded);
   await page.getByRole("link", { name: "Back to admin", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/admin$/);
 
