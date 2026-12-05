@@ -43,6 +43,19 @@ def main() -> int:
         feed.workspace_runs,
         feed.hits_created,
     )
+    registry = feed.registry_sync
+    if registry is not None:
+        logger.info(
+            "journal registry sync status=%s workspaces=%s candidates=%s snapshots=%s "
+            "differences=%s inaccessible=%s failed=%s",
+            registry.status,
+            registry.workspaces,
+            registry.candidate_links_created,
+            registry.snapshots_recorded,
+            registry.differences_raised,
+            registry.skipped_inaccessible,
+            registry.failed_pairs,
+        )
     return 0
 
 

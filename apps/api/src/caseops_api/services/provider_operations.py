@@ -88,7 +88,10 @@ from caseops_api.services.notification_delivery import (
     notification_dispatch_claim_state,
     notification_provider_reconciliation_detail,
 )
-from caseops_api.services.provider_adapter_catalog import provider_adapter_definition
+from caseops_api.services.provider_adapter_catalog import (
+    JOURNAL_REGISTRY_PROVIDER_KEY,
+    provider_adapter_definition,
+)
 from caseops_api.services.provider_costs import effective_cost_minor
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
@@ -3038,6 +3041,9 @@ def provider_readiness_status(
     indian_kanoon_adapter = provider_adapter_definition("indian-kanoon")
     assert ecourts_adapter is not None
     assert ipindia_adapter is not None
+    journal_adapter = provider_adapter_definition(JOURNAL_REGISTRY_PROVIDER_KEY)
+    assert journal_adapter is not None
+    journal_on = settings.ip_registry_sync_enabled and settings.ip_journal_feed_enabled
     assert wipo_madrid_adapter is not None
     assert indian_kanoon_adapter is not None
     indian_kanoon_status = indian_kanoon_readiness(session)
@@ -3099,6 +3105,42 @@ def provider_readiness_status(
                 ),
                 limitations=list(ipindia_adapter.limitations),
                 adapter_contract=ipindia_adapter.record(),
+            ),
+            ProviderReadinessRecord(
+                provider=journal_adapter.provider,
+                display_name=journal_adapter.display_name,
+                adp_slice="IPLF-050",
+                state="ready" if journal_on else "blocked_missing_config",
+                configured=True,
+                enabled=journal_on,
+                # The public journal download is the only external request and
+                # is shared by every workspace; syncing a workspace sends none.
+                external_calls_enabled=journal_on,
+                durable_workflow_available=workflow.available,
+                required_config_names=[
+                    "CASEOPS_IP_REGISTRY_SYNC_ENABLED",
+                    "CASEOPS_IP_JOURNAL_FEED_ENABLED",
+                ],
+                missing_config_names=[
+                    name
+                    for name, on in (
+                        ("CASEOPS_IP_REGISTRY_SYNC_ENABLED", settings.ip_registry_sync_enabled),
+                        ("CASEOPS_IP_JOURNAL_FEED_ENABLED", settings.ip_journal_feed_enabled),
+                    )
+                    if not on
+                ],
+                required_approval_keys=[],
+                missing_approval_keys=[],
+                endpoint_paths=list(journal_adapter.endpoint_paths),
+                idempotency_fields=["link_id", "public_journal_entry_id"],
+                change_detection_fields=["normalized_sha256", "journal_number"],
+                review_queue="Registry reconciliation: candidate matches and differences",
+                retry_dead_letter=(
+                    "Each scheduled pass retries what is still pending; a recorded "
+                    "advertisement is never recorded twice."
+                ),
+                limitations=list(journal_adapter.limitations),
+                adapter_contract=journal_adapter.record(),
             ),
             ProviderReadinessRecord(
                 provider="wipo-madrid",

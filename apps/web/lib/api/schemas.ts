@@ -2988,6 +2988,7 @@ export const providerAdapterContractRecord = z.object({
   commercial_terms_status: z.enum([
     "support_matrix_governed",
     "runtime_metadata_governed",
+    "public_source_terms_reviewed",
     "not_approved",
   ]),
   required_capabilities: z.array(z.string()).default([]),

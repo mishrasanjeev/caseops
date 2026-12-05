@@ -180,10 +180,7 @@ def test_ip_workspace_opens_for_a_company_whatever_its_plan(
     for feature_id in ("watch_operations", "cost_operations"):
         assert features[feature_id]["available"] is True, features[feature_id]
     assert features["registry_sync"]["available"] is False
-    assert features["registry_sync"]["blocked_reasons"] == [
-        "tenant_disabled",
-        "provider_not_configured",
-    ]
+    assert features["registry_sync"]["blocked_reasons"] == ["tenant_disabled"]
 
     if state != "expired":
         created = client.post(

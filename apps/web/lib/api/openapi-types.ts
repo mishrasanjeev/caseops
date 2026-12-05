@@ -48809,7 +48809,7 @@ export interface components {
              * Commercial Terms Status
              * @enum {string}
              */
-            commercial_terms_status: "support_matrix_governed" | "runtime_metadata_governed" | "not_approved";
+            commercial_terms_status: "support_matrix_governed" | "runtime_metadata_governed" | "public_source_terms_reviewed" | "not_approved";
             /** Cost Categories */
             cost_categories?: string[];
             /** Display Name */

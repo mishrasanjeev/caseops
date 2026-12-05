@@ -601,6 +601,47 @@ def test_feed_fetches_once_keeps_lineage_and_scopes_hits_to_opted_in_tenants(
     assert status["documents"][0]["source_url"] == document_url(CLASS_FILE)
 
 
+def test_feed_keeps_the_member_lock_to_a_few_hits_and_never_carries_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 2026-12-04: one scheduled feed transaction held the enabling member's
+    # membership row FOR UPDATE through up to 250 hits, and that member's
+    # sign-ins answered 503 at the 5 s lock timeout.
+    bootstrap, headers, docket, _ = _fixture(client, "FEEDLOCK")
+    company_id = bootstrap["company"]["id"]
+    _grant_watch(company_id)
+    _enable_platform(monkeypatch)
+    _profile(
+        client, headers=headers, docket_id=docket["id"], recipient_id=bootstrap["membership"]["id"]
+    )
+    assert _set_feed(client, headers, True).status_code == 200
+    # Twelve advertised ASTER marks, each one hit for the single profile.
+    pages = [SECTION_HEADER] + [
+        _page(_entry_lines(f"91000{index:02d}"), 4284 + index) for index in range(1, 13)
+    ]
+    result = _run(_site(_pdf(pages)))
+    assert result.workspace_runs == {"completed": 1}
+    assert result.hits_created == 12
+
+    with get_session_factory()() as session:
+        runs = list(
+            session.scalars(
+                select(IpJournalIngestionRun).where(IpJournalIngestionRun.company_id == company_id)
+            )
+        )
+        # Every ingest is one transaction under the member lock: at most five hits each.
+        assert sorted(len(run.hit_ids_json) for run in runs) == [2, 5, 5]
+
+        # Comparing the document again replays every batch. A replay takes the
+        # member lock and writes nothing; the lock must not outlive the batch.
+        setting = session.get(IpJournalFeedSetting, company_id)
+        document = session.scalar(select(IpPublicJournalDocument))
+        outcome = feed._compare_document(session, setting, document)
+        assert sorted(outcome["ingestion_run_ids"]) == sorted(run.id for run in runs)
+        assert outcome["hits_created"] == 0
+        assert not session.in_transaction()
+
+
 def test_unparsable_documents_are_flagged_for_review_not_dropped(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

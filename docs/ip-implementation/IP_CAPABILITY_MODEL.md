@@ -124,13 +124,15 @@ no dry-run test for them. Registry sync is the only automation still listed
 there. An incident kill switch stops any of the three until its evidenced
 release.
 
-**Waiting on a provider.** Registry sync needs an IP office registry provider
-that can pass the workspace connection test. The only adapter today,
-`ipindia-registry`, is `blocked_pending_provider_contract`, so readiness adds
-`provider_not_configured` to registry sync's `blocked_reasons`. It is listed
-after the tenant setup reason, never as `reason`, because the released mobile
-app validates `reason` strictly. The web reads it as "Waiting on a provider"
-and omits the setup step that no tenant could complete.
+**Registry provider.** Registry sync needs an IP office registry provider that
+can pass the workspace connection test. Since 2026-12-04 one can: the
+`ipindia-tm-journal` adapter, which reads the public Trade Marks Journal store
+(partial coverage: publication facts, never register status). The
+`ipindia-registry` adapter is still `blocked_pending_provider_contract`. If no
+adapter were connectable, readiness would add `provider_not_configured` to
+registry sync's `blocked_reasons`, after the tenant setup reason and never as
+`reason`, because the released mobile app validates `reason` strictly; the web
+reads that as "Waiting on a provider".
 
 **Filing operations.** `ip_filing_operations_enabled` also defaults on, now
 that the IP docket's filing record (`components/ip/IpFilingRecord.tsx`)
