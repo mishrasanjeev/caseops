@@ -50,6 +50,7 @@ import { formatCurrencyMinorUnits } from "@/lib/minor-units";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { validateNoticeFile, acceptAttribute } from "@/lib/notice-rules";
 import { MatterNoticeUploadForm } from "@/components/matters/MatterNoticeUploadForm";
+import { codeLabel } from "@/lib/display-labels";
 
 type NoticeDirection = "received" | "sent";
 type RelatedDocumentRole = "reply" | "supporting";
@@ -793,7 +794,7 @@ export default function MatterNoticesPage() {
                         <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>
                           {notice.direction === "received" ? "Received" : "Sent"}
                         </Badge>
-                        <Badge>{notice.status}</Badge>
+                        <Badge>{codeLabel(notice.status)}</Badge>
                       </div>
                       <div className="mt-2 grid gap-2 text-xs text-[var(--color-ink-2)] sm:grid-cols-2 lg:grid-cols-3">
                         <span>
@@ -886,7 +887,7 @@ export default function MatterNoticesPage() {
                           <Badge tone={noticeDirection(notice) === "received" ? "brand" : "neutral"}>
                             {noticeDirection(notice) === "received" ? "Received" : "Sent"}
                           </Badge>
-                          <Badge tone="neutral">{notice.notice_status || "Open"}</Badge>
+                          <Badge tone="neutral">{codeLabel(notice.notice_status) || "Open"}</Badge>
                           {noticeDirection(notice) === "received" ? (
                             <Badge tone={replyBadgeTone(notice)}>
                               {replyStatusLabel(notice)}

@@ -19,6 +19,7 @@ import {
 } from "@/lib/api/endpoints";
 import { saveBlob } from "@/lib/download";
 import { claimAmountInputValue } from "@/lib/matter-claim";
+import { codeLabel } from "@/lib/display-labels";
 
 function resultCsv(operation: MatterBulkUpdateOperation): string {
   const cell = (value: string): string => {
@@ -191,7 +192,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
                   <tr key={row.row_number} className="border-t border-[var(--color-line)] align-top">
                     <td className="px-3 py-2 font-mono">{row.row_number}</td>
                     <td className="px-3 py-2 font-mono">{row.matter_code ?? "—"}</td>
-                    <td className="px-3 py-2">{row.status}</td>
+                    <td className="px-3 py-2">{codeLabel(row.status)}</td>
                     <td className="px-3 py-2">
                       {row.errors.length ? <ul className="list-disc pl-4">{row.errors.map((error) => <li key={error}>{error}</li>)}</ul> : Object.keys(row.changes).length ? (
                         <dl className="grid gap-1">
@@ -241,13 +242,13 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
                       <td data-label="File" className="px-3 py-2">{operation.filename}{isThisUpload ? <span className="ml-2 text-xs font-medium text-[var(--color-ink-2)]">This upload</span> : null}</td>
                       <td data-label="Uploader" className="px-3 py-2">{operation.uploader_name ?? operation.uploader_email ?? "Former member"}</td>
                       <td data-label="Time" className="px-3 py-2">{uploadedAt}</td>
-                      <td data-label="Status" className="px-3 py-2">{operation.status}</td>
+                      <td data-label="Status" className="px-3 py-2">{codeLabel(operation.status)}</td>
                       <td data-label="Rows" className="px-3 py-2">{operation.total_rows}</td>
                       <td data-label="Updated" className="px-3 py-2">{operation.applied_rows}</td>
                       <td data-label="Skipped / failed" className="px-3 py-2">{operation.skipped_rows} / {operation.failed_rows}</td>
                       <td data-label="Results" className="px-3 py-2"><div className="flex gap-1"><IconButton label={`View results for ${operation.filename} uploaded ${uploadedAt}, operation ${operation.id}`} type="button" variant="outline" aria-expanded={expandedOperationId === operation.id} onClick={() => setExpandedOperationId(expandedOperationId === operation.id ? null : operation.id)}><Eye className="h-4 w-4" /></IconButton><IconButton label={`Download results for ${operation.filename} uploaded ${uploadedAt}, operation ${operation.id}`} type="button" variant="outline" onClick={() => downloadResult(operation)}><Download className="h-4 w-4" /></IconButton></div></td>
                     </tr>
-                    {expandedOperationId === operation.id ? <tr data-testid={`bulk-update-operation-results-${operation.id}`}><td colSpan={8} className="px-3 py-2"><ul className="space-y-1 text-sm">{operation.rows.map((row) => <li key={row.row_number}>Row {row.row_number}: {row.matter_code ?? "Restricted matter"} — {row.status}{row.changed_fields.length ? ` (${row.changed_fields.join(", ")})` : ""}{row.errors.length ? ` — ${row.errors.join("; ")}` : ""}</li>)}</ul></td></tr> : null}
+                    {expandedOperationId === operation.id ? <tr data-testid={`bulk-update-operation-results-${operation.id}`}><td colSpan={8} className="px-3 py-2"><ul className="space-y-1 text-sm">{operation.rows.map((row) => <li key={row.row_number}>Row {row.row_number}: {row.matter_code ?? "Restricted matter"} — {codeLabel(row.status)}{row.changed_fields.length ? ` (${row.changed_fields.join(", ")})` : ""}{row.errors.length ? ` — ${row.errors.join("; ")}` : ""}</li>)}</ul></td></tr> : null}
                   </Fragment>
                 );
               })}</tbody>

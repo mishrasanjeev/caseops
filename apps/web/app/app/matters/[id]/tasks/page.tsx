@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import { codeLabel } from "@/lib/display-labels";
 
 type TaskForm = {
   title: string;
@@ -499,7 +500,7 @@ function TaskRow({
           </div>
           <p className="mt-1 text-xs text-[var(--color-mute)]">
             {formatDate(task.due_on)} - {task.owner_name ?? "Unassigned"} -{" "}
-            {task.priority}
+            {codeLabel(task.priority)}
           </p>
           <p className="mt-1 text-xs text-[var(--color-mute-2)]">
             {sourceLabel(task)}
@@ -551,11 +552,11 @@ function DeadlineRow({
             <StatusBadge status={deadline.status} />
           </div>
           <p className="mt-1 text-xs text-[var(--color-mute)]">
-            {formatDate(deadline.due_on)} - {deadline.kind}
+            {formatDate(deadline.due_on)} - {codeLabel(deadline.kind)}
           </p>
           <p className="mt-1 text-xs text-[var(--color-mute-2)]">
             {sourceLabel(deadline)}
-            {deadline.source_ref_type ? ` - ${deadline.source_ref_type}` : ""}
+            {deadline.source_ref_type ? ` - ${codeLabel(deadline.source_ref_type)}` : ""}
           </p>
         </div>
         {!cancelled ? (

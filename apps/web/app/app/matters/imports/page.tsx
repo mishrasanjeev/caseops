@@ -39,6 +39,7 @@ import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { formatClaimAmount } from "@/lib/matter-claim";
 import { forwardRowClick } from "@/lib/row-activation";
+import { codeLabel } from "@/lib/display-labels";
 
 function metricTone(value: number, kind: "neutral" | "good" | "bad") {
   if (kind === "good" && value > 0) return "text-[var(--color-success-600)]";
@@ -436,7 +437,7 @@ export default function BulkMatterImportPage() {
                         <td className="px-3 py-2 tabular-nums" data-testid={`matter-import-claim-${row.row_number}`}>
                           {claimText(row)}
                         </td>
-                        <td className="px-3 py-2"><Badge tone={statusTone(row.status)}>{row.status}</Badge></td>
+                        <td className="px-3 py-2"><Badge tone={statusTone(row.status)}>{codeLabel(row.status)}</Badge></td>
                         <td className="max-w-md px-3 py-2">
                           {row.status === "duplicate" ? (
                             <div className="text-xs text-[var(--color-mute)]">

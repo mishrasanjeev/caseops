@@ -43,6 +43,7 @@ import type {
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel } from "@/lib/display-labels";
 
 const STATUS_LABEL: Record<string, string> = {
   supported: "Supported",
@@ -706,7 +707,7 @@ function FeatureRow({ feature }: { feature: PredictionFeatureContribution }) {
           {feature.label}
         </span>
         <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-[11px] font-medium capitalize text-[var(--color-mute)]">
-          {feature.direction}
+          {codeLabel(feature.direction)}
         </span>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">

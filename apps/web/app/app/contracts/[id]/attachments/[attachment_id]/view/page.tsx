@@ -12,6 +12,7 @@ import { fetchContractAttachmentBlob, type ContractAttachmentSource } from "@/li
 import { fetchContractWorkspace } from "@/lib/api/endpoints";
 import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import { nameWithExtension, saveBlob } from "@/lib/download";
+import { codeLabel } from "@/lib/display-labels";
 
 const PDFViewer = dynamic(() => import("@/components/document/PDFViewer").then((m) => m.PDFViewer), { ssr: false });
 const DocxViewer = dynamic(() => import("@/components/document/DocxViewer").then((m) => m.DocxViewer), { ssr: false });
@@ -69,7 +70,7 @@ export default function ContractAttachmentViewerPage() {
       : !attachment ? <p role="alert">This document is unavailable.</p>
       : <>
         <div className="flex min-w-0 flex-wrap items-center gap-3 text-xs text-[var(--color-mute)]">
-          <span className="min-w-0 max-w-full break-all">{attachment.content_type}</span><span>{Math.ceil(attachment.size_bytes / 1024)} KB</span><span>{attachment.processing_status}</span>
+          <span className="min-w-0 max-w-full break-all">{attachment.content_type}</span><span>{Math.ceil(attachment.size_bytes / 1024)} KB</span><span>{codeLabel(attachment.processing_status)}</span>
           <Button size="sm" variant="outline" disabled={download.isPending || revoked} onClick={() => download.mutate()}><Download className="h-4 w-4" aria-hidden />Download original</Button>
         </div>
         {download.isError ? <p role="alert">{apiErrorMessage(download.error, "Could not download this document.")}</p> : null}

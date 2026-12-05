@@ -69,7 +69,7 @@ export default function PortfolioPage() {
             <KpiCard
               label="In intake"
               value={health.intake_matters_count}
-              hint="Awaiting kickoff"
+              hint="Not yet started"
             />
             <KpiCard
               label="Hearings this week"

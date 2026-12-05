@@ -130,10 +130,10 @@ export function BenchStrategyPanel({
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             <span>
-              We don&apos;t have enough indexed decisions for this
-              matter&apos;s bench to surface meaningful patterns yet.
-              Either no listing has been resolved, or the bench&apos;s
-              decisions haven&apos;t been ingested + Layer-2 enriched.
+              There are not enough decisions on record for this
+              matter&apos;s bench to show patterns yet. Either the bench
+              for the next listing is not known, or its decisions are not
+              in the research library yet.
             </span>
           </div>
         ) : null}

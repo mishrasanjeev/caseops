@@ -66,6 +66,7 @@ import {
   yearQuarters,
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
+import { hearingTimeLabel } from "@/lib/dates";
 
 import { YearView } from "./YearView";
 
@@ -80,12 +81,6 @@ function parseViewMode(value: string | null): ViewMode {
 // whole-year range that the API refuses.
 const YEAR_RANGE_ACTION_REASON =
   "Sync covers up to 92 days. Switch to Month, Week or Day to sync that range.";
-
-function hearingTimeLabel(event: CalendarEventRecord): string | null {
-  if (event.hearing_time) return `${event.hearing_time.slice(0, 5)} ${event.timezone ?? ""}`.trim();
-  if (event.time_status === "session" && event.session_label) return event.session_label;
-  return null;
-}
 
 function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1);

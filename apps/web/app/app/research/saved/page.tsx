@@ -25,6 +25,7 @@ import {
   type SavedAuthorityAnnotation,
 } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
 
 export default function SavedResearchPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -220,7 +221,7 @@ function SavedAnnotationCard({
         <div className="flex w-full min-w-0 flex-col gap-1 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={courtTone}>{a.authority_court_name}</Badge>
-            <Badge tone="neutral">{a.kind}</Badge>
+            <Badge tone="neutral">{codeLabel(a.kind)}</Badge>
             {a.is_archived ? <Badge tone="warning">Archived</Badge> : null}
           </div>
           <CardTitle className="truncate text-base">
@@ -250,7 +251,7 @@ function SavedAnnotationCard({
           </p>
         ) : null}
         <p className="text-xs text-[var(--color-ink-3)]">
-          Source: {a.authority_source} · Saved {formatLegalDate(a.created_at)}
+          Source: {codeLabel(a.authority_source, RESEARCH_SOURCE_LABELS)} · Saved {formatLegalDate(a.created_at)}
         </p>
       </CardContent>
     </Card>

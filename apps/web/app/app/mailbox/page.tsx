@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { MailboxMessageImportRecord, Matter } from "@/lib/api/schemas";
+import { codeLabel } from "@/lib/display-labels";
 
 // The review validator (services/gmail_sync.py) links only to a Matter the
 // reviewer can open and that can still take operational work.
@@ -47,10 +48,15 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "imported", label: "Imported" },
   { value: "duplicate", label: "Duplicate" },
   { value: "failed", label: "Failed" },
-  { value: "dead_letter", label: "Dead letter" },
+  { value: "dead_letter", label: "Stopped after repeated failures" },
   { value: "ignored", label: "Ignored" },
   { value: "resolved", label: "Resolved" },
 ];
+
+/** The same words the status filter offers, so a row and its filter agree. */
+function statusLabel(status: string): string {
+  return STATUS_OPTIONS.find((option) => option.value === status)?.label ?? codeLabel(status);
+}
 
 function statusTone(status: string): "success" | "warning" | "neutral" | "brand" {
   if (["imported", "linked_metadata", "content_imported"].includes(status)) return "success";
@@ -95,7 +101,7 @@ function MessageRow({
           <span className="truncate text-sm font-semibold text-[var(--color-ink)]">
             {row.subject || "(no subject)"}
           </span>
-          <Badge tone={statusTone(row.status)}>{row.status.replaceAll("_", " ")}</Badge>
+          <Badge tone={statusTone(row.status)}>{statusLabel(row.status)}</Badge>
           <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
         </div>
         <div className="mt-1 line-clamp-2 text-sm text-[var(--color-mute)]">
@@ -231,7 +237,7 @@ export default function MailboxPage() {
       <PageHeader
         eyebrow="Mailbox"
         title="Review queue"
-        description="Gmail and Outlook metadata candidates."
+        description="Emails from Gmail and Outlook waiting to be filed to a matter."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button

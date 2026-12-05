@@ -15,6 +15,7 @@ import { fetchAuthorityCorpusStats, fetchMatterDashboardSummary } from "@/lib/ap
 import type { Matter } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
 import { useSession } from "@/lib/use-session";
+import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
 export default function DashboardPage() {
   const session = useSession();
@@ -47,7 +48,7 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow="Home"
         title={`Good to have you back, ${userFirstName}.`}
-        description="One glance at your portfolio — matters in flight, what's coming up, and where AI can help."
+        description="Your open matters and what is coming up."
         actions={
           <Button href="/app/matters">
             Open matters <ArrowUpRight className="h-4 w-4" />
@@ -86,7 +87,7 @@ export default function DashboardPage() {
           icon={Sparkles}
           label="Matters in intake"
           value={dashboardQuery.isPending ? "—" : String(summary?.intake_matters_count ?? 0)}
-          hint="Awaiting kickoff"
+          hint="Not yet started"
         />
         <StatCard
           icon={LibraryBig}
@@ -100,8 +101,8 @@ export default function DashboardPage() {
           }
           hint={
             corpusStatsQuery.data
-              ? `${corpusStatsQuery.data.embedded_chunk_count.toLocaleString()} chunks embedded`
-              : "Retrieval depth grows as the corpus expands"
+              ? "Judgments and statutes you can search in Research"
+              : "The research library is still loading"
           }
         />
       </section>
@@ -251,7 +252,7 @@ function MatterRow({ matter }: { matter: Matter }) {
       <div className="min-w-0">
         <div className="truncate text-sm font-medium text-[var(--color-ink)]">{matter.title}</div>
         <div className="truncate text-xs text-[var(--color-mute)]">
-          {matter.court_name ?? matter.forum_level ?? matter.matter_code}
+          {matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code)}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3">

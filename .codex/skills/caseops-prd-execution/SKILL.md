@@ -92,6 +92,11 @@ strategy work:
 - Prefer simple, lawyer-friendly flows over feature density.
 - One screen should have one obvious job and one obvious primary action.
 - Error copy must be actionable and plain-language.
+- Apply UX rework rules R1-R4 from `.impeccable.md` and
+  `docs/UX_REWORK_PLAN_2026-12-04.md`: dense data with sparse choices (9
+  sidebar links, 7 record tabs, 5 required create fields, 1 primary button),
+  plain language with no internal terms on screen, limits stated once per
+  surface, and the PRD updated in the same pull request as any journey change.
 - Desktop-only proof is insufficient for surfaces lawyers will use on laptops,
   tablets, or phones in real practice.
 

@@ -85,6 +85,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
+import { codeLabel } from "@/lib/display-labels";
 
 const FORUM_LEVEL_LABEL: Record<string, string> = {
   lower_court: "Trial / Lower Court",
@@ -890,7 +891,7 @@ function StrategyEntryRow({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={entry.status === "active" ? "success" : "neutral"}>
-            {entry.entry_type}
+            {codeLabel(entry.entry_type)}
           </Badge>
           <StatusBadge status={entry.status} />
           <span className="text-xs text-[var(--color-mute-2)]">
@@ -1045,7 +1046,7 @@ function ForumSequenceTimeline({ steps }: { steps: ForumStep[] }) {
                 {step.stage_label}
               </h4>
               <Badge tone="neutral">
-                {FORUM_LEVEL_LABEL[step.forum_level] ?? step.forum_level}
+                {FORUM_LEVEL_LABEL[step.forum_level] ?? codeLabel(step.forum_level)}
               </Badge>
               {step.forum_name ? (
                 <span className="text-xs text-[var(--color-mute)]">
@@ -1161,7 +1162,7 @@ function LimitationFlagRow({ flag }: { flag: LimitationFlag }) {
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-semibold">{flag.label}</span>
         <Badge tone={flag.severity === "critical" ? "warning" : "neutral"}>
-          {flag.severity}
+          {codeLabel(flag.severity)}
         </Badge>
         {flag.deadline_iso ? (
           <span className="text-xs">Deadline: {flag.deadline_iso}</span>
@@ -1202,7 +1203,7 @@ function RiskRow({ risk }: { risk: StrategyRisk }) {
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-semibold">{risk.label}</span>
         <Badge tone={risk.severity === "high" ? "warning" : "neutral"}>
-          {risk.severity}
+          {codeLabel(risk.severity)}
         </Badge>
         {risk.unverified ? (
           <span
