@@ -80,7 +80,9 @@ Adjacent defects found through these releases:
   member's `FOR UPDATE` across whole batches. Not fixed in production; fix in
   PR #725 (`6203c3e85`), unreleased.
 - Cold starts under bursts: EH-EDGE-01 in
-  `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Missing).
+  `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Partially implemented: the
+  Cloud Armor edge policy `caseops-api-edge` blocks non-`/api` scanner paths
+  since 2026-12-05 01:02Z; legitimate bursts still queue behind cold starts).
 - Stale specs: batch4 `ram-2026-10-31-watch.spec.ts:184` assumed the journal
   feed is off (fixed in #731, passed in `47418038237`); Docker acceptance
   `hari-2026-06-09-bugs.spec.ts:105` matched the GSTIN twice once the branding

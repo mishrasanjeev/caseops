@@ -1,6 +1,8 @@
 ## December 4 - external scan bursts force API cold starts (EH-EDGE-01)
 
-**Missing.** Found through release `7414aad96`'s exact-release prod-verify
+**Partially implemented** (2026-12-05: the scanner trigger is blocked at the
+edge; cold starts under legitimate bursts remain). Found through release
+`7414aad96`'s exact-release prod-verify
 (run `47336609928`, suite patent-statute): one of 23 patent tests,
 `iplf-080a-patent-family-2026-09-06.spec.ts:177` at 768px, did not see the
 reopen preview within its 10 s expect window. The release did not cause it;
@@ -37,15 +39,33 @@ Impact: any user request that lands on a starting instance waits about
 timeout). Earlier evidence: `scripts/deploy-prod.sh` records a 49.758 s queued
 request on 2026-08-28. Pre-existing; not a regression of `7414aad96`.
 
-Proposed (owner decision, not applied): an edge policy that answers 404 for
-any path outside `/api/` on `caseops-api-backend` (would have blocked 569 of
-570 scan requests; Cloud Armor costs about USD 5 per policy, USD 1 per rule
-and USD 0.75 per million requests a month), and a shorter cold start (the
-ClamAV sidecar's signature load is about 17 s of the 25 s). Open questions
-for the owner: uptime monitors on non-`/api` paths, and whether to add a
-per-IP throttle given firms behind shared NAT. The prod-verify job was rerun
-only after this mechanism was proven; its timeout was not raised. Recorded
-by Sanjeev Kumar.
+Edge policy (owner-approved, applied 2026-12-05 01:02Z with
+`scripts/apply-api-edge-path-policy.sh --apply`):
+- Cloud Armor policy `caseops-api-edge` is attached to `caseops-api-backend`.
+  Rule 1000 is `deny(404)` when `!request.path.startsWith('/api/')`, enforced;
+  the default rule is allow. Cost is about USD 5 per policy, USD 1 per rule and
+  USD 0.75 per million requests a month.
+- Before applying: the API serves no route outside `/api/` in production
+  (`/docs`, `/redoc` and `/openapi.json` are off and already answered 404), the
+  URL map sends only api.caseops.ai to this backend, the project has no uptime
+  checks, and `reconcile_rate_identity_edge.py` patches only
+  `customRequestHeaders`, so deploys keep the policy.
+- After applying: the script's readback passes. `/.env` and similar paths
+  answer 404 from Google Frontend, and six probes (01:05-01:10Z) never reached
+  caseops-api. The same Cloud Run log query found the pre-propagation probes at
+  01:03:41Z, the positive control. `/api/health` still reaches caseops-api
+  (200, 01:11:18Z), `/api/auth/me` answers 401 and the CORS preflight on
+  `/api/auth/login` answers 200.
+
+Still open:
+- the cold start itself: the ClamAV sidecar's signature load is about 17 s of
+  the 25 s;
+- burst capacity for legitimate traffic: page fan-out above four concurrent
+  requests, as in the second occurrence;
+- whether to add a per-IP throttle, given firms behind shared NAT.
+
+The prod-verify job was rerun only after this mechanism was proven; its
+timeout was not raised. Recorded by Sanjeev Kumar.
 
 ## December 3 - actor-lock race test read a stale waiter query
 

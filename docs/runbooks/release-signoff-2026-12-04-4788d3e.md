@@ -99,9 +99,11 @@
 - Test-legal logins can answer 503 for the length of the journal-watch run
   (:45 on even UTC hours, 19 s to 4 min today). Fix in PR #725 (`6203c3e85`),
   unreleased.
-- Cold starts under request bursts (EH-EDGE-01, Missing): a scanner burst and
-  page fan-out queued requests 21-31 s on starting instances. The edge policy
-  needs an owner decision.
+- Cold starts under request bursts (EH-EDGE-01, Partially implemented): a
+  scanner burst and page fan-out queued requests 21-31 s on starting
+  instances. The owner-approved edge policy `caseops-api-edge` has blocked
+  non-`/api` paths at the edge since 2026-12-05 01:02Z; legitimate bursts
+  remain.
 - Main-push CI runs fast gates only (EH-CI-2026-11-26). The complete-suite
   evidence is the PR CI on the identical tree.
 
