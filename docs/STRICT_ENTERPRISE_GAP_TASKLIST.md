@@ -7270,10 +7270,64 @@ log row.
   (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) has not been run on production. It
   cannot find emails sent with an unknown id (no row was written; look for 5xx
   on `POST /api/matters/{id}/communications/send-email` in request logs) or
-  rows already cleared by `ON DELETE SET NULL`.
-- **Database backstop (Missing):** the column has no firm-scoped foreign key.
-  `clients` already carries `uq_clients_id_company`, and the patent-family
-  table uses `(client_id, company_id)`; the same constraint on
-  `communications` needs a migration, after the audit comes back clean.
+  rows already cleared by `ON DELETE SET NULL`. The audit must be run, and the
+  owner must decide on any row it returns, before the migration below is
+  released: the migration refuses to run while such a row exists, which would
+  stop the release at its migration step.
+- **Database backstop (Implemented in code, not deployed):** migration
+  `20261205_0001` replaces the single-column key with
+  `fk_communications_client_company`, `(client_id, company_id)` referencing
+  `clients (id, company_id)`, and adds the support index
+  `ix_communications_company_client`. The database now refuses a
+  communication that names another firm's client whoever writes the row
+  (import, script, future service or hand-run SQL), and refuses moving the
+  row or the client to another firm.
+  - The migration first finds every row the new key would reject (a client
+    of another firm, or on SQLite one that no longer exists) and fails with
+    their ids if any exist. It writes, moves and clears no row. Downgrade
+    refuses (restore-forward).
+  - **Locks (PostgreSQL):** `clients` and `communications` are locked
+    ACCESS EXCLUSIVE before any other statement, `clients` first. Reads and
+    writes of both tables wait for one index build and one key validation,
+    bounded by the 5 s lock and 60 s statement budgets. Locking
+    `communications` first and `clients` only later, to drop the old key,
+    deadlocked with a request that reads a client and then writes a
+    communication; a forced-interleaving test reproduced that deadlock and
+    now passes.
+  - **Old code during the release window:** code released before the
+    migration runs against it unchanged, but it stores `client_id`
+    unchecked, so a request naming another firm's client now fails at the
+    insert instead of being stored; on send-email the message has already
+    gone out.
+  - **Delete behaviour changed from SET NULL to NO ACTION**: deleting a
+    client that a communication names is refused, where the old key silently
+    cleared the link. A composite key with plain SET NULL would also clear
+    `company_id` (NOT NULL). PostgreSQL 15+ has `SET NULL (client_id)`, and
+    CI, compose and Cloud SQL all run PostgreSQL 17, but SQLite rejects that
+    form and SQLAlchemy cannot compile it for SQLite, so the local schema and
+    every `create_all` would need a second, dialect-specific shape. NO
+    ACTION rather than RESTRICT (which `ip_patent_families` and `ip_parties`
+    use): both refuse that delete, but RESTRICT checks immediately, so on
+    SQLite a SQL delete of a whole firm fails whenever `communications` was
+    created before `clients`; NO ACTION checks at the end of the statement
+    and the firm delete cascades in either order. No application path
+    hard-deletes a client (removal is an archive) or a firm. An ORM
+    `session.delete(company)` would delete its clients one by one before the
+    company and is refused while a communication names one. A future
+    hard-delete of clients must decide what happens to their communications
+    first.
+  - Proof, as direct database statements:
+    `apps/api/tests/test_communication_client_firm_key_migration_20261205.py`
+    (SQLite and PostgreSQL 17: refusal while a cross-firm row exists, insert
+    and update rejected, both sides pinned to their firm, client delete
+    refused, firm delete cascades, columns, defaults, indexes and a
+    referencing row kept, downgrade refused; PostgreSQL: the lock
+    interleaving; SQLite: the table rebuild refuses to run with foreign keys
+    enforced; the current application on the schema before the key, where
+    the audit finds a stored cross-firm row, the readers show nothing of the
+    other firm and the migration refuses) and the last test of
+    `test_communication_client_tenant_scope_20261205.py` (the application's
+    own SQLite engine; it fails on the commit before the key). Not run on a
+    deployed build.
 
 Recorded by Sanjeev Kumar.
