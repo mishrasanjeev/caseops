@@ -9,8 +9,8 @@ import { gunzipSync } from 'node:zlib';
 import { npmRegistryEntry, npmRegistryBootstrap } from './npm-registry.mjs';
 
 // This is a distinct local dependency rebundle. npm's own CLI remains 11.12.1.
-export const NPM_ARTIFACT = Object.freeze({ sha256: '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4',
-  sizeBytes: 4392994, tarBytes: 18913280, members: 2231,
+export const NPM_ARTIFACT = Object.freeze({ sha256: '3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8',
+  sizeBytes: 4397033, tarBytes: 18923520, members: 2231,
   relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz' });
 const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'uid', 'gid', 'mode', 'nlink'];
 const directoryFields = ['dev', 'ino', 'mode', 'uid', 'gid'];
@@ -179,7 +179,7 @@ function hardenCIPinnedArchive(end) {
 $clock=[Diagnostics.Stopwatch]::StartNew();function Check {if($clock.ElapsedMilliseconds -ge 3500){throw 'bounded'}}
 Check;$rights=[Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
 $f=[IO.FileStream]::new($env:CASEOPS_NPM_HARDEN_PATH,[IO.FileMode]::Open,$rights,[IO.FileShare]::Read,4096,[IO.FileOptions]::None)
-Check;if(!$f.CanRead -or !$f.CanSeek -or $f.Length -ne 4392994){throw 'extent'}
+Check;if(!$f.CanRead -or !$f.CanSeek -or $f.Length -ne 4397033){throw 'extent'}
 $assembly=[AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('CaseOpsNpmArchiveHandle'),[Reflection.Emit.AssemblyBuilderAccess]::Run)
 $type=$assembly.DefineDynamicModule('Native').DefineType('CaseOpsNpmArchiveHandle.Native',[Reflection.TypeAttributes]::Public)
 $method=$type.DefinePInvokeMethod('GetFileInformationByHandle','kernel32.dll','GetFileInformationByHandle',[Reflection.MethodAttributes]'Public,Static,PinvokeImpl',[Reflection.CallingConventions]::Standard,[bool],[Type[]]@([IntPtr],[IntPtr]),[Runtime.InteropServices.CallingConvention]::Winapi,[Runtime.InteropServices.CharSet]::Unicode)
@@ -193,11 +193,11 @@ $mtime=([uint64][BitConverter]::ToUInt32($b,24) -shl 32) -bor [uint64][BitConver
 $size=([uint64][BitConverter]::ToUInt32($b,32) -shl 32) -bor [uint64][BitConverter]::ToUInt32($b,36)
 if(([BitConverter]::ToUInt32($b,0) -band 1040) -ne 0 -or [BitConverter]::ToUInt32($b,40) -ne 1 -or $birth -le 116444736000000000 -or $mtime -le 116444736000000000){throw 'identity'}
 $culture=[Globalization.CultureInfo]::InvariantCulture
-if($ino.ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_INO -or [BitConverter]::ToUInt32($b,28).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_VOLUME -or (($birth-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_BIRTH -or (($mtime-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_MTIME -or $size -ne 4392994 -or $f.Length -ne 4392994){throw 'identity'}
+if($ino.ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_INO -or [BitConverter]::ToUInt32($b,28).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_VOLUME -or (($birth-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_BIRTH -or (($mtime-[uint64]116444736000000000)*[uint64]100).ToString($culture) -cne $env:CASEOPS_NPM_HARDEN_MTIME -or $size -ne 4397033 -or $f.Length -ne 4397033){throw 'identity'}
 return ,$b
 }
 function Digest {$f.Position=0;$h=[Security.Cryptography.SHA256]::Create();try{return [BitConverter]::ToString($h.ComputeHash($f)).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
-$first=Identity;$before=Digest;if($before -cne '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'){throw 'changed'}
+$first=Identity;$before=Digest;if($before -cne '3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8'){throw 'changed'}
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$u=$identity.User;$t=$identity.Owner
 if(!$u -or !$t -or $u.Value -in @('S-1-5-18','S-1-5-32-544')){throw 'owner'}
 $old=$f.GetAccessControl();$o=$old.GetOwner([Security.Principal.SecurityIdentifier]).Value
@@ -435,7 +435,7 @@ export function npmAdvisoryInventory(rows) {
   const tarUpstream = { name: 'tar', version: '8.0.5', sha256: tarManifest.caseops.upstream.sha256, role: 'explicit-upstream-mapping' };
   const provenance = rows.find(r => r.path === 'package/node_modules/glob/CASEOPS-BUNDLE-SOURCES.json');
   assert.ok(provenance, 'NPM_TOOLING_BUNDLED_PROVENANCE_REQUIRED'); const bundle = JSON.parse(provenance.bytes.toString('utf8'));
-  assert.ok(bundle.originalVersion === '14.0.6' && bundle.localVersion === '14.0.6-caseops.2'
+  assert.ok(bundle.originalVersion === '14.0.6' && bundle.localVersion === '14.0.6-caseops.3'
     && bundle.sourceArchives.length === 8, 'NPM_TOOLING_BUNDLED_PROVENANCE_REQUIRED');
   const embedded = bundle.sourceArchives.map(row => ({ name: row.name, version: row.version, sha256: row.reference.sha256,
     role: row.name === 'glob' ? 'explicit-upstream-mapping' : 'embedded-default-bundle' }));

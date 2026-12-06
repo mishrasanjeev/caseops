@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4",
-    "sizeBytes": 4392994,
-    "integrity": "sha512-dh/Lw9DkondEQLuZnwsYT8f+C29mkSw0TG9XcPf5yMwJNPuht1n/mtqNhOVB8zMOd1Z7wzJc9xDIlPpjb4cxUQ=="
+    "sha256": "3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8",
+    "sizeBytes": 4397033,
+    "integrity": "sha512-rBXlqRf6HhSP/G4j7g4DbNaDqsXnSOx9qGtFlNvUxAwKDrzVHWVdqMwpI4mYzkO+3TygyH7wLcpmc7PxP8N4wg=="
   },
   "upstreamInputs": [
     {
@@ -152,27 +152,29 @@
     },
     {
       "name": "glob",
-      "version": "14.0.6-caseops.2",
+      "version": "14.0.6-caseops.3",
       "kind": "verified-local-glob",
       "targetPrefix": "package/node_modules/glob/",
       "archive": {
-        "sha256": "f9c33abe2f13a5965bd3c32d70955742821d4e5e8ee6edb7a7f16d1c0aaaf374",
-        "sizeBytes": 503509
+        "sha256": "5276e0b13328feede786c2f3ab40c26580572c46fdaddb4376f3fa8fd5010a86",
+        "sizeBytes": 505302
       },
-      "integrity": "sha512-YA4MNLphlYJDAlq8V1BT3YcF6Z+xbmu2Ni9Az2c9KmSyLBjGDEKZYFQRJNghu/BXjuEzQjK7y8fnM0uIxwLcVw==",
-      "localArtifact": "../glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz"
+      "integrity": "sha512-AVR8Uvk27V2eE3Wse+9CB481eFcbeaDJ5bQhOc0tAUvirLEKA4HW5flF2WHgIqN2q58GuRn7npJh6VSFN1Adqg==",
+      "localArtifact": "upstream/glob-14.0.6-caseops.3.tgz",
+      "provenance": "upstream/glob-14.0.6-caseops.3.provenance.json",
+      "factory": "scripts/mobile/rebuild-glob-default-bundle.py"
     },
     {
       "name": "minimatch",
-      "version": "11.0.8",
+      "version": "11.0.10",
       "kind": "official",
       "targetPrefix": "package/node_modules/minimatch/",
       "archive": {
-        "sha256": "1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
-        "sizeBytes": 121657
+        "sha256": "d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258",
+        "sizeBytes": 123772
       },
-      "integrity": "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==",
-      "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.8.tgz"
+      "integrity": "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==",
+      "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz"
     },
     {
       "name": "@isaacs/nonrecursive-glob-match",
@@ -374,6 +376,66 @@
       "field": "dependencies.tar",
       "from": "^7.4.3",
       "to": "8.0.5-caseops.1"
+    },
+    {
+      "path": "package/node_modules/@npmcli/arborist/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/node_modules/@tufjs/models/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/node_modules/ignore-walk/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/node_modules/libnpmdiff/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/package.json",
+      "field": "dependencies.minimatch",
+      "from": "11.0.8",
+      "to": "11.0.10"
+    },
+    {
+      "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.2",
+      "to": "14.0.6-caseops.3"
+    },
+    {
+      "path": "package/node_modules/@npmcli/package-json/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.2",
+      "to": "14.0.6-caseops.3"
+    },
+    {
+      "path": "package/node_modules/cacache/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.2",
+      "to": "14.0.6-caseops.3"
+    },
+    {
+      "path": "package/package.json",
+      "field": "dependencies.glob",
+      "from": "14.0.6-caseops.2",
+      "to": "14.0.6-caseops.3"
     }
   ],
   "unchanged": "Every other official upstream member, including npm own bin/lib/index source; no npm CLI source patch.",
@@ -1290,6 +1352,154 @@
       "packagedAs": "package/node_modules/tar/caseops-v7-compat.cjs"
     },
     "advisoryMapping": "The audit inventory adds upstream tar 8.0.5 for the private version.",
+    "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
+  },
+  "dependencySecurityLayer20261206": {
+    "previousArtifact": {
+      "file": "npm-11.12.1-caseops-security.tgz",
+      "sha256": "92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4",
+      "sizeBytes": 4392994,
+      "integrity": "sha512-dh/Lw9DkondEQLuZnwsYT8f+C29mkSw0TG9XcPf5yMwJNPuht1n/mtqNhOVB8zMOd1Z7wzJc9xDIlPpjb4cxUQ=="
+    },
+    "previousLayerReproducer": "build_npm_tar8",
+    "npmOwnCodeChanged": false,
+    "dependentCodeChanged": false,
+    "changedMembers": [
+      "package/node_modules/@npmcli/arborist/package.json",
+      "package/node_modules/@npmcli/map-workspaces/package.json",
+      "package/node_modules/@npmcli/package-json/package.json",
+      "package/node_modules/@tufjs/models/package.json",
+      "package/node_modules/cacache/package.json",
+      "package/node_modules/glob/CASEOPS-BACKPORT-NOTICE.txt",
+      "package/node_modules/glob/CASEOPS-BUNDLE-LICENSES.txt",
+      "package/node_modules/glob/CASEOPS-BUNDLE-SOURCES.json",
+      "package/node_modules/glob/dist/commonjs/index.min.js",
+      "package/node_modules/glob/dist/commonjs/index.min.js.map",
+      "package/node_modules/glob/dist/esm/index.min.js",
+      "package/node_modules/glob/dist/esm/index.min.js.map",
+      "package/node_modules/glob/package.json",
+      "package/node_modules/ignore-walk/package.json",
+      "package/node_modules/libnpmdiff/package.json",
+      "package/node_modules/minimatch/README.md",
+      "package/node_modules/minimatch/dist/commonjs/index.d.ts.map",
+      "package/node_modules/minimatch/dist/commonjs/index.js",
+      "package/node_modules/minimatch/dist/commonjs/index.js.map",
+      "package/node_modules/minimatch/dist/esm/index.d.ts.map",
+      "package/node_modules/minimatch/dist/esm/index.js",
+      "package/node_modules/minimatch/dist/esm/index.js.map",
+      "package/node_modules/minimatch/package.json",
+      "package/package.json"
+    ],
+    "removedMembers": [],
+    "manifestEdits": [
+      {
+        "path": "package/node_modules/@npmcli/arborist/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/node_modules/@tufjs/models/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/node_modules/ignore-walk/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/node_modules/libnpmdiff/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/package.json",
+        "field": "dependencies.minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "path": "package/node_modules/@npmcli/map-workspaces/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.2",
+        "to": "14.0.6-caseops.3"
+      },
+      {
+        "path": "package/node_modules/@npmcli/package-json/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.2",
+        "to": "14.0.6-caseops.3"
+      },
+      {
+        "path": "package/node_modules/cacache/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.2",
+        "to": "14.0.6-caseops.3"
+      },
+      {
+        "path": "package/package.json",
+        "field": "dependencies.glob",
+        "from": "14.0.6-caseops.2",
+        "to": "14.0.6-caseops.3"
+      }
+    ],
+    "memberCount": 2231,
+    "replaced": [
+      {
+        "name": "minimatch",
+        "from": "11.0.8",
+        "to": "11.0.10"
+      },
+      {
+        "name": "glob",
+        "from": "14.0.6-caseops.2",
+        "to": "14.0.6-caseops.3",
+        "embeddedMinimatch": {
+          "from": "11.0.8",
+          "to": "11.0.10"
+        }
+      }
+    ],
+    "advisoriesResolved": [
+      "GHSA-3924-r96c-gp9w"
+    ],
+    "replacedUpstreamInputs": [
+      {
+        "name": "glob",
+        "version": "14.0.6-caseops.2",
+        "kind": "verified-local-glob",
+        "targetPrefix": "package/node_modules/glob/",
+        "archive": {
+          "sha256": "f9c33abe2f13a5965bd3c32d70955742821d4e5e8ee6edb7a7f16d1c0aaaf374",
+          "sizeBytes": 503509
+        },
+        "integrity": "sha512-YA4MNLphlYJDAlq8V1BT3YcF6Z+xbmu2Ni9Az2c9KmSyLBjGDEKZYFQRJNghu/BXjuEzQjK7y8fnM0uIxwLcVw==",
+        "localArtifact": "../glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz"
+      },
+      {
+        "name": "minimatch",
+        "version": "11.0.8",
+        "kind": "official",
+        "targetPrefix": "package/node_modules/minimatch/",
+        "archive": {
+          "sha256": "1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a",
+          "sizeBytes": 121657
+        },
+        "integrity": "sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==",
+        "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.8.tgz"
+      }
+    ],
+    "globProvenanceSha256": "b16868a80e1692c771741a8315638361adf987c46ded9d31de96d485ea8d0b46",
     "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
   }
 }
