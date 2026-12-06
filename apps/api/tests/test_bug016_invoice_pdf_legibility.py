@@ -9,11 +9,22 @@ run, so a colour defect fails even when text extraction still succeeds.
 
 from __future__ import annotations
 
+import secrets
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 from fpdf import FPDF
 
+from caseops_api.services import billing_document_verification
 from caseops_api.services.pdf_layout import write_wrapped_pairs, write_wrapped_table
-from tests.pdf_legibility import assert_legible, compact, illegible_runs, render
+from tests.pdf_legibility import (
+    assert_legible,
+    compact,
+    illegible_runs,
+    render,
+    without_verification_token,
+)
 from tests.test_auth_company import auth_headers
 from tests.test_gba_law_office_prd import _bootstrap, _create_matter
 
@@ -111,7 +122,7 @@ def test_bug016_issued_gst_invoice_is_legible_complete_and_one_page(client: Test
     text = compact(rendered.text)
     assert compact("Page 1 of 1") in text
     assert compact("Tax Invoice") in text
-    assert "DRAFT" not in rendered.text
+    assert "DRAFT" not in without_verification_token(rendered.text)
     assert compact("Mehta Legal Chambers LLP") in text
     for line in invoice["line_items"]:
         assert compact(line["description"]) in text, line["description"]
@@ -121,9 +132,43 @@ def test_bug016_issued_gst_invoice_is_legible_complete_and_one_page(client: Test
     assert compact("Status: Issued") in text
 
 
-def test_bug016_invoice_pdf_prints_typed_punctuation_as_typed(client: TestClient) -> None:
+def _record_verification_tokens(
+    monkeypatch: pytest.MonkeyPatch, *, double_hyphen: bool
+) -> list[str]:
+    """Record each verification token the service issues, optionally holding "--".
+
+    ``secrets.token_urlsafe(32)`` draws 43 base64url characters, an alphabet that
+    includes "-", so about 1% of real tokens contain "--". A forced token stays
+    fresh, 43 characters long and inside the service's TOKEN_PATTERN; only this
+    module's token source is wrapped.
+    """
+
+    issued: list[str] = []
+
+    def token_urlsafe(nbytes: int) -> str:
+        fresh = secrets.token_urlsafe(nbytes)
+        issued.append(f"{fresh[:20]}--{fresh[22:]}" if double_hyphen else fresh)
+        return issued[-1]
+
+    monkeypatch.setattr(
+        billing_document_verification,
+        "secrets",
+        SimpleNamespace(token_urlsafe=token_urlsafe),
+    )
+    return issued
+
+
+@pytest.mark.parametrize("verification_token", ["drawn", "double_hyphen"])
+def test_bug016_invoice_pdf_prints_typed_punctuation_as_typed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, verification_token: str
+) -> None:
     # Production's reported INVR-2026-028 line reads "Drafting brief — bail
     # application"; the PDF printed "--" because text was encoded as Latin-1.
+    # CI run 47600315202 (2026-12-06) failed this check on a correct PDF: the
+    # random verification token printed under the QR code contained "--".
+    issued = _record_verification_tokens(
+        monkeypatch, double_hyphen=verification_token == "double_hyphen"
+    )
     boot = _bootstrap(client, slug_seed="bug016-typography")
     token = str(boot["access_token"])
     matter = _create_matter(client, token, "BUG016-TYPOGRAPHY")
@@ -147,11 +192,38 @@ def test_bug016_invoice_pdf_prints_typed_punctuation_as_typed(client: TestClient
     text = compact(rendered.text)
     for line in typed:
         assert compact(line) in text, line
-    assert "--" not in rendered.text
+    # The absence check reads everything the page prints except the one token
+    # this download issued, which is random bytes rather than typed text.
+    assert len(issued) == 1 and rendered.text.count(issued[0]) == 1
+    assert billing_document_verification.TOKEN_PATTERN.fullmatch(issued[0])
+    if verification_token == "double_hyphen":
+        assert "--" in issued[0]
+    content = without_verification_token(rendered.text)
+    assert issued[0] not in content
+    assert "--" not in content
     # The pinned Unicode renderer also preserves this original Hindi/rupee line.
     assert compact("राम fee ₹") in text
     assert invoice["line_items"][2]["description"] == "राम fee ₹"
     assert [line["description"] for line in invoice["line_items"]][:2] == typed
+
+
+def test_bug016_token_scoping_still_catches_typed_double_hyphen() -> None:
+    # A low-entropy stand-in shaped like a real token: 43 base64url characters.
+    link = "Verification link: http://testserver/verify/" + "a" * 20 + "--" + "b" * 21
+    footer = "INV-0001 | Page 1 of 1"
+    correct = without_verification_token(f"Drafting brief — bail\r\n{link}\r\n{footer}")
+    assert "--" not in correct
+    assert "Verification link: http://testserver/verify/<verification token>" in correct
+    # The Latin-1 defect printed "--" for the typed dash; scoping must keep it.
+    defect = without_verification_token(f"Drafting brief -- bail\r\n{link}\r\n{footer}")
+    assert defect.count("--") == 1 and "Drafting brief -- bail" in defect
+    # A missing, reworded or second link fails instead of scoping nothing.
+    with pytest.raises(AssertionError, match="found 0"):
+        without_verification_token("Drafting brief -- bail\r\n" + footer)
+    with pytest.raises(AssertionError, match="found 0"):
+        without_verification_token(f"Drafting brief\r\n{link}b")
+    with pytest.raises(AssertionError, match="found 2"):
+        without_verification_token(f"{link}\r\n{link}")
 
 
 def test_bug016_draft_without_legal_name_is_marked_draft_and_names_the_firm(
@@ -628,7 +700,7 @@ def test_bug016_issue_draft_is_audited_final_and_prints_as_the_invoice(
 
     pdf = client.get(f"{url}/download", headers=auth_headers(token))
     rendered = assert_legible(pdf.content)
-    assert "DRAFT" not in rendered.text
+    assert "DRAFT" not in without_verification_token(rendered.text)
     assert compact("Status: Issued") in compact(rendered.text)
     assert compact("Settling the written statement") in compact(rendered.text)
 
