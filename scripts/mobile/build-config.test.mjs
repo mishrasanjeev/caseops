@@ -253,6 +253,7 @@ test('mobile CI selects every tooling module and audits before either platform e
     ['Verify guarded local store packaging child transport', 'python3 scripts/mobile/store-packaging-host.test.py'],
     ['Verify deterministic private deepmerge package', 'python3 scripts/mobile/rebuild-deepmerge-compat.test.py'],
     ['Verify deterministic matcher and bundled installer packages', 'python3 scripts/mobile/rebuild-picomatch-compat.test.py'],
+    ['Verify deterministic private glob default bundle', 'python3 scripts/mobile/rebuild-glob-default-bundle.test.py'],
     ['Verify isolated nonbillable V1 entitlement authority', 'python3 scripts/mobile/local-v1-entitlements.test.py'],
     ['Verify disabled-by-default synthetic V1 controls', 'python3 scripts/mobile/local-v1-controls.test.py'],
     ['Verify separate queue and account-request controls', 'python3 scripts/mobile/local-queue-privacy-controls.test.py'],
@@ -475,7 +476,7 @@ test('mobile source CI installs the renderer browser and both locked dependency 
     assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
     assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
     assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
-    assert.ok(protection.run.includes("'92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'"));
+    assert.ok(protection.run.includes("'3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8'"));
     assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
     assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
   }
