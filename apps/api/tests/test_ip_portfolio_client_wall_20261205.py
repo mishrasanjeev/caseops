@@ -1,16 +1,17 @@
-"""The IP portfolio names a Matter's client only to a reader who can open that Matter (SEC-038).
+"""The IP portfolio shows a Matter's facts only to a reader who can open that Matter (SEC-038).
 
 IP docket access is its own policy: a person may open an IP docket whose linked
 Matter they cannot open. The portfolio used to hand that person the Matter's
-client all the same, in each row, in the group-by-client view, through the
-client filter, through search, and in the export. A person walled from a
-Matter could read its client from the mark, or confirm a suspected client by
-filtering for the name.
+client, responsible lawyer and team all the same, in each row, in the
+group-by-client view, through its filters, through search, and in the export.
+A person walled from a Matter could read who it is for and who runs it from
+the mark, or confirm a guess by filtering for a name.
 
 The rule now: the portfolio shows, groups on, filters by, searches and exports
-a client only when the linked Matter passes ``visible_matters_filter`` for the
-reader. Otherwise the row stays in the portfolio with no client, and the
-group-by-client view counts it with the records that have none.
+a linked Matter's client, responsible lawyer and team only when that Matter
+passes ``visible_matters_filter`` for the reader. Otherwise the row stays in
+the portfolio without them, as a record that has none, and the
+group-by-client view counts it with the records that have no client.
 
 That one test also covers the older free-text ``Matter.client_name``, which has
 no ``Client`` record for the client rule to hide.
@@ -156,12 +157,18 @@ def _families(api: TestClient, token: str, **params: object) -> dict:
     return response.json()
 
 
-def _export(api: TestClient, token: str, *, filters: dict | None = None) -> list[dict[str, str]]:
+def _export(
+    api: TestClient,
+    token: str,
+    *,
+    filters: dict | None = None,
+    columns: list[str] | None = None,
+) -> list[dict[str, str]]:
     headers = auth_headers(token)
     payload = {
         "format": "csv",
         "filters": filters or {},
-        "columns": ["mark", "client"],
+        "columns": columns or ["mark", "client"],
         "row_limit": 50000,
     }
     preview = api.post("/api/ip/portfolio/exports/preview", headers=headers, json=payload)
@@ -374,6 +381,12 @@ def test_a_team_scoped_matter_keeps_its_client_from_a_person_outside_the_team(
     grouped = _families(api, member)
     assert (grouped["families"], grouped["ungrouped_member_count"]) == ([], 1)
     assert _clients_by_mark(_rows(api, owner)) == {"Nestbox": "Wren Robotics"}
+    # The team the Matter is scoped to is the Matter's too.
+    team_id = created.json()["id"]
+    assert [row["team_id"] for row in _rows(api, member)["rows"]] == [None]
+    assert _rows(api, member, team_id=team_id)["counts"]["total"] == 0
+    assert _rows(api, member, query="patent group")["counts"]["total"] == 0
+    assert [row["team_name"] for row in _rows(api, owner)["rows"]] == ["Patent group"]
 
 
 def test_client_filter_cannot_confirm_a_client_the_reader_may_not_see(
@@ -451,6 +464,143 @@ def test_the_portfolio_register_report_carries_the_same_rows(api: TestClient) ->
             assert (name in report.text) is (name in expected.values()), name
 
 
+STAFF = ("responsible_lawyer", "responsible_membership_id", "team_name", "team_id")
+
+
+def _staffed_firm(api: TestClient) -> dict[str, object]:
+    """Three Matters run by one lawyer in one team: walled, restricted and open.
+
+    The walled admin may open all three IP records. Team scoping is off, so
+    the team itself hides nothing.
+    """
+    owner = str(bootstrap_company(api)["access_token"])
+    member_id, member = _member(api, owner, role="admin")
+    hired = api.post(
+        "/api/companies/current/users",
+        headers=auth_headers(owner),
+        json={
+            "full_name": "Priya Raman",
+            "email": "priya.raman@asterlegal.in",
+            "password": "PriyaRaman123!",
+            "role": "member",
+        },
+    )
+    assert hired.status_code == 200, hired.text
+    lawyer_id = str(hired.json()["membership_id"])
+    team = api.post(
+        "/api/teams/",
+        headers=auth_headers(owner),
+        json={"name": "Trademark desk", "slug": "trademark-desk"},
+    )
+    assert team.status_code == 201, team.text
+    team_id = str(team.json()["id"])
+
+    def matter(code: str) -> dict:
+        # The lawyer is also the assignee, who keeps a restricted Matter: an IP
+        # record's lawyer must be able to reach its Matter.
+        return _mk_matter(
+            api,
+            owner,
+            code,
+            assignee_membership_id=lawyer_id,
+            responsible_lawyer_membership_id=lawyer_id,
+            team_id=team_id,
+        )
+
+    walled, restricted = matter("STAFF-WALL"), matter("STAFF-REST")
+    open_matter = matter("STAFF-OPEN")
+    wall_id = _wall(api, owner, walled["id"], member_id)
+    _restrict(api, owner, restricted["id"])
+    for linked, title in ((walled, "Halcyon"), (restricted, "Wader"), (open_matter, "Loomcraft")):
+        _mark(api, owner, linked, title)
+    return {
+        "owner": owner,
+        "member": member,
+        "lawyer_id": lawyer_id,
+        "team_id": team_id,
+        "walled_matter": walled,
+        "wall_id": wall_id,
+    }
+
+
+def _staff_by_mark(body: dict) -> dict[str, tuple]:
+    return {row["asset_title"]: tuple(row[key] for key in STAFF) for row in body["rows"]}
+
+
+def test_rows_name_the_lawyer_and_team_only_for_a_matter_the_reader_can_open(
+    api: TestClient,
+) -> None:
+    firm = _staffed_firm(api)
+    staffed = ("Priya Raman", firm["lawyer_id"], "Trademark desk", firm["team_id"])
+    blank = (None, None, None, None)
+
+    by_owner = _rows(api, str(firm["owner"]))
+    assert _staff_by_mark(by_owner) == {"Halcyon": staffed, "Wader": staffed, "Loomcraft": staffed}
+
+    by_member = _rows(api, str(firm["member"]))
+    assert by_member["counts"]["total"] == 3
+    assert _staff_by_mark(by_member) == {"Halcyon": blank, "Wader": blank, "Loomcraft": staffed}
+
+    # The register report is built from the same rows.
+    report = _preview(api, auth_headers(str(firm["member"])), "portfolio_register")
+    assert report.status_code == 200, report.text
+    assert _staff_by_mark(report.json()) == _staff_by_mark(by_member)
+
+
+def test_lawyer_and_team_filters_and_search_cannot_confirm_who_runs_a_hidden_matter(
+    api: TestClient,
+) -> None:
+    firm = _staffed_firm(api)
+    owner, member = str(firm["owner"]), str(firm["member"])
+    everything = {"Halcyon", "Wader", "Loomcraft"}
+
+    for params in (
+        {"responsible_membership_id": firm["lawyer_id"]},
+        {"team_id": firm["team_id"]},
+        {"query": "priya"},
+        {"query": "trademark desk"},
+    ):
+        for token, expected in ((owner, everything), (member, {"Loomcraft"})):
+            body = _rows(api, token, **params)
+            assert {row["asset_title"] for row in body["rows"]} == expected, params
+            assert body["counts"]["total"] == len(expected), params
+    # A record is still found by its own facts.
+    assert _rows(api, member, query="halcyon")["counts"]["total"] == 1
+
+
+def test_export_leaves_the_lawyer_and_team_empty_for_a_matter_the_reader_cannot_open(
+    api: TestClient,
+) -> None:
+    firm = _staffed_firm(api)
+    columns = ["mark", "responsible_lawyer", "team"]
+    staffed, blank = ("Priya Raman", "Trademark desk"), ("", "")
+
+    def exported(token: str, filters: dict | None = None) -> dict[str, tuple[str, str]]:
+        rows = _export(api, token, filters=filters, columns=columns)
+        return {row["Mark"]: (row["Responsible lawyer"], row["Team"]) for row in rows}
+
+    owner, member = str(firm["owner"]), str(firm["member"])
+    assert exported(owner) == {"Halcyon": staffed, "Wader": staffed, "Loomcraft": staffed}
+    assert exported(member) == {"Halcyon": blank, "Wader": blank, "Loomcraft": staffed}
+    assert exported(member, {"team_id": [firm["team_id"]]}) == {"Loomcraft": staffed}
+
+
+def test_the_lawyer_and_team_return_when_the_wall_is_removed(api: TestClient) -> None:
+    firm = _staffed_firm(api)
+    owner, member = str(firm["owner"]), str(firm["member"])
+    assert _staff_by_mark(_rows(api, member))["Halcyon"] == (None, None, None, None)
+
+    removed = api.delete(
+        f"/api/matters/{firm['walled_matter']['id']}/access/walls/{firm['wall_id']}",  # type: ignore[index]
+        headers=auth_headers(owner),
+    )
+    assert removed.status_code == 204, removed.text
+    assert _staff_by_mark(_rows(api, member))["Halcyon"] == (
+        "Priya Raman", firm["lawyer_id"], "Trademark desk", firm["team_id"],
+    )
+    assert _rows(api, member, query="priya")["counts"]["total"] == 2
+
+
 def test_the_client_returns_when_the_wall_is_removed(api: TestClient) -> None:
     firm = _firm(api)
     owner, member = str(firm["owner"]), str(firm["member"])
@@ -470,30 +620,42 @@ def test_the_client_returns_when_the_wall_is_removed(api: TestClient) -> None:
     ]
 
 
-# The portfolio reads a client only through the Matter an IP docket is linked
-# to, so its gate is the Matter rule rather than the client rule, which it
-# implies: a person who can open one of a client's Matters may see the client.
-# The cases above are the proof. This is a tripwire beside them: it counts the
-# reads the portfolio makes today, so adding one in the same words changes a
-# number and sends its author here. A read spelt another way is not caught.
-def test_the_portfolio_reads_a_client_in_the_counted_places_only() -> None:
+# The portfolio reads a Matter's client, lawyer and team only through the
+# Matter an IP docket is linked to, so its gate is the Matter rule rather than
+# the client rule, which it implies: a person who can open one of a client's
+# Matters may see the client. The cases above are the proof. This is a
+# tripwire beside them: it counts the reads the portfolio makes today, so
+# adding one in the same words changes a number and sends its author here. A
+# read spelt another way is not caught.
+def test_the_portfolio_reads_a_matters_facts_in_the_counted_places_only() -> None:
     portfolio = (SERVICES / "ip_portfolio.py").read_text(encoding="utf-8")
 
     def count(pattern: str) -> int:
-        return len(re.findall(pattern, portfolio))
+        return len(re.findall(pattern, portfolio, flags=re.MULTILINE))
 
     # One gate, built from the Matter policy and nothing else...
     assert count(r"\bvisible_matters_filter\(") == 1
-    # ...composed by each read: the rows, the group key, the filter, the search...
-    assert count(r"\b_linked_matter_readable\(session, context=context\)") == 4
-    # ...and leading both group expressions, the key and the label.
+    # ...built once for the scope, once for the rows and once for the families...
+    assert count(r"\b_linked_matter_readable\(session, context=context\)") == 3
+    # ...leading the client, lawyer and team filters and the Matter part of search...
+    assert count(r"^\s+matter_readable,$") == 3
+    assert count(r"\bwhere\(matter_readable, Matter\.team_id\.in_\(") == 1
+    # ...and both group expressions, the key and the label.
     assert count(r"\(matter_readable, func\.coalesce\(") == 2
-    # The reads: a linked client's name and id, and the name typed on the Matter.
+    # The reads: a linked client's name and id, the name typed on the Matter,
+    # and the Matter's responsible lawyer and team.
     assert count(r"\bClient\.name\b") == 4
     assert count(r"\bselect\(MatterClientAssignment\.client_id\)") == 1
     assert count(r"\b[Mm]atter\.client_name\b") == 4
+    assert count(r"\b[Mm]atter\.responsible_lawyer_membership_id\b") == 3
+    assert count(r"\b[Mm]atter\.team_id\b") == 3
 
-    # The export takes its client from the portfolio row and reads none itself.
+    # The export takes these from the portfolio row and reads none itself.
     workflow = (SERVICES / "ip_portfolio_workflow.py").read_text(encoding="utf-8")
     assert '"client": ("Client", lambda row: row.client_name or "")' in workflow
-    assert not re.search(r"\bClient\b|\bMatter\.client_name\b", workflow.replace('("Client",', ""))
+    assert "lambda row: row.responsible_lawyer or" in workflow
+    assert '"team": ("Team", lambda row: row.team_name or "")' in workflow
+    assert not re.search(
+        r"\bClient\b|\bMatter\.(client_name|responsible_lawyer_membership_id|team_id)\b",
+        workflow.replace('("Client",', ""),
+    )

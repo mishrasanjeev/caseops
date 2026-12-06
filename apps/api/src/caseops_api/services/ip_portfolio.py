@@ -430,6 +430,10 @@ def _scoped_query(
             ),
         )
     )
+    # One gate for every read of the linked Matter's own facts (its client,
+    # responsible lawyer and team), built once so the whole statement judges
+    # the Matter at one instant.
+    matter_readable = _linked_matter_readable(session, context=context)
     if not filters.include_inactive:
         statement = statement.where(
             TrademarkApplication.is_active.is_(True),
@@ -450,7 +454,7 @@ def _scoped_query(
             .exists()
         )
         statement = statement.where(
-            _linked_matter_readable(session, context=context),
+            matter_readable,
             or_(
                 func.lower(func.coalesce(Matter.client_name, "")).in_(client_terms),
                 linked_client_match,
@@ -482,10 +486,11 @@ def _scoped_query(
         )
     if filters.responsible_membership_id:
         statement = statement.where(
-            Matter.responsible_lawyer_membership_id.in_(filters.responsible_membership_id)
+            matter_readable,
+            Matter.responsible_lawyer_membership_id.in_(filters.responsible_membership_id),
         )
     if filters.team_id:
-        statement = statement.where(Matter.team_id.in_(filters.team_id))
+        statement = statement.where(matter_readable, Matter.team_id.in_(filters.team_id))
     if filters.jurisdiction:
         statement = statement.where(
             func.upper(TrademarkApplication.jurisdiction).in_(
@@ -597,11 +602,13 @@ def _scoped_query(
             )
             .exists()
         )
-        client_match = and_(
-            _linked_matter_readable(session, context=context),
+        matter_match = and_(
+            matter_readable,
             or_(
                 func.lower(func.coalesce(Matter.client_name, "")).like(like),
                 linked_client_match,
+                lawyer_match,
+                team_match,
             ),
         )
         statement = statement.where(
@@ -611,9 +618,7 @@ def _scoped_query(
                 ),
                 party_match,
                 scope_match,
-                client_match,
-                lawyer_match,
-                team_match,
+                matter_match,
             )
         )
     if any(
@@ -884,24 +889,28 @@ def _matter_details(
     if not matter_ids:
         return {}
     company_id = context.company.id
-    # The client is named only for a Matter the reader can open (SEC-038).
-    client_readable = _linked_matter_readable(session, context=context).label("client_readable")
-    loaded = session.execute(
-        select(Matter, client_readable).where(
-            Matter.company_id == company_id, Matter.id.in_(matter_ids)
+    # A Matter's client, responsible lawyer and team are named only to a
+    # reader who can open the Matter (SEC-038). For anyone else they read as
+    # a Matter that has none.
+    readable_column = _linked_matter_readable(session, context=context).label("readable")
+    readable = [
+        matter
+        for matter, shown in session.execute(
+            select(Matter, readable_column).where(
+                Matter.company_id == company_id, Matter.id.in_(matter_ids)
+            )
         )
-    ).all()
-    matters = [matter for matter, _shown in loaded]
-    readable = {matter.id for matter, shown in loaded if shown}
+        if shown
+    ]
     details = {
         matter.id: {
-            "client_name": matter.client_name if matter.id in readable else None,
+            "client_name": matter.client_name,
             "responsible_membership_id": matter.responsible_lawyer_membership_id,
             "responsible_lawyer": None,
             "team_id": matter.team_id,
             "team_name": None,
         }
-        for matter in matters
+        for matter in readable
     }
     for matter_id, client_name in session.execute(
         select(MatterClientAssignment.matter_id, Client.name)
@@ -912,7 +921,7 @@ def _matter_details(
             Client.company_id == company_id,
         )
     ):
-        if matter_id in readable and matter_id in details:
+        if matter_id in details:
             details[matter_id]["client_name"] = client_name
     membership_ids = {
         value["responsible_membership_id"]
