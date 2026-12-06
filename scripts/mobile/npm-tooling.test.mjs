@@ -62,7 +62,10 @@ test('the exact pinned installer classifies every package, marker and embedded d
   const bytes = readPinnedArchive(archive), members = regularTarMembers(gunzipSync(bytes)), graph = npmAdvisoryInventory(members);
   assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2231);
   assert.equal(graph.logicalPackages, 143); assert.equal(graph.ownedModuleMarkers, 36); assert.equal(graph.rows.length, 152); assert.equal(graph.names, 140);
-  assert.deepEqual(graph.graph.glob, ['14.0.6', '14.0.6-caseops.2']); assert.deepEqual(graph.graph.minimatch, ['11.0.8']);
+  assert.deepEqual(graph.graph.glob, ['14.0.6', '14.0.6-caseops.3']); assert.deepEqual(graph.graph.minimatch, ['11.0.10']);
+  // GHSA-3924-r96c-gp9w: the installed copy and the copy inside glob's default bundles.
+  assert.deepEqual(graph.rows.filter(row => row.name === 'minimatch').map(row => [row.role, row.version]).sort(),
+    [['embedded-default-bundle', '11.0.10'], ['installed', '11.0.10']]);
   assert.deepEqual(graph.graph['brace-expansion'], ['5.0.13']);
   assert.deepEqual(graph.graph.tar, ['8.0.5', '8.0.5-caseops.1']);
   assert.deepEqual(graph.rows.filter(row => row.name === 'tar').map(row => [row.role, row.version]).sort(),
