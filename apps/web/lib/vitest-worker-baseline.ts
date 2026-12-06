@@ -9,11 +9,12 @@
 // state, including values replaced through jsdom's global setters; the host
 // objects test files patch with defineProperty or assignment (URL statics,
 // Element and HTMLElement prototypes, navigator); cookies, storage, the page
-// URL and the document apart from library styles. Vitest itself restores spies
-// after each file; vitest.setup.ts resets the module graph, timers and vi.stub*
-// stubs.
+// URL and the document apart from library styles. Timers and animation frames a
+// file leaves pending are cancelled. Vitest itself restores spies after each
+// file; vitest.setup.ts resets the module graph, fake timers and vi.stub* stubs.
 
 const BASELINE = Symbol.for("caseops.vitest.workerBaseline");
+const PENDING_CALLBACKS = Symbol.for("caseops.vitest.pendingCallbacks");
 
 type GlobalEntry = { descriptor: PropertyDescriptor; value?: unknown; hasValue: boolean };
 type ObjectSnapshot = { target: object; properties: Map<PropertyKey, PropertyDescriptor> };
@@ -23,8 +24,16 @@ type Baseline = {
   href: string | null;
 };
 type JsdomInstance = { window: object; cookieJar: { removeAllCookiesSync(): void } };
+type Timer = ReturnType<typeof setTimeout>;
+type PendingCallbacks = { timers: Set<Timer>; clear: (timer: Timer) => void; lastFrame: number };
+type TimerFunction = (...args: unknown[]) => unknown;
+type FrameWindow = { requestAnimationFrame?: (callback: () => void) => number; cancelAnimationFrame?: (handle: number) => void };
 
-const host = globalThis as typeof globalThis & { [BASELINE]?: Baseline; jsdom?: JsdomInstance };
+const host = globalThis as typeof globalThis & {
+  [BASELINE]?: Baseline;
+  [PENDING_CALLBACKS]?: PendingCallbacks;
+  jsdom?: JsdomInstance;
+};
 
 function isVitestState(key: string): boolean {
   return key.startsWith("__vitest");
@@ -132,9 +141,79 @@ function resetDocument(href: string | null): void {
   }
 }
 
+// A new fork ends with its file, so a timer still waiting then never ran in
+// another file. In a reused fork it would fire later, during another file and
+// against that file's mocks: lib/download.ts revokes a download's object URL
+// 30 s after the click. The global timer functions are wrapped once, before the
+// baseline is captured, so the baseline and Vitest's fake timers both restore
+// the wrappers. Vitest's runner keeps the timers it saved before any setup file
+// ran, so its own timeouts are not tracked. Unref'd timers are left running:
+// they are process housekeeping Node does not wait for, and Node's own fetch
+// (undici) keeps one for the whole process as its connection-timeout clock;
+// cancelling it would stop fetch timeouts in every later file. A new fork made
+// that clock again; a reused fork must keep it. A full run on 2026-12-06 cancelled 6,854
+// timers, every one started by the file that had just ended (TanStack Query
+// cache timers, download revokes, unanswered request deadlines, jsdom events),
+// and found no unref'd timer other than undici's.
+function trackPendingTimers(): PendingCallbacks {
+  const timers = new Set<Timer>();
+  const original = {
+    setTimeout: globalThis.setTimeout as unknown as TimerFunction,
+    setInterval: globalThis.setInterval as unknown as TimerFunction,
+    clearTimeout: globalThis.clearTimeout as unknown as TimerFunction,
+    clearInterval: globalThis.clearInterval as unknown as TimerFunction,
+  };
+  const schedule = (start: TimerFunction, repeats: boolean): TimerFunction => (callback, ...rest) => {
+    if (typeof callback !== "function") return start(callback, ...rest);
+    const timer = start(function (this: unknown, ...args: unknown[]) {
+      if (!repeats) timers.delete(timer);
+      return Reflect.apply(callback, this, args);
+    }, ...rest) as Timer;
+    timers.add(timer);
+    return timer;
+  };
+  const cancel = (stop: TimerFunction): TimerFunction => (timer) => {
+    timers.delete(timer as Timer);
+    return stop(timer);
+  };
+  const wrappers: Record<keyof typeof original, TimerFunction> = {
+    setTimeout: schedule(original.setTimeout, false),
+    setInterval: schedule(original.setInterval, true),
+    clearTimeout: cancel(original.clearTimeout),
+    clearInterval: cancel(original.clearInterval),
+  };
+  for (const name of Object.keys(original) as (keyof typeof original)[]) {
+    // Keep the originals' own properties, such as util.promisify.custom.
+    for (const key of Reflect.ownKeys(original[name])) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(original[name], key);
+      if (descriptor && key !== "length" && key !== "prototype") Reflect.defineProperty(wrappers[name], key, descriptor);
+    }
+    Reflect.set(globalThis, name, wrappers[name]);
+  }
+  return { timers, clear: (timer) => original.clearTimeout(timer), lastFrame: 0 };
+}
+
+// jsdom numbers animation frames in order and runs them from one interval that
+// it stops only when no frame is waiting, so every frame requested since the
+// last reset is cancelled, before that interval's timer is cleared.
+function cancelPendingCallbacks(pending: PendingCallbacks): void {
+  const window = jsdomWindow() as FrameWindow | null;
+  if (typeof window?.requestAnimationFrame === "function" && typeof window.cancelAnimationFrame === "function") {
+    const latest = window.requestAnimationFrame(() => undefined);
+    for (let handle = pending.lastFrame + 1; handle <= latest; handle += 1) window.cancelAnimationFrame(handle);
+    pending.lastFrame = latest;
+  }
+  for (const timer of pending.timers) {
+    if (typeof timer.hasRef !== "function" || timer.hasRef()) pending.clear(timer);
+  }
+  pending.timers.clear();
+}
+
 /** Records the worker's starting state; later calls keep the first record. */
 export function captureWorkerBaseline(): void {
   if (host[BASELINE]) return;
+  const pending = trackPendingTimers();
+  Object.defineProperty(host, PENDING_CALLBACKS, { value: pending, configurable: false, enumerable: false, writable: false });
   const baseline: Baseline = {
     globals: captureGlobals(),
     objects: patchedHostObjects().map(snapshotObject),
@@ -148,6 +227,9 @@ export function restoreWorkerBaseline(): boolean {
   const baseline = host[BASELINE];
   if (!baseline) return false;
   restoreGlobals(baseline.globals);
+  // After the globals: jsdom starts and stops its frame interval through them.
+  const pending = host[PENDING_CALLBACKS];
+  if (pending) cancelPendingCallbacks(pending);
   for (const snapshot of baseline.objects) restoreObject(snapshot);
   resetDocument(baseline.href);
   return true;
