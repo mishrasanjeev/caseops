@@ -7278,12 +7278,13 @@ log row.
 
 Recorded by Sanjeev Kumar.
 
-## EH-TENANT-FK-02 — request ids stored in plain firm foreign keys: audit (2026-12-05)
+## EH-TENANT-FK-02 — request ids stored in plain firm foreign keys: audit and fixes (2026-12-05, updated 2026-12-06)
 
-**Partially implemented.** Follow-up to `EH-TENANT-FK-01`: a read-only audit of
-every other column with the same shape, on commit `b247c470`. No file under
-`apps/api/src` was changed. Nothing here has run on PostgreSQL or on a deployed
-build.
+**Partially implemented.** Follow-up to `EH-TENANT-FK-01`. The audit ran
+read-only on commit `b247c470`. Both of its findings are now fixed in code on
+branch `audit/cross-firm-reference-20261205` (draft PR #737), and their tests
+pass on SQLite and on PostgreSQL. Neither fix is deployed, and no query has
+looked for rows already stored across firms.
 
 Method: `caseops_api.db` declares 456 single-column foreign keys to firm-owned
 tables (a table that carries `company_id`, or whose rows hang from one through
@@ -7312,38 +7313,73 @@ file.
   raised an unhandled foreign-key error, so the two answers showed whether a
   membership id exists in any firm. The writer now resolves the id through a
   company-scoped select (`_rate_membership_id`) before the insert; a member of
-  another firm and an unknown id both answer 404 "Company membership not
+  another firm and an unknown id (a uuid, an empty string, a malformed value,
+  an id holding a NUL character) all answer 404 "Company membership not
   found." and nothing is stored. Any member of the firm may be named; the web
-  form never sends the field. Not verified on PostgreSQL or a deployed build,
-  and no query has looked for rates already stored across firms.
-- **Finding, platform operator (Missing):** five finance writers store the firm
-  and the record ids from the request without checking that the records belong
-  to that firm: credit notes (`subscription_id`, `payment_order_id`,
-  `refund_record_id`), TDS rows (`subscription_id`, `invoice_id`,
-  `credit_note_id`), refunds (`subscription_id`, `payment_order_id`) and
-  chargebacks (`payment_order_id`) in `services/production_safety.py`, and
-  manual invoices (`subscription_id`) in `services/saas_billing.py:2742`. Only
-  a platform operator can call them, so this is a record consistency gap, not a
-  way for one firm to reach another. An unknown id raises the same unhandled
-  foreign-key error.
-- **Tests:**
-  `apps/api/tests/test_cross_firm_reference_audit_20261205.py`. On `b247c470`
-  with SQLite every one of the 11 finding tests failed with "a row naming the
-  other firm's record was written". With the billing-rate fix the file runs
-  10 failed, 4 passed: the billing-rate test and a source audit of every
-  `MatterBillingRate(...)` constructor now pass (both fail on the unfixed
-  writer), the two controls pass, and the ten platform-operator tests still
-  fail by design. The branch that carries them must not merge until those
-  writers are fixed.
+  form never sends the field.
+- **Finding, platform operator (Implemented in code, not deployed):** five
+  finance writers stored the firm and the record ids from the request without
+  checking that the records belong to that firm: refunds (`subscription_id`,
+  `payment_order_id`) and chargebacks (`payment_order_id`), credit notes
+  (`subscription_id`, `payment_order_id`, `refund_record_id`) and TDS rows
+  (`subscription_id`, `invoice_id`, `credit_note_id`) in
+  `services/production_safety.py`, and manual invoices (`subscription_id`) in
+  `services/saas_billing.py`. Only a platform operator can call them, so this
+  was a record consistency gap, not a way for one firm to reach another. Every
+  writer now passes its ids through one resolver,
+  `resolve_finance_references` (`services/production_safety.py`):
+  - a record of another firm, an unknown id (an empty string and an id holding
+    a NUL character included) and a record that belongs to no firm get the same
+    404 for that kind of record ("Subscription not found.", "Payment order not
+    found.", "Refund record not found.", "Invoice not found.", "Credit note not
+    found."), and nothing is written, no platform audit event either;
+  - a firm that does not exist gets 404 "Company not found.";
+  - a row that names no firm takes the firm of its records (a payment order
+    first) and is refused when its records belong to two firms;
+  - a payment order named by provider reference is held to the firm like one
+    named by id. The provider columns are not unique across firms: the named
+    firm's own matching order wins, another firm's order is refused, a
+    reference two firms share is refused with 409 when no firm is named, and a
+    reference that matches nothing is stored unmatched as before.
+
+  Changes an operator can see: TDS rows that name records now store their
+  firm instead of none (refunds and chargebacks already took the order's
+  firm); an empty `company_id`, `subscription_id` or `payment_order_id` on a
+  refund is now a 404 where it used to fall back to the order's values; and a
+  refund stored without a firm (no firm named, no order matched) cannot be
+  named by a credit note, and no writer can give it a firm later. No web screen
+  calls these routes.
+- **Tests:** `apps/api/tests/test_cross_firm_reference_audit_20261205.py`
+  (SQLite) and `apps/api/tests/test_tenant_finance_references_20261206_postgres.py`,
+  which collects the same 36 tests over HTTP against an isolated PostgreSQL
+  clone of the migrated template. With the fixes: SQLite 36 passed; PostgreSQL
+  36 passed, 0 skipped, identities equal to the SQLite collection. Against the
+  pre-fix finance writers (`9feb2265`) the same 21 finance findings fail on
+  SQLite and on PostgreSQL and the other 15 tests pass; the billing-rate
+  finding and its source audit failed on the unfixed writer (`b247c470`). Each tightened or added
+  finding fails there with the other firm's id stored or an unhandled
+  foreign-key error; the controls pass on both. Two source audits pin every
+  constructor of `MatterBillingRate` and of the five finance models to the
+  resolved ids; the finance audit also rejects `insert`/`update` statements,
+  `setattr`, attribute writes of those columns and constructors outside a
+  function, and caught each of ten seeded regressions. The suites that import
+  or read the changed modules ran in one SQLite process, 42 files:
+  872 passed, 0 failed, 406 skipped (every skip a PostgreSQL-only test with no
+  database URL).
 - **Existing rows (Missing):** no production query has been run for billing
   rates or finance records that cross firms.
 - **Database backstop (Missing):** the 420 columns have no firm-scoped foreign
   key, so the writer is the only check for each of them.
-- **Not covered:** columns that hold ids without a foreign key (JSON lists,
-  plain strings); `scripts/`; raw SQL; whether the 36 composite-protected
-  columns answer another firm's id the same way as an unknown one; read paths
-  that take an id without storing it. 16 of the 420 columns have no writer in
-  `services` or `api/routes`, and 69 are written only through attribute
-  assignments that the scan matched by column name.
+- **Not covered:** the resolvers do not lock the rows they find, so a record
+  deleted between the check and the insert still raises a foreign-key error;
+  a NUL character in other text fields still raises a database error on
+  PostgreSQL across the API; the finance source audit cannot see raw SQL or an
+  assignment in a function that never names the model, and does not read
+  `scripts/`. From the audit: columns that hold ids without a foreign key
+  (JSON lists, plain strings); `scripts/`; raw SQL; whether the 36
+  composite-protected columns answer another firm's id the same way as an
+  unknown one; read paths that take an id without storing it. 16 of the 420
+  columns have no writer in `services` or `api/routes`, and 69 are written only
+  through attribute assignments that the scan matched by column name.
 
 Recorded by Sanjeev Kumar.

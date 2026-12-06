@@ -286,11 +286,17 @@ def _rate_membership_id(
     """
     if membership_id is None:
         return None
-    found = session.scalar(
-        select(CompanyMembership.id).where(
-            CompanyMembership.id == membership_id,
-            CompanyMembership.company_id == context.company.id,
+    # PostgreSQL raises on a NUL character in a text parameter instead of
+    # finding no row, so such an id is answered as unknown without a query.
+    found = (
+        session.scalar(
+            select(CompanyMembership.id).where(
+                CompanyMembership.id == membership_id,
+                CompanyMembership.company_id == context.company.id,
+            )
         )
+        if "\x00" not in membership_id
+        else None
     )
     if found is None:
         raise HTTPException(
