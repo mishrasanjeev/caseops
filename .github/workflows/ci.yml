@@ -882,6 +882,19 @@ jobs:
         timeout-minutes: 12
         run: npm run build:web
 
+  web-docker-builder:
+    name: Web Docker builder
+    # Split from the Web job, which was cancelled at its 15-minute limit on
+    # slower runners after every test passed (47602300594: 904 s, of which this
+    # build took 118 s). It now runs beside the Web job from a clean checkout,
+    # so no host install or build output can reach the image context. The App
+    # suite needs it, so a failing image build still fails the required
+    # "Playwright app suite" check on pull requests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Web Docker builder
         timeout-minutes: 12
         run: docker build --pull --target builder --file apps/web/Dockerfile --tag "caseops-web-builder:${{ github.sha }}" .
@@ -897,7 +910,7 @@ jobs:
     # The split keeps the original two-runner cap (AGENTS.md: split without
     # increasing concurrency), so the four jobs run as two pairs.
     timeout-minutes: 60
-    needs: [api, web, postgres-validation]
+    needs: [api, web, web-docker-builder, postgres-validation]
     strategy:
       fail-fast: false
       max-parallel: 2

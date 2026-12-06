@@ -1636,12 +1636,26 @@ def test_web_runner_normalizes_restrictive_native_link_input(
 
 
 def _assert_ci_web_builder_gate(workflow: dict) -> None:
-    web = workflow["jobs"]["web"]
-    assert "if" not in web and not web.get("continue-on-error", False)
-    steps = web["steps"]
+    jobs = workflow["jobs"]
+    # The builder runs in its own job beside the Web job (whose 15-minute
+    # budget it pushed past on slower runners). The Web job keeps its own Next
+    # build, and the App suite needs the builder, so a failing image build
+    # still fails the required "Playwright app suite" check.
+    web, job = jobs["web"], jobs["web-docker-builder"]
+    assert sum(step.get("run") == "npm run build:web" for step in web["steps"]) == 1
+    assert not any(step.get("name") == "Web Docker builder" for step in web["steps"])
+    assert job["name"] == "Web Docker builder"
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert job["timeout-minutes"] == 15
+    assert "if" not in job and not job.get("continue-on-error", False)
+    assert "needs" not in job
+    assert "web-docker-builder" in jobs["e2e-projects"]["needs"]
+    steps = job["steps"]
+    assert steps[0] == {"uses": "actions/checkout@v4"}
     builders = [step for step in steps if step.get("name") == "Web Docker builder"]
     assert len(builders) == 1, "CI must build the actual web Docker builder"
     builder = builders[0]
+    assert steps == [steps[0], builder], "the builder context must be the clean checkout"
     assert shlex.split(builder["run"]) == [
         "docker", "build", "--pull", "--target", "builder", "--file", "apps/web/Dockerfile",
         "--tag", "caseops-web-builder:${{ github.sha }}", ".",
@@ -1649,13 +1663,11 @@ def _assert_ci_web_builder_gate(workflow: dict) -> None:
     assert "if" not in builder and not builder.get("continue-on-error", False)
     assert builder.get("working-directory", ".") == "."
     assert workflow.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
-    assert web.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
+    assert job.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
     assert builder["timeout-minutes"] == 12
-    assert steps.index(builder) > next(index for index, step in enumerate(steps)
-                                      if step.get("run") == "npm run build:web")
 
 
-def test_ci_web_builds_actual_root_context_builder_after_next_build() -> None:
+def test_ci_web_builds_actual_root_context_builder_from_clean_checkout() -> None:
     _assert_ci_web_builder_gate(yaml.safe_load(_read_repo_text(".github/workflows/ci.yml")))
 
 
@@ -1667,10 +1679,35 @@ def test_ci_web_builds_actual_root_context_builder_after_next_build() -> None:
 ])
 def test_ci_web_builder_contract_rejects_context_or_target_drift(old: str, new: str) -> None:
     workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
-    builder = next(step for step in workflow["jobs"]["web"]["steps"]
+    builder = next(step for step in workflow["jobs"]["web-docker-builder"]["steps"]
                    if step.get("name") == "Web Docker builder")
     assert old in builder["run"]
     builder["run"] = builder["run"].replace(old, new)
+    with pytest.raises(AssertionError):
+        _assert_ci_web_builder_gate(workflow)
+
+
+@pytest.mark.parametrize("damage", [
+    "not_needed_by_app_suite", "conditional_job", "ignored_job_failure",
+    "host_install_in_context", "builder_back_in_web_job", "web_next_build_removed",
+])
+def test_ci_web_builder_job_stays_a_merge_gate(damage: str) -> None:
+    workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
+    jobs = workflow["jobs"]
+    job = jobs["web-docker-builder"]
+    if damage == "not_needed_by_app_suite":
+        jobs["e2e-projects"]["needs"].remove("web-docker-builder")
+    elif damage == "conditional_job":
+        job["if"] = "github.event_name != 'push'"
+    elif damage == "ignored_job_failure":
+        job["continue-on-error"] = True
+    elif damage == "host_install_in_context":
+        job["steps"].insert(1, {"run": "npm ci"})
+    elif damage == "builder_back_in_web_job":
+        jobs["web"]["steps"].append(dict(job["steps"][-1]))
+    else:
+        jobs["web"]["steps"] = [step for step in jobs["web"]["steps"]
+                                if step.get("run") != "npm run build:web"]
     with pytest.raises(AssertionError):
         _assert_ci_web_builder_gate(workflow)
 
