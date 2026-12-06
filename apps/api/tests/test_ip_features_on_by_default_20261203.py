@@ -13,7 +13,9 @@ settings therefore default true, and production sets no override:
 - rule governance (still from its committed state file).
 
 Each flag is still a platform kill switch, and tenants still opt in through
-their own IP workspace setup.
+their own IP workspace setup. Since 2026-12-04 deadline and notification
+automation need no further switch once the workspace is enabled; see
+``test_ip_default_on_automations_20261204``.
 
 Filing operations joined them once the web filing record could append the
 office's submission, acknowledgement and acceptance (owner decision
@@ -59,6 +61,8 @@ ON_BY_DEFAULT = (
     "ip_notification_automation_enabled",
     "ip_watch_enabled",
     "ip_journal_feed_enabled",
+    # The public Patent and Design Journal archive (2026-12-04).
+    "ip_patent_journal_archive_enabled",
     "ip_costs_enabled",
     "ip_rule_governance_enabled",
     "ip_workflow_commands_enabled",
@@ -165,10 +169,9 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
     for feature_id, row in before.items():
         assert row["entitled"] is True, feature_id
         assert row["rollout_enabled"] is True, feature_id
-    assert before["registry_sync"]["blocked_reasons"] == [
-        "workspace_not_configured",
-        "provider_not_configured",
-    ]
+    # The Trade Marks Journal adapter is connectable (2026-12-04), so no
+    # provider gap is reported; the full register adapter is still blocked.
+    assert before["registry_sync"]["blocked_reasons"] == ["workspace_not_configured"]
     assert before["registry_sync"]["reason"] == "workspace_not_configured"
     for feature_id in ("filing_prepare", "filing_confirm"):
         assert before[feature_id]["blocked_reasons"] == ["workspace_not_configured"]
@@ -213,12 +216,10 @@ def test_readiness_with_platform_defaults_reports_the_provider_gap_and_keeps_mob
         "filing_confirm",
     ):
         assert after[feature_id]["available"] is True, (feature_id, after[feature_id])
-    assert after["registry_sync"]["blocked_reasons"] == [
-        "tenant_disabled",
-        "provider_not_configured",
-    ]
+    assert after["registry_sync"]["blocked_reasons"] == ["tenant_disabled"]
+    # Owner decision 2026-12-04: these two follow the workspace, not a switch.
     for feature_id in ("deadline_automation", "notification_automation"):
-        assert after[feature_id]["blocked_reasons"] == ["tenant_disabled"], feature_id
+        assert after[feature_id]["available"] is True, (feature_id, after[feature_id])
 
 
 def test_a_retained_registry_automation_still_reports_a_mobile_reason(
@@ -251,7 +252,7 @@ def test_a_retained_registry_automation_still_reports_a_mobile_reason(
     _assert_mobile_safe(features)
     registry = features["registry_sync"]
     assert registry["available"] is False
-    assert registry["blocked_reasons"][-1] == "provider_not_configured"
+    assert registry["blocked_reasons"] == ["readiness_test_failed"]
     assert registry["reason"] == "readiness_test_failed"
 
 
@@ -260,11 +261,18 @@ def test_the_provider_gap_clears_once_a_registry_adapter_can_connect(
     platform_defaults: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # With only the blocked register adapter, readiness reports the gap.
+    monkeypatch.setattr(
+        provider_adapter_catalog,
+        "PROVIDER_ADAPTERS",
+        (PROVIDER_ADAPTER_BY_KEY["ipindia-registry"],),
+    )
     assert ip_registry_provider_available() is False
     bootstrap = bootstrap_company(client)
     headers = auth_headers(str(bootstrap["access_token"]))
     initial = _readiness(client, headers)["registry_sync"]
-    assert "provider_not_configured" in initial["blocked_reasons"]
+    assert initial["blocked_reasons"] == ["workspace_not_configured", "provider_not_configured"]
+    assert initial["reason"] == "workspace_not_configured"
 
     connectable = dataclasses.replace(
         PROVIDER_ADAPTER_BY_KEY["ipindia-registry"],

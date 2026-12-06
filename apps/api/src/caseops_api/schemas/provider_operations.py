@@ -42,6 +42,9 @@ ProviderAdapterStatus = Literal[
 ProviderCommercialTermsStatus = Literal[
     "support_matrix_governed",
     "runtime_metadata_governed",
+    # A free official publication read within its published access rules; no
+    # commercial contract exists or is needed.
+    "public_source_terms_reviewed",
     "not_approved",
 ]
 ProviderAdapterCapability = Literal[

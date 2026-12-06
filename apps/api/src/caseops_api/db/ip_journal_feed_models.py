@@ -23,6 +23,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -103,6 +104,7 @@ class IpPublicJournalEntry(Base):
             "status <> 'parsed' OR application_number IS NOT NULL",
             name="ck_ip_public_journal_entry_parsed_application",
         ),
+        Index("ix_ip_public_journal_entries_application", "application_number"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -128,6 +130,68 @@ class IpPublicJournalEntry(Base):
     class_numbers_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     goods_services_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     registry_office: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class IpPublicJournalNotice(Base):
+    """One notice read from the official Patent and Design Journal.
+
+    The store holds only what the journal prints, with page lineage and a text
+    hash; it has no tenant column. Applicant and agent addresses are not kept.
+    """
+
+    __tablename__ = "ip_public_journal_notices"
+    __table_args__ = (
+        UniqueConstraint("document_id", "notice_index", name="uq_ip_public_journal_notice_index"),
+        CheckConstraint(
+            "status IN ('parsed', 'needs_review')",
+            name="ck_ip_public_journal_notice_status",
+        ),
+        CheckConstraint(
+            "notice_kind IN ('patent_publication', 'patent_examination_report', "
+            "'patent_grant', 'design_registration', 'other_notice')",
+            name="ck_ip_public_journal_notice_kind",
+        ),
+        CheckConstraint(
+            "status <> 'parsed' OR application_key IS NOT NULL OR design_number IS NOT NULL",
+            name="ck_ip_public_journal_notice_parsed_identifier",
+        ),
+        Index("ix_ip_public_journal_notices_application", "application_key"),
+        Index("ix_ip_public_journal_notices_patent", "patent_number"),
+        Index("ix_ip_public_journal_notices_design", "design_number"),
+        Index("ix_ip_public_journal_notices_kind_date", "notice_kind", "event_date"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    document_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey(
+            "ip_public_journal_documents.id",
+            name="fk_ip_public_journal_notice_document",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    notice_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    notice_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    review_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    page_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_end: Mapped[int] = mapped_column(Integer, nullable=False)
+    journal_page: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    application_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # ``normalize_ip_identifier`` of the application number, for exact matching.
+    application_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    patent_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    design_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    party_names_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    office: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fields_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Lower-cased title, party names and printed row, for journal search.
+    search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

@@ -180,8 +180,16 @@ async function journey(
   for (const category of new Set(reasons.map(reason => BLOCKED_CATEGORY[reason]))) {
     await expect(automated.getByText(category, { exact: true })).toBeVisible();
   }
-  // No automated journal source exists, so "Available" is never claimed for polling.
-  await expect(automated.getByText("No journal source connected", { exact: true })).toBeVisible();
+  // The automated badge reports the workspace's public journal feed exactly as the API does. A
+  // workspace member may turn the feed on (IPLF-052C, shipped 2026-11-22), so read it instead of
+  // assuming it is off; either way "Available" is never claimed for polling.
+  const feed = await json(await request.get(`${rt.api.origin}/api/ip/watch/journal-feed`, { headers: rt.headers }), "Tester journal feed");
+  const feedOn = Boolean(feed.global_enabled && feed.setting?.enabled && watch.available);
+  const [shownBadge, absentBadge] = feedOn
+    ? ["Public Trade Marks Journal feed on", "No journal source connected"]
+    : ["No journal source connected", "Public Trade Marks Journal feed on"];
+  await expect(automated.getByText(shownBadge, { exact: true })).toBeVisible();
+  await expect(automated.getByText(absentBadge, { exact: true })).toHaveCount(0);
   await expect(automated.getByText("Available", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("watch-readiness-manual").getByText("Available", { exact: true })).toBeVisible();
   await expect(page.getByTestId("watch-readiness-manual")).toContainText("This is the manual path");

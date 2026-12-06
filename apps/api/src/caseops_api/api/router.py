@@ -32,6 +32,7 @@ from caseops_api.api.routes import (
     intelligent_reviews,
     ip_foreign_associates,
     ip_international,
+    ip_journal_search,
     ip_nice_classes,
     ip_official_search,
     ip_operations,
@@ -127,6 +128,9 @@ def register_api_routes(application: FastAPI) -> None:
     application.include_router(ip_operations.router, prefix="/api/ip", tags=["ip-operations"])
     application.include_router(ip_recordals.router, prefix="/api/ip", tags=["ip-recordals"])
     application.include_router(ip_registry.router, prefix="/api/ip", tags=["ip-registry"])
+    application.include_router(
+        ip_journal_search.router, prefix="/api/ip", tags=["ip-journal-search"]
+    )
     application.include_router(
         ip_official_search.router, prefix="/api/ip", tags=["ip-official-search"]
     )

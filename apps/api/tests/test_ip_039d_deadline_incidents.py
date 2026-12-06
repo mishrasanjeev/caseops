@@ -439,6 +439,17 @@ def test_uj58_exc05_platform_defect_stops_automation_until_evidenced_release(
     assert deadline_switch["status"] == "released"
     assert deadline_switch["version"] == 2
 
+    # The evidenced release is what resumes the automation: no second switch in
+    # workspace settings. The feature whose stop is still active stays stopped.
+    after_release = client.get("/api/ip/readiness", headers=headers)
+    assert after_release.status_code == 200, after_release.text
+    after_by_id = {row["feature_id"]: row for row in after_release.json()["features"]}
+    assert after_by_id["deadline_automation"]["available"] is True
+    assert after_by_id["deadline_automation"]["blocked_reasons"] == []
+    assert after_by_id["notification_automation"]["blocked_reasons"] == [
+        "incident_kill_switch"
+    ]
+
 
 def test_uj58_restricted_incident_is_tenant_hidden(client: TestClient) -> None:
     headers, docket, _ = _setup(client)

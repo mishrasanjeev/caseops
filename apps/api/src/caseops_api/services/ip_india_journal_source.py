@@ -30,6 +30,13 @@ SOURCE_KEY = "ipindia-tm-journal"
 ORIGIN = "https://search.ipindia.gov.in"
 LISTING_PATH = "/IPOJournal/Journal/Trademark"
 LISTING_URL = ORIGIN + LISTING_PATH
+# The Patent and Design Journal is one weekly listing on the same portal, with
+# the same table and file form; its issues are numbered like ``48/2026``.
+PATENT_SOURCE_KEY = "ipindia-patent-design-journal"
+PATENT_LISTING_PATH = "/IPOJournal/Journal/Patent"
+PATENT_LISTING_URL = ORIGIN + PATENT_LISTING_PATH
+TRADEMARK_JOURNAL_NUMBER = r"\d{1,6}( Suppl\. \(\d+\))?"
+PATENT_JOURNAL_NUMBER = r"\d{1,3}/\d{4}"
 VIEW_PATH = "/IPOJournal/Journal/ViewJournal"
 ROBOTS_URL = ORIGIN + "/robots.txt"
 USER_AGENT = "CaseOps-TradeMarksJournalFeed/1.0"
@@ -167,7 +174,7 @@ def _listing_date(value: str) -> date | None:
         return None
 
 
-def parse_listing(html: str) -> JournalListing:
+def parse_listing(html: str, *, number_pattern: str = TRADEMARK_JOURNAL_NUMBER) -> JournalListing:
     """Read every issue row; a missing table or unreadable newest row is a layout change."""
 
     parser = _ListingParser()
@@ -180,7 +187,7 @@ def parse_listing(html: str) -> JournalListing:
     for index, (cells, names) in enumerate(parser.rows):
         journal_date = _listing_date(cells[2]) if len(cells) >= 4 else None
         number = cells[1].strip() if len(cells) >= 4 else ""
-        if journal_date is None or not re.fullmatch(r"\d{1,6}( Suppl\. \(\d+\))?", number):
+        if journal_date is None or not re.fullmatch(number_pattern, number):
             if index == 0:
                 raise JournalSourceError("listing_layout_changed")
             continue
@@ -289,18 +296,26 @@ class IpIndiaJournalClient:
         if status == 200:
             robots = RobotFileParser()
             robots.parse(body.decode("utf-8", errors="replace").splitlines())
-            for path in (LISTING_PATH, VIEW_PATH):
+            for path in (LISTING_PATH, PATENT_LISTING_PATH, VIEW_PATH):
                 if not robots.can_fetch(USER_AGENT, ORIGIN + path):
                     raise JournalSourceRefused("robots_disallowed", status)
         # 4xx other than refusal: no robots.txt, so no restriction (RFC 9309).
         self._robots_checked = True
 
     def fetch_listing(self) -> tuple[bytes, JournalListing]:
+        return self._fetch_listing(LISTING_URL, TRADEMARK_JOURNAL_NUMBER)
+
+    def fetch_patent_listing(self) -> tuple[bytes, JournalListing]:
+        return self._fetch_listing(PATENT_LISTING_URL, PATENT_JOURNAL_NUMBER)
+
+    def _fetch_listing(self, url: str, number_pattern: str) -> tuple[bytes, JournalListing]:
         self._ensure_robots()
-        status, content_type, body = self._get(LISTING_URL, max_bytes=MAX_LISTING_BYTES)
+        status, content_type, body = self._get(url, max_bytes=MAX_LISTING_BYTES)
         if status != 200 or "html" not in content_type.lower():
             raise JournalSourceError(f"listing_http_{status}", status)
-        return body, parse_listing(body.decode("utf-8", errors="replace"))
+        return body, parse_listing(
+            body.decode("utf-8", errors="replace"), number_pattern=number_pattern
+        )
 
     def fetch_document(self, source_url: str) -> bytes:
         if not source_url.startswith(ORIGIN + VIEW_PATH + "?"):

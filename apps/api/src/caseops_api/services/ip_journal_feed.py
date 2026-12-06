@@ -88,6 +88,11 @@ LISTING_CHECK_INTERVAL = timedelta(hours=6)
 MAX_DOCUMENTS_PER_RUN = 4
 MAX_DOCUMENT_ATTEMPTS = 3
 MAX_MATCHES_PER_DOCUMENT = 500
+# Each ingest runs as the member who turned the feed on and holds that member's
+# membership row FOR UPDATE until it commits. The member's sign-in and IP
+# writes wait on the same row and fail at the 5 s lock timeout, so the feed
+# keeps every transaction to a few hits.
+FEED_MAX_HITS_PER_TRANSACTION = 5
 STATUS_DOCUMENT_LIMIT = 24
 STATUS_REVIEW_LIMIT = 50
 WATCH_FEATURE_ID = "watch_operations"
@@ -113,6 +118,9 @@ class JournalFeedRunResult:
     external_requests: int = 0
     workspace_runs: dict[str, int] = field(default_factory=dict)
     hits_created: int = 0
+    # Registry sync from the journal (``ip_registry_journal_sync``); ``None``
+    # when the pass ended before that stage.
+    registry_sync: Any = None
 
 
 def _now() -> datetime:
@@ -503,6 +511,7 @@ def _compare_document(
             MAX_INGEST_PUBLICATIONS,
             MAX_PROFILE_PUBLICATION_COMPARISONS // len(profiles),
             MAX_HITS_PER_INGEST // len(profiles),
+            FEED_MAX_HITS_PER_TRANSACTION // len(profiles),
         ),
     )
     for start in range(0, len(matches), batch_size):
@@ -524,7 +533,11 @@ def _compare_document(
             session.rollback()
             return {**outcome, "status": "failed", "error_code": f"ingest_http_{exc.status_code}"}
         outcome["ingestion_run_ids"].append(run.id)
-        if not replay:
+        if replay:
+            # A replay takes the member lock and writes nothing; end it here so
+            # the lock is not carried into the next batch.
+            session.commit()
+        else:
             outcome["publications_created"] += run.publications_created
             outcome["hits_created"] += len(hits)
     return outcome
@@ -619,7 +632,14 @@ def run_ip_india_journal_feed(
         .select_from(IpJournalFeedSetting)
         .where(IpJournalFeedSetting.enabled.is_(True))
     )
-    if not subscribed:
+    # Registry sync reads the same public store, so a workspace that switched
+    # it on with the journal as provider is a subscriber of the source too.
+    from caseops_api.services.ip_registry_journal_sync import (
+        journal_registry_sync_configurations,
+        run_journal_registry_sync,
+    )
+
+    if not subscribed and not journal_registry_sync_configurations(session):
         # Nobody uses the feed: send no request to the public source.
         return JournalFeedRunResult(status="no_subscribers")
     result = JournalFeedRunResult(status="ran")
@@ -630,6 +650,7 @@ def run_ip_india_journal_feed(
         result.external_requests = client.requests_made
         client.close()
     _compare_for_workspaces(session, now=current, result=result)
+    result.registry_sync = run_journal_registry_sync(session, settings=settings)
     return result
 
 

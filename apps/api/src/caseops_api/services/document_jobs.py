@@ -18,6 +18,7 @@ from caseops_api.core.automated_test_context import (
 )
 from caseops_api.core.redaction import redact_provider_error
 from caseops_api.core.settings import get_settings
+from caseops_api.db.matter_document_visibility import INCLUDE_REMOVED_MATTER_DOCUMENTS
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
@@ -822,7 +823,20 @@ def _process_matter_attachment_job(session: Session, job: DocumentProcessingJob)
         .where(MatterAttachment.id == job.attachment_id)
     )
     if not attachment or not attachment.matter or attachment.matter.company_id != job.company_id:
-        _mark_job_failed(session, job, error_message="Matter attachment could not be found.")
+        removed = attachment is None and session.scalar(
+            select(MatterAttachment.removed_at)
+            .where(MatterAttachment.id == job.attachment_id)
+            .execution_options(**{INCLUDE_REMOVED_MATTER_DOCUMENTS: True})
+        )
+        _mark_job_failed(
+            session,
+            job,
+            error_message=(
+                "The document was deleted before processing started."
+                if removed
+                else "Matter attachment could not be found."
+            ),
+        )
         return
 
     try:

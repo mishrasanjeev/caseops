@@ -38,10 +38,19 @@ from caseops_api.services.provider_adapter_catalog import (
 )
 from caseops_api.services.session_context import SessionContext
 
+# Owner decision 2026-12-04: deadline and notification automation are on for
+# every enabled workspace. Their per-workspace switch fenced no server path (the
+# deadline workflow and reminders never read it), so it only produced a "needs
+# setup" label; what their dry-run tests checked (a deadline rule version and a
+# notification channel) is already required to enable the workspace at all.
+# Registry sync stays opt-in: it needs a provider connection that must pass its
+# tests. A risk incident still stops any of the three through its kill switch.
+OPT_IN_AUTOMATIONS: frozenset[str] = frozenset({"registry_sync"})
+
 AUTOMATION_REQUIRED_TESTS: dict[str, frozenset[str]] = {
     "registry_sync": frozenset({"connection", "source_open"}),
-    "deadline_automation": frozenset({"deadline_calculation"}),
-    "notification_automation": frozenset({"notification"}),
+    "deadline_automation": frozenset(),
+    "notification_automation": frozenset(),
 }
 
 TEST_FEATURE: dict[str, str] = {

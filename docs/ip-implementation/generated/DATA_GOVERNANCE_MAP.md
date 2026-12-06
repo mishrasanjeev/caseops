@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `47f0c080788ba2c18476211e04a76dd2de08ee72473237aaca4654c88a16887a`
-- SQL tables: `377`
-- SQL columns: `6045`
-- ORM indexes: `1874`
-- Alembic/raw index declarations: `1652`
+- Canonical map SHA-256: `8dd4ae6c8415bf4c0e302cffde2e5df7097593f2d771502e9ec867138acbe902`
+- SQL tables: `378`
+- SQL columns: `6066`
+- ORM indexes: `1879`
+- Alembic/raw index declarations: `1659`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -205,6 +205,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `ip_public_journal_checks` | `public_or_licensed_legal_reference` | 9 | `registry_fail_closed` |
 | `ip_public_journal_documents` | `public_or_licensed_legal_reference` | 19 | `registry_fail_closed` |
 | `ip_public_journal_entries` | `public_or_licensed_legal_reference` | 17 | `registry_fail_closed` |
+| `ip_public_journal_notices` | `public_or_licensed_legal_reference` | 21 | `registry_fail_closed` |
 | `ip_registry_diffs` | `tenant_restricted_legal_content` | 20 | `registry_fail_closed` |
 | `ip_registry_links` | `tenant_restricted_legal_content` | 28 | `registry_fail_closed` |
 | `ip_registry_snapshots` | `tenant_restricted_legal_content` | 17 | `registry_fail_closed` |
