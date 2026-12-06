@@ -58,7 +58,7 @@ import {
 } from "@/lib/matter-claim";
 import { normalizeMatterCodeInput } from "@/lib/matter-code";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 
 function formatDate(
   value: string | null | undefined,
@@ -467,12 +467,16 @@ export default function MatterOverviewPage() {
   // Dispose matter is in the matter's menu in the header, outside this page.
   // A disposed matter cannot be edited, so an edit left open ends with it.
   const matterStatus = data?.matter.status;
+  // The exception is a save the server has just refused as stale: reloading
+  // then shows the matter disposed by someone else, and the message saying why
+  // the save failed must stay until the person cancels.
   useEffect(() => {
     if (matterStatus !== "disposed") return;
+    if (matterEditConcurrencyError) return;
     setIsEditingMatter(false);
     setMatterDraft(null);
     setMatterEditBase(null);
-  }, [matterStatus]);
+  }, [matterStatus, matterEditConcurrencyError]);
 
   if (!data) return null;
 
@@ -760,8 +764,10 @@ export default function MatterOverviewPage() {
                   </p>
                   <p className="mt-1 text-xs leading-5">
                     {matterEditConcurrencyError} Your stale values were not
-                    applied. Cancel and reopen the editor to use the latest
-                    record.
+                    applied.{" "}
+                    {data.matter.status === "disposed"
+                      ? `The matter is now ${DISPOSED_MATTER_LABEL} and cannot be edited. Cancel to close this form.`
+                      : "Cancel and reopen the editor to use the latest record."}
                   </p>
                 </div>
               ) : null}

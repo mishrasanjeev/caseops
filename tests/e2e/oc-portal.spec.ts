@@ -198,13 +198,14 @@ test.describe("Phase C-3 outside-counsel portal", () => {
       .fill("Drafting brief on appeal — e2e");
     await page.getByTestId("portal-oc-invoice-amount").fill("500000");
     await page.getByTestId("portal-oc-invoice-submit").click();
-    // Submitted invoice surfaces with needs_review badge.
+    // Submitted invoice surfaces with its status in words, not the stored code.
     await expect(page.getByText(/OC-E2E-001/i)).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/needs_review/i)).toBeVisible({
+    await expect(page.getByText("Needs review", { exact: true })).toBeVisible({
       timeout: 15_000,
     });
+    await expect(page.getByText(/needs_review/i)).toHaveCount(0);
     releaseInvoices();
     await page.reload();
     await page.getByRole("tab", { name: /invoices/i }).click();
