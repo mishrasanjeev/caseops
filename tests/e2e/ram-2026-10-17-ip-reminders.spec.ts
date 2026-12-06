@@ -40,7 +40,10 @@ async function assertSavedPolicy(card: Locator, policy: { offsets_hours: number[
   recipient_membership_ids: string[] }, source: string, recipientLabel: string) {
   await expect(card.getByText(`Source: ${source}`, { exact: true })).toBeVisible();
   await expect(card.getByText(`Reminder offsets: ${policy.offsets_hours.join(", ")} hours`, { exact: true })).toBeVisible();
-  await expect(card.getByText(`Channels: ${policy.channels.join(", ")}`, { exact: true })).toBeVisible();
+  // The card names each channel in words; the saved policy holds the codes.
+  const words: Record<string, string> = { email: "Email", in_app: "In-app" };
+  const channelWords = policy.channels.map((channel) => words[channel] ?? channel);
+  await expect(card.getByText(`Channels: ${channelWords.join(", ")}`, { exact: true })).toBeVisible();
   await expect(card.getByTestId("ip-hearing-policy-recipients")).toHaveAttribute(
     "data-recipient-membership-ids", policy.recipient_membership_ids.join(","),
   );

@@ -1652,6 +1652,17 @@ merged here. Two points are this branch's own:
   fault: at 375 by 812 px January was 55% on screen here, against 49% on the
   follow-ups branch. With the fix it is 72%.
 
+This branch's own app suite then ran for the first time, on the merged
+head, and failed one spec in two cases:
+
+- **Channels on a saved IP hearing.** `ram-2026-10-17-ip-reminders.spec.ts`
+  builds the line it expects from the saved policy's channel codes
+  ("Channels: in_app"). The card shows the words since this branch
+  ("Channels: In-app"), so the spec turns the codes into the same words
+  before it looks. A search for a code written out in a spec could not find
+  this one, because the code is not written there. Every other case in the
+  four app projects passed on that head.
+
 ### Where the work is now
 
 This replaces the table in section 14. The stack was rebased onto `main`
