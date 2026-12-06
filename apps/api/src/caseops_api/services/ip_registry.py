@@ -543,7 +543,11 @@ def record_manual_snapshot(
     link_id: str,
     payload: IpRegistryManualSnapshotRequest,
     commit: bool = True,
+    operation_kind: str = "manual_snapshot",
+    capture_source: str = "manual_upload",
 ) -> IpRegistrySnapshotResult:
+    # ``operation_kind`` and ``capture_source`` say how the evidence arrived, so
+    # an automated journal snapshot is never recorded as a member's upload.
     _assert_snapshot_size(payload.raw_snapshot, payload.normalized_snapshot)
     locked_context = _lock_ip_writer_context(
         session, context=context, required_capability="ip:registry_sync"
@@ -567,7 +571,7 @@ def record_manual_snapshot(
     assert link is not None
     request_fingerprint = _hash(
         {
-            "operation_kind": "manual_snapshot",
+            "operation_kind": operation_kind,
             "source_url": payload.source_url,
             "source_retrieved_at": payload.source_retrieved_at.isoformat(),
             "parser_version": payload.parser_version,
@@ -626,7 +630,7 @@ def record_manual_snapshot(
         company_id=locked_context.company.id,
         link_id=link.id,
         provider_key=link.provider_key,
-        operation_kind="manual_snapshot",
+        operation_kind=operation_kind,
         idempotency_key=payload.idempotency_key,
         correlation_id=correlation,
         status="pending",
@@ -636,7 +640,7 @@ def record_manual_snapshot(
         started_at=now,
         created_at=now,
         metadata_json={
-            "source": "manual_upload",
+            "source": capture_source,
             "parser_version": payload.parser_version,
             "request_fingerprint": request_fingerprint,
         },

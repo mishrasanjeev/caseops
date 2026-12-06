@@ -117,13 +117,22 @@ Rule governance also defaults to true. In production it still follows
 expiry that has passed, turns the feature off for every tenant. Tenants still
 opt in through their own IP workspace setup.
 
-**Waiting on a provider.** Registry sync needs an IP office registry provider
-that can pass the workspace connection test. The only adapter today,
-`ipindia-registry`, is `blocked_pending_provider_contract`, so readiness adds
-`provider_not_configured` to registry sync's `blocked_reasons`. It is listed
-after the tenant setup reason, never as `reason`, because the released mobile
-app validates `reason` strictly. The web reads it as "Waiting on a provider"
-and omits the setup step that no tenant could complete.
+**Automations that follow the workspace (2026-12-04).** Deadline automation and
+notification automation are available as soon as the workspace is enabled; the
+workspace's `enabled_automations_json` no longer gates them, and enabling needs
+no dry-run test for them. Registry sync is the only automation still listed
+there. An incident kill switch stops any of the three until its evidenced
+release.
+
+**Registry provider.** Registry sync needs an IP office registry provider that
+can pass the workspace connection test. Since 2026-12-04 one can: the
+`ipindia-tm-journal` adapter, which reads the public Trade Marks Journal store
+(partial coverage: publication facts, never register status). The
+`ipindia-registry` adapter is still `blocked_pending_provider_contract`. If no
+adapter were connectable, readiness would add `provider_not_configured` to
+registry sync's `blocked_reasons`, after the tenant setup reason and never as
+`reason`, because the released mobile app validates `reason` strictly; the web
+reads that as "Waiting on a provider".
 
 **Filing operations.** `ip_filing_operations_enabled` also defaults on, now
 that the IP docket's filing record (`components/ip/IpFilingRecord.tsx`)

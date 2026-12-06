@@ -504,6 +504,7 @@ from caseops_api.services.ip_reports import (
     preview_ip_report,
 )
 from caseops_api.services.ip_workspace import (
+    OPT_IN_AUTOMATIONS,
     enable_ip_workspace,
     get_ip_workspace_configuration_status,
     run_ip_workspace_test,
@@ -1575,11 +1576,7 @@ def get_ip_workspace_readiness(
         else:
             if not configuration.workspace_enabled:
                 blocked_reasons.append("tenant_disabled")
-            if decision.feature_id in {
-                "registry_sync",
-                "deadline_automation",
-                "notification_automation",
-            }:
+            if decision.feature_id in OPT_IN_AUTOMATIONS:
                 if decision.feature_id not in configuration.enabled_automations_json:
                     blocked_reasons.append("tenant_disabled")
                 if any(

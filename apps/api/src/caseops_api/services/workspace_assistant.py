@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -95,12 +94,16 @@ from caseops_api.services.tenant_ai_policy import (
     ResolvedAIPolicy,
     resolve_tenant_policy,
 )
+from caseops_api.services.workspace_assistant_matter_modules import (
+    MAX_SOURCE_TEXT_CHARS,
+    _bounded_items,
+    _quoted,
+)
 
 MAX_SESSION_SCOPES = 24
 MAX_SESSION_LIST_LIMIT = 100
 MAX_SCOPE_SEARCH_RESULTS = 20
 MAX_RETRIEVAL_SOURCES = 20
-MAX_SOURCE_TEXT_CHARS = 1600
 MAX_SESSION_TURNS = 200
 MAX_TURN_LIST_LIMIT = 50
 MAX_CITATIONS_PER_TURN = 5
@@ -1094,35 +1097,6 @@ def _source(
         private_retrieved=private_retrieved,
         private_projection_ids=private_projection_ids,
     )
-
-
-def _quoted(value: str | None, *, limit: int = 120) -> str:
-    """Render user-entered record text as one quoted data value."""
-
-    text = " ".join((value or "").split())
-    if len(text) > limit:
-        text = f"{text[: limit - 1]}…"
-    return json.dumps(text, ensure_ascii=False)
-
-
-def _bounded_items(heading: str, items: list[str], *, total: int, budget: int) -> str:
-    """List as many items as fit in ``budget`` and state the bound when cut."""
-
-    if total == 0:
-        return f"{heading}: none recorded."
-    shown: list[str] = []
-    used = 0
-    for item in items:
-        if shown and used + len(item) + 2 > budget:
-            break
-        shown.append(item)
-        used += len(item) + 2
-    bound = (
-        f"{total}"
-        if len(shown) == total
-        else f"{total}, showing the first {len(shown)}"
-    )
-    return f"{heading} ({bound}): " + "; ".join(shown) + "."
 
 
 def _matter_record_source(

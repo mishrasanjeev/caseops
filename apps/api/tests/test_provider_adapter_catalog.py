@@ -13,7 +13,11 @@ def test_adapter_catalog_separates_shared_controls_from_ip_legal_coverage() -> N
     assert provider_supports("ecourtsindia", "replay") is True
     assert ecourts.support_matrix_path == "/api/case-tracking/support-matrix"
 
-    [ipindia] = provider_adapter_contracts(domain="ip_office_registry")
+    registry_adapters = {
+        row.provider: row for row in provider_adapter_contracts(domain="ip_office_registry")
+    }
+    assert set(registry_adapters) == {"ipindia-registry", "ipindia-tm-journal"}
+    ipindia = registry_adapters["ipindia-registry"]
     assert ipindia.provider == "ipindia-registry"
     assert ipindia.adapter_status == "blocked_pending_provider_contract"
     assert ipindia.commercial_terms_status == "not_approved"

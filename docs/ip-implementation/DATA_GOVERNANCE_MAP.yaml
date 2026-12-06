@@ -181,6 +181,7 @@
     "ip_public_journal_checks": "public_or_licensed_legal_reference",
     "ip_public_journal_documents": "public_or_licensed_legal_reference",
     "ip_public_journal_entries": "public_or_licensed_legal_reference",
+    "ip_public_journal_notices": "public_or_licensed_legal_reference",
     "ip_journal_feed_settings": "tenant_operational_record",
     "ip_journal_feed_tenant_runs": "tenant_operational_record",
     "notification_phone_contacts": "tenant_operational_record",
@@ -573,6 +574,7 @@
     "ip_public_journal_checks": "Platform log of checks of IP India's public Trade Marks Journal listing: time, outcome (succeeded, failed, refused for a CAPTCHA, bot challenge, access refusal or robots disallow), HTTP status, listing hash and counts. It throttles the feed and makes failures observable. No tenant column, tenant data or credential.",
     "ip_public_journal_documents": "Public source lineage for each Trade Marks Journal PDF the official listing names: journal number and dates, the listed file name, official URL, retrieval time, content SHA-256, size, parser version and parse or failure outcome. The PDF bytes are not stored. No tenant column; written only by the feed job from public data.",
     "ip_public_journal_entries": "Entries parsed from public Trade Marks Journal PDFs: application number, filing date, word mark, proprietor name as published, classes, goods/services, registry office, page span and text hash, or a needs_review row with its reason for pages that could not be read with confidence. Proprietor addresses are not stored. No tenant column; tenant comparisons and hits live in tenant-scoped journal-watch tables.",
+    "ip_public_journal_notices": "Notices parsed from public Patent and Design Journal PDFs: application publications under section 11A (application number, filing and publication dates, title, applicant and inventor names, classification, abstract), first examination reports issued (application number, date, office), grants under section 43(2) (patent number, application number, application date, office, the row as printed) and design registrations (design number, class, proprietor as printed, registration date, title), each with page span and text hash, or a needs_review row with its reason. Applicant and agent addresses, telephone numbers and e-mail addresses are not stored; a design proprietor is kept as the journal prints it. No tenant column; tenant matches live in tenant-scoped tables.",
     "ip_journal_feed_settings": "Per-workspace opt-in to the public Trade Marks Journal feed: enabled flag, the same-tenant member whose access the comparison runs with, the last updating member and a version. Bound to the company by composite foreign keys; changes are audited.",
     "ip_journal_feed_tenant_runs": "One tenant's comparison of one public journal document: status, attempts, counts, the tenant's own ingestion run ids and a redacted error code. Tenant-scoped by company foreign keys; it references the shared public document but writes nothing to it.",
     "notification_phone_contacts": "Opt-in phone destination for SMS and WhatsApp reminders. One row per tenant membership, bound to the exact company by a composite foreign key: an E.164 mobile number, its verification state (HMAC of the one-time code, attempt count, expiry, last send), and per-channel consent and opt-out timestamps with the consent wording version and opt-out source (user, WhatsApp STOP reply). Delivery reads it at enqueue and again at dispatch; it never copies the number into notification intents or legacy reminder rows. Removal deletes the row; consent history remains in audit_events with a hashed phone reference only. The additive migration refuses destructive downgrade.",
@@ -16997,6 +16999,120 @@
           "category_id": "privileged_or_raw_content",
           "sql_type": "VARCHAR(64)",
           "nullable": false
+        }
+      }
+    },
+    {
+      "id": "ip_public_journal_notices",
+      "table_name": "ip_public_journal_notices",
+      "purpose": "Notices parsed from public Patent and Design Journal PDFs: application publications under section 11A (application number, filing and publication dates, title, applicant and inventor names, classification, abstract), first examination reports issued (application number, date, office), grants under section 43(2) (patent number, application number, application date, office, the row as printed) and design registrations (design number, class, proprietor as printed, registration date, title), each with page span and text hash, or a needs_review row with its reason. Applicant and agent addresses, telephone numbers and e-mail addresses are not stored; a design proprietor is kept as the journal prints it. No tenant column; tenant matches live in tenant-scoped tables.",
+      "policy_profile_id": "public_or_licensed_legal_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "application_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": true
+        },
+        "application_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "design_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": true
+        },
+        "document_id": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "event_date": {
+          "category_id": "lifecycle_or_audit_evidence",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "fields_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "journal_page": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": true
+        },
+        "notice_index": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "notice_kind": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "office": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "page_end": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "page_start": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "party_names_json": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "JSON",
+          "nullable": false
+        },
+        "patent_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(20)",
+          "nullable": true
+        },
+        "review_reason": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(200)",
+          "nullable": true
+        },
+        "search_text": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "text_sha256": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "title": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(1000)",
+          "nullable": true
         }
       }
     },
@@ -34698,12 +34814,12 @@
       }
     }
   ],
-  "schema_fingerprint": "cb65f790967d212443c79c7a33db1e02272bf224c60ee9d6a99088b60f1c03da",
+  "schema_fingerprint": "a4dd98540dda8251710460f047316de0b448945c24bdbd948071bb3d144f76c3",
   "index_inventory": {
-    "orm_index_count": 1874,
-    "orm_index_fingerprint": "53973c93735a557c20673bcf0acd70b39b3287db39bc53de622cefc1acebe654",
-    "migration_index_count": 1652,
-    "migration_index_fingerprint": "70d6b868f2e3821e56130500d66393379170977d1cfe1b3aba51fdc9c3d4c66b",
+    "orm_index_count": 1879,
+    "orm_index_fingerprint": "0b2195a06ec05987966b759f8c9cfdf6c36d4de1b73d10eceee4239ee2fa74dc",
+    "migration_index_count": 1659,
+    "migration_index_fingerprint": "69b1c1bc3514a5d84bba9a134a5020300a6f0b6aa5aa2965cd1abfb0b0ae6aff",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

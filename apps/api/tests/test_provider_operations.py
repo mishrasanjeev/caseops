@@ -1143,9 +1143,12 @@ def test_provider_readiness_is_names_only_and_fail_closed(
         "digest_delivery",
         "ecourtsindia",
         "ipindia-registry",
+        "ipindia-tm-journal",
         "wipo-madrid",
         "indian-kanoon",
     }
+    assert providers["ipindia-tm-journal"]["state"] == "ready"
+    assert providers["ipindia-tm-journal"]["missing_approval_keys"] == []
     assert providers["google_drive"]["configured"] is True
     assert providers["google_drive"]["enabled"] is False
     assert providers["email_connector"]["external_calls_enabled"] is False

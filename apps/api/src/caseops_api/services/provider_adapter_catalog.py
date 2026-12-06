@@ -78,6 +78,17 @@ _FULL_PROVIDER_CAPABILITIES: tuple[ProviderAdapterCapability, ...] = (
     "replay",
 )
 
+JOURNAL_REGISTRY_PROVIDER_KEY = "ipindia-tm-journal"
+# No search (the journal is matched by application number, never queried) and
+# no cost (the publication is free).
+_JOURNAL_REGISTRY_CAPABILITIES: tuple[ProviderAdapterCapability, ...] = (
+    "record_fetch",
+    "document_fetch",
+    "health",
+    "attribution",
+    "capability",
+)
+
 
 PROVIDER_ADAPTERS: tuple[ProviderAdapterDefinition, ...] = (
     ProviderAdapterDefinition(
@@ -136,6 +147,56 @@ PROVIDER_ADAPTERS: tuple[ProviderAdapterDefinition, ...] = (
             "Manual sourced docketing remains available; no registry search, fetch, "
             "document, or polling call is enabled.",
         ),
+    ),
+    ProviderAdapterDefinition(
+        # Registry sync from what IP India itself publishes: the weekly Trade
+        # Marks Journal. It is not the register. It reports that an application
+        # was advertised, with the journal number and date, and the proprietor,
+        # classes and mark as printed; nothing about examination, opposition,
+        # registration or renewal. The tenant stage reads the shared public
+        # journal store, so syncing one workspace sends no request anywhere.
+        provider=JOURNAL_REGISTRY_PROVIDER_KEY,
+        display_name="IP India Trade Marks Journal",
+        domain="ip_office_registry",
+        adapter_status="implemented",
+        commercial_terms_status="public_source_terms_reviewed",
+        required_capabilities=_JOURNAL_REGISTRY_CAPABILITIES,
+        implemented_capabilities=_JOURNAL_REGISTRY_CAPABILITIES,
+        attribution_label="Trade Marks Journal, IP India (official publication)",
+        attribution_url="https://search.ipindia.gov.in/IPOJournal/Journal/Trademark",
+        cost_categories=(),
+        health_path=None,
+        support_matrix_path=None,
+        operations_path="/api/admin/provider-operations/jobs",
+        endpoint_paths=(),
+        legal_coverage=(
+            ProviderAdapterLegalCoverageRecord(
+                jurisdiction="IN",
+                office="IP India",
+                asset_types=["trademark"],
+                identifier_types=["application"],
+                register_fields=[
+                    "journal_number",
+                    "publication_date",
+                    "proprietor_as_published",
+                    "classes",
+                    "filing_date",
+                    "mark_name",
+                ],
+                document_types=["trade_marks_journal"],
+                coverage_status="partial",
+            ),
+        ),
+        limitations=(
+            "Covers only applications advertised in the Trade Marks Journal. It does "
+            "not report examination, opposition, registration or renewal status; use "
+            "the assisted official search import for those.",
+            "A journal match is a candidate until a member with registry sync "
+            "permission confirms it; every published value is reviewed as a difference "
+            "before it changes the record.",
+            "CaseOps does not query IP India's e-Register, e-Status or public search.",
+        ),
+        kill_switch_name="CASEOPS_IP_REGISTRY_SYNC_ENABLED",
     ),
     ProviderAdapterDefinition(
         provider="wipo-madrid",

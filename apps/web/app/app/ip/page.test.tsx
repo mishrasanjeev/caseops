@@ -1860,6 +1860,12 @@ describe("IpDocketPage", () => {
     );
     expect(screen.getByText(/unverified legal coverage/i)).toBeVisible();
     expect(screen.getByLabelText("registry sync")).toBeDisabled();
+    // Deadline and notification automation follow the workspace; they have no switch.
+    expect(screen.queryByLabelText("deadline automation")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("notification automation")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ip-default-automations")).toHaveTextContent(
+      "Deadline automation and notification automation are on whenever this workspace is enabled.",
+    );
     expect(screen.getByRole("button", { name: "Test provider connection" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Test source open" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Test notification (dry run)" })).toBeVisible();
@@ -1869,6 +1875,38 @@ describe("IpDocketPage", () => {
       screen.getByRole("button", { name: "Enable selected tested automations" }),
     ).toBeVisible();
     expect(fetchIpDocketsMock).not.toHaveBeenCalled();
+  });
+
+  it("offers registry sync from the Trade Marks Journal and states what it does not cover", async () => {
+    const base = setupReadiness(renewalConfiguration({ provider_keys_json: ["ipindia-tm-journal"] }));
+    const readiness = {
+      ...base,
+      configuration_status: {
+        ...base.configuration_status!,
+        provider_adapters: [providerAdapterContractRecord.parse({
+          provider: "ipindia-tm-journal", display_name: "IP India Trade Marks Journal", domain: "ip_office_registry",
+          adapter_status: "implemented", commercial_terms_status: "public_source_terms_reviewed",
+          attribution_label: "Trade Marks Journal, IP India (official publication)",
+          operations_path: "/api/admin/provider-operations/jobs",
+          limitations: ["Covers only applications advertised in the Trade Marks Journal."],
+        })],
+      },
+    };
+    fetchIpWorkspaceReadinessMock.mockResolvedValue(readiness);
+    enableIpWorkspaceMock.mockResolvedValue(readiness.configuration_status);
+    render(withClient(<IpDocketPage />));
+    const card = await screen.findByTestId("ip-workspace-configuration");
+    expect(within(card).getByLabelText("Permitted registry provider")).toHaveValue("ipindia-tm-journal");
+    expect(within(card).getByTestId("ip-provider-limitations")).toHaveTextContent(
+      "Covers only applications advertised in the Trade Marks Journal.",
+    );
+    const registrySync = within(card).getByLabelText("registry sync");
+    expect(registrySync).toBeEnabled();
+    await userEvent.click(registrySync);
+    await userEvent.click(within(card).getByRole("button", { name: "Enable selected tested automations" }));
+    await waitFor(() => expect(enableIpWorkspaceMock).toHaveBeenCalledExactlyOnceWith({
+      version: 4, enabledAutomations: ["registry_sync"],
+    }));
   });
 
   it("preserves configured renewal policy and provider consent during an unrelated configuration save", async () => {

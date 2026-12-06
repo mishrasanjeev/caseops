@@ -104,6 +104,9 @@ _REVIEWED_OPT_OUTS = {
     "services/saas_billing.py": (
         "billing storage usage counts retained deleted files, matching the upload quota"
     ),
+    "services/document_jobs.py": (
+        "a queued job whose document was deleted reads only removed_at to record why it stops"
+    ),
 }
 
 
