@@ -7,24 +7,29 @@ each writer back to its source. Almost every writer resolves the id through a
 firm-scoped lookup or sets it on the server. The writers pinned here still
 store the id from the request as sent.
 
-Every test marked "finding" fails on the audited commit (``b247c470``) and is
-expected to pass once its writer resolves the id first: nothing is stored, and
-the answer is the same as for an id that does not exist. The tests marked
-"control" pass today and keep the accepted cases accepted.
+Every test marked "finding" failed on the audited commit (``b247c470``): its
+writer stored the other firm's id. Once the writer resolves the id first,
+nothing is stored and the answer is the same as for an id that does not exist.
+The tests marked "control" keep the accepted cases accepted.
 
 Two groups:
 
-* Firm user: ``POST /api/admin/matter-billing/{profile_id}/rates`` stores
-  ``membership_id`` unchecked, so a workspace admin of one firm can save a rate
-  that names a member of another firm.
-* Platform operator: the finance record writers store the firm and the record
-  ids from the request without checking that the records belong to that firm.
-  The caller is a platform operator, not a firm user, so this is a record
-  consistency gap rather than a way for one firm to reach another.
+* Firm user (fixed): ``POST /api/admin/matter-billing/{profile_id}/rates``
+  stored ``membership_id`` unchecked, so a workspace admin of one firm could
+  save a rate that names a member of another firm, and an unknown id raised an
+  unhandled foreign-key error. The writer now resolves the id within the
+  caller's firm and answers 404 "Company membership not found." for both.
+* Platform operator (open, failing by design): the finance record writers
+  store the firm and the record ids from the request without checking that the
+  records belong to that firm. The caller is a platform operator, not a firm
+  user, so this is a record consistency gap rather than a way for one firm to
+  reach another.
 """
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -43,6 +48,9 @@ FOUNDER_EMAIL = "owner@asterlegal.in"
 
 RATES = "/api/admin/matter-billing"
 PLATFORM = "/api/platform-admin"
+SOURCE = Path(__file__).resolve().parents[1] / "src" / "caseops_api"
+
+MEMBERSHIP_REFUSED = {"http": 404, "status": 404, "detail": "Company membership not found."}
 
 
 def _answer(response) -> dict[str, object]:
@@ -125,15 +133,69 @@ def test_finding_billing_rate_refuses_a_member_of_another_firm_like_one_that_doe
     assert _stored_rates(firms.company_a) == [], (
         "a billing rate naming a member of another firm was written"
     )
-    assert foreign.status_code in (400, 404, 422), foreign.text
-
-    unknown = client.post(
-        path, headers=firms.headers_a, json={**body, "membership_id": str(uuid4())},
+    foreign_answer = _answer(foreign)
+    assert {key: foreign_answer[key] for key in MEMBERSHIP_REFUSED} == MEMBERSHIP_REFUSED, (
+        foreign.text
     )
-    assert _answer(unknown) == _answer(foreign), unknown.text
+
+    for missing in (str(uuid4()), "", "not-a-membership-id"):
+        unknown = client.post(
+            path, headers=firms.headers_a, json={**body, "membership_id": missing},
+        )
+        assert _answer(unknown) == foreign_answer, (missing, unknown.text)
     assert _stored_rates(firms.company_a) == []
     listing = client.get(RATES, headers=firms.headers_a)
     assert [p["rates"] for p in listing.json()["profiles"]] == [[]]
+
+    # Firm B's own rates are untouched by firm A's attempts, and firm B can
+    # still name its own member.
+    own_b = client.post(
+        f"{RATES}/{_billing_profile(client, firms.headers_b)}/rates",
+        headers=firms.headers_b,
+        json={**body, "membership_id": firms.membership_b},
+    )
+    assert own_b.status_code == 200, own_b.text
+    assert _stored_rates(firms.company_b) == [(firms.membership_b,)]
+
+
+def test_only_a_resolved_membership_reaches_a_billing_rate_row() -> None:
+    """Source audit of every ``MatterBillingRate(...)`` constructor in the API.
+
+    The one writer passes the local name ``membership_id`` that it assigned
+    from ``_rate_membership_id``. A new writer that sets the column, or one
+    that goes back to the request value, fails here until it resolves the id
+    the same way. Attribute assignment on a loaded rate is outside what this
+    can see; there is none today.
+    """
+    passed: dict[str, list[str]] = {}
+    for path in sorted(SOURCE.rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "MatterBillingRate(" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if not (
+                isinstance(node, ast.Call) and getattr(node.func, "id", "") == "MatterBillingRate"
+            ):
+                continue
+            for keyword in node.keywords:
+                # ``**values`` could carry the column unseen, so it counts too.
+                if keyword.arg in ("membership_id", None):
+                    module = path.relative_to(SOURCE).as_posix()
+                    passed.setdefault(module, []).append(ast.unparse(keyword.value))
+    assert passed == {"services/matter_billing.py": ["membership_id"]}
+
+    writer = ast.parse((SOURCE / "services" / "matter_billing.py").read_text(encoding="utf-8"))
+    function = next(
+        node for node in ast.walk(writer)
+        if isinstance(node, ast.FunctionDef) and node.name == "add_billing_rate"
+    )
+    assigned = [
+        ast.unparse(node.value.func if isinstance(node.value, ast.Call) else node.value)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "membership_id" for t in node.targets)
+    ]
+    assert assigned == ["_rate_membership_id"]
 
 
 def test_control_billing_rate_keeps_a_member_of_the_firm_and_stays_optional(

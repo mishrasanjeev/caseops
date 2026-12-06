@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from caseops_api.db.models import (
+    CompanyMembership,
     InvoiceStatus,
     Matter,
     MatterBillingProfile,
@@ -274,6 +275,31 @@ def update_billing_profile(
     return _profile_record(profile)
 
 
+def _rate_membership_id(
+    session: Session, *, context: SessionContext, membership_id: str | None,
+) -> str | None:
+    """The optional member a rate names, resolved within the caller's firm.
+
+    ``MatterBillingRate.membership_id`` is a plain foreign key to
+    ``company_memberships.id``, so the id is never stored as sent. A member of
+    another firm is answered exactly like an id that does not exist.
+    """
+    if membership_id is None:
+        return None
+    found = session.scalar(
+        select(CompanyMembership.id).where(
+            CompanyMembership.id == membership_id,
+            CompanyMembership.company_id == context.company.id,
+        )
+    )
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Company membership not found.",
+        )
+    return found
+
+
 def add_billing_rate(
     session: Session,
     *,
@@ -293,11 +319,14 @@ def add_billing_rate(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Billing profile not found.",
         )
+    membership_id = _rate_membership_id(
+        session, context=context, membership_id=payload.membership_id,
+    )
     rate = MatterBillingRate(
         company_id=context.company.id,
         billing_profile_id=profile.id,
         rate_scope=payload.rate_scope,
-        membership_id=payload.membership_id,
+        membership_id=membership_id,
         role=payload.role,
         practice_area=payload.practice_area,
         currency=payload.currency.strip().upper(),

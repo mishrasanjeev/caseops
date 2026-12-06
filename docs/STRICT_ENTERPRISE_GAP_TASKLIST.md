@@ -7304,14 +7304,18 @@ file.
   request field were each read by hand, as were about 45 lookups that scope
   through a parent record instead of `company_id`; the remaining lookups rest
   on an automatic check that their code filters by firm.
-- **Finding, firm user (Missing):**
+- **Finding, firm user (Implemented in code, not deployed):**
   `POST /api/admin/matter-billing/{profile_id}/rates`
-  (`services/matter_billing.py:296`) stores `membership_id` from the request as
-  sent. A workspace admin of one firm can save a billing rate that names a
-  member of another firm. An id that does not exist raises an unhandled
-  foreign-key error instead, so the two answers show whether a membership id
-  exists in any firm. The column cascades on delete, so removing that member in
-  the other firm deletes this firm's rate. The rates list returns the id only.
+  (`services/matter_billing.py`, `add_billing_rate`) stored `membership_id`
+  from the request as sent. A workspace admin of one firm could save a billing
+  rate that names a member of another firm, and an id that does not exist
+  raised an unhandled foreign-key error, so the two answers showed whether a
+  membership id exists in any firm. The writer now resolves the id through a
+  company-scoped select (`_rate_membership_id`) before the insert; a member of
+  another firm and an unknown id both answer 404 "Company membership not
+  found." and nothing is stored. Any member of the firm may be named; the web
+  form never sends the field. Not verified on PostgreSQL or a deployed build,
+  and no query has looked for rates already stored across firms.
 - **Finding, platform operator (Missing):** five finance writers store the firm
   and the record ids from the request without checking that the records belong
   to that firm: credit notes (`subscription_id`, `payment_order_id`,
@@ -7322,12 +7326,15 @@ file.
   a platform operator can call them, so this is a record consistency gap, not a
   way for one firm to reach another. An unknown id raises the same unhandled
   foreign-key error.
-- **Tests (failing by design):**
-  `apps/api/tests/test_cross_firm_reference_audit_20261205.py` holds one
-  failing test per unchecked column (11) and two passing controls; on
-  `b247c470` with SQLite the run is 11 failed, 2 passed, each failure being
-  "a row naming the other firm's record was written". The branch that carries
-  them must not merge until the writers are fixed.
+- **Tests:**
+  `apps/api/tests/test_cross_firm_reference_audit_20261205.py`. On `b247c470`
+  with SQLite every one of the 11 finding tests failed with "a row naming the
+  other firm's record was written". With the billing-rate fix the file runs
+  10 failed, 4 passed: the billing-rate test and a source audit of every
+  `MatterBillingRate(...)` constructor now pass (both fail on the unfixed
+  writer), the two controls pass, and the ten platform-operator tests still
+  fail by design. The branch that carries them must not merge until those
+  writers are fixed.
 - **Existing rows (Missing):** no production query has been run for billing
   rates or finance records that cross firms.
 - **Database backstop (Missing):** the 420 columns have no firm-scoped foreign
