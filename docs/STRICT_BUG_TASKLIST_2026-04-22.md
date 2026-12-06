@@ -8947,16 +8947,21 @@ in a hundred prints `--` there. The typed line items rendered as typed.
 Root cause: the absence check scanned the whole page, including random token
 bytes, rather than what the document says.
 
-Fix (tests only): `tests/pdf_legibility.py::without_verification_token`
-replaces exactly the one printed 43-character token and fails when the link is
-missing, reworded or repeated. The test is parametrized `drawn`/`double_hyphen`;
-both record the token the download issued and assert it is the one on the page,
-and `double_hyphen` wraps only the service module's token source so the fresh
-token holds `--`. The negative control
-`test_bug016_token_scoping_still_catches_typed_double_hyphen` proves a typed
-`--` (the Latin-1 defect) is still caught. Reproduction: with the old
-whole-text assertion `[double_hyphen]` failed deterministically, both before
-and after the restructure; with the fix both variants pass.
+Fix (tests only), in two parts. The typography test itself was repaired on
+main by PR #743 (commit 4a505ca6): a fixture pins the token to a valid
+43-character value that contains `--`, the test asserts that each typed line
+(and a deliberately typed `A--B`) prints exactly as typed, and
+`test_bug016_punctuation_oracle_rejects_a_damaged_pdf_description` damages one
+description and proves that check rejects it. PR #747 adds
+`tests/pdf_legibility.py::without_verification_token` for the remaining
+whole-page absence checks below. It replaces exactly the one printed
+43-character token and fails when the link is missing, reworded or repeated;
+the negative control `test_bug016_token_scoping_still_catches_typed_double_hyphen`
+proves a typed `--` outside the token is still seen. Reproduction: with the
+old whole-text assertion, a token forced to hold `--` failed deterministically
+on two runs. #747 first carried its own `drawn`/`double_hyphen` version of the
+typography test; it was dropped when main was merged in, because #743's
+fixture covers the same case.
 
 Sweep: an AST scan of every `"<literal>" not in <expr>` under `apps/api/tests`
 whose literal is at most 5 base64url or 8 hex-alphabet characters (116 hits),
@@ -8981,6 +8986,8 @@ payload, also guarded by `or "[redacted]"`); `test_ip_039f_cost_linkage`
 or punctuation outside the token alphabet cannot match a token.
 
 Evidence: `scripts/verify-backend.sh` (ruff clean) on the four changed files:
-85 passed, including both typography variants and both negative controls.
-No production code changed, so no production journey applies; PR CI on the
-new branch is pending.
+85 passed at 1d0fa4f6. After main (with #743) was merged into #747, the same
+script on the nine test files that edit or import these helpers: 160 passed,
+including the typography test, the punctuation oracle and both scoping
+negative controls, with source hashes unchanged during the run. No production
+code changed, so no production journey applies; PR CI on the merge is pending.

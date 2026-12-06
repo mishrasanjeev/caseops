@@ -48,12 +48,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:GITHUB_WORKSPACE 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz'
           $item = Get-Item -LiteralPath $archive -Force
-          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -ne 4392994) { throw 'NPM_ARCHIVE_TYPE_OR_EXTENT' }
+          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -ne 4397033) { throw 'NPM_ARCHIVE_TYPE_OR_EXTENT' }
           $rights = [Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::ChangePermissions
           $stream = [IO.FileStream]::new($archive, [IO.FileMode]::Open, $rights, [IO.FileShare]::Read, 4096, [IO.FileOptions]::None)
           $hash = [Security.Cryptography.SHA256]::Create()
           try {
-            $expected = '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'
+            $expected = '3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8'
             $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
             if ($actual -ne $expected) { throw 'NPM_ARCHIVE_DIGEST' }
             $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -68,7 +68,7 @@ jobs:
             if (-not $stream.GetAccessControl().AreAccessRulesProtected) { throw 'NPM_ARCHIVE_ACL_NOT_PROTECTED' }
             $stream.Position = 0
             $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
-            if ($actual -ne $expected -or $stream.Length -ne 4392994) { throw 'NPM_ARCHIVE_CHANGED' }
+            if ($actual -ne $expected -or $stream.Length -ne 4397033) { throw 'NPM_ARCHIVE_CHANGED' }
             Write-Output 'Protected only the held, digest-pinned public installer archive; installer ACL checks remain mandatory.'
           } finally { $hash.Dispose(); $stream.Dispose() }
       - name: Install this platform's exact locked mobile graph
@@ -192,12 +192,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:GITHUB_WORKSPACE 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz'
           $item = Get-Item -LiteralPath $archive -Force
-          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -ne 4392994) { throw 'NPM_ARCHIVE_TYPE_OR_EXTENT' }
+          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -ne 4397033) { throw 'NPM_ARCHIVE_TYPE_OR_EXTENT' }
           $rights = [Security.AccessControl.FileSystemRights]::Read -bor [Security.AccessControl.FileSystemRights]::ChangePermissions
           $stream = [IO.FileStream]::new($archive, [IO.FileMode]::Open, $rights, [IO.FileShare]::Read, 4096, [IO.FileOptions]::None)
           $hash = [Security.Cryptography.SHA256]::Create()
           try {
-            $expected = '92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4'
+            $expected = '3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8'
             $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
             if ($actual -ne $expected) { throw 'NPM_ARCHIVE_DIGEST' }
             $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -212,7 +212,7 @@ jobs:
             if (-not $stream.GetAccessControl().AreAccessRulesProtected) { throw 'NPM_ARCHIVE_ACL_NOT_PROTECTED' }
             $stream.Position = 0
             $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
-            if ($actual -ne $expected -or $stream.Length -ne 4392994) { throw 'NPM_ARCHIVE_CHANGED' }
+            if ($actual -ne $expected -or $stream.Length -ne 4397033) { throw 'NPM_ARCHIVE_CHANGED' }
             Write-Output 'Protected only the held, digest-pinned public installer archive; installer ACL checks remain mandatory.'
           } finally { $hash.Dispose(); $stream.Dispose() }
       - name: Install this platform's exact locked mobile graph
@@ -407,6 +407,8 @@ jobs:
         run: python3 scripts/mobile/rebuild-deepmerge-compat.test.py
       - name: Verify deterministic matcher and bundled installer packages
         run: python3 scripts/mobile/rebuild-picomatch-compat.test.py
+      - name: Verify deterministic private glob default bundle
+        run: python3 scripts/mobile/rebuild-glob-default-bundle.test.py
       - name: Verify isolated nonbillable V1 entitlement authority
         run: python3 scripts/mobile/local-v1-entitlements.test.py
       - name: Verify disabled-by-default synthetic V1 controls
