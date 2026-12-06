@@ -17,7 +17,7 @@ const REVOKE_AFTER_MS = 30_000;
 // 2026-12-03).
 const KNOWN_EXTENSIONS = new Set([
   "pdf", "doc", "docx", "xls", "xlsx", "csv", "tsv", "txt", "md", "rtf", "odt", "ods", "odp",
-  "ppt", "pptx", "json", "xml", "html", "htm", "zip", "png", "jpg", "jpeg", "gif", "webp",
+  "ppt", "pptx", "json", "jsonl", "xml", "html", "htm", "zip", "png", "jpg", "jpeg", "gif", "webp",
   "tif", "tiff", "bmp", "svg", "eml", "msg", "mp3", "mp4", "m4a", "wav", "ics", "bin",
 ]);
 const MAX_NAME_LENGTH = 150;
@@ -55,6 +55,7 @@ const EXTENSION_FOR_TYPE: Record<string, string> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
   "application/zip": "zip",
   "application/json": "json",
+  "application/x-ndjson": "jsonl",
   "text/csv": "csv",
   "text/html": "html",
   "text/plain": "txt",
