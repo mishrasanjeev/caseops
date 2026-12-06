@@ -43,8 +43,8 @@ ARBORIST_MATERIALS = {
 MOBILE_MATCHER_MATERIALS = {
     "license-policy/upstream/glob_14.0.6/LICENSE.md",
     "license-policy/upstream/glob_14.0.6/package.json",
-    "license-policy/upstream/minimatch_11.0.8/LICENSE.md",
-    "license-policy/upstream/minimatch_11.0.8/package.json",
+    "license-policy/upstream/minimatch_11.0.10/LICENSE.md",
+    "license-policy/upstream/minimatch_11.0.10/package.json",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json",
     "license-policy/upstream/brace-expansion_5.0.13/LICENSE",
