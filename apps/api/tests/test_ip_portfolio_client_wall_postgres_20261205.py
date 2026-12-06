@@ -1,9 +1,10 @@
-"""Portfolio reads stay linear with the Matter rule on every client read (SEC-038).
+"""Portfolio reads stay linear with the Matter rule on every read of a Matter's facts (SEC-038).
 
-The portfolio names, groups on, filters by and searches a client only where
-the reader can open the linked Matter. For anyone but the owner that puts the
-Matter policy's wall, grant and team seeks inside the group key and beside the
-client filter and search. A policy seek planned badly is how the portfolio
+The portfolio names, groups on, filters by and searches a linked Matter's
+client, responsible lawyer and team only where the reader can open that
+Matter. For anyone but the owner that puts the Matter policy's wall, grant
+and team seeks inside the group key and beside the client, lawyer and team
+filters and search. A policy seek planned badly is how the portfolio
 reached the 60 s statement timeout on 2026-11-06, so these reads are planned
 here on PostgreSQL with a matter-linked portfolio, active walls and the
 retained revoked rows a long-lived tenant has.
@@ -32,6 +33,9 @@ MATTERS = 200
 UNLINKED_EVERY = 7
 RETAINED_REVOKED_PER_MATTER = 2
 SEARCH = "Wall estimate client"
+TEAM = "Brand desk"
+# The bootstrap owner, who is every Matter's responsible lawyer here.
+LAWYER = "sanjay"
 
 
 def _client_name(index: int) -> str:
@@ -82,8 +86,23 @@ def _matter_linked_portfolio(state: dict):
         owner = str(actor["access_token"])
         member_id, member = _member(client, owner, role="admin")
         clients = [_mk_client(client, owner, _client_name(index)) for index in range(CLIENTS)]
+        team = client.post(
+            "/api/teams/", headers=auth_headers(owner), json={"name": TEAM, "slug": "brand-desk"}
+        )
+        assert team.status_code == 201, team.text
+        state.update(team_id=team.json()["id"], lawyer_id=actor["membership"]["id"])
+        for _path, params in state["requests"].values():
+            for key, value in params.items():
+                if value in ("{team_id}", "{lawyer_id}"):
+                    params[key] = state[value.strip("{}")]
         for index in range(MATTERS):
-            matter = _mk_matter(client, owner, f"CWE-{index:04d}")
+            matter = _mk_matter(
+                client,
+                owner,
+                f"CWE-{index:04d}",
+                team_id=state["team_id"],
+                responsible_lawyer_membership_id=state["lawyer_id"],
+            )
             linked = _link(client, owner, matter["id"], clients[index % CLIENTS]["id"])
             assert linked.status_code == 200, linked.text
             if _walled(index):
@@ -155,17 +174,31 @@ def test_client_reads_of_a_matter_linked_portfolio_never_rescan_per_docket(
             "/api/ip/portfolio/families",
             {"grouping": "client", "renewal_tracker_state": "missing"},
         ),
+        # The responsible lawyer and team are the Matter's facts too.
+        "member-filter-team": ("/api/ip/portfolio", {"team_id": "{team_id}", "limit": 50}),
+        "member-filter-lawyer": (
+            "/api/ip/portfolio",
+            {"responsible_membership_id": "{lawyer_id}", "limit": 50},
+        ),
+        "member-search-lawyer": ("/api/ip/portfolio", {"query": LAWYER, "limit": 50}),
+        "member-search-team": ("/api/ip/portfolio", {"query": TEAM, "limit": 50}),
     }
     owner_requests = {
         "owner-families": ("/api/ip/portfolio/families", {"grouping": "client"}),
         "owner-filter": ("/api/ip/portfolio", {"client": hidden, "limit": 50}),
+        "owner-filter-team": ("/api/ip/portfolio", {"team_id": "{team_id}", "limit": 50}),
+        "owner-search-lawyer": ("/api/ip/portfolio", {"query": LAWYER, "limit": 50}),
         "owner-search": ("/api/ip/portfolio", {"query": SEARCH, "limit": 50}),
         "owner-search-families": (
             "/api/ip/portfolio/families",
             {"grouping": "client", "query": SEARCH},
         ),
     }
-    state: dict = {"member_labels": set(member_requests)}
+    # Ids that exist only once the hook has made them are filled in there.
+    state: dict = {
+        "member_labels": set(member_requests),
+        "requests": {**member_requests, **owner_requests},
+    }
     readers, prepare = _matter_linked_portfolio(state)
     bodies: dict = {}
     rescans = _portfolio_rescans(
@@ -190,6 +223,12 @@ def test_client_reads_of_a_matter_linked_portfolio_never_rescan_per_docket(
         ("owner-filter", _records_of(3, member=False)),
         ("member-search", len(LINKED_MATTERS) - HIDDEN_FROM_MEMBER),
         ("owner-search", len(LINKED_MATTERS)),
+        ("member-filter-team", len(LINKED_MATTERS) - HIDDEN_FROM_MEMBER),
+        ("member-filter-lawyer", len(LINKED_MATTERS) - HIDDEN_FROM_MEMBER),
+        ("member-search-lawyer", len(LINKED_MATTERS) - HIDDEN_FROM_MEMBER),
+        ("member-search-team", len(LINKED_MATTERS) - HIDDEN_FROM_MEMBER),
+        ("owner-filter-team", len(LINKED_MATTERS)),
+        ("owner-search-lawyer", len(LINKED_MATTERS)),
     ):
         assert bodies[label]["counts"]["total"] == expected, label
     # The hidden client has records, and the half-hidden one loses some of its own.

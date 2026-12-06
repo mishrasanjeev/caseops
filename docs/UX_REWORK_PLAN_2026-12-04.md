@@ -1162,18 +1162,19 @@ section 14.
   client, and any matter the reader cannot open: the reader is told that a
   record they cannot open matched, the check stays pending, and only someone
   who can see every match can decide it.
-- **The IP portfolio and a matter's client.** A person may be allowed to open
-  an IP record whose linked matter they cannot open. The trademark portfolio
-  names that matter's client only to a person who can open the matter. For
-  anyone else the record stays in the portfolio with no client: the Client
-  column reads as it does for a record that has none, the client filter and
-  the search box do not find the record by the client's name, the export
-  leaves the Client cell empty, and Client families counts the record among
-  the ungrouped applications. This is the matter's own rule, so it holds for
-  a matter that is walled, restricted or team-scoped against the reader, and
-  for the older typed client name that has no client record. The owner sees
-  every client. Built on branch `fix/ip-portfolio-client-wall-20261205`,
-  stacked on this one.
+- **The IP portfolio and a matter's client, lawyer and team.** A person may
+  be allowed to open an IP record whose linked matter they cannot open. The
+  trademark portfolio names that matter's client, responsible lawyer and team
+  only to a person who can open the matter. For anyone else the record stays
+  in the portfolio without them: the Client, Responsible lawyer and Team
+  columns read "Not linked", "Not assigned" and "Firm-wide", as for a matter
+  that has none; the client, lawyer and team filters and the search box do
+  not find the record by them; the export leaves those cells empty; and
+  Client families counts the record among the ungrouped applications. This
+  is the matter's own rule, so it holds for a matter that is walled,
+  restricted or team-scoped against the reader, and for the older typed
+  client name that has no client record. The owner sees everything. Built on
+  branch `fix/ip-portfolio-client-wall-20261205`, stacked on this one.
 - **Calendar.** When Outlook, Google Calendar or Gmail is not set up the page
   says so in a sentence and says where an admin can see what is missing
   (Admin, Integrations). It names no setting.
@@ -1250,6 +1251,15 @@ each row, in Client families, through the client filter and the search box
   client, exactly as a record that never had one. Client families counts it
   among the ungrouped applications, so every record is in one family or in
   that count, and the count is the same on every page of the list.
+- Extended on 6 December 2026 at the owner's request: the matter's
+  responsible lawyer and team gave away who runs the matter in the same
+  places (rows, export, register report, the lawyer and team filters, and
+  search). They go through the same gate, built once per statement, and read
+  as a matter that has none. The page then says "Not assigned" and
+  "Firm-wide", its words for a matter with no lawyer or team; for a matter
+  hidden by team scoping "Firm-wide" is not true. Changing those words would
+  tell the reader which matters are closed to them, which the client rule
+  avoids, so it is left for the owner.
 - Wider than the wall: the gate is the matter rule, so it also holds for a
   matter that is only restricted or team-scoped against the reader. Such a
   client is still listed on Clients; the portfolio does not say which record
@@ -1269,7 +1279,9 @@ each row, in Client families, through the client filter and the search box
   code before the fix. It covers a wall, a restriction, team scoping, the
   typed client name, a client with one matter open and one walled, the client
   returning when the wall goes, and the list and the families agreeing under
-  seven filters.
+  seven filters; and, for the lawyer and team, the rows, the register report,
+  both filters, search by either name, the export, team scoping, and their
+  return when the wall goes.
 - Independent review: a second reading of the whole change found no way left
   for the walled person to learn or confirm the client, and no error in the
   families view. It led to one gate and one client lookup per record in the
@@ -1345,7 +1357,7 @@ the check, not to what the scan compares.
 | Filters button on Hearings and Intake | `Missing` | The decision covered Matters and Notices. |
 | Bulk tagging only after rows are selected | `Missing` | The Matters table has no row selection. |
 | The client of a linked matter in the IP portfolio | Built after this table was written | Branch `fix/ip-portfolio-client-wall-20261205`, stacked on this one; see "What a user sees" and "Proof". |
-| The responsible lawyer and team of a linked matter in the IP portfolio | `Missing`, for the owner | The portfolio's rows and export also carry the linked matter's responsible lawyer and team, and its filters and search match on them, for anyone who may open the docket, including a person who cannot open the matter. Found while fixing the client and not changed: whether the staffing of a matter is hidden with it is a decision of its own. |
+| The responsible lawyer and team of a linked matter in the IP portfolio | Built after this table was written | Same branch and gate as the client; see "Two defects fixed on the stacked branch". The row still carries the linked matter's id, which is the IP record's own link. |
 | A taken client name | Known limit | A walled person who tries to create a client under a hidden client's exact name is told the name is in use. Allowing the duplicate would give the firm two records for one client. Pinned by a test named as a limit. |
 
 ### Specs that run in production and were edited
@@ -1370,7 +1382,7 @@ runs on the loopback stack was changed the same way and run.
 | What | Where |
 |---|---|
 | The client rule: who loses which client, the 404 that matches a client that does not exist, linking, unlinking and naming on a new matter, pickers, tag suggestions, Ask Workspace, conflict checks cut to what the reader may open and decidable only by someone who sees every match, a patent family keeping its own client, the client returning when a matter opens or the wall goes, another firm, every module that reads clients with its reason, and how many times each composes the rule | `apps/api/tests/test_client_wall_visibility_20261205.py` |
-| The portfolio's client for a walled admin and for the owner: rows, Client families and their paging and counts, the client filter, search, the export, the client returning when the wall goes, the typed client name, a restricted matter, and how many times the portfolio composes the matter rule | `apps/api/tests/test_ip_portfolio_client_wall_20261205.py` |
+| The portfolio's client, responsible lawyer and team for a walled admin and for the owner: rows, Client families and their paging and counts, the client, lawyer and team filters, search, the export and register report, their return when the wall goes, the typed client name, a restricted and a team-scoped matter, and where the portfolio composes the matter rule | `apps/api/tests/test_ip_portfolio_client_wall_20261205.py` |
 | The same portfolio reads planned on PostgreSQL for a walled admin and for the owner: 1,000 records, 858 linked to 200 matters of 50 clients, 100 matters walled, with retained revoked walls and grants; no read rescans the portfolio per record, and each family is the size that reader may see | `apps/api/tests/test_ip_portfolio_client_wall_postgres_20261205.py` |
 | A hidden conflict match drawn as one plain line, with no decision offered | `components/matters/ConflictCheckCard.test.tsx` |
 | Earlier conversations: the two lists, counts, paging, clearing, read-only view, starting anew, deleting, a failed read said out loud | `components/assistant/WorkspaceAssistant.test.tsx` |
@@ -1448,10 +1460,13 @@ Recorded and not changed, each for the owner:
   names a matter's client only to a person who can open that matter, and the
   plans were checked on PostgreSQL. SEC-038 stays `Partially implemented`
   because none of it is deployed.
-- **The IP portfolio still shows who is responsible for a matter the reader
-  cannot open.** Its rows and export carry the linked matter's id, its
-  responsible lawyer and its team, and its filters and search match on them.
-  Found while fixing the client; not changed.
+- **An IP control review filtered by team counts the matters a reviewer
+  cannot open.** Creating a review with a team filter keeps the reviewer's
+  IP records whose linked matter is in that team, read with a firm check
+  only, so the size of the sample can show that a hidden matter is in the
+  team. Leaving those records out would also leave them out of the review,
+  so this is for the owner; not changed (`ip_operations.py`,
+  `_apply_control_review_filters`).
 - **Four smaller things in the portfolio, found by the same work and not
   changed.** An export a person made before a wall went up stays theirs to
   download. A saved view shared with a team shows its members the client name
