@@ -494,14 +494,13 @@ CLIENT_READERS: dict[str, str] = {
         "The firm-side paths load the client through client_access.get_client_model, which "
         "is filtered; the read in this module is the portal user's, scoped by a Matter grant."
     ),
-    "services/ip_portfolio.py": (
-        "Reads a client only through the Matter an IP docket is linked to, and names, groups "
-        "on, filters by and searches it only where that Matter passes visible_matters_filter "
-        "for the reader. That is the stricter rule and implies this one: a person who can open "
-        "one of a client's Matters may see the client. It also covers the client name typed on "
-        "a Matter, which has no Client row. tests/test_ip_portfolio_client_wall_20261205.py "
-        "proves it for each reader and counts the reads."
-    ),
+    # Reads a client only through the Matter an IP docket is linked to, and names,
+    # groups on, filters by and searches it only where that Matter passes the
+    # Matter rule for the reader. That rule is stricter and implies this one: a
+    # person who can open one of a client's Matters may see the client. It also
+    # covers the client name typed on a Matter, which has no Client row.
+    # tests/test_ip_portfolio_client_wall_20261205.py proves it for each reader.
+    "services/ip_portfolio.py": "filtered by the Matter rule",
     "services/private_retrieval_jobs.py": (
         "Builds and repairs the search index as the system. No member reads through it; "
         "private_retrieval applies the rule when a member retrieves."
@@ -525,6 +524,8 @@ def test_every_reader_of_client_records_is_classified() -> None:
     for module, classification in CLIENT_READERS.items():
         if classification == "filtered":
             assert found[module], f"{module} is marked filtered but does not compose the rule"
+        elif classification == "filtered by the Matter rule":
+            assert module in MATTER_RULE_USES, f"{module} needs its counts in MATTER_RULE_USES"
         else:
             assert len(classification) > 40, f"{module} needs a real reason for its exemption"
 
@@ -557,3 +558,20 @@ def test_each_module_composes_the_rule_the_recorded_number_of_times() -> None:
         if count:
             uses[relative] = count
     assert uses == RULE_USES
+
+
+# Modules that show a client by way of a Matter, and so compose the Matter rule
+# in place of the client rule, with how many times each composes either. The
+# portfolio builds its one gate from visible_matters_filter; its export prints
+# the client from the portfolio's rows and composes neither.
+MATTER_RULE_USES: dict[str, dict[str, int]] = {
+    "services/ip_portfolio.py": {"visible_clients_filter": 0, "visible_matters_filter": 1},
+    "services/ip_portfolio_workflow.py": {"visible_clients_filter": 0, "visible_matters_filter": 0},
+}
+
+
+def test_each_matter_rule_module_composes_it_the_recorded_number_of_times() -> None:
+    for module, expected in MATTER_RULE_USES.items():
+        text = (SERVICES / module).read_text(encoding="utf-8")
+        uses = {rule: len(re.findall(rf"\b{rule}\(", text)) for rule in expected}
+        assert uses == expected, module
