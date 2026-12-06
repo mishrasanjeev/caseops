@@ -269,7 +269,7 @@ describe("WorkspaceSearch", () => {
 
     // "new" asks for both; each needs its own capability.
     await user.type(box(), "new");
-    panel = await settled("new");
+    await settled("new");
     expect(optionNames().slice(0, 2)).toEqual([
       "New matterOpen the New matter form",
       "New noticeOpen the New notice form",
