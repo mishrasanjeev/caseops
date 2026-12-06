@@ -1,7 +1,10 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { resolve as resolveVitestPath } from "pathe";
 
@@ -113,8 +116,10 @@ describe("host trusted Vitest fork constructor", () => {
       method: "run", environment: { name: "node", options: null }, execArgv, env };
     const worker = hostTrustedForks.createPoolWorker(options);
     expect(worker).toBeInstanceOf(ForksPoolWorker);
-    expect(worker.name).toBe("forks");
+    // Vitest only hands the next non-isolated file to a worker whose name is
+    // the task's pool name, so the two names must stay identical.
     expect(hostTrustedForks.name).toBe("caseops-host-trusted-forks");
+    expect(worker.name).toBe(hostTrustedForks.name);
     expect(Reflect.get(worker, "env")).toBe(env);
     expect(Reflect.get(worker, "execArgv")).toEqual([defaults[0], ...defaults.slice(3)]);
     expect(Reflect.get(worker, "_fork")).toBeUndefined();
@@ -133,5 +138,156 @@ describe("host trusted Vitest fork constructor", () => {
       get project() { throw new Error("CONSTRUCTOR_TOUCHED"); } };
     expect(() => hostTrustedForks.createPoolWorker(options as unknown as PoolOptions))
       .toThrow("VITEST_HOST_FORK_CONSTRUCTOR_REFUSED");
+  });
+});
+
+describe("host trusted Vitest fork reuse", () => {
+  // Until 2026-12-06 the fork reported Vitest's built-in name "forks" while the
+  // task carried the pool's name, so Vitest's reuse check never matched and
+  // `isolate: false` still started one fork per file: 414 forks per CI run,
+  // each with its own trust bootstrap, jsdom and React imports. Six files on
+  // two workers must now run in at most two processes; the old pool used six.
+  test("runs non-isolated files in the two reused forks", { timeout: 45_000 }, () => {
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "co-fork-reuse-")));
+    try {
+      const vitestEntry = pathToFileURL(path.join(root, "dist/index.js")).href;
+      const pidFile = path.join(dir, "pids.txt");
+      const files = ["a", "b", "c", "d", "e", "f"];
+      for (const name of files) {
+        fs.writeFileSync(path.join(dir, `${name}.test.mjs`), [
+          `import { appendFileSync } from "node:fs";`,
+          `import { it } from ${JSON.stringify(vitestEntry)};`,
+          `it(${JSON.stringify(name)}, () => { appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n"); });`,
+          "",
+        ].join("\n"));
+      }
+      const pool = pathToFileURL(path.join(__dirname, "vitest-host-pool.ts")).href;
+      fs.writeFileSync(path.join(dir, "reuse.config.ts"), [
+        `import { hostTrustedForks } from ${JSON.stringify(pool)};`,
+        `export default { test: { root: ${JSON.stringify(dir)}, include: ["*.test.mjs"],`,
+        `  pool: hostTrustedForks, isolate: false, maxWorkers: 2, environment: "node",`,
+        `  coverage: { enabled: false }, reporters: ["dot"] } };`,
+        "",
+      ].join("\n"));
+      const run = spawnSync(process.execPath, [path.join(root, "vitest.mjs"), "run",
+        "--config", path.join(dir, "reuse.config.ts")], {
+        cwd: dir, env: { ...process.env, CI: "1" }, encoding: "utf8",
+        timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024,
+      });
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(0);
+      const pids = fs.readFileSync(pidFile, "utf8").trim().split("\n");
+      expect(pids).toHaveLength(files.length);
+      expect(new Set(pids).size).toBeLessThanOrEqual(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // A reused fork keeps its module cache and its jsdom window. vitest.setup.ts
+  // must still start each file where a new fork did: its own vi.mock reaching a
+  // module an earlier file already evaluated, and no globals, host-object
+  // patches, cookies, storage, page URL, document nodes, fake timers or stubs
+  // left by the previous file, while a library's import-time <style> stays as a
+  // new fork's import left it. Every file checks that first and then leaves all
+  // of it behind, so whichever order the files run in, any file that follows
+  // another in the same fork fails if any of it leaks. Six files on the real
+  // two workers in at most two forks puts at least three files in one fork.
+  test("starts each file in a reused fork from a clean module graph and window", { timeout: 45_000 }, () => {
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "co-fork-clean-")));
+    try {
+      const pidFile = path.join(dir, "pids.txt");
+      fs.writeFileSync(path.join(dir, "shared.mjs"), `export const label = () => "real";\n`);
+      fs.writeFileSync(path.join(dir, "consumer.mjs"),
+        `import { label } from "./shared.mjs";\nexport const reads = () => label();\n`);
+      // Node loads a library once per fork, so its import-time <style> must stay.
+      fs.writeFileSync(path.join(dir, "library.cjs"), [
+        `const style = document.createElement("style");`,
+        `document.head.append(style);`,
+        `module.exports = { style };`,
+        "",
+      ].join("\n"));
+      const files = ["a", "b", "c", "d", "e", "f"];
+      for (const name of files) {
+        const quoted = JSON.stringify(name);
+        fs.writeFileSync(path.join(dir, `${name}.test.mjs`), [
+          `import { appendFileSync } from "node:fs";`,
+          `import { createRequire } from "node:module";`,
+          `import { reads } from "./consumer.mjs";`,
+          `vi.mock("./shared.mjs", () => ({ label: () => ${quoted} }));`,
+          `const { style } = createRequire(import.meta.url)("./library.cjs");`,
+          `const leaked = (value) => Object.assign(value, { leakedFrom: ${quoted} });`,
+          `it(${quoted}, () => {`,
+          `  appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+          `  expect(reads()).toBe(${quoted});`,
+          `  expect(globalThis.fetch.leakedFrom).toBeUndefined();`,
+          `  expect(window.open.leakedFrom).toBeUndefined();`,
+          `  expect(typeof URL).toBe("function");`,
+          `  expect(URL.revokeObjectURL.leakedFrom).toBeUndefined();`,
+          `  const revoke = URL.revokeObjectURL;`,
+          `  URL.revokeObjectURL = revoke; // throws while an earlier file's read-only override remains`,
+          `  expect(Object.hasOwn(navigator, "clipboard")).toBe(false);`,
+          `  expect(Object.hasOwn(HTMLElement.prototype, "scrollIntoView")).toBe(false);`,
+          `  expect(Element.prototype.scrollIntoView.leakedFrom).toBeUndefined();`,
+          `  expect(location.href).toBe("http://localhost:3000/");`,
+          `  expect(document.cookie).toBe("");`,
+          `  history.replaceState(null, "", "/leaked/probe");`,
+          `  expect(document.cookie).toBe("");`,
+          `  history.replaceState(null, "", "/");`,
+          `  expect(localStorage.length + sessionStorage.length).toBe(0);`,
+          `  expect([...document.head.childNodes]).toEqual([style]);`,
+          `  expect(document.body.childNodes.length).toBe(0);`,
+          `  expect(document.documentElement.getAttributeNames()).toEqual([]);`,
+          `  expect(vi.isFakeTimers()).toBe(false);`,
+          `  expect(process.env.CASEOPS_FORK_LEAK).toBeUndefined();`,
+          `  expect(globalThis.IS_REACT_ACT_ENVIRONMENT).toBe(true);`,
+          `  globalThis.fetch = leaked(() => {});`,
+          `  window.open = leaked(() => null);`,
+          `  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: leaked(() => {}) });`,
+          `  Object.defineProperty(navigator, "clipboard", { configurable: true, value: {} });`,
+          `  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: leaked(() => {}) });`,
+          `  Element.prototype.scrollIntoView = leaked(() => {});`,
+          `  document.cookie = "leak=" + ${quoted} + "; Path=/";`,
+          `  localStorage.setItem("leak", ${quoted});`,
+          `  sessionStorage.setItem("leak", ${quoted});`,
+          `  history.replaceState(null, "", "/leaked/" + ${quoted});`,
+          `  document.cookie = "nested=" + ${quoted};`,
+          `  document.title = ${quoted};`,
+          `  document.head.append(document.createElement("meta"));`,
+          `  document.body.append(document.createElement("div"));`,
+          `  document.documentElement.setAttribute("data-leak", ${quoted});`,
+          `  globalThis.IS_REACT_ACT_ENVIRONMENT = false;`,
+          `  vi.useFakeTimers();`,
+          `  vi.stubEnv("CASEOPS_FORK_LEAK", ${quoted});`,
+          `  vi.stubGlobal("URL", {});`,
+          `});`,
+          "",
+        ].join("\n"));
+      }
+      const pool = pathToFileURL(path.join(__dirname, "vitest-host-pool.ts")).href;
+      const web = path.dirname(__dirname);
+      const setup = path.join(web, "vitest.setup.ts");
+      fs.writeFileSync(path.join(dir, "clean.config.ts"), [
+        `import { hostTrustedForks } from ${JSON.stringify(pool)};`,
+        `export default { server: { fs: { allow: [${JSON.stringify(dir)}, ${JSON.stringify(web)}] } },`,
+        `  test: { root: ${JSON.stringify(dir)}, include: ["*.test.mjs"],`,
+        `  pool: hostTrustedForks, isolate: false, maxWorkers: 2, environment: "jsdom", globals: true,`,
+        `  setupFiles: [${JSON.stringify(setup)}], coverage: { enabled: false }, reporters: ["dot"] } };`,
+        "",
+      ].join("\n"));
+      const run = spawnSync(process.execPath, [path.join(root, "vitest.mjs"), "run",
+        "--config", path.join(dir, "clean.config.ts")], {
+        cwd: dir, env: { ...process.env, CI: "1" }, encoding: "utf8",
+        timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024,
+      });
+      expect(run.error).toBeUndefined();
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
+      // Every file ran, and the files shared the reused forks.
+      const pids = fs.readFileSync(pidFile, "utf8").trim().split("\n");
+      expect(pids).toHaveLength(files.length);
+      expect(new Set(pids).size).toBeLessThanOrEqual(2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -81,7 +81,16 @@ export function selectHostForkArguments(execArgv: readonly string[], warningFile
 
 type WorkerRequest = Parameters<ForksPoolWorker["send"]>[0];
 
+// A distinct initializer name is necessary: "forks" selects Vitest's built-in
+// switch and bypasses createPoolWorker.
+export const HOST_TRUSTED_FORKS_POOL = "caseops-host-trusted-forks";
+
 class ObservedForkWorker extends ForksPoolWorker {
+  // Vitest reuses a worker for the next non-isolated file only when the
+  // worker's name equals the task's pool name (isEqualRunner in Vitest 4.1.12).
+  // The inherited "forks" never matched, so `isolate: false` still started a
+  // new fork, trust bootstrap and jsdom for every test file.
+  override readonly name = HOST_TRUSTED_FORKS_POOL;
   private stopping = false;
   private startupAcknowledged = false;
   private task: { workerId: number; phase: "start" | "collect" | "run"; files: string[] } | null = null;
@@ -132,9 +141,7 @@ class ObservedForkWorker extends ForksPoolWorker {
 }
 
 export const hostTrustedForks: PoolRunnerInitializer = {
-  // A distinct initializer name is necessary: "forks" selects Vitest's built-in
-  // switch and bypasses createPoolWorker. The returned worker still reports forks.
-  name: "caseops-host-trusted-forks",
+  name: HOST_TRUSTED_FORKS_POOL,
   createPoolWorker(options: PoolOptions) {
     const require = createRequire(import.meta.url);
     const root = path.dirname(require.resolve("vitest/package.json"));
