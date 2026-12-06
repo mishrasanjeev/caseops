@@ -7,6 +7,7 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 import { json, stamp, type TesterRuntime } from "./ram-bugs4";
+import { openMatterLifecycle } from "./matter-menu";
 
 export const stampedCode = (prefix: string) => stamp(prefix).replace(/[^A-Za-z0-9]+/g, "-").toUpperCase();
 
@@ -34,9 +35,7 @@ export async function createQaMatterThroughUi(
 
 export async function disposeQaMatterThroughUi(page: Page, rt: TesterRuntime, matterId: string, reason: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  const trigger = page.getByTestId("matter-dispose-trigger");
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill(reason);
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");

@@ -478,6 +478,19 @@ const uxDec05dCases = [
 ] as const;
 const uxDec05dKeys = new Set(uxDec05dCases.map(([project, title]) => JSON.stringify([project, [uxDec05dFile, title]])));
 const isUxDec05d = (row: Case) => row.file === uxDec05dFile;
+// UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages All local-only.
+const uxDec05eFile = "ux-rework-2026-12-05-followups.spec.ts";
+const uxDec05eCases = [
+  ["app-chromium", "[local-only] an ethical wall also keeps the client from the walled colleague, on Clients, in search and by address"],
+  ["app-chromium", "[local-only] Ask Workspace keeps a cleared conversation under Earlier conversations, and it opens to read only"],
+  ["app-chromium", "[local-only] on a tablet the Matters and Notices filters open from a Filters button, and a laptop is unchanged"],
+  ["app-chromium", "[local-only] the search box offers New matter and opens the form, also from the Matters page itself"],
+  ["app-chromium", "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"],
+  ["app-chromium", "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"],
+  ["app-mobile", "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"],
+] as const;
+const uxDec05eKeys = new Set(uxDec05eCases.map(([project, title]) => JSON.stringify([project, [uxDec05eFile, title]])));
+const isUxDec05e = (row: Case) => row.file === uxDec05eFile;
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -610,6 +623,7 @@ describe("complete independent App CI project inventory", () => {
   let uxDec05b: Case[];
   let uxDec05c: Case[];
   let uxDec05d: Case[];
+  let uxDec05e: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -635,10 +649,11 @@ describe("complete independent App CI project inventory", () => {
     uxDec05b = all.filter(isUxDec05b);
     uxDec05c = all.filter(isUxDec05c);
     uxDec05d = all.filter(isUxDec05d);
+    uxDec05e = all.filter(isUxDec05e);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row));
+      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -675,7 +690,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row),
+          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -726,10 +741,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 862, "app-mobile": 92 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 868, "app-mobile": 93 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -858,6 +873,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(uxDec05d.map(row => row.id)).size).toBe(uxDec05dCases.length);
     expect(uxDec05d.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(uxDec05d.map(row => row.project))).toEqual({ "app-chromium": 3, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05e identity outside the prior cohorts", () => {
+    expect(uxDec05e.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05eKeys].sort());
+    expect(new Set(uxDec05e.map(row => row.id)).size).toBe(uxDec05eCases.length);
+    expect(uxDec05e.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05e.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 1 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {

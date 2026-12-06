@@ -819,7 +819,7 @@ export default function TenantBillingPage() {
                   <tr key={row.id} className="border-b border-[var(--color-line-2)]">
                     <td className="py-3 pr-4">{new Date(row.created_at).toLocaleDateString()}</td>
                     <td className="py-3 pr-4">{row.credit_bucket}</td>
-                    <td className="py-3 pr-4">{row.event_type}</td>
+                    <td className="py-3 pr-4">{enumLabel(row.event_type)}</td>
                     <td className="py-3 pr-4">{row.delta}</td>
                     <td className="py-3 pr-4">{row.balance_after}</td>
                   </tr>

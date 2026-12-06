@@ -174,10 +174,22 @@ export function ConflictCheckCard({
             ) : (
               <CandidatesList candidates={latest.candidates} />
             )}
-            {latest.status === "pending" && canResolve && !isHistorical ? (
+            {latest.status === "pending" && canResolve && !isHistorical && !hasHiddenMatch(latest) ? (
               <ResolveBar checkId={latest.id} onResolved={reconcileCheck} />
             ) : null}
-            {latest.status === "pending" && !canResolve && !isHistorical ? (
+            {latest.status === "pending" && !isHistorical && hasHiddenMatch(latest) ? (
+              // The server refuses a decision from someone who cannot see every
+              // match, so the decision buttons are not offered to them.
+              <p
+                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                data-testid="conflict-review-hidden-match"
+              >
+                Only someone who can open every matched record, such as the
+                workspace owner, can clear, mark conflicted, or waive this
+                result.
+              </p>
+            ) : null}
+            {latest.status === "pending" && !canResolve && !isHistorical && !hasHiddenMatch(latest) ? (
               <p
                 className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
                 data-testid="conflict-review-restricted"
@@ -310,6 +322,15 @@ function StatusBadge({
   );
 }
 
+// A match on a client or matter the reader cannot open. The server sends
+// one such line in place of every hidden match, with no name, kind or
+// closeness of its own (services/conflict_checks.py).
+const HIDDEN_MATCH_ID = "hidden";
+
+function hasHiddenMatch(check: ConflictCheckRecord): boolean {
+  return check.candidates.some((candidate) => candidate.id === HIDDEN_MATCH_ID);
+}
+
 function CandidatesList({
   candidates,
 }: {
@@ -317,22 +338,33 @@ function CandidatesList({
 }): React.JSX.Element {
   return (
     <ul className="flex flex-col gap-2">
-      {candidates.map((c) => (
-        <li
-          key={`${c.kind}:${c.id}`}
-          className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-medium text-[var(--color-ink)]">
-              {codeLabel(c.kind)} · {c.name}
-            </span>
-            <span className="text-[var(--color-mute-2)]">
-              similarity {Math.round(c.similarity * 100)}%
-            </span>
-          </div>
-          <p className="mt-0.5 text-[var(--color-mute)]">{c.overlap_reason}</p>
-        </li>
-      ))}
+      {candidates.map((c) =>
+        c.id === HIDDEN_MATCH_ID ? (
+          <li
+            key="hidden"
+            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
+            data-testid="conflict-hidden-match"
+          >
+            <span className="font-medium text-[var(--color-ink)]">{c.name}</span>
+            <p className="mt-0.5 text-[var(--color-mute)]">{c.overlap_reason}</p>
+          </li>
+        ) : (
+          <li
+            key={`${c.kind}:${c.id}`}
+            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-[var(--color-ink)]">
+                {codeLabel(c.kind)} · {c.name}
+              </span>
+              <span className="text-[var(--color-mute-2)]">
+                similarity {Math.round(c.similarity * 100)}%
+              </span>
+            </div>
+            <p className="mt-0.5 text-[var(--color-mute)]">{c.overlap_reason}</p>
+          </li>
+        ),
+      )}
     </ul>
   );
 }

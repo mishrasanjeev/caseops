@@ -909,6 +909,17 @@ export default function NoticesPage() {
   const queryClient = useQueryClient();
   const [activeDirection, setActiveDirection] = useState<NoticeDirection>("received");
   const [filters, setFilters] = useState<NoticeFilters>(EMPTY_FILTERS);
+  // Below 1024 px the search box stays and the other filters open from a
+  // button. At 1024 px and wider they are always shown, whatever this says.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const narrowFilter = filtersOpen ? "" : " max-lg:hidden";
+  const filtersInForce = [
+    filters.status.trim() !== "",
+    filters.matterId !== EMPTY_FILTERS.matterId,
+    filters.ownerId !== EMPTY_FILTERS.ownerId,
+    filters.dueFrom !== "",
+    filters.dueTo !== "",
+  ].filter(Boolean).length;
   const [createOpen, setCreateOpen] = useState(false);
   const [editingNotice, setEditingNotice] = useState<NoticeRecord | null>(null);
   const [matterSearch, setMatterSearch] = useState("");
@@ -1243,11 +1254,12 @@ export default function NoticesPage() {
           <CardContent className="flex flex-col gap-5">
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6" role="group" aria-label="Notice filters">
               <div className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-2"><Label htmlFor="notice-search">Search</Label><div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-mute)]" aria-hidden /><Input id="notice-search" className="pl-9" value={filters.query} onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))} placeholder="Subject, authority, owner, matter..." /></div></div>
-              <div className="flex flex-col gap-1.5"><Label htmlFor="notice-status-filter">Filter by status</Label><Input id="notice-status-filter" list="notice-status-suggestions" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} placeholder="All statuses or enter exact status" /><datalist id="notice-status-suggestions">{statusOptions.map((status) => <option key={status} value={status} />)}</datalist></div>
-              <MatterPicker id="notice-matter-filter" className="md:col-span-2 xl:col-span-2" label="Filter by matter" searchLabel="Find a matter to filter by" emptyOptionLabel="All matters" pageSize={MATTER_OPTION_PAGE} value={filters.matterId === "all" ? "" : filters.matterId} onChange={(matterId) => setFilters((current) => ({ ...current, matterId: matterId || "all" }))} />
-              <div className="flex flex-col gap-1.5"><Label htmlFor="notice-owner-filter">Filter by owner</Label><select id="notice-owner-filter" className={selectClass} value={filters.ownerId} aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined} onChange={(event) => setFilters((current) => ({ ...current, ownerId: event.target.value }))}><option value="all">All owners</option>{ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}</select>{!canManage ? <p id="notice-owner-filter-scope" data-testid="notice-owner-filter-scope" className="text-xs leading-4 text-[var(--color-mute)]">Owner choices are limited to you and owners in the loaded results. Document management access is required to browse the full active-member directory.</p> : null}</div>
-              <div className="flex flex-col gap-1.5"><Label htmlFor="notice-due-from">Due from</Label><Input id="notice-due-from" type="date" value={filters.dueFrom} onChange={(event) => setFilters((current) => ({ ...current, dueFrom: event.target.value }))} /></div>
-              <div className="flex flex-col gap-1.5"><Label htmlFor="notice-due-to">Due to</Label><Input id="notice-due-to" type="date" value={filters.dueTo} onChange={(event) => setFilters((current) => ({ ...current, dueTo: event.target.value }))} /></div>
+              <div className="lg:hidden"><Button type="button" variant="outline" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} data-testid="notice-filters-toggle"><Filter className="h-4 w-4" aria-hidden />{filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}</Button></div>
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-status-filter">Filter by status</Label><Input id="notice-status-filter" list="notice-status-suggestions" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} placeholder="All statuses or enter exact status" /><datalist id="notice-status-suggestions">{statusOptions.map((status) => <option key={status} value={status} />)}</datalist></div>
+              <MatterPicker id="notice-matter-filter" className={`md:col-span-2 xl:col-span-2${narrowFilter}`} label="Filter by matter" searchLabel="Find a matter to filter by" emptyOptionLabel="All matters" pageSize={MATTER_OPTION_PAGE} value={filters.matterId === "all" ? "" : filters.matterId} onChange={(matterId) => setFilters((current) => ({ ...current, matterId: matterId || "all" }))} />
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-owner-filter">Filter by owner</Label><select id="notice-owner-filter" className={selectClass} value={filters.ownerId} aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined} onChange={(event) => setFilters((current) => ({ ...current, ownerId: event.target.value }))}><option value="all">All owners</option>{ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}</select>{!canManage ? <p id="notice-owner-filter-scope" data-testid="notice-owner-filter-scope" className="text-xs leading-4 text-[var(--color-mute)]">Owner choices are limited to you and owners in the loaded results. Document management access is required to browse the full active-member directory.</p> : null}</div>
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-from">Due from</Label><Input id="notice-due-from" type="date" value={filters.dueFrom} onChange={(event) => setFilters((current) => ({ ...current, dueFrom: event.target.value }))} /></div>
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-to">Due to</Label><Input id="notice-due-to" type="date" value={filters.dueTo} onChange={(event) => setFilters((current) => ({ ...current, dueTo: event.target.value }))} /></div>
               <div className="flex items-end gap-2 xl:col-span-2"><span className="inline-flex h-10 items-center gap-2 text-sm text-[var(--color-mute)]"><Filter className="h-4 w-4" aria-hidden /> {visibleNotices.length} of {matchingTotal} loaded</span>{hasFilters ? <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(EMPTY_FILTERS)}><RotateCcw className="h-4 w-4" aria-hidden /> Reset</Button> : null}</div>
             </div>
             {noticesQuery.isPending ? (

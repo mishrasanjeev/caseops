@@ -115,6 +115,8 @@ export default defineConfig({
     /ux-rework-2026-12-05-forms\.spec\.ts$/,
     // UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces.
     /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+    // UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages
+    /ux-rework-2026-12-05-followups\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -220,6 +222,7 @@ export default defineConfig({
         /ux-rework-2026-12-05-matter\.spec\.ts$/,
         /ux-rework-2026-12-05-forms\.spec\.ts$/,
         /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+        /ux-rework-2026-12-05-followups\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

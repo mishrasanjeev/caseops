@@ -2,6 +2,7 @@ import { expect, request, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
+import { expectMatterLifecycleOffered, openMatterLifecycle } from "./support/matter-menu";
 import {
   authenticateOrBootstrapLocalLegalTenant,
   LOCAL_LEGAL_COMPANY_SLUG,
@@ -234,7 +235,7 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
           `/api/matters/${onHoldMatter.id}/lifecycle/status`,
         ) && response.request().method() === "PATCH",
     );
-    await page.getByTestId("matter-dispose-trigger").click();
+    await openMatterLifecycle(page, "dispose");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("July 22 regression verifies terminal disposal before reopen.");
@@ -253,7 +254,7 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
     );
     onHoldMatter = disposedMatter;
 
-    await expect(page.getByTestId("matter-reopen-trigger")).toBeVisible();
+    await expectMatterLifecycleOffered(page, "reopen");
     const beforeReopen = onHoldMatter;
     const reopenPromise = page.waitForResponse(
       (response) =>
@@ -261,7 +262,7 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
           `/api/matters/${onHoldMatter.id}/lifecycle/status`,
         ) && response.request().method() === "PATCH",
     );
-    await page.getByTestId("matter-reopen-trigger").click();
+    await openMatterLifecycle(page, "reopen");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("Fresh instructions require a controlled reopen into Intake.");

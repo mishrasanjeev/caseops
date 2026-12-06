@@ -2211,7 +2211,9 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   <strong>Teams</strong>, <strong>AI policy</strong>, provider and connector
                   operations, <strong>Audit export</strong>, and{" "}
                   <strong>Matter billing</strong>. CaseOps SaaS subscription billing stays
-                  separate from matter/client billing.
+                  separate from matter/client billing. The page opens on people, roles
+                  and teams; the other admin pages are grouped below them by what they
+                  are for.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -2248,8 +2250,10 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     templates for law-firm matter billing.
                   </li>
                   <li>
-                    <strong>Audit export.</strong> JSONL or CSV for any date range. Large
-                    exports run as background jobs; download when complete.
+                    <strong>Audit export.</strong> On its own page, under Records and
+                    audit on the Admin page. JSONL or CSV for the dates you choose; the
+                    file downloads when it is ready. Storage use and enterprise readiness
+                    have pages of their own in the same group.
                   </li>
                 </ul>
                 <Callout tone="warn" title="Status-gated admin surfaces">

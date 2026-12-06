@@ -240,12 +240,10 @@ const REVIEWED: Record<string, string> = {
  * expression. An expression that is not listed must not appear.
  */
 const PENDING_RAW: Record<string, number> = {
-  "app/app/admin/billing/page.tsx :: row.event_type": 1,
   "app/app/intake/page.tsx :: request.priority": 1,
   "app/app/ip/page.tsx :: coverage.coverage_status": 1,
   "app/app/ip/page.tsx :: reminder.channel": 1,
   "app/app/ip/page.tsx :: result ? `${result.status}${result.failure_code ? ` · ${result.failure_code}` : \"\"}` : \"Not run\"": 1,
-  "app/app/matters/[id]/hearings/page.tsx :: run.skip_reason ?? run.error_message_redacted ?? \"Source text reviewed\"": 1,
 };
 
 /** Hand-written underscore replacement per file. A count may only go down. */

@@ -16,6 +16,7 @@ from caseops_api.services.assignment_memberships import (
     require_locked_membership_capability,
 )
 from caseops_api.services.identity import get_session_context
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
 
@@ -86,9 +87,15 @@ def lock_private_client_writer(
 def get_client_model(
     session: Session, *, context: SessionContext, client_id: str,
 ) -> Client:
+    # A client kept from this member by an ethical wall is the same miss as
+    # a client that does not exist: one 404, no way to tell them apart.
     client = session.scalar(
         select(Client)
-        .where(Client.id == client_id, Client.company_id == context.company.id)
+        .where(
+            Client.id == client_id,
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
+        )
     )
     if client is None:
         raise HTTPException(

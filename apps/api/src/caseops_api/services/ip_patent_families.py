@@ -80,6 +80,7 @@ from caseops_api.services.private_retrieval import (
     private_source_version,
     propagate_private_source_creation,
 )
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
 
@@ -239,14 +240,30 @@ def _lock_sources_and_dockets(
     return dockets
 
 
-def _client(session: Session, context: SessionContext, client_id: UUID) -> Client:
+def _client(
+    session: Session,
+    context: SessionContext,
+    client_id: UUID,
+    *,
+    already_on_record: bool = False,
+) -> Client:
+    """The active client a patent family names.
+
+    A client hidden from the writer by an ethical wall cannot be newly chosen.
+    ``already_on_record`` is for the client a family the writer can open
+    already carries: that record shows them the client, so keeping it is not a
+    disclosure, and refusing it would stop them correcting their own record.
+    """
+    conditions = [
+        Client.company_id == context.company.id,
+        Client.id == str(client_id),
+        Client.is_active,
+    ]
+    if not already_on_record:
+        conditions.append(visible_clients_filter(session, context=context))
     row = session.scalar(
         select(Client)
-        .where(
-            Client.company_id == context.company.id,
-            Client.id == str(client_id),
-            Client.is_active,
-        )
+        .where(*conditions)
         .with_for_update(read=True, key_share=True)
         .execution_options(populate_existing=True)
     )
@@ -903,7 +920,12 @@ def correct_patent_family(
     _lock_private_authority_before_patent_source_write(session, context)
     context = _lock_ip_writer_context(session, context=context, required_capability="ip:write")
     family = _family(session, context, family_id)
-    _client(session, context, payload.facts.client_id)
+    _client(
+        session,
+        context,
+        payload.facts.client_id,
+        already_on_record=str(payload.facts.client_id) == family.client_id,
+    )
     dockets = _lock_source_and_dockets(session, context, payload.facts.source, {family.docket_id})
     docket = dockets[family.docket_id]
     if docket.record_type != "patent_family" or not docket.restricted:

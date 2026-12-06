@@ -38,6 +38,10 @@ from caseops_api.schemas.conflicts import (
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.record_access_policy import (
+    visible_clients_filter,
+    visible_matters_filter,
+)
 from caseops_api.services.session_context import SessionContext
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -241,14 +245,95 @@ def _load_matter(
     return matter
 
 
-def _record(check: MatterConflictCheck) -> ConflictCheckRecord:
+# A match the reader may not see. The scan compares against every client and
+# matter of the firm, because missing a real conflict is the failure this
+# screen exists to prevent; what a reader is SHOWN is cut to what they may
+# open. All hidden matches on a check become this one line, last in the list:
+# it says a match exists and who can look at it, and nothing about what
+# matched, how many matched, or how closely.
+HIDDEN_CANDIDATE_ID = "hidden"
+HIDDEN_CANDIDATE_NAME = "A record you cannot open"
+HIDDEN_CANDIDATE_REASON = (
+    "One of these names matched a client or matter you cannot open. "
+    "Ask the workspace owner to review this check."
+)
+HIDDEN_CANDIDATE_RESOLVE_REFUSAL = (
+    "This check matched a client or matter you cannot open. Only someone who "
+    "can open every match, such as the workspace owner, can resolve it."
+)
+
+
+def _hidden_from_reader(
+    session: Session,
+    *,
+    context: SessionContext,
+    checks: list[MatterConflictCheck],
+) -> set[tuple[str, str]]:
+    """The (kind, id) of every stored match on these checks the reader may not see.
+
+    A client hidden by an ethical wall, a matter the reader cannot open, and a
+    record that no longer exists are all hidden: the stored match carries the
+    name as it was when the scan ran.
+    """
+    wanted: dict[str, set[str]] = {"client": set(), "matter": set()}
+    for check in checks:
+        for raw in json.loads(check.candidates_json or "[]"):
+            kind = raw.get("kind")
+            if kind in wanted:
+                wanted[kind].add(str(raw.get("id")))
+    hidden: set[tuple[str, str]] = set()
+    if wanted["client"]:
+        seen = set(
+            session.scalars(
+                select(Client.id).where(
+                    Client.company_id == context.company.id,
+                    Client.id.in_(wanted["client"]),
+                    visible_clients_filter(session, context=context),
+                )
+            )
+        )
+        hidden |= {("client", client_id) for client_id in wanted["client"] - seen}
+    if wanted["matter"]:
+        seen = set(
+            session.scalars(
+                select(Matter.id).where(
+                    Matter.company_id == context.company.id,
+                    Matter.id.in_(wanted["matter"]),
+                    visible_matters_filter(session, context=context),
+                )
+            )
+        )
+        hidden |= {("matter", matter_id) for matter_id in wanted["matter"] - seen}
+    return hidden
+
+
+def _record(
+    check: MatterConflictCheck,
+    *,
+    hidden: set[tuple[str, str]],
+) -> ConflictCheckRecord:
     candidates_raw = json.loads(check.candidates_json or "[]")
+    shown = [
+        ConflictCandidate(**c)
+        for c in candidates_raw
+        if (c.get("kind"), str(c.get("id"))) not in hidden
+    ]
+    if len(shown) < len(candidates_raw):
+        shown.append(
+            ConflictCandidate(
+                kind="matter",
+                id=HIDDEN_CANDIDATE_ID,
+                name=HIDDEN_CANDIDATE_NAME,
+                overlap_reason=HIDDEN_CANDIDATE_REASON,
+                similarity=0.0,
+            )
+        )
     return ConflictCheckRecord(
         id=check.id,
         matter_id=check.matter_id,
         opposing_party_name=check.opposing_party_name,
         related_party_names=json.loads(check.related_party_names_json or "[]"),
-        candidates=[ConflictCandidate(**c) for c in candidates_raw],
+        candidates=shown,
         status=check.status,  # type: ignore[arg-type]
         resolution_note=check.resolution_note,
         resolved_by_membership_id=check.resolved_by_membership_id,
@@ -347,7 +432,7 @@ def run_conflict_check(
     )
     session.commit()
     session.refresh(check)
-    return _record(check)
+    return _record(check, hidden=_hidden_from_reader(session, context=context, checks=[check]))
 
 
 def list_conflict_checks(
@@ -367,7 +452,8 @@ def list_conflict_checks(
             .order_by(MatterConflictCheck.ran_at.desc())
         )
     )
-    return [_record(r) for r in rows]
+    hidden = _hidden_from_reader(session, context=context, checks=rows)
+    return [_record(r, hidden=hidden) for r in rows]
 
 
 def resolve_conflict_check(
@@ -393,6 +479,12 @@ def resolve_conflict_check(
     matter = _load_matter(
         session, context=context, matter_id=check.matter_id
     )
+    # Clearing or waiving a match one cannot see is not a review of it.
+    if _hidden_from_reader(session, context=context, checks=[check]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=HIDDEN_CANDIDATE_RESOLVE_REFUSAL,
+        )
 
     if check.status not in {
         MatterConflictCheckStatus.PENDING,
@@ -431,7 +523,8 @@ def resolve_conflict_check(
     )
     session.commit()
     session.refresh(check)
-    return _record(check)
+    # No match is hidden from this reader: the guard above refused otherwise.
+    return _record(check, hidden=set())
 
 
 __all__ = [

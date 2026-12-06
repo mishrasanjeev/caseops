@@ -18,6 +18,8 @@ const webRoot = path.resolve(__dirname, "..");
  * this app from configuration, never read from an API record.
  */
 const ALLOWED: Record<string, string> = {
+  "app/app/admin/page.tsx :: link.href":
+    "The Admin page's groups are fixed lists of in-app admin paths written in that page.",
   "components/app/Sidebar.tsx :: item.href":
     "Sidebar entries come from the static navigation table in this component.",
   "components/app/MatterCockpitNav.tsx :: tab.href":

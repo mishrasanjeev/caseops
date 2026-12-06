@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { MatterTeamPicker } from "@/components/app/MatterTeamPicker";
 import { CourtName } from "@/components/matters/CourtName";
+import { MatterActionsMenu } from "@/components/matters/MatterActionsMenu";
 import { Badge } from "@/components/ui/Badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
@@ -91,6 +92,7 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
             expectedUpdatedAt={matter.updated_at}
             disabled={matter.status === "disposed"}
           />
+          <MatterActionsMenu matter={matter} />
         </div>
       </div>
 

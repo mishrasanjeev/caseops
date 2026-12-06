@@ -12,6 +12,7 @@ import {
 import { noPaidProviderHeaders } from "./support/cost-controls";
 import { repoRoot } from "./support/env";
 import { plusDays } from "./support/helpers";
+import { showListFilters } from "./support/list-filters";
 
 const envOr = (key: string, fallback: string): string =>
   (process.env[key] ?? "").trim() || fallback;
@@ -320,6 +321,7 @@ test.describe.serial("Ram 2026-09-04 automatic next-hearing sync", () => {
     // response arrives, and each list render replaces the row's cell nodes.
     // Act on the hearing cell only after the filtered result has settled.
     const searchByCode = async (label: string) => {
+      await showListFilters(page, "matter");
       await page.locator("#matter-filter-q").fill(matterCode);
       const filtered = page.waitForResponse((response) => {
         const url = new URL(response.url());

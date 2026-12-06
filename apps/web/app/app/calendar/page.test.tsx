@@ -215,8 +215,8 @@ describe("CalendarPage", () => {
     render(withClient(<CalendarPage />));
     await waitFor(() => expect(screen.getByTestId("calendar-google-connect")).toBeEnabled());
     const panel = screen.getByTestId("calendar-google-panel");
-    expect(within(panel).queryByText(/OAuth is not configured/)).not.toBeInTheDocument();
-    expect(within(panel).queryByText(/Missing Google config/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/is not set up on this server/)).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/Google Calendar setup is not finished/)).not.toBeInTheDocument();
     expect(startGoogleCalendarConnectionMock).not.toHaveBeenCalled();
     expect(syncGoogleCalendarVisibleRangeMock).not.toHaveBeenCalled();
   });
@@ -228,8 +228,8 @@ describe("CalendarPage", () => {
     render(withClient(<CalendarPage />));
     const error = await screen.findByTestId("calendar-readiness-error");
     expect(error).toHaveTextContent("Could not load Calendar connection status");
-    expect(screen.queryByText(/Google Calendar OAuth is not configured/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Missing Google config/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar is not set up on this server/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar setup is not finished/)).not.toBeInTheDocument();
     expect(screen.getByTestId("calendar-google-connect")).toBeDisabled();
     await userEvent.click(within(error).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("calendar-google-connect")).toBeEnabled());
@@ -243,8 +243,8 @@ describe("CalendarPage", () => {
     fetchCalendarSyncStatusMock.mockImplementation(() => new Promise(() => {}));
     render(withClient(<CalendarPage />));
     expect(await screen.findByText("Checking Google Calendar readiness...")).toBeVisible();
-    expect(screen.queryByText(/Missing Google config/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Google Calendar OAuth is not configured/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar setup is not finished/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar is not set up on this server/)).not.toBeInTheDocument();
     expect(screen.getByTestId("calendar-google-connect")).toBeDisabled();
   });
 
@@ -255,8 +255,8 @@ describe("CalendarPage", () => {
     fetchCalendarSyncStatusMock.mockResolvedValue(calendarSyncStatusResponse.parse(payload));
     render(withClient(<CalendarPage />));
     expect(await screen.findByText("Google Calendar readiness is unavailable.")).toBeVisible();
-    expect(screen.queryByText(/Missing Google config/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Google Calendar OAuth is not configured/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar setup is not finished/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar is not set up on this server/)).not.toBeInTheDocument();
     expect(screen.getByTestId("calendar-google-connect")).toBeDisabled();
   });
 
@@ -287,11 +287,11 @@ describe("CalendarPage", () => {
     const error = await screen.findByTestId("calendar-gmail-readiness-error");
     expect(error).toHaveTextContent("Could not load Gmail connection status");
     const panel = screen.getByTestId("calendar-gmail-panel");
-    expect(within(panel).queryByText(/Gmail OAuth is not configured/)).not.toBeInTheDocument();
-    expect(within(panel).queryAllByText(/Missing Gmail config|Gmail webhook blocked/)).toHaveLength(0);
+    expect(within(panel).queryByText(/Gmail is not set up on this server/)).not.toBeInTheDocument();
+    expect(within(panel).queryAllByText(/Gmail setup is not finished|Automatic Gmail import is not set up yet/)).toHaveLength(0);
     expect(screen.getByTestId("calendar-gmail-connect")).toBeDisabled();
     await userEvent.click(within(error).getByRole("button", { name: "Try again" }));
-    expect(await within(panel).findByText(/Gmail OAuth is not configured/)).toBeVisible();
+    expect(await within(panel).findByText(/Gmail is not set up on this server/)).toBeVisible();
     expect(fetchGmailMailboxStatusMock).toHaveBeenCalledTimes(2);
     expect(startGmailMailboxConnectionMock).not.toHaveBeenCalled();
   });
@@ -302,7 +302,7 @@ describe("CalendarPage", () => {
     render(withClient(<CalendarPage />));
     expect(await screen.findByText("Checking Gmail readiness...")).toBeVisible();
     const panel = screen.getByTestId("calendar-gmail-panel");
-    expect(within(panel).queryAllByText(/Missing Gmail config|Gmail webhook blocked/)).toHaveLength(0);
+    expect(within(panel).queryAllByText(/Gmail setup is not finished|Automatic Gmail import is not set up yet/)).toHaveLength(0);
     expect(screen.getByTestId("calendar-gmail-connect")).toBeDisabled();
   });
 
@@ -325,9 +325,10 @@ describe("CalendarPage", () => {
       "Google Calendar",
     );
     expect(screen.getByTestId("calendar-google-connect")).toBeDisabled();
-    expect(
-      screen.getByTestId("calendar-google-provider-config-status"),
-    ).toHaveTextContent(/GOOGLE_CALENDAR_CLIENT_ID/);
+    // In plain words, with no setting named: a lawyer cannot act on one.
+    expect(screen.getByTestId("calendar-google-provider-config-status")).toHaveTextContent(
+      "Google Calendar setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+    );
     expect(screen.getByTestId("calendar-google-ics-download")).toBeInTheDocument();
     expect(screen.getByTestId("calendar-google-integrations-link")).toHaveAttribute(
       "href",
@@ -337,12 +338,15 @@ describe("CalendarPage", () => {
       "Gmail mailbox",
     );
     expect(screen.getByTestId("calendar-gmail-connect")).toBeDisabled();
-    expect(
-      screen.getByTestId("calendar-gmail-provider-config-status"),
-    ).toHaveTextContent(/GMAIL_CLIENT_ID/);
-    expect(
-      screen.getByTestId("calendar-gmail-webhook-config-status"),
-    ).toHaveTextContent(/GMAIL_WEBHOOK_VERIFICATION_TOKEN/);
+    expect(screen.getByTestId("calendar-gmail-provider-config-status")).toHaveTextContent(
+      "Gmail setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+    );
+    expect(screen.getByTestId("calendar-gmail-webhook-config-status")).toHaveTextContent(
+      "Automatic Gmail import is not set up yet. A workspace admin can see what is missing under Admin, Integrations.",
+    );
+    // No setting name, and none of the words for the machinery, anywhere on the page.
+    expect(document.body.textContent).not.toMatch(/[A-Z]{3,}_[A-Z_]{3,}/);
+    expect(document.body.textContent).not.toMatch(/OAuth|webhook|Microsoft Graph/i);
     expect(screen.getByTestId("calendar-ics-download")).toBeTruthy();
   });
 
@@ -609,9 +613,9 @@ describe("CalendarPage", () => {
       connections: [],
     });
     render(withClient(<CalendarPage />));
-    expect(
-      await screen.findByText(/Microsoft Graph OAuth is not configured/i),
-    ).toBeInTheDocument();
+    // The server's own reason names the machinery; the page says it plainly.
+    expect(await screen.findByText("Outlook is not set up on this server yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/Microsoft Graph/i)).toBeNull();
     expect(screen.getByTestId("calendar-ics-download")).toBeInTheDocument();
   });
 

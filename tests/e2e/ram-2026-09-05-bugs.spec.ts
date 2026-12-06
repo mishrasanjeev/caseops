@@ -7,6 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { noPaidProviderHeaders } from "./support/cost-controls";
+import { showListFilters } from "./support/list-filters";
 import { openNewMatterDetails } from "./support/new-matter";
 import { openStatuteOptions, statuteOption } from "./support/statute-picker";
 
@@ -430,6 +431,7 @@ test.describe("Ram September 05 reported workflows", () => {
       expect(matter.case_number).toBeNull();
       expect(matter.cnr_number).toBeNull();
       await page.goto(`${BASE}/app/matters`);
+      await showListFilters(page, "matter");
       await page.locator("#matter-filter-q").fill(temporary);
       await page.getByRole("button", { name: /Apply/i }).click();
       await expect(page.getByText(code, { exact: true })).toBeVisible();

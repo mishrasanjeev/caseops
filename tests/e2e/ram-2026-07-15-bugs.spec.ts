@@ -3,6 +3,7 @@ import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 import { apiBaseUrl } from "./support/env";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { makeUploadFixture } from "./support/helpers";
 import { openNewMatterDetails } from "./support/new-matter";
 import {
@@ -469,7 +470,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
 
     await page.reload();
     await expect(page.getByTestId("matter-edit-open")).toHaveCount(0);
-    await page.getByTestId("matter-reopen-trigger").click();
+    await openMatterLifecycle(page, "reopen");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("Fresh client instructions justify controlled reopening.");

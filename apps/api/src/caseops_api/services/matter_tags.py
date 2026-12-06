@@ -28,6 +28,7 @@ from caseops_api.schemas.matter_tags import (
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
 
@@ -451,7 +452,10 @@ def suggest_tags_for_matter(
 
     for client in session.scalars(
         select(Client)
-        .where(Client.company_id == context.company.id)
+        .where(
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
+        )
         .order_by(Client.name.asc())
         .limit(20)
     ):

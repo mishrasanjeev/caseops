@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { CounselRecommendationsCard } from "@/components/app/CounselRecommendationsCard";
@@ -19,7 +19,6 @@ import { ClientPicker } from "@/components/clients/ClientPicker";
 import { BenchStrategyPanel } from "@/components/matter/BenchStrategyPanel";
 import { ConflictCheckCard } from "@/components/matters/ConflictCheckCard";
 import { MatterClientsCard, useMatterClients } from "@/components/matters/MatterClientsCard";
-import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
 import { MatterForumCard } from "@/components/matters/MatterForumCard";
 import { MatterTagsSection } from "@/components/matters/MatterTagsSection";
 import { NextActionCard } from "@/components/matters/NextActionCard";
@@ -370,7 +369,6 @@ export default function MatterOverviewPage() {
   const { data } = useMatterWorkspace(params.id);
   const canEditMatter = useCapability("matters:edit");
   const canEditClients = useCapability("clients:edit");
-  const canArchiveMatter = useCapability("matters:archive");
   const matterClients = useMatterClients(params.id, Boolean(data));
   const primaryClient =
     matterClients.data?.clients.find((client) => client.is_primary) ?? null;
@@ -465,6 +463,16 @@ export default function MatterOverviewPage() {
       toast.error(message);
     },
   });
+
+  // Dispose matter is in the matter's menu in the header, outside this page.
+  // A disposed matter cannot be edited, so an edit left open ends with it.
+  const matterStatus = data?.matter.status;
+  useEffect(() => {
+    if (matterStatus !== "disposed") return;
+    setIsEditingMatter(false);
+    setMatterDraft(null);
+    setMatterEditBase(null);
+  }, [matterStatus]);
 
   if (!data) return null;
 
@@ -688,22 +696,6 @@ export default function MatterOverviewPage() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {canArchiveMatter ? (
-              <MatterLifecycleDialog
-                matter={data.matter as Matter}
-                onChanged={async () => {
-                  setIsEditingMatter(false);
-                  setMatterDraft(null);
-                  setMatterEditBase(null);
-                  await queryClient.invalidateQueries({
-                    queryKey: ["matters", params.id, "workspace"],
-                  });
-                  await queryClient.invalidateQueries({
-                    queryKey: ["matters"],
-                  });
-                }}
-              />
-            ) : null}
             {canEditMatter && data.matter.status !== "disposed" ? (
               <Button
                 type="button"

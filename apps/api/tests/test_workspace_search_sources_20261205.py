@@ -8,11 +8,12 @@ matter search by the matter's own words returns nothing to a person who is
 walled from it, not granted on it, in another firm, or not signed in, and that
 the client list stops at the firm.
 
-What they do not claim: a client is a firm-wide record. The client list names
-every client of the firm to anyone who may open Clients and hides only the
-matters that person may not see; ``test_client_matter_links.py`` pins that.
-The search box shows the same list, so a walled person can still find a
-client by name there, exactly as on the Clients page.
+The client list: since the owner decision of 5 December 2026 an ethical wall
+also hides the client. A person walled from at least one of a client's matters
+who can open none of them is sent no such client, so the search box, which
+shows that same list, cannot name it either. ``test_client_wall_visibility_20261205.py``
+pins that rule and every reader it covers (SEC-038). A client hidden only by a
+restriction or by team scoping, with no wall, is still listed.
 """
 
 from __future__ import annotations

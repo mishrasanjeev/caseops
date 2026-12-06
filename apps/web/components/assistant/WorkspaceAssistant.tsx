@@ -171,6 +171,14 @@ export function WorkspaceAssistant() {
   const [sessionTotal, setSessionTotal] = useState(0);
   const [sessionsHaveMore, setSessionsHaveMore] = useState(false);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  // Conversations the user cleared (archived). They are kept out of the
+  // working list and one click away, under "Earlier conversations".
+  const [earlier, setEarlier] = useState<AssistantSessionSummary[]>([]);
+  const [earlierTotal, setEarlierTotal] = useState(0);
+  const [earlierHaveMore, setEarlierHaveMore] = useState(false);
+  const [earlierOpen, setEarlierOpen] = useState(false);
+  const [earlierUnread, setEarlierUnread] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [scopeTruncated, setScopeTruncated] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [headerMessage, setHeaderMessage] = useState<{ kind: "status" | "error"; text: string } | null>(null);
@@ -207,7 +215,7 @@ export function WorkspaceAssistant() {
   useEffect(() => {
     let live = true;
     const epoch = readEpoch.current;
-    void listAssistantSessions()
+    void listAssistantSessions({ status: "active" })
       .then((response) => {
         if (!live || readEpoch.current !== epoch) return;
         setSessions(sortSessions(response.items));
@@ -216,6 +224,28 @@ export function WorkspaceAssistant() {
       })
       .catch(() => {
         if (live && readEpoch.current === epoch) setSessions([]);
+      });
+    // Not held to the conversation's epoch: pressing "Use the whole
+    // workspace" before this list lands must not throw it away. A cleared
+    // conversation added meanwhile is kept, and counted if the answer was
+    // written before it was cleared.
+    void listAssistantSessions({ status: "archived" })
+      .then((response) => {
+        if (!live) return;
+        const listed = new Set(response.items.map((row) => row.id));
+        setEarlier((current) => {
+          const sinceAdded = current.filter((row) => !listed.has(row.id)).length;
+          setEarlierTotal(response.total + sinceAdded);
+          return mergeSessions(current, response.items);
+        });
+        setEarlierHaveMore(response.has_more);
+      })
+      .catch((caught) => {
+        // Say so: an unread list must not look like "no earlier conversations".
+        // When the assistant is switched off there is no list to speak of.
+        if (!live) return;
+        if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") return;
+        setEarlierUnread(true);
       });
     return () => {
       live = false;
@@ -227,7 +257,7 @@ export function WorkspaceAssistant() {
     if (loadingSessions || !sessionsHaveMore) return;
     setLoadingSessions(true);
     try {
-      const page = await listAssistantSessions({ offset: sessions.length });
+      const page = await listAssistantSessions({ status: "active", offset: sessions.length });
       setSessions((current) => mergeSessions(current, page.items));
       setSessionTotal(page.total);
       setSessionsHaveMore(page.has_more);
@@ -235,6 +265,21 @@ export function WorkspaceAssistant() {
       setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more conversations.") });
     } finally {
       setLoadingSessions(false);
+    }
+  }
+
+  async function loadMoreEarlier() {
+    if (loadingEarlier || !earlierHaveMore) return;
+    setLoadingEarlier(true);
+    try {
+      const page = await listAssistantSessions({ status: "archived", offset: earlier.length });
+      setEarlier((current) => mergeSessions(current, page.items));
+      setEarlierTotal(page.total);
+      setEarlierHaveMore(page.has_more);
+    } catch (caught) {
+      setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more earlier conversations.") });
+    } finally {
+      setLoadingEarlier(false);
     }
   }
 
@@ -282,6 +327,11 @@ export function WorkspaceAssistant() {
     return current.join("|") !== next.join("|");
   }, [active, selected]);
 
+  // An earlier (archived) conversation is kept to read, download and delete.
+  // The server refuses a question, a change of records and an action on it,
+  // so none of those is offered.
+  const readOnly = active?.status === "archived";
+
   async function runScopeSearch() {
     const normalized = scopeQuery.trim();
     if (normalized.length < 2) {
@@ -303,6 +353,8 @@ export function WorkspaceAssistant() {
       if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
         setPolicyDisabled(true);
         setSessions([]);
+        setEarlier([]);
+        setEarlierTotal(0);
         setScopeResults([]);
       } else {
         setError(apiErrorMessage(caught, "Could not search the permitted workspace records."));
@@ -365,6 +417,8 @@ export function WorkspaceAssistant() {
       if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
         setPolicyDisabled(true);
         setSessions([]);
+        setEarlier([]);
+        setEarlierTotal(0);
         setScopeResults([]);
       } else {
         setError(apiErrorMessage(caught, "Could not search the permitted workspace records."));
@@ -376,13 +430,26 @@ export function WorkspaceAssistant() {
     await startSessionWith([whole]);
   }
 
-  async function startSessionWith(scopes: AssistantScopeOption[]) {
+  // From an earlier conversation: the same records, or the ones now selected,
+  // in a new conversation that keeps the earlier one's name. A stored
+  // conversation's records come back without their labels, so the usual name
+  // (built from the first record's label) would say only "Matter".
+  async function startFromEarlier() {
+    if (!active) return;
+    if (selected.length === 0) {
+      setError("Select at least one record for the new conversation.");
+      return;
+    }
+    await startSessionWith(selected, active.title);
+  }
+
+  async function startSessionWith(scopes: AssistantScopeOption[], title?: string) {
     const epoch = resetConversationReads();
     setBusy("session");
     setError(null);
     try {
       const created = await createAssistantSession(
-        `Ask · ${scopes[0]?.label ?? "Workspace"}`,
+        title ?? `Ask · ${scopes[0]?.label ?? "Workspace"}`,
         scopes,
       );
       if (readEpoch.current !== epoch) return;
@@ -567,7 +634,13 @@ export function WorkspaceAssistant() {
           ? active
           : await archiveAssistantSession(active.id, active.version);
       if (readEpoch.current !== epoch) return;
-      setSessions((current) => current.map((row) => (row.id === archived.id ? archived : row)));
+      if (active.status !== "archived") {
+        // Cleared just now: it leaves the working list and joins the earlier ones.
+        setSessions((current) => current.filter((row) => row.id !== archived.id));
+        setSessionTotal((total) => Math.max(0, total - 1));
+        setEarlier((current) => sortSessions([archived, ...current.filter((row) => row.id !== archived.id)]));
+        setEarlierTotal((total) => total + 1);
+      }
       hideConversation();
       setScopeQuery("");
     } catch (caught) {
@@ -641,10 +714,17 @@ export function WorkspaceAssistant() {
     }
     if (readEpoch.current !== epoch) return;
     setConfirmingDelete(false);
-    setSessions((current) => {
-      if (current.some((row) => row.id === deleted.id)) setSessionTotal((total) => Math.max(0, total - 1));
-      return current.filter((row) => row.id !== deleted.id);
-    });
+    // It leaves whichever list holds it, and that list's count. The record's
+    // own status is not the guide: a conversation cleared in another tab is
+    // still listed here as in use.
+    if (sessions.some((row) => row.id === deleted.id)) {
+      setSessions((current) => current.filter((row) => row.id !== deleted.id));
+      setSessionTotal((total) => Math.max(0, total - 1));
+    }
+    if (earlier.some((row) => row.id === deleted.id)) {
+      setEarlier((current) => current.filter((row) => row.id !== deleted.id));
+      setEarlierTotal((total) => Math.max(0, total - 1));
+    }
     hideConversation();
     setScopeQuery("");
     setScopeTruncated(false);
@@ -658,6 +738,23 @@ export function WorkspaceAssistant() {
     setActive((current) => (current ? { ...current, version } : current));
     setSessions((current) =>
       current.map((row) => (row.id === active.id ? { ...row, version } : row)),
+    );
+  }
+
+  function conversationRow(row: AssistantSessionSummary) {
+    return (
+      <li key={row.id}>
+        <button
+          type="button"
+          onClick={() => void openSession(row)}
+          disabled={busy !== null}
+          aria-current={active?.id === row.id ? "true" : undefined}
+          className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:opacity-50 aria-[current=true]:bg-[var(--color-bg-2)]"
+        >
+          <span className="min-w-0 flex-1 truncate text-[var(--color-ink-2)]">{row.title}</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+        </button>
+      </li>
     );
   }
 
@@ -850,7 +947,7 @@ export function WorkspaceAssistant() {
               >
                 <MessageSquareText className="h-4 w-4" aria-hidden /> Start conversation
               </button>
-            ) : selectionChanged ? (
+            ) : selectionChanged && !readOnly ? (
               <button
                 type="button"
                 onClick={() => void saveScopes()}
@@ -862,46 +959,81 @@ export function WorkspaceAssistant() {
             ) : null}
           </div>
 
-          {sessions.length > 0 ? (
-            <div className="mt-8 border-t border-[var(--color-line)] pt-5" data-testid="assistant-recent-conversations">
-              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
-                Recent conversations{" "}
-                <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-conversation-count">
-                  ({sessions.length < sessionTotal ? `${sessions.length} of ${sessionTotal}` : sessions.length})
-                </span>
-              </h2>
-              <ul className="mt-2 space-y-1">
-                {sessions.map((row) => (
-                  <li key={row.id}>
+          {sessions.length > 0 || earlierTotal > 0 || earlierUnread ? (
+            <div className="mt-8 border-t border-[var(--color-line)] pt-5" data-testid="assistant-conversations">
+              {sessions.length > 0 ? (
+                <div data-testid="assistant-recent-conversations">
+                  <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                    Recent conversations{" "}
+                    <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-conversation-count">
+                      ({sessions.length < sessionTotal ? `${sessions.length} of ${sessionTotal}` : sessions.length})
+                    </span>
+                  </h2>
+                  <ul className="mt-2 space-y-1">{sessions.map(conversationRow)}</ul>
+                  {sessionsHaveMore ? (
                     <button
                       type="button"
-                      onClick={() => void openSession(row)}
-                      disabled={busy !== null}
-                      aria-current={active?.id === row.id ? "true" : undefined}
-                      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:opacity-50 aria-[current=true]:bg-[var(--color-bg-2)]"
+                      onClick={() => void loadMoreSessions()}
+                      disabled={loadingSessions}
+                      data-testid="assistant-more-conversations"
+                      className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
                     >
-                      <span className="min-w-0 flex-1 truncate text-[var(--color-ink-2)]">{row.title}</span>
-                      {row.status === "archived" ? (
-                        <span className="shrink-0 rounded border border-[var(--color-line)] px-1.5 text-[0.7rem] text-[var(--color-mute)]">
-                          Archived
-                        </span>
-                      ) : null}
-                      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                      {loadingSessions ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+                      Show more conversations
                     </button>
-                  </li>
-                ))}
-              </ul>
-              {sessionsHaveMore ? (
-                <button
-                  type="button"
-                  onClick={() => void loadMoreSessions()}
-                  disabled={loadingSessions}
-                  data-testid="assistant-more-conversations"
-                  className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
-                >
-                  {loadingSessions ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
-                  Show more conversations
-                </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {earlierTotal > 0 ? (
+                <div className={sessions.length > 0 ? "mt-4" : undefined} data-testid="assistant-earlier-conversations">
+                  <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                    <button
+                      type="button"
+                      onClick={() => setEarlierOpen((open) => !open)}
+                      aria-expanded={earlierOpen}
+                      aria-controls="assistant-earlier-list"
+                      data-testid="assistant-earlier-toggle"
+                      className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left hover:bg-[var(--color-bg-2)]"
+                    >
+                      <ChevronRight
+                        className={`h-4 w-4 shrink-0 text-[var(--color-mute)] transition-transform ${earlierOpen ? "rotate-90" : ""}`}
+                        aria-hidden
+                      />
+                      <span className="min-w-0">
+                        Earlier conversations{" "}
+                        <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-earlier-count">
+                          ({earlierTotal})
+                        </span>
+                      </span>
+                    </button>
+                  </h2>
+                  {earlierOpen ? (
+                    <div id="assistant-earlier-list">
+                      <p className="mt-1 text-xs leading-5 text-[var(--color-mute)]">
+                        Conversations you cleared. You can read, download or delete them; a new question starts a new
+                        conversation.
+                      </p>
+                      <ul className="mt-2 space-y-1">{earlier.map(conversationRow)}</ul>
+                      {earlierHaveMore ? (
+                        <button
+                          type="button"
+                          onClick={() => void loadMoreEarlier()}
+                          disabled={loadingEarlier}
+                          data-testid="assistant-more-earlier"
+                          className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
+                        >
+                          {loadingEarlier ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+                          Show more earlier conversations
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {earlierUnread ? (
+                <p className={`text-sm text-[var(--color-mute)] ${sessions.length > 0 ? "mt-4" : ""}`} role="status" data-testid="assistant-earlier-unread">
+                  Earlier conversations could not be loaded. Reload the page to see them.
+                </p>
               ) : null}
             </div>
           ) : null}
@@ -981,6 +1113,7 @@ export function WorkspaceAssistant() {
                       sessionId={active.id}
                       openingCitation={openingCitation}
                       onOpenCitation={openCitation}
+                      readOnly={readOnly}
                       onSuggestion={setQuestion}
                       onAction={(action) => setActionReview({ turnId: turn.id, action, epoch: readEpoch.current })}
                     />
@@ -989,6 +1122,25 @@ export function WorkspaceAssistant() {
               </div>
               {/* Pinned to the bottom of the window while the conversation is
                   on screen, so a long history never pushes the box out of reach. */}
+              {readOnly ? (
+                <div
+                  className="sticky bottom-0 z-10 flex min-w-0 flex-col gap-3 border-t border-[var(--color-line)] bg-[var(--color-bg)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:items-center"
+                  data-testid="assistant-earlier-note"
+                >
+                  <p className="min-w-0 flex-1 text-sm leading-6 text-[var(--color-ink-2)]">
+                    This is an earlier conversation, kept to read and download. To ask something new, start a new
+                    conversation with the records selected.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void startFromEarlier()}
+                    disabled={busy !== null}
+                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
+                  >
+                    <MessageSquareText className="h-4 w-4" aria-hidden /> Start a new conversation
+                  </button>
+                </div>
+              ) : (
               <form
                 aria-label="Ask this workspace"
                 data-testid="assistant-composer"
@@ -1017,6 +1169,7 @@ export function WorkspaceAssistant() {
                   {busy === "ask" ? "Working" : "Ask"}
                 </button>
               </form>
+              )}
             </>
           )}
 
@@ -1080,6 +1233,7 @@ function TurnView({
   sessionId,
   openingCitation,
   onOpenCitation,
+  readOnly,
   onSuggestion,
   onAction,
 }: {
@@ -1087,6 +1241,8 @@ function TurnView({
   sessionId: string;
   openingCitation: string | null;
   onOpenCitation: (citationId: string) => void;
+  /** An earlier conversation: nothing that needs a live conversation is offered. */
+  readOnly: boolean;
   onSuggestion: (value: string) => void;
   onAction: (action: AssistantProposedAction) => void;
 }) {
@@ -1117,7 +1273,12 @@ function TurnView({
               ))}
             </ol>
           ) : null}
-          {turn.proposed_actions.some(isRenderableAction) ? (
+          {turn.proposed_actions.some(
+            (action) =>
+              isRenderableAction(action)
+              // Read only: the one action that stays is the plain search link.
+              && (!readOnly || (action.action_type === "search" && internalAppHref(action.href) !== null)),
+          ) ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {turn.proposed_actions.filter(isRenderableAction).map((action) =>
                 action.action_type === "search" && internalAppHref(action.href) ? (
@@ -1128,7 +1289,7 @@ function TurnView({
                   >
                     Search verified legal sources <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                   </a>
-                ) : (
+                ) : readOnly ? null : (
                   <button
                     key={action.proposal_id}
                     type="button"
@@ -1147,7 +1308,7 @@ function TurnView({
               )}
             </div>
           ) : null}
-          {turn.suggested_searches.length > 0 ? (
+          {turn.suggested_searches.length > 0 && !readOnly ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {turn.suggested_searches.map((suggestion) => (
                 <button

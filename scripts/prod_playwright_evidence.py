@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 862, "app-mobile": 92}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 845, "app-mobile": 82}
+APP_PROJECT_COUNTS = {"app-chromium": 868, "app-mobile": 93}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 851, "app-mobile": 83}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -356,6 +356,27 @@ UX_DEC05D_DESKTOP_CASES = (
 UX_DEC05D_MOBILE_CASES = (
     (UX_DEC05D_FILE,
      "[mobile][local-only] on a phone the first steps, the drawer and a matter have no serious accessibility violation"),
+)
+# UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages
+# Local-only cases; no production role runs them.
+UX_DEC05E_FILE = "ux-rework-2026-12-05-followups.spec.ts"
+UX_DEC05E_DESKTOP_CASES = (
+    (UX_DEC05E_FILE,
+     "[local-only] an ethical wall also keeps the client from the walled colleague, on Clients, in search and by address"),
+    (UX_DEC05E_FILE,
+     "[local-only] Ask Workspace keeps a cleared conversation under Earlier conversations, and it opens to read only"),
+    (UX_DEC05E_FILE,
+     "[local-only] on a tablet the Matters and Notices filters open from a Filters button, and a laptop is unchanged"),
+    (UX_DEC05E_FILE,
+     "[local-only] the search box offers New matter and opens the form, also from the Matters page itself"),
+    (UX_DEC05E_FILE,
+     "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"),
+    (UX_DEC05E_FILE,
+     "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"),
+)
+UX_DEC05E_MOBILE_CASES = (
+    (UX_DEC05E_FILE,
+     "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -737,6 +758,9 @@ APP_REQUIRED_CASES = (
     # UX rework Dec05d.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05D_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05D_MOBILE_CASES),
+    # UX rework Dec05e.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05E_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05E_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

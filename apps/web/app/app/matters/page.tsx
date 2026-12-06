@@ -150,6 +150,17 @@ export default function MattersPage() {
   const [draftFilters, setDraftFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] =
     useState<FilterState>(EMPTY_FILTERS);
+  // Below 1024 px the list comes first and the filters open from a button.
+  // At 1024 px and wider the panel is always shown, whatever this says.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersToggleWrapRef = useRef<HTMLDivElement>(null);
+  // Closing the filters hides the button that was just pressed. Hand focus to
+  // the Filters button so it is not dropped to the top of the page. On a
+  // laptop that button is not shown, cannot take focus, and nothing moves.
+  function closeFilters() {
+    setFiltersOpen(false);
+    filtersToggleWrapRef.current?.querySelector("button")?.focus();
+  }
   const [bulkTagId, setBulkTagId] = useState<string>("none");
   const canCreateMatter = useCapability("matters:create");
   const canBulkImportMatters = useCapability("matters:bulk_import");
@@ -429,6 +440,17 @@ export default function MattersPage() {
       : value !== EMPTY_FILTERS[key as keyof FilterState],
   );
 
+  // The filters in force that a phone does not show until Filters is opened.
+  // The search words are not counted: they stay on screen in the list's own
+  // search box.
+  const filtersInForce = [
+    appliedFilters.status !== EMPTY_FILTERS.status,
+    appliedFilters.forum_level !== EMPTY_FILTERS.forum_level,
+    appliedFilters.tags.length > 0,
+    appliedFilters.min_claim_amount.trim() !== "",
+    appliedFilters.max_claim_amount.trim() !== "",
+  ].filter(Boolean).length;
+
   function applyFilters() {
     const error = claimFilterError(
       draftFilters.min_claim_amount,
@@ -440,6 +462,8 @@ export default function MattersPage() {
     syncedSearchRef.current = q;
     setAppliedFilters({ ...draftFilters, q });
     setSearchText(q);
+    // On a phone the answer is the list, so make room for it.
+    closeFilters();
   }
 
   function clearFilters() {
@@ -448,10 +472,30 @@ export default function MattersPage() {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setSearchText("");
+    closeFilters();
   }
 
+  const filtersToggle = (
+    <div className="lg:hidden" ref={filtersToggleWrapRef}>
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={filtersOpen}
+        aria-controls="matter-filters"
+        onClick={() => setFiltersOpen((open) => !open)}
+        data-testid="matter-filters-toggle"
+      >
+        <Filter className="h-4 w-4" aria-hidden />
+        {filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}
+      </Button>
+    </div>
+  );
+
   const filterPanel = (
-    <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3">
+    <div
+      id="matter-filters"
+      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3`}
+    >
       <div
         className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6"
         role="group"
@@ -660,7 +704,12 @@ export default function MattersPage() {
       />
 
       {/* A failed search keeps the filters on screen so it can be changed. */}
-      {!isPending && (!isError || hasActiveFilters) ? filterPanel : null}
+      {!isPending && (!isError || hasActiveFilters) ? (
+        <>
+          {filtersToggle}
+          {filterPanel}
+        </>
+      ) : null}
 
       {isPending ? (
         <div className="flex flex-col gap-3">

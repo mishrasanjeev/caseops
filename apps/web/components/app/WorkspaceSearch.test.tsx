@@ -125,6 +125,56 @@ describe("WorkspaceSearch", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("offers New matter to a person who may create one, first in the list, and opens the form by its link", async () => {
+    capabilities.current = ["clients:view", "matters:create"];
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    listClientsMock.mockResolvedValue({ clients: [], next_cursor: null });
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "new mat");
+    const panel = await settled("new mat");
+    expect(within(panel).getByRole("group", { name: "Actions" })).toBeVisible();
+    expect(optionNames()).toEqual([
+      "New matterOpen the New matter form",
+      "Search judgments and statutes for “new mat”Enter",
+    ]);
+
+    // Arrow down picks it, as the first option; Enter follows the link that opens the form.
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters?new=1");
+    expect(box()).toHaveValue("");
+  });
+
+  it("answers New matter only to words that begin one of its own, and never to a person who cannot create", async () => {
+    capabilities.current = ["clients:view", "matters:create"];
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    listClientsMock.mockResolvedValue({ clients: [], next_cursor: null });
+    const user = userEvent.setup();
+    renderSearch();
+
+    for (const asked of ["matter", "create", "add case"]) {
+      await user.clear(box());
+      await user.type(box(), asked);
+      const panel = await settled(asked);
+      expect(within(panel).getByRole("option", { name: /^New matter/ })).toBeVisible();
+    }
+    // Letters from inside its words do not call it up: "ter" is in "matter".
+    for (const other of ["ter", "at", "new hearing"]) {
+      await user.clear(box());
+      await user.type(box(), other);
+      const panel = await settled(other);
+      expect(within(panel).queryByRole("option", { name: /^New matter/ })).toBeNull();
+    }
+
+    capabilities.current = ["clients:view"];
+    await user.clear(box());
+    await user.type(box(), "new matter");
+    const panel = await settled("new matter");
+    expect(within(panel).queryByRole("option", { name: /^New matter/ })).toBeNull();
+    expect(within(panel).queryByRole("group", { name: "Actions" })).toBeNull();
+  });
+
   it("opens a picked result with the arrow keys and Enter, wrapping at both ends", async () => {
     const user = userEvent.setup();
     renderSearch();

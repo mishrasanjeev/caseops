@@ -4,13 +4,18 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createMatterMock, fetchForumCatalogMock, toastSuccess, toastError } =
+const { createMatterMock, fetchForumCatalogMock, toastSuccess, toastError, searchParams } =
   vi.hoisted(() => ({
     createMatterMock: vi.fn(),
     fetchForumCatalogMock: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
+    // What the router reports for the address. Null, as it is outside a router,
+    // until a test says the router has seen a change.
+    searchParams: { current: null as URLSearchParams | null },
   }));
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => searchParams.current }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   createMatter: createMatterMock,
@@ -621,6 +626,25 @@ describe("NewMatterDialog", () => {
     // The address was replaced with no state of its own, which is how the
     // router is told about an address change made through the browser.
     expect(window.history.state).toBeNull();
+  });
+
+  it("opens again when the link is followed while the page is already open", async () => {
+    // The search box offers "New matter" on every page, the Matters page included.
+    window.history.replaceState(null, "", "/app/matters");
+    const view = render(withClient(<NewMatterDialog opensFromLink />));
+    expect(within(view.baseElement).queryByRole("dialog")).toBeNull();
+
+    // The router reports the new address; the page itself is not shown afresh.
+    window.history.replaceState(null, "", "/app/matters?new=1");
+    searchParams.current = new URLSearchParams("new=1");
+    view.rerender(withClient(<NewMatterDialog opensFromLink />));
+
+    try {
+      expect(await within(view.baseElement).findByRole("dialog", { name: "New matter" })).toBeVisible();
+      expect(window.location.pathname + window.location.search).toBe("/app/matters");
+    } finally {
+      searchParams.current = null;
+    }
   });
 
   it("stays closed on the same link when it is not the instance that answers it", async () => {

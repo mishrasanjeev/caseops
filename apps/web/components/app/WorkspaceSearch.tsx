@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Search } from "lucide-react";
+import { Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/Input";
 import { listClients, listMatters } from "@/lib/api/endpoints";
 import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
+import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 
 // One box for finding things in the workspace: a page, a matter, a client, or
@@ -18,9 +19,9 @@ import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 // list and clients from the Clients list, so this box shows a person exactly
 // what those two pages already show them and nothing more: a matter behind an
 // ethical wall or a restriction is never sent to this browser, and the client
-// list is offered only to a person who may open Clients. (A client is a
-// firm-wide record: the Clients page lists every client by name, with only
-// the matters the person may see. The same holds here.)
+// list is offered only to a person who may open Clients. (The server leaves
+// out a client whose matters are all walled off from the person, on the
+// Clients page and so here.)
 //
 // Enter with nothing picked opens Research with the typed words, which is what
 // this box has always done. The arrow keys pick one of the listed results.
@@ -30,13 +31,45 @@ const RESEARCH = "research";
 
 type Result = {
   id: string;
-  group: "Pages" | "Matters" | "Clients";
+  group: "Actions" | "Pages" | "Matters" | "Clients";
   label: string;
   detail: string;
   href: string;
 };
 
-const GROUP_ICON = { Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact } as const;
+const GROUPS = ["Actions", "Pages", "Matters", "Clients"] as const;
+const GROUP_ICON = { Actions: Plus, Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact } as const;
+
+// Things to do, as distinct from places to go. An action is listed only when
+// the page it lands on opens its form from the link, and only to a person who
+// may do it. New hearing, New draft and New notice have no such link yet.
+const ACTIONS: readonly {
+  id: string;
+  label: string;
+  detail: string;
+  href: string;
+  words: string;
+  capability: Capability;
+}[] = [
+  {
+    id: "new-matter",
+    label: "New matter",
+    detail: "Open the New matter form",
+    href: NEW_MATTER_LINK,
+    words: "new matter create add open start case file",
+    capability: "matters:create",
+  },
+];
+
+/**
+ * An action answers only words it was plainly asked by: each typed word must
+ * begin one of its words. Matching inside a word, as pages do, would put
+ * "New matter" above the results for "at" or "ter".
+ */
+function asksFor(action: (typeof ACTIONS)[number], words: string[]): boolean {
+  const known = action.words.split(" ");
+  return words.length > 0 && words.every((word) => known.some((entry) => entry.startsWith(word)));
+}
 
 function useDebounced(value: string, delayMs: number): string {
   const [debounced, setDebounced] = useState(value);
@@ -120,6 +153,17 @@ export function WorkspaceSearch() {
         resolved ? resolved.includes(capability) : can(role, capability),
       )
     : [];
+  const allows = (capability: Capability) =>
+    resolved ? resolved.includes(capability) : can(role, capability);
+  const actions: Result[] = searching
+    ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
+        id: `action-${action.id}`,
+        group: "Actions" as const,
+        label: action.label,
+        detail: action.detail,
+        href: action.href,
+      }))
+    : [];
   const shownPages = pageMatches.slice(0, PER_GROUP);
   const pages: Result[] = shownPages.map((command) => ({
     id: `page-${command.id}`,
@@ -154,12 +198,13 @@ export function WorkspaceSearch() {
   const firstOf = (shown: number, total: number) =>
     total > shown ? `First ${shown} of ${total} shown` : null;
   const capNote: Record<Result["group"], string | null> = {
+    Actions: null,
     Pages: firstOf(shownPages.length, pageMatches.length),
     Matters:
       searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
     Clients: firstOf(shownClients.length, clientMatches.length),
   };
-  const results = [...pages, ...matters, ...clients];
+  const results = [...actions, ...pages, ...matters, ...clients];
   // The last option is always Research; it is also what Enter does unpicked.
   const optionIds = [...results.map((result) => result.id), RESEARCH];
   const loading = searching && (mattersQuery.isFetching || (canSeeClients && clientsQuery.isPending));
@@ -299,7 +344,7 @@ export function WorkspaceSearch() {
           className="absolute inset-x-3 top-full z-40 max-h-[45vh] overflow-y-auto rounded-lg border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)] md:inset-x-auto md:left-0 md:mt-1 md:max-h-[70vh] md:w-[30rem] md:max-w-[calc(100vw-20rem)]"
         >
           <div id={listId} role="listbox" aria-label="Search results">
-            {(["Pages", "Matters", "Clients"] as const).map((group) => {
+            {GROUPS.map((group) => {
               const rows = results.filter((result) => result.group === group);
               if (rows.length === 0) return null;
               const Icon = GROUP_ICON[group];

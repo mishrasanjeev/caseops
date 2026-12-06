@@ -8,6 +8,7 @@ import { noPaidProviderHeaders } from "./support/cost-controls";
 import { apiBaseUrl, e2eEnv, repoRoot } from "./support/env";
 import { plusDays } from "./support/helpers";
 import { fixtureProcessEvidence } from "./support/fixture-process";
+import { showListFilters } from "./support/list-filters";
 
 const web = process.env.PROD_BASE_URL || process.env.CASEOPS_WEB_BASE_URL || "http://127.0.0.1:3100";
 const api = process.env.PROD_API_BASE_URL || apiBaseUrl;
@@ -23,6 +24,7 @@ async function visibleMatter(page: Page, code: string, expectedDate: string | nu
     await page.goto(`${web}/app/matters`);
     for (const reload of [false, true]) {
       if (reload) await page.reload();
+      await showListFilters(page, "matter");
       await page.locator("#matter-filter-q").fill(code);
       await page.getByRole("button", { name: /Apply/i }).click();
       const row = page.locator("tbody tr").filter({ hasText: code });

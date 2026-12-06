@@ -1506,9 +1506,9 @@ describe("MatterHearingsPage", () => {
     render(withClient(<MatterHearingsPage />));
 
     const run = await screen.findByTestId("matter-compliance-run-upload");
-    expect(run).toHaveTextContent(
-      "text_extraction_pending",
-    );
+    // In a lawyer's words, never the stored code.
+    expect(run).toHaveTextContent("No readable text has been found in this document yet");
+    expect(run).not.toHaveTextContent("text_extraction_pending");
 
     await userEvent.click(
       screen.getByTestId("matter-compliance-process-att-order"),

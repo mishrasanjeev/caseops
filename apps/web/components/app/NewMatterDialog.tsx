@@ -3,7 +3,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Loader2, Plus } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -109,13 +110,18 @@ const DETAIL_FIELDS = [
   "description",
 ] as const satisfies readonly (keyof FormValues)[];
 
-export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boolean }) {
-  const [open, setOpen] = useState(false);
-  // Arriving by the New matter link opens the form once. The marker is then
-  // taken out of the address, so a reload or the back button does not open
-  // the form again on someone who has closed it.
+/**
+ * Arriving by the New matter link opens the form once. The marker is then
+ * taken out of the address, so a reload or the back button does not open the
+ * form again on someone who has closed it.
+ *
+ * The link can also be followed while this page is already open (the search
+ * box offers "New matter" everywhere), so the address is read again whenever
+ * the router reports a change to it, not only when the page first appears.
+ */
+function OpenFromLink({ onOpen }: { onOpen: () => void }) {
+  const marker = useSearchParams()?.get("new") ?? null;
   useEffect(() => {
-    if (!opensFromLink) return;
     const address = new URL(window.location.href);
     if (address.searchParams.get("new") !== "1") return;
     address.searchParams.delete("new");
@@ -123,8 +129,14 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     // router then takes the new address as its own. Handing back the
     // router's state object would leave it believing the marker is still there.
     window.history.replaceState(null, "", `${address.pathname}${address.search}${address.hash}`);
-    setOpen(true);
-  }, [opensFromLink]);
+    onOpen();
+  }, [marker, onOpen]);
+  return null;
+}
+
+export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const openFromLink = useCallback(() => setOpen(true), []);
   const [forumSelection, setForumSelection] = useState<ForumSelection>(
     EMPTY_FORUM_SELECTION,
   );
@@ -283,6 +295,13 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      {opensFromLink ? (
+        // Reading the address suspends while a page is prepared ahead of time;
+        // the boundary keeps that to this one reader.
+        <Suspense fallback={null}>
+          <OpenFromLink onOpen={openFromLink} />
+        </Suspense>
+      ) : null}
       <DialogTrigger asChild>
         <Button size="md" data-testid="new-matter-trigger">
           <Plus className="h-4 w-4" /> New matter

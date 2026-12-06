@@ -189,6 +189,20 @@ function downloadSpies() {
   } };
 }
 
+/** One page of the conversation list, as the server sends it. */
+function listPage(items: unknown[], total = items.length, has_more = false, offset = 0) {
+  return { items, limit: 25, offset, has_more, total };
+}
+
+/**
+ * The page reads its working list and its earlier (archived) list separately.
+ * `listed(active)` answers the first and leaves the second empty.
+ */
+function listed(active: unknown, earlier: unknown = listPage([])) {
+  api.listAssistantSessions.mockImplementation(async (options?: { status?: string }) =>
+    options?.status === "archived" ? earlier : active);
+}
+
 async function openStoredConversation(user: ReturnType<typeof userEvent.setup>) {
   render(<WorkspaceAssistant />);
   await user.click(await screen.findByRole("button", { name: SESSION.title }));
@@ -200,7 +214,7 @@ describe("WorkspaceAssistant", () => {
     for (const mock of Object.values(api)) mock.mockReset();
     blobApi.apiBlobDataRequest.mockReset();
     router.push.mockReset();
-    api.listAssistantSessions.mockResolvedValue({ items: [], limit: 25, offset: 0, has_more: false });
+    listed({ items: [], limit: 25, offset: 0, has_more: false });
     api.searchAssistantScopes.mockResolvedValue({ query: "TM-42", items: [SCOPE], truncated: false });
     api.createAssistantSession.mockResolvedValue(SESSION);
     api.getAssistantSession.mockResolvedValue(SESSION);
@@ -429,7 +443,7 @@ describe("WorkspaceAssistant", () => {
 
   it("removes cached history and session labels when a later scope search reports disabled policy", async () => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     await openStoredConversation(user);
     expect(screen.getByText(ASSISTANT_TURN.content)).toBeVisible();
     api.searchAssistantScopes.mockRejectedValue(new ApiError(403, "Assistant disabled by policy.", null, "workspace_assistant_disabled"));
@@ -450,7 +464,7 @@ describe("WorkspaceAssistant", () => {
       content: "This answer is hidden because access changed.",
       citations: [],
     };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false });
+    listed({ items: [SESSION], limit: 25, offset: 0, has_more: false });
     api.getAssistantSession.mockResolvedValue(changed);
     api.listAssistantTurns.mockResolvedValue({ items: [USER_TURN, hidden], limit: 50, offset: 0, has_more: false });
     api.archiveAssistantSession.mockResolvedValue({ ...changed, status: "archived", version: 2 });
@@ -470,7 +484,7 @@ describe("WorkspaceAssistant", () => {
   it("opens only the exact reauthorized destination after the POST resolves", async () => {
     const user = userEvent.setup();
     const opened = deferred<{ citation_id: string; source_url: string }>();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.openAssistantCitation.mockReturnValue(opened.promise);
     await openStoredConversation(user);
     const source = screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" });
@@ -491,7 +505,7 @@ describe("WorkspaceAssistant", () => {
     new Error("The citation destination is unavailable. Reopen the conversation and try again."),
   ])("never falls back to a cached source after $message", async (error) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.openAssistantCitation.mockRejectedValue(error);
     await openStoredConversation(user);
     await user.click(screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" }));
@@ -508,7 +522,7 @@ describe("WorkspaceAssistant", () => {
     new ApiError(503, "Citation service temporarily unavailable.", null),
   ])("keeps the conversation without navigating after transient $message", async (error) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.openAssistantCitation.mockRejectedValue(error);
     await openStoredConversation(user);
     await user.click(screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" }));
@@ -529,7 +543,7 @@ describe("WorkspaceAssistant", () => {
       const spy = vi.spyOn(Element.prototype, "scrollIntoView");
       try {
         const user = userEvent.setup();
-        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        listed({ items: [SESSION] });
         api.listAssistantTurns.mockResolvedValue({ items: historyTurns(30), limit: 50, offset: 0, has_more: false });
         await openStoredConversation(user);
         await waitFor(() => expect(endScrolls(spy)).toHaveLength(1));
@@ -556,7 +570,7 @@ describe("WorkspaceAssistant", () => {
       });
       try {
         const user = userEvent.setup();
-        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        listed({ items: [SESSION] });
         api.listAssistantTurns.mockResolvedValue({ items: historyTurns(30), limit: 50, offset: 0, has_more: false });
         await openStoredConversation(user);
         const turns = screen.getByTestId("assistant-turns");
@@ -571,7 +585,7 @@ describe("WorkspaceAssistant", () => {
 
     it("keeps the question box pinned to the bottom of the conversation panel", async () => {
       const user = userEvent.setup();
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+      listed({ items: [SESSION] });
       await openStoredConversation(user);
       const composer = screen.getByRole("form", { name: "Ask this workspace" });
       expect(composer.className).toMatch(/(^|\s)sticky(\s|$)/);
@@ -583,7 +597,7 @@ describe("WorkspaceAssistant", () => {
       try {
         const user = userEvent.setup();
         const turns = historyTurns(52);
-        api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+        listed({ items: [SESSION] });
         api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(2), limit: 50, offset: 0, has_more: true })
           .mockResolvedValueOnce(historySnapshot(turns));
         await openStoredConversation(user);
@@ -606,7 +620,7 @@ describe("WorkspaceAssistant", () => {
 
   it("reopens a conversation on its newest history page", async () => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     await openStoredConversation(user);
     expect(api.listAssistantTurns).toHaveBeenCalledExactlyOnceWith(SESSION.id, { latest: true });
   });
@@ -616,7 +630,7 @@ describe("WorkspaceAssistant", () => {
     new ApiError(503, "Assistant temporarily unavailable.", null),
   ])("keeps the conversation and typed question after transient $message", async (error) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.askWorkspaceAssistant.mockRejectedValue(error);
     await openStoredConversation(user);
     const box = screen.getByRole("textbox", { name: "Ask this workspace" });
@@ -630,7 +644,7 @@ describe("WorkspaceAssistant", () => {
   it("reloads the recorded failure and keeps the question when the provider could not answer", async () => {
     const user = userEvent.setup();
     const message = "The workspace assistant could not complete this question. Try again.";
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.askWorkspaceAssistant.mockRejectedValue(
       new ApiError(503, message, null, "workspace_assistant_unavailable"),
     );
@@ -650,7 +664,7 @@ describe("WorkspaceAssistant", () => {
   it("reads the newest history page after the scope changes", async () => {
     const user = userEvent.setup();
     const second = { ...SCOPE, scope_id: "matter-2", label: "TM-43 · Birch mark" };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.searchAssistantScopes.mockResolvedValue({ query: "TM-43", items: [second], truncated: false });
     api.replaceAssistantScopes.mockResolvedValue({
       ...SESSION, version: 2, scopes: [{ ...SCOPE, ordinal: 0 }, { ...second, ordinal: 1 }],
@@ -670,7 +684,7 @@ describe("WorkspaceAssistant", () => {
     new ApiError(403, "This conversation is no longer permitted.", null),
   ])("clears the conversation when the server rejects the question: $message", async (error) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.askWorkspaceAssistant.mockRejectedValue(error);
     await openStoredConversation(user);
     await user.type(screen.getByRole("textbox", { name: "Ask this workspace" }), "What is the next hearing?");
@@ -690,7 +704,7 @@ describe("WorkspaceAssistant", () => {
     "/app/unknown-route",
   ])("rejects an unsafe successful destination before router navigation: %s", async (source_url) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.openAssistantCitation.mockResolvedValue({ citation_id: "citation-1", source_url });
     await openStoredConversation(user);
     await user.click(screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" }));
@@ -720,7 +734,7 @@ describe("WorkspaceAssistant", () => {
         },
       ],
     };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, legacy], limit: 50, offset: 0, has_more: false });
     await openStoredConversation(user);
     expect(screen.queryByText("Open private source")).not.toBeInTheDocument();
@@ -733,7 +747,7 @@ describe("WorkspaceAssistant", () => {
   it("continues past 50 retained turns using one bounded reauthorized snapshot", async () => {
     const user = userEvent.setup();
     const turns = historyTurns(52);
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(0, 50), limit: 50, offset: 0, has_more: true })
       .mockResolvedValueOnce(historySnapshot(turns));
     await openStoredConversation(user);
@@ -749,7 +763,7 @@ describe("WorkspaceAssistant", () => {
   it("replaces a revoked prefix even when later turns concern an independent source", async () => {
     const user = userEvent.setup();
     const first = [USER_TURN, ASSISTANT_TURN, ...historyTurns(48, 3)];
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: first, limit: 50, offset: 0, has_more: true })
       .mockResolvedValueOnce(historySnapshot([
         USER_TURN, hiddenTurn(2), ...first.slice(2),
@@ -778,7 +792,7 @@ describe("WorkspaceAssistant", () => {
 
   it.each(["session", "user", "assistant"] as const)("invalidates cached turns for a successful ask with a changed %s", async (changed) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.askWorkspaceAssistant.mockResolvedValue({
       session: { ...SESSION, version: 2, scope_state: changed === "session" ? "permission_changed" : "current" },
       user_turn: { ...USER_TURN, id: "followup-user", sequence: 3, content: "A fresh follow-up question", render_status: changed === "user" ? "permission_changed" : "visible" },
@@ -798,7 +812,7 @@ describe("WorkspaceAssistant", () => {
     const transcript = deferred<ReturnType<typeof transcriptResponse>>();
     const download = downloadSpies();
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+      listed({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
       api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true }).mockReturnValueOnce(page.promise);
       blobApi.apiBlobDataRequest.mockReturnValue(transcript.promise);
       await openStoredConversation(user);
@@ -818,7 +832,7 @@ describe("WorkspaceAssistant", () => {
     const user = userEvent.setup();
     const download = downloadSpies();
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+      listed({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
       blobApi.apiBlobDataRequest.mockResolvedValue(transcriptResponse(format));
       await openStoredConversation(user);
       await user.click(screen.getByRole("button", { name: `Download conversation as ${format === "pdf" ? "PDF" : "text"}` }));
@@ -839,7 +853,7 @@ describe("WorkspaceAssistant", () => {
     const user = userEvent.setup();
     const download = downloadSpies();
     try {
-      api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+      listed({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
       blobApi.apiBlobDataRequest.mockResolvedValue(transcriptResponse("txt", { accessChanged: true }));
       await openStoredConversation(user);
       api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, hiddenTurn(2)], limit: 50, offset: 0, has_more: false });
@@ -850,36 +864,252 @@ describe("WorkspaceAssistant", () => {
     } finally { download.restore(); }
   });
 
-  it("lists every conversation: the whole first page, the server total, and Show more for the rest", async () => {
+  it("lists every conversation in use: the whole first page, the server total, and Show more for the rest", async () => {
     const user = userEvent.setup();
     const sessions = Array.from({ length: 30 }, (_, index) => ({
       ...SESSION,
       id: `session-${String(index + 1).padStart(2, "0")}`,
       title: `Ask · conversation ${index + 1}`,
       updated_at: new Date(Date.UTC(2026, 11, 2, 12, 0, 0) - index * 60_000).toISOString(),
-      status: index === 9 ? ("archived" as const) : ("active" as const),
     }));
-    api.listAssistantSessions
-      .mockResolvedValueOnce({ items: sessions.slice(0, 25), limit: 25, offset: 0, has_more: true, total: 30 })
-      .mockResolvedValueOnce({ items: sessions.slice(25), limit: 25, offset: 25, has_more: false, total: 30 });
+    api.listAssistantSessions.mockImplementation(async (options?: { status?: string; offset?: number }) => {
+      if (options?.status !== "active") return listPage([]);
+      return options.offset === 25 ? listPage(sessions.slice(25), 30, false, 25) : listPage(sessions.slice(0, 25), 30, true);
+    });
     render(<WorkspaceAssistant />);
     const recent = await screen.findByTestId("assistant-recent-conversations");
     // The tester saw only eight; every loaded conversation must be reachable.
     await waitFor(() => expect(within(recent).getAllByRole("button", { name: /Ask · conversation/ })).toHaveLength(25));
+    expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "active" });
+    expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "archived" });
     expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(25 of 30)");
-    expect(within(recent).getByRole("button", { name: /Ask · conversation 10\s*Archived/ })).toBeVisible();
     await user.click(within(recent).getByRole("button", { name: "Show more conversations" }));
     await waitFor(() => expect(within(recent).getAllByRole("button", { name: /Ask · conversation/ })).toHaveLength(30));
-    expect(api.listAssistantSessions).toHaveBeenLastCalledWith({ offset: 25 });
+    expect(api.listAssistantSessions).toHaveBeenLastCalledWith({ status: "active", offset: 25 });
     expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(30)");
     expect(within(recent).queryByRole("button", { name: "Show more conversations" })).not.toBeInTheDocument();
     expect(within(recent).getByRole("button", { name: "Ask · conversation 30" })).toBeVisible();
+    // No cleared conversation, so no "Earlier conversations" to open.
+    expect(screen.queryByTestId("assistant-earlier-conversations")).not.toBeInTheDocument();
+  });
+
+  it("keeps cleared conversations under Earlier conversations: closed on arrival, counted, and paged to the end", async () => {
+    const user = userEvent.setup();
+    const cleared = Array.from({ length: 28 }, (_, index) => ({
+      ...SESSION,
+      id: `cleared-${String(index + 1).padStart(2, "0")}`,
+      title: `Ask · cleared ${index + 1}`,
+      status: "archived" as const,
+      archived_at: "2026-12-02T12:00:00Z",
+      updated_at: new Date(Date.UTC(2026, 11, 2, 12, 0, 0) - index * 60_000).toISOString(),
+    }));
+    api.listAssistantSessions.mockImplementation(async (options?: { status?: string; offset?: number }) => {
+      if (options?.status !== "archived") return listPage([SESSION]);
+      return options.offset === 25 ? listPage(cleared.slice(25), 28, false, 25) : listPage(cleared.slice(0, 25), 28, true);
+    });
+    render(<WorkspaceAssistant />);
+    const toggle = await screen.findByRole("button", { name: "Earlier conversations (28)" });
+    // Closed on arrival: the working list is the one in use, and holds no cleared conversation.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /Ask · cleared/ })).not.toBeInTheDocument();
+    const recent = screen.getByTestId("assistant-recent-conversations");
+    expect(within(recent).getAllByRole("button")).toHaveLength(1);
+    expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(1)");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const earlier = screen.getByTestId("assistant-earlier-conversations");
+    expect(within(earlier).getAllByRole("button", { name: /Ask · cleared/ })).toHaveLength(25);
+    expect(earlier).toHaveTextContent("Conversations you cleared.");
+    await user.click(within(earlier).getByRole("button", { name: "Show more earlier conversations" }));
+    await waitFor(() => expect(within(earlier).getAllByRole("button", { name: /Ask · cleared/ })).toHaveLength(28));
+    expect(api.listAssistantSessions).toHaveBeenLastCalledWith({ status: "archived", offset: 25 });
+    expect(within(earlier).queryByRole("button", { name: "Show more earlier conversations" })).not.toBeInTheDocument();
+    expect(within(earlier).getByTestId("assistant-earlier-count")).toHaveTextContent("(28)");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /Ask · cleared/ })).not.toBeInTheDocument();
+  });
+
+  it("moves a conversation to Earlier conversations when it is cleared", async () => {
+    const user = userEvent.setup();
+    const other = { ...SESSION, id: "session-2", title: "Ask · another matter", updated_at: "2026-08-26T12:00:00Z" };
+    listed(listPage([SESSION, other]));
+    api.archiveAssistantSession.mockResolvedValue({ ...SESSION, status: "archived", version: 2, archived_at: "2026-08-28T12:00:00Z" });
+    await openStoredConversation(user);
+    expect(screen.queryByTestId("assistant-earlier-conversations")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear scope" }));
+    const toggle = await screen.findByRole("button", { name: "Earlier conversations (1)" });
+    const recent = screen.getByTestId("assistant-recent-conversations");
+    expect(within(recent).queryByRole("button", { name: SESSION.title })).not.toBeInTheDocument();
+    expect(within(recent).getByRole("button", { name: other.title })).toBeVisible();
+    expect(within(recent).getByTestId("assistant-conversation-count")).toHaveTextContent("(1)");
+    await user.click(toggle);
+    expect(within(screen.getByTestId("assistant-earlier-conversations")).getByRole("button", { name: SESSION.title })).toBeVisible();
+  });
+
+  it("opens an earlier conversation to read only, and starts a new one from it under the same name", async () => {
+    const user = userEvent.setup();
+    const cleared = {
+      ...SESSION, id: "session-old", title: "Ask · cleared matter", status: "archived" as const, archived_at: "2026-08-28T12:00:00Z",
+    };
+    const offer = {
+      ...ASSISTANT_TURN,
+      suggested_searches: ["limitation period"],
+      proposed_actions: [{ ...ASSISTANT_TURN.proposed_actions[0], execution_available: true, unavailable_reason: null }],
+    };
+    listed(listPage([]), listPage([cleared]));
+    api.getAssistantSession.mockResolvedValue(cleared);
+    api.listAssistantTurns.mockResolvedValue({ items: [USER_TURN, offer], limit: 50, offset: 0, has_more: false });
+    render(<WorkspaceAssistant />);
+    // Nothing in use, one cleared: the working list is absent and Earlier is offered.
+    await user.click(await screen.findByRole("button", { name: "Earlier conversations (1)" }));
+    expect(screen.queryByTestId("assistant-recent-conversations")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: cleared.title }));
+    expect(await screen.findByText(ASSISTANT_TURN.content)).toBeVisible();
+
+    // The server refuses a question, a change of records and an action on it: none is offered.
+    expect(screen.getByTestId("assistant-earlier-note")).toHaveTextContent(
+      "This is an earlier conversation, kept to read and download. To ask something new, start a new conversation with the records selected.",
+    );
+    expect(screen.queryByRole("textbox", { name: "Ask this workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Prepare a task proposal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "limitation period" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove Matter" }));
+    expect(screen.queryByRole("button", { name: "Apply scope" })).not.toBeInTheDocument();
+    // Reading, downloading and deleting stay.
+    expect(screen.getByRole("button", { name: /Open source: TM-42/ })).toBeEnabled();
+    expect(screen.getByTestId("assistant-download-pdf")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Delete conversation" })).toBeEnabled();
+
+    // With no record selected a new conversation cannot start, and says why.
+    await user.click(screen.getByRole("button", { name: "Start a new conversation" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Select at least one record for the new conversation.");
+    expect(api.createAssistantSession).not.toHaveBeenCalled();
+  });
+
+  it("starts a new conversation from an earlier one with the same records and the same name", async () => {
+    const user = userEvent.setup();
+    const cleared = {
+      ...SESSION, id: "session-old", title: "Ask · cleared matter", status: "archived" as const, archived_at: "2026-08-28T12:00:00Z",
+    };
+    const created = { ...SESSION, id: "session-new", title: cleared.title };
+    listed(listPage([]), listPage([cleared]));
+    api.getAssistantSession.mockResolvedValue(cleared);
+    api.createAssistantSession.mockResolvedValue(created);
+    render(<WorkspaceAssistant />);
+    await user.click(await screen.findByRole("button", { name: "Earlier conversations (1)" }));
+    await user.click(screen.getByRole("button", { name: cleared.title }));
+    await user.click(await screen.findByRole("button", { name: "Start a new conversation" }));
+
+    expect(api.createAssistantSession).toHaveBeenCalledExactlyOnceWith(
+      cleared.title,
+      [expect.objectContaining({ scope_type: "matter", scope_id: "matter-1" })],
+    );
+    // The new conversation takes questions, is listed as in use, and the earlier one stays where it was.
+    expect(await screen.findByRole("textbox", { name: "Ask this workspace" })).toBeVisible();
+    expect(screen.queryByTestId("assistant-earlier-note")).not.toBeInTheDocument();
+    const recent = screen.getByTestId("assistant-recent-conversations");
+    expect(within(recent).getAllByRole("button", { name: cleared.title })).toHaveLength(1);
+    expect(within(screen.getByTestId("assistant-earlier-conversations")).getAllByRole("button", { name: cleared.title })).toHaveLength(1);
+    expect(screen.getByTestId("assistant-earlier-count")).toHaveTextContent("(1)");
+    expect(api.askWorkspaceAssistant).not.toHaveBeenCalled();
+    expect(api.replaceAssistantScopes).not.toHaveBeenCalled();
+  });
+
+  it("removes a deleted earlier conversation from Earlier conversations and from its count", async () => {
+    const user = userEvent.setup();
+    const cleared = [1, 2].map((n) => ({
+      ...SESSION, id: `cleared-${n}`, title: `Ask · cleared ${n}`, status: "archived" as const,
+      archived_at: "2026-08-28T12:00:00Z", updated_at: `2026-08-2${n}T12:00:00Z`,
+    }));
+    listed(listPage([SESSION]), listPage(cleared));
+    api.getAssistantSession.mockResolvedValue(cleared[0]);
+    api.deleteAssistantSession.mockResolvedValue(undefined);
+    render(<WorkspaceAssistant />);
+    await user.click(await screen.findByRole("button", { name: "Earlier conversations (2)" }));
+    await user.click(screen.getByRole("button", { name: "Ask · cleared 1" }));
+    await user.click(await screen.findByRole("button", { name: "Delete conversation" }));
+    await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
+    expect(api.deleteAssistantSession).toHaveBeenCalledWith("cleared-1");
+    const earlier = screen.getByTestId("assistant-earlier-conversations");
+    await waitFor(() => expect(within(earlier).queryByRole("button", { name: "Ask · cleared 1" })).not.toBeInTheDocument());
+    expect(within(earlier).getByRole("button", { name: "Ask · cleared 2" })).toBeVisible();
+    expect(within(earlier).getByTestId("assistant-earlier-count")).toHaveTextContent("(1)");
+    // The working list and its count are untouched.
+    expect(screen.getByTestId("assistant-conversation-count")).toHaveTextContent("(1)");
+  });
+
+  it("keeps the earlier list when it lands after a conversation was started", async () => {
+    const user = userEvent.setup();
+    const cleared = { ...SESSION, id: "session-old", title: "Ask · cleared matter", status: "archived" as const };
+    let land: (page: unknown) => void = () => undefined;
+    const late = new Promise((resolve) => { land = resolve; });
+    api.listAssistantSessions.mockImplementation(async (options?: { status?: string }) =>
+      options?.status === "archived" ? late : listPage([]));
+    render(<WorkspaceAssistant />);
+
+    // A conversation is started before the earlier list has answered.
+    await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM-42");
+    await user.click(screen.getByRole("button", { name: "Find permitted records" }));
+    await user.click(await screen.findByRole("button", { name: `Add ${SCOPE.label}` }));
+    await user.click(screen.getByRole("button", { name: "Start conversation" }));
+    await screen.findByRole("textbox", { name: "Ask this workspace" });
+    expect(screen.queryByTestId("assistant-earlier-conversations")).not.toBeInTheDocument();
+
+    await act(async () => land(listPage([cleared])));
+    expect(await screen.findByRole("button", { name: "Earlier conversations (1)" })).toBeVisible();
+    expect(screen.queryByTestId("assistant-earlier-unread")).not.toBeInTheDocument();
+  });
+
+  it("removes a conversation deleted here from the list that shows it, whatever its status has become", async () => {
+    const user = userEvent.setup();
+    // Listed as in use; cleared in another tab since, so the opened record is archived.
+    listed(listPage([SESSION]));
+    api.getAssistantSession.mockResolvedValue({ ...SESSION, status: "archived", archived_at: "2026-08-28T12:00:00Z" });
+    api.deleteAssistantSession.mockResolvedValue(undefined);
+    await user.click(await (async () => { render(<WorkspaceAssistant />); return screen.findByRole("button", { name: SESSION.title }); })());
+    await user.click(await screen.findByRole("button", { name: "Delete conversation" }));
+    await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
+    await waitFor(() => expect(api.deleteAssistantSession).toHaveBeenCalledWith(SESSION.id));
+    // No ghost row left behind, and no earlier count conjured from nothing.
+    await waitFor(() => expect(screen.queryByRole("button", { name: SESSION.title })).not.toBeInTheDocument());
+    expect(screen.queryByTestId("assistant-recent-conversations")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("assistant-earlier-conversations")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about earlier conversations when the assistant is switched off", async () => {
+    api.listAssistantSessions.mockImplementation(async (options?: { status?: string }) => {
+      if (options?.status === "archived") {
+        throw new ApiError(403, "Assistant disabled by policy.", null, "workspace_assistant_disabled");
+      }
+      return listPage([]);
+    });
+    render(<WorkspaceAssistant />);
+    await waitFor(() => expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "archived" }));
+    expect(screen.queryByTestId("assistant-earlier-unread")).not.toBeInTheDocument();
+  });
+
+  it("says so when earlier conversations could not be read, rather than showing none", async () => {
+    api.listAssistantSessions.mockImplementation(async (options?: { status?: string }) => {
+      if (options?.status === "archived") throw new NetworkError("offline", null);
+      return listPage([SESSION]);
+    });
+    render(<WorkspaceAssistant />);
+    expect(await screen.findByTestId("assistant-earlier-unread")).toHaveTextContent(
+      "Earlier conversations could not be loaded. Reload the page to see them.",
+    );
+    expect(within(screen.getByTestId("assistant-recent-conversations")).getByRole("button", { name: SESSION.title })).toBeVisible();
+    expect(screen.queryByTestId("assistant-earlier-conversations")).not.toBeInTheDocument();
   });
 
   it("deletes a confirmed conversation: removes it from the list and resets the conversation pane", async () => {
     const user = userEvent.setup();
     const other = { ...SESSION, id: "session-2", title: "Ask · another matter", updated_at: "2026-08-26T12:00:00Z" };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION, other], limit: 25, offset: 0, has_more: false, total: 2 });
+    listed({ items: [SESSION, other], limit: 25, offset: 0, has_more: false, total: 2 });
     api.deleteAssistantSession.mockResolvedValue(undefined);
     await openStoredConversation(user);
     await user.click(screen.getByRole("button", { name: "Delete conversation" }));
@@ -904,7 +1134,7 @@ describe("WorkspaceAssistant", () => {
 
   it("keeps the conversation and explains a refused deletion next to the header", async () => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
+    listed({ items: [SESSION], limit: 25, offset: 0, has_more: false, total: 1 });
     api.deleteAssistantSession.mockRejectedValue(new ApiError(503, "Service unavailable", {}, null));
     await openStoredConversation(user);
     await user.click(screen.getByRole("button", { name: "Delete conversation" }));
@@ -928,7 +1158,7 @@ describe("WorkspaceAssistant", () => {
     const user = userEvent.setup();
     const page = deferred<AssistantTurnPage>();
     const search = deferred<{ query: string; items: typeof SCOPE[]; truncated: boolean }>();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true }).mockReturnValueOnce(page.promise);
     api.searchAssistantScopes.mockReturnValue(search.promise);
     await openStoredConversation(user);
@@ -944,7 +1174,7 @@ describe("WorkspaceAssistant", () => {
   it("starts with 50 and reaches all 200 retained turns in one continuation", async () => {
     const user = userEvent.setup();
     const turns = historyTurns(200);
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(0, 50), limit: 50, offset: 0, has_more: true })
       .mockResolvedValueOnce(historySnapshot(turns));
     await openStoredConversation(user);
@@ -958,7 +1188,7 @@ describe("WorkspaceAssistant", () => {
   it("replaces rather than duplicating new answers when expanding history", async () => {
     const user = userEvent.setup();
     const turns = historyTurns(4);
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: turns.slice(0, 2), limit: 2, offset: 0, has_more: true })
       .mockResolvedValueOnce(historySnapshot(turns));
     api.askWorkspaceAssistant.mockResolvedValue({ session: { ...SESSION, version: 2 }, user_turn: turns[2], assistant_turn: turns[3] });
@@ -976,7 +1206,7 @@ describe("WorkspaceAssistant", () => {
     const user = userEvent.setup();
     const opened = deferred<{ citation_id: string; source_url: string }>();
     const other = { ...SESSION, id: "session-2", title: "Conversation B" };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION, other] });
+    listed({ items: [SESSION, other] });
     api.getAssistantSession.mockImplementation(async (id) => id === other.id ? other : SESSION);
     api.openAssistantCitation.mockReturnValue(opened.promise);
     await openStoredConversation(user);
@@ -989,7 +1219,7 @@ describe("WorkspaceAssistant", () => {
 
   it("hides previous history even when reopening fails with a transient error", async () => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 50, offset: 0, has_more: false })
       .mockRejectedValueOnce(new NetworkError("History refresh timed out.", null));
     await openStoredConversation(user);
@@ -1002,7 +1232,7 @@ describe("WorkspaceAssistant", () => {
 
   it("hides cached rows rather than looping on a nonadvancing continuation", async () => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN], limit: 1, offset: 0, has_more: true })
       .mockResolvedValueOnce({ items: [], limit: 1, offset: 1, has_more: true });
     await openStoredConversation(user);
@@ -1016,7 +1246,7 @@ describe("WorkspaceAssistant", () => {
     const user = userEvent.setup();
     const oldPage = deferred<AssistantTurnPage>();
     const other = { ...SESSION, id: "session-2", title: "Conversation B" };
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION, other] });
+    listed({ items: [SESSION, other] });
     api.getAssistantSession.mockImplementation(async (id) => id === other.id ? other : SESSION);
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN], limit: 1, offset: 0, has_more: true })
       .mockReturnValueOnce(oldPage.promise)
@@ -1041,7 +1271,7 @@ describe("WorkspaceAssistant", () => {
     new NetworkError("Connection lost while loading history.", null),
   ])("clears an unverified prefix on transient $message and allows a fresh retry", async (error) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN], limit: 1, offset: 0, has_more: true })
       .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(historySnapshot([USER_TURN, ASSISTANT_TURN]));
@@ -1068,7 +1298,7 @@ describe("WorkspaceAssistant", () => {
     { error: { name: "ApiError", status: 503, detail: "Unknown failure type.", problemType: {} }, detail: "Unknown failure type." },
   ])("hides all cached private turns for a next-page $detail", async ({ error, detail }) => {
     const user = userEvent.setup();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION] });
+    listed({ items: [SESSION] });
     api.listAssistantTurns.mockResolvedValueOnce({ items: [USER_TURN, ASSISTANT_TURN], limit: 2, offset: 0, has_more: true })
       .mockRejectedValueOnce(error);
     await openStoredConversation(user);

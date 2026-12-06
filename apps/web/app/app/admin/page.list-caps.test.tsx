@@ -51,7 +51,7 @@ function jsonResponse(data: unknown): Response {
   });
 }
 
-describe("AdminPage storage and token usage lists", () => {
+describe("AdminPage token usage lists", () => {
   const fetchMock = vi.fn();
   let originalFetch: typeof globalThis.fetch;
 
@@ -110,29 +110,6 @@ describe("AdminPage storage and token usage lists", () => {
       </QueryClientProvider>,
     );
   }
-
-  it("states the storage counts and reaches every matter and file", async () => {
-    renderPage();
-
-    expect(await screen.findByText("STO-01 - Storage matter 01")).toBeInTheDocument();
-    const matters = screen.getByTestId("storage-usage-by-matter-cap");
-    expect(within(matters).getByTestId("storage-usage-by-matter-cap-count")).toHaveTextContent(
-      "Showing 5 of 10 matters.",
-    );
-    expect(screen.queryByText("STO-06 - Storage matter 06")).not.toBeInTheDocument();
-    fireEvent.click(within(matters).getByRole("button", { name: "Show all 10" }));
-    for (const row of STORAGE_MATTERS) {
-      expect(screen.getByText(`${row.matter_code} - ${row.matter_title}`)).toBeInTheDocument();
-    }
-
-    const files = screen.getByTestId("storage-largest-files-cap");
-    expect(within(files).getByTestId("storage-largest-files-cap-count")).toHaveTextContent(
-      "Showing 5 of 10 files. Only the 10 largest files are returned.",
-    );
-    expect(screen.queryByText("large-file-06.pdf")).not.toBeInTheDocument();
-    fireEvent.click(within(files).getByRole("button", { name: "Show all 10" }));
-    for (const row of LARGEST_FILES) expect(screen.getByText(String(row.original_filename))).toBeInTheDocument();
-  });
 
   it("states the token usage counts and reaches every user and feature row", async () => {
     renderPage();

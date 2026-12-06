@@ -1102,6 +1102,17 @@ export default function MatterHearingsPage() {
 // the offset relative to the hearing date so the user can verify
 // at a glance that T-24h and T-1h are queued for tomorrow's 4pm
 // listing without opening the admin dashboard.
+// Why an order was not read for things to comply with, in a lawyer's words.
+const ORDER_NOT_READ_LABELS: Record<string, string> = {
+  order_text_missing: "The order has no text to read",
+  // Also sent for a scan that needs OCR and for a file with too little text,
+  // so it must not promise that reading is under way.
+  text_extraction_pending: "No readable text has been found in this document yet",
+  text_extraction_failed: "The document's text could not be read",
+  source_missing: "The order or document this was to be read from is missing",
+  matter_disposed: "Not read: the matter is disposed",
+};
+
 const PROCEEDING_SIGNAL_LABELS: Record<string, string> = {
   next_hearing: "Next hearing",
   filing_defect: "Filing defect",
@@ -1444,7 +1455,9 @@ function ComplianceExtractionRuns({
                   - {codeLabel(run.status)}
                 </div>
                 <div className="text-[var(--color-mute)]">
-                  {run.skip_reason ?? run.error_message_redacted ?? "Source text reviewed"}
+                  {run.skip_reason
+                    ? codeLabel(run.skip_reason, ORDER_NOT_READ_LABELS)
+                    : (run.error_message_redacted ?? "Source text reviewed")}
                 </div>
               </div>
               {canProcessAttachment && run.attachment_id ? (

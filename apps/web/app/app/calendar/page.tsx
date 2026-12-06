@@ -124,6 +124,18 @@ function candidateStatusLabel(status: EmailInvitationCandidateRecord["status"]):
   }
 }
 
+// What is missing is a server setting, which a lawyer cannot act on and need
+// not read by name (rule R2). The names are shown to an admin on
+// Admin > Integrations; this page says only that setup is not finished.
+const SETUP_NOT_FINISHED = {
+  outlook: "Outlook setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+  google: "Google Calendar setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+  gmail: "Gmail setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+} as const;
+// Shown with or without the Gmail line above, so it stands on its own.
+const GMAIL_IMPORT_NOT_SET_UP =
+  "Automatic Gmail import is not set up yet. A workspace admin can see what is missing under Admin, Integrations.";
+
 export default function CalendarPage() {
   // View and date live in the URL (?view=year&date=2026-01-15) so a reload
   // or a shared link restores what the lawyer was looking at.
@@ -342,7 +354,7 @@ export default function CalendarPage() {
       setGmailMessage(
         result.watch_started
           ? "Gmail webhook watch started."
-          : `Gmail webhook config missing: ${result.missing_config_names.join(", ")}`,
+          : "Automatic Gmail import could not start: Gmail setup is not finished on this server.",
       );
       void queryClient.invalidateQueries({ queryKey: ["mailbox", "gmail", "status"] });
     },
@@ -437,8 +449,6 @@ export default function CalendarPage() {
   const gmailWebhookConfigured = gmailStatusQuery.isSuccess && (gmailStatus?.webhook_configured ?? false);
   const gmailMissingConfigNames =
     gmailStatus?.missing_config_names ?? [];
-  const gmailMissingWebhookConfigNames =
-    gmailStatus?.missing_webhook_config_names ?? [];
   const connectedOutlookConnection =
     outlookConnections.find((connection) => connection.status === "connected") ?? null;
   const connectedGoogleConnection =
@@ -763,8 +773,7 @@ export default function CalendarPage() {
               ) : connectionsQuery.isError ? (
                 "Outlook connection status is unavailable."
               ) : connectionsQuery.data?.provider_available === false ? (
-                connectionsQuery.data.unavailable_reason ??
-                "Microsoft Graph configuration required."
+                "Outlook is not set up on this server yet."
               ) : connectedOutlookConnection ? (
                 <>
                   Connected as{" "}
@@ -830,7 +839,7 @@ export default function CalendarPage() {
                 className="mt-2 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-provider-config-status"
               >
-                Missing Outlook config: {missingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.outlook}
               </div>
             ) : null}
             {conflictSummary ? (
@@ -1061,7 +1070,7 @@ export default function CalendarPage() {
               ) : syncStatusQuery.isError || !googleProviderConfig ? (
                 "Google Calendar readiness is unavailable."
               ) : !googleConfigured ? (
-                "Google Calendar OAuth is not configured. The authenticated .ics export remains available as a one-time download."
+                "Google Calendar is not set up on this server yet. You can still download the calendar file once and import it."
               ) : connectedGoogleConnection ? (
                 <>
                   Connected as{" "}
@@ -1081,7 +1090,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-google-provider-config-status"
               >
-                Missing Google config: {googleMissingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.google}
               </div>
             ) : null}
             {googleMessage ? (
@@ -1179,7 +1188,7 @@ export default function CalendarPage() {
               ) : gmailStatusQuery.isError ? (
                 "Gmail readiness is unavailable."
               ) : !gmailConfigured ? (
-                "Gmail OAuth is not configured. Imported email candidates remain available from manual imports."
+                "Gmail is not set up on this server yet. Messages imported by hand are still listed."
               ) : connectedGmailConnection ? (
                 <>
                   Connected as {connectedGmailConnection.display_email ?? "Gmail account"}
@@ -1203,7 +1212,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-gmail-provider-config-status"
               >
-                Missing Gmail config: {gmailMissingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.gmail}
               </div>
             ) : null}
             {gmailStatusQuery.isSuccess && !gmailWebhookConfigured ? (
@@ -1211,7 +1220,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-gmail-webhook-config-status"
               >
-                Gmail webhook blocked: {gmailMissingWebhookConfigNames.join(", ")}
+                {GMAIL_IMPORT_NOT_SET_UP}
               </div>
             ) : null}
             {gmailMessage ? (

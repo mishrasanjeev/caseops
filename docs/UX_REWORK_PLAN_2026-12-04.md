@@ -84,6 +84,12 @@ Stated here so nobody discovers them mid-build.
 | A completed matter labelled "Dispose" | GBA Law Office PRD, June 2026 | The status reads "Disposed"; the action stays "Dispose". Owner decision, 4 December 2026. |
 | Home and Today as two pages | catalog `overview` group | Today becomes the landing page. `/app` redirects to it. **Not reversed after all: see Correction 3 in section 10.** |
 | Temporary E-Case number shown on the create form without a click | `RAM05-ECASE`, asserted in production | Under More details, as the row above says. The production check opens More details first (section 12). |
+| The six Matters filters on screen at desktop, tablet and phone widths | 11 August 2026 workbook, BUG-001, asserted in production | Below 1024 px they open from a Filters button that must itself be on screen; at 1024 px and wider they are as they were. Owner decision, 5 December 2026 (section 15). |
+| Setting names shown on the Calendar page when a calendar is not set up | 8 June and 17 October 2026 workbooks, asserted in production | The page says setup is not finished and where an admin can see what is missing. The names stay on Admin, Integrations. Owner decision, 5 December 2026. |
+| Ask Workspace lists every conversation, archived ones included, in one list | 2 December 2026 workbook, Bug-006, asserted in production | Two lists, in use and Earlier conversations. Every conversation stays reachable and counted. Owner decision, 5 December 2026. |
+| A client is named to everyone who may open Clients | `test_client_matter_links.py`; section 10 | An ethical wall also hides the client from a person who can open none of its matters. Owner decision, 5 December 2026. |
+| "Dispose matter" on the Overview's summary card | Correction 9 in section 11 | In Matter actions in the matter header. Owner decision, 5 December 2026. |
+| Audit trail export, storage and enterprise readiness on the Admin page | The Admin page since April 2026 | Pages of their own under Admin; Admin opens on people, roles and teams. Owner decision, 5 December 2026. |
 
 ---
 
@@ -662,7 +668,8 @@ reviewed exception.
   therefore still sees that client's name on the Clients page, and in search
   as well, since search shows the same list. Whether a wall should also hide
   the client is a decision for the owner; search will follow whatever the
-  Clients list returns.
+  Clients list returns. **Decided on 5 December 2026: a wall hides the client
+  too. See section 15.**
 - **Client search runs in the browser** over the full list the Clients page
   loads. A firm with a very large client list would need a server-side client
   search.
@@ -1083,7 +1090,8 @@ any check on the deployed build.
 ### Decisions for the owner
 
 Each of these would change something a tester verified, or is a product
-choice. None was built.
+choice. None was built in Phases 1 to 6. **The owner decided all seven on
+5 December 2026; section 15 records what was built.**
 
 1. Collapse the Matters and Notices filters behind a Filters button
    (section 12).
@@ -1101,7 +1109,7 @@ choice. None was built.
 
 ### Where the work is
 
-Nine commits on stacked branches in one worktree, none merged:
+Ten commits on stacked branches in one worktree, none merged:
 
 | Branch | Commit | Holds |
 |---|---|---|
@@ -1111,7 +1119,8 @@ Nine commits on stacked branches in one worktree, none merged:
 | `feat/ux-phase2-navigation-20261205` | `75627287` | Phase 2. Local. |
 | `feat/ux-phase3-matter-page-20261205` | `a2c937cd` | Phase 3. Local. |
 | `feat/ux-phase4-forms-20261205` | `e04c2ab9` | Phase 4. Local. |
-| `feat/ux-phase5-first-run-20261205` | this commit | Phases 5 and 6. Local. |
+| `feat/ux-phase5-first-run-20261205` | `ef6631cd` | Phases 5 and 6. Local. |
+| `feat/ux-followups-20261205` | this commit | The follow-ups of section 15. Local. |
 
 Pushes are held until the release in progress on `main` closes, because
 pull-request checks and production verification share the same runners.
@@ -1119,6 +1128,249 @@ After that: rebase onto `main`, recount the spec inventory from a real
 listing, push, and run the full checks. The long evidence test and the full
 unit run were last run whole at Phase 2; later phases ran the affected
 suites, the audits and the inventory.
+
+## 15. Follow-ups record (owner decisions of 5 December 2026)
+
+Branch `feat/ux-followups-20261205`, stacked on the Phase 5 branch. Local only:
+not pushed, not deployed.
+
+### The decisions
+
+On 5 December 2026 the owner decided all seven items listed at the end of
+section 14.
+
+| Item | Decision |
+|---|---|
+| Matters and Notices filters behind a Filters button | Build it, on a phone and a tablet; a laptop stays as it is. |
+| Admin opens on People, Roles and Teams | Build it. |
+| Setting names off the Calendar page | Build it. |
+| Archived Ask Workspace conversations under "Earlier" | Build it. |
+| Public home page | Draft the wording for approval first; change nothing on the site. |
+| A wall also hides the client | Build it. |
+| Dispose into a matter menu | Build it, accepting the edits to specs that run in production. |
+
+### What a user sees
+
+- **A wall also hides the client.** A person who is walled from at least one
+  of a client's matters, and can open none of that client's matters, is not
+  shown the client: not on Clients, not in search, not in a picker, a tag
+  suggestion or Ask Workspace, and not at the client's own address, which
+  answers as if the client did not exist. A person who can open another
+  matter of that client already knows the client and still sees it. A client
+  whose matters are only restricted or team-scoped, with no wall, is still
+  listed. The owner sees every client. A conflict check still finds such a
+  client, and any matter the reader cannot open: the reader is told that a
+  record they cannot open matched, the check stays pending, and only someone
+  who can see every match can decide it.
+- **Calendar.** When Outlook, Google Calendar or Gmail is not set up the page
+  says so in a sentence and says where an admin can see what is missing
+  (Admin, Integrations). It names no setting.
+- **Ask Workspace.** "Recent conversations" lists the conversations in use.
+  The ones a person cleared sit under "Earlier conversations", closed on
+  arrival, counted, and paged to the end. An earlier conversation opens to
+  read, download or delete. It shows no question box, no Apply scope and no
+  action buttons, because the server refuses all three on a cleared
+  conversation; it offers "Start a new conversation" with the same records
+  and the same name.
+- **Matters and Notices on a phone or tablet.** Below 1024 px the list comes
+  first. On Matters the filters open from "Filters", which counts the filters
+  in force, and close again on Apply or Reset; the list's own search box
+  stays on screen. On Notices the Search field stays and the other five
+  filters open from "Filters". At 1024 px and wider both pages are unchanged.
+- **Search.** Typing "new matter" (or "create", "add", "matter") lists a
+  "New matter" action first, for a person who may create matters. It opens
+  the form, also when the Matters page is already on screen.
+- **Matter actions.** "Dispose matter", and "Reopen matter" once it is
+  disposed, are in a "Matter actions" menu in the matter header, on every
+  matter page. They are no longer on the Overview's summary card. An edit
+  left open on the Overview ends when the matter is disposed. The Matters
+  list keeps the Dispose or Reopen button on each row.
+- **Admin.** The page opens on People, roles and teams: Employees, Roles and
+  Manage teams. Below them the other admin pages are grouped as Records and
+  audit, Connections and messages, and Reference and feedback, each with one
+  line on what it is for. Audit trail export, Storage and Enterprise
+  readiness are pages of their own under Admin. External portal access,
+  ethical walls and the AI controls stay on the Admin page.
+- **Two more places read in words.** The firm billing ledger's event, and
+  the reason an order was not read for things to comply with.
+
+### A defect this work found and fixed
+
+**The default audit trail export could not be saved from the browser.** The
+download helper introduced on 2 December 2026 refuses a file name whose
+extension is not on its list, and ".jsonl" was not on it. JSONL is the
+export's default format, so the request succeeded and the page then showed
+'Download name "audit-export.jsonl" has no file extension.' CSV worked. No
+test saved a JSONL file, and no browser spec pressed the button. Found when
+the new browser spec pressed it on the moved page.
+
+- Root cause: an allow-list of extensions with one produced format missing.
+- Fix: ".jsonl" is on the list, and the export's content type maps to it.
+- Adjacent paths checked: every other name the app builds for a download
+  ends in an extension on the list; the matter audit export is a plain link
+  the browser saves under the server's name and never used the helper.
+- Regression proof: `lib/download.test.ts` (the server's `.jsonl` name is
+  kept and saved), `admin/audit-export/page.test.tsx` (a file is handed to
+  the browser for JSONL and for CSV, and no error is shown), and the browser
+  spec below (a download with a `.jsonl` name).
+- Verdict: `Inconclusive`. It is proven on the loopback stack only. Exporting
+  is owner-only, so the deployed build needs a run signed in as a workspace
+  owner. Until this ships, the JSONL export on the deployed build fails in
+  the browser and the CSV export works.
+
+### Corrections to the plan
+
+**Correction 13: Dispose moves on the matter page only.** The Matters list
+keeps its row button. Removing it would take the one-step route away from the
+page where several matters are closed in a sitting, and the plan item named
+the summary card.
+
+**Correction 14: on Notices the Search field stays out from behind the
+button.** The plan asks for "one search box, filters behind a Filters
+button". Notices has one search field and it is the control most used on a
+phone, so it stays on screen.
+
+**Correction 15: the moved Admin cards are not in the sidebar or the search
+box.** Both are generated from the catalog, and a production check compares
+the whole sidebar with a fixed list. The three pages are reached from the
+Admin page.
+
+**Correction 16: the matter code is not generated.** The only source for a
+suggestion is the code of another matter with its number raised by one. That
+is a guess placed in a required reference field, and a firm that numbers by
+court or by year would get codes from the wrong series without noticing.
+Suggesting a code needs the firm's own numbering rule, which is a product
+decision.
+
+**Correction 17: a conflict check keeps scanning the whole firm.** Hiding
+walled clients and matters from the scan would let a real conflict pass
+unseen. The rule is applied to what a reader is shown and to who may decide
+the check, not to what the scan compares.
+
+### Not built
+
+| Item | Status | Why |
+|---|---|---|
+| Public home page | Draft for approval | `docs/marketing/HOME_PAGE_WORDING_DRAFT_2026-12-05.md`: the proposed wording, where each required public limit goes, eight decisions for the owner, and the checks a build would touch. |
+| A generated matter code on New matter | `Missing` | Correction 16. |
+| Notices and documents in the search box | `Missing` | A notice has no page of its own to open, and no endpoint searches documents across matters. |
+| New hearing, New draft and New notice from the search box | `Missing` | None of those forms opens from a link yet. New matter does, and is offered. |
+| Four stored codes still shown: three on the IP page, and the priority of an intake request | `Partially implemented` | The IP page was changing in the release this work waited behind. Any edit to the Intake page must come with a data-map update under the data-governance gate, which a one-word label does not justify on its own. `raw-code-display-audit.test.ts` lists the four. |
+| Filters button on Hearings and Intake | `Missing` | The decision covered Matters and Notices. |
+| Bulk tagging only after rows are selected | `Missing` | The Matters table has no row selection. |
+| The client of a linked matter in the IP portfolio | `Partially implemented`, for the owner | The portfolio shows that client in its rows, its group-by-client view, its client filter and its export to anyone who may open the docket, including a person walled from the matter. IP docket access is a separate policy, and these are grouped queries whose plans need checking on PostgreSQL. |
+| A taken client name | Known limit | A walled person who tries to create a client under a hidden client's exact name is told the name is in use. Allowing the duplicate would give the firm two records for one client. Pinned by a test named as a limit. |
+
+### Specs that run in production and were edited
+
+Each was changed to follow the new screen and nothing else, and its twin that
+runs on the loopback stack was changed the same way and run.
+
+| Spec | Why |
+|---|---|
+| `ram-2026-08-11-bugs.spec.ts` (BUG-001) | At 390 px it now requires the Filters button on screen, opens the filters, and checks every filter on screen as before. It also reopens through Matter actions. |
+| `ram-2026-09-05-bugs.spec.ts`, `ram-2026-09-10-hearings.spec.ts`, `ram-2026-09-04-bugs.spec.ts` | Open the filters before searching by matter code at 393 and 768 px. |
+| `uday-2026-11-29-bugs.spec.ts` | Opens the filters before the tag menu at 390 px. |
+| `ram-2026-12-02-assistant-conversations.spec.ts` (Bug-006) | "Every conversation is reachable" now means both lists: each is paged to the end and held to the server's count for it, and the two counts must add up to the server's total. |
+| `ram-2026-10-17-calendar-readiness.spec.ts`, `hari-2026-06-08-bugs.spec.ts` | The plain sentences; no setting name anywhere on the page. |
+| `ram-2026-07-15-prod.spec.ts`, `ram-2026-07-22-prod.spec.ts` and thirteen specs or helpers that retire their own test matters | Dispose and Reopen through Matter actions (`support/matter-menu.ts`). |
+
+`ram-2026-07-29-prod.spec.ts` checks eight Admin links by name and address at
+360 px. It was not edited: the eight keep their names and addresses.
+
+### Proof
+
+| What | Where |
+|---|---|
+| The client rule: who loses which client, the 404 that matches a client that does not exist, linking, unlinking and naming on a new matter, pickers, tag suggestions, Ask Workspace, conflict checks cut to what the reader may open and decidable only by someone who sees every match, a patent family keeping its own client, the client returning when a matter opens or the wall goes, another firm, every module that reads clients with its reason, and how many times each composes the rule | `apps/api/tests/test_client_wall_visibility_20261205.py` |
+| A hidden conflict match drawn as one plain line, with no decision offered | `components/matters/ConflictCheckCard.test.tsx` |
+| Earlier conversations: the two lists, counts, paging, clearing, read-only view, starting anew, deleting, a failed read said out loud | `components/assistant/WorkspaceAssistant.test.tsx` |
+| The Filters button: classes that hide and show, the count, closing on Apply and Reset, staying open on a refused range | `matters/page.test.tsx`, `notices/page.test.tsx` |
+| The New matter action and the form answering its link on an open page | `components/app/WorkspaceSearch.test.tsx`, `components/app/NewMatterDialog.test.tsx` |
+| Matter actions: one item, the reasoned confirmation, both lists refreshed, focus returned, no menu without the capability | `components/matters/MatterActionsMenu.test.tsx` |
+| Admin: the four groups in order, every link's name and address, a group dropped when empty, the three moved cards gone and their requests not made | `admin/page.test.tsx` |
+| The three moved pages, each with the tests written for its card | `admin/audit-export/page.test.tsx`, `admin/storage/page.test.tsx`, `admin/storage/page.list-caps.test.tsx`, `admin/readiness/page.test.tsx` |
+| The JSONL download | `lib/download.test.ts` |
+| All of it in a browser: the walled colleague on Clients, in search, at the client's address and on a conflict check, with the owner reading the same check whole; Earlier conversations; Filters on a tablet and a phone and absent on a laptop; the search action; Matter actions by keyboard; the Admin pages and the saved export; no serious accessibility finding on the new surfaces | `tests/e2e/ux-rework-2026-12-05-followups.spec.ts` |
+
+Not run locally: the PostgreSQL-only API tests (the client rule is plain SQL
+with no database-specific construct, but it has not been run on PostgreSQL,
+and the retrieval path that composes it runs only there), and the specs that
+need Docker, among them twelve statute-catalog cases in
+`ram-2026-09-05-bugs.spec.ts` whose catalog is seeded only in that stack.
+Every browser case for the client rule is local; nothing here has run on the
+deployed build.
+
+### What the independent review changed
+
+An independent review of the whole diff, made after the tests were green,
+reported nineteen findings. It found no fault in the client rule's own query.
+What it changed:
+
+- **Conflict checks named the hidden client, and walled matters too.** The
+  scan compares a matter's parties with every client and matter of the firm,
+  and showed every match to whoever ran it or later opened the matter. The
+  scan still covers the whole firm, because missing a real conflict is the
+  failure the screen exists to prevent. What a reader is shown is now cut to
+  what they may open: every match they cannot see becomes one line, "A record
+  you cannot open", with no name, kind, count or closeness, and the check
+  stays pending. A person who cannot see every match cannot clear, waive or
+  mark it, and is offered no button to try.
+- **A patent family could not be corrected by a writer later walled from its
+  client.** The family record already shows that client to anyone who can
+  open it. Its own client is accepted again; a different hidden client is
+  still refused like one that does not exist.
+- **The list of client readers proved too little.** It checked that a module
+  mentions the rule, not how often. It now holds the number of places each
+  module composes it, and there are tests for unlinking a hidden client, for
+  naming one on a new matter, and for the patent family case.
+- **Earlier conversations could be lost without a word** when a conversation
+  was started before that list had loaded, and a conversation cleared in
+  another tab left a row behind after it was deleted here. Both fixed. The
+  note about an unread list is no longer shown when the assistant is switched
+  off.
+- **Focus was dropped when the Matters filters closed.** It goes to the
+  Filters button.
+- **Three sentences said something untrue or pointed at nothing.** "The
+  document's text is still being read" was also shown for a scan that needs
+  OCR and for a file with too little text; it now reads "No readable text has
+  been found in this document yet". "Automatic Gmail import is off until that
+  setup is finished" could appear with no setup named above it; it now stands
+  on its own. The recorded reason "Clear scope" needs no confirmation said the
+  conversation stays in the list; it now says where it goes.
+- **A capability name was still on the Admin page** ("portal:invite"), the
+  Storage page skipped a heading level, and the line under Data governance
+  left out export trials.
+- **The home page draft** said every required limit stays on the page, which
+  is true of all but the one that is in the user guide today, and stated that
+  restrictions override a person's role without the owner's exception.
+- **A check in the Bug-006 production spec could pass before the list had
+  loaded.** It now waits for the list's own response.
+
+Recorded and not changed, each for the owner:
+
+- **The IP portfolio can name a walled client.** It shows the client of the
+  matter an IP docket is linked to, in its rows, its group-by-client view, its
+  client filter and its export, to anyone who may open the docket, including
+  a person walled from that matter. IP docket access is a separate policy and
+  these are grouped queries whose plans need checking on PostgreSQL. SEC-038
+  is `Partially implemented` until this is settled.
+- **A taken name is still refused.** A walled person who tries to create a
+  client under a hidden client's exact name is told the name is in use.
+  Allowing the duplicate would give the firm two records for one client. The
+  behaviour is pinned by a test named as a known limit.
+- **A communication can be saved against any client id.** The id is not
+  checked against the firm or against the rule. This is on `main` today and is
+  a defect of its own, not part of this change.
+- **Every success notice is 4.26:1 on its tint,** under the 4.5:1 the product
+  holds small text to. The accessibility sweep met it after the audit export.
+- **The Admin page has two top-level headings,** its own and the "More admin
+  controls on the way" panel's, and that panel still announces work to come.
+- **Other pages still name machinery:** the matter Documents page says
+  "Google Drive OAuth is not configured", and the user guide still calls the
+  ethical-walls card on the Admin page "Coming soon".
+- **On a phone or tablet, bulk tagging and Manage tags sit behind the button
+  named Filters,** because they share its panel.
 
 ## Appendix A — Findings from the remaining pages
 
