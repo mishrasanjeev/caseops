@@ -463,6 +463,15 @@ async function installProductionMutationGuard(page: Page): Promise<string[]> {
       await route.fallback();
       return;
     }
+    // The Cause list asks for tomorrow's list as it opens. That request is a
+    // POST because it carries the filters, and the server only reads for it.
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/cause-lists/preview"
+    ) {
+      await route.fallback();
+      return;
+    }
     blocked.push(`${request.method()} ${new URL(request.url()).pathname}`);
     await route.abort("blockedbyclient");
   });

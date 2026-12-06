@@ -828,6 +828,71 @@ describe("MatterOverviewPage", () => {
     });
   });
 
+  it("closes an edit left open when the matter is disposed from its menu", async () => {
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    let currentData = BASE_DATA;
+    useMatterWorkspaceMock.mockImplementation(() => ({ data: currentData }));
+
+    const view = render(withClient(<MatterOverviewPage />));
+    await userEvent.click(screen.getByTestId("matter-edit-open"));
+    expect(screen.getByTestId("matter-edit-form")).toBeInTheDocument();
+
+    currentData = { ...BASE_DATA, matter: { ...BASE_DATA.matter, status: "disposed" } };
+    view.rerender(withClient(<MatterOverviewPage />));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+  });
+
+  it("keeps the reason a save was refused when the reload shows someone else disposed the matter", async () => {
+    // Someone else disposed the matter while this person was editing it. The
+    // save is refused and the page reloads the record, which is now disposed.
+    // Closing the edit at that moment removed the only explanation.
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    let currentData = BASE_DATA;
+    useMatterWorkspaceMock.mockImplementation(() => ({ data: currentData }));
+    updateMatterMock.mockRejectedValue({
+      name: "ApiError",
+      status: 409,
+      detail:
+        "Matter changed after this page was loaded. Refresh and try again.",
+      problemType: null,
+      data: null,
+    });
+
+    const view = render(withClient(<MatterOverviewPage />));
+    await userEvent.click(screen.getByTestId("matter-edit-open"));
+    fireEvent.change(screen.getByTestId("matter-edit-title"), {
+      target: { value: "Stale title edit" },
+    });
+    await userEvent.click(screen.getByTestId("matter-edit-save"));
+    await screen.findByTestId("matter-edit-stale-write");
+
+    currentData = { ...BASE_DATA, matter: { ...BASE_DATA.matter, status: "disposed" } };
+    view.rerender(withClient(<MatterOverviewPage />));
+
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+    const refused = screen.getByTestId("matter-edit-stale-write");
+    expect(refused).toHaveTextContent(/changed in another session/i);
+    // A disposed matter has no editor to reopen, so the message does not say to.
+    expect(refused).toHaveTextContent("The matter is now Disposed and cannot be edited.");
+    expect(refused).not.toHaveTextContent(/reopen the editor/i);
+    expect(screen.getByTestId("matter-edit-title")).toHaveValue("Stale title edit");
+
+    // Cancelling ends the edit; a disposed matter offers no way back in.
+    await userEvent.click(screen.getByTestId("matter-edit-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+  });
+
   it("keeps the editor's original OCC token and dirty-field baseline across a refetch", async () => {
     useCapabilityMock.mockImplementation(
       (capability: string) => capability === "matters:edit",

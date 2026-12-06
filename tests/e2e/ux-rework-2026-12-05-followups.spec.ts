@@ -431,6 +431,10 @@ test("[local-only] the search box offers New matter and opens the form, also fro
   await expect(page).toHaveURL(/\/app\/matters$/);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toBeHidden();
+  // A closed form hands focus back to the New matter button a moment after it
+  // has gone. Typing in the search box before that loses the box its focus,
+  // and the results close with it. A person cannot type that fast; a test can.
+  await expect(page.getByTestId("new-matter-trigger")).toBeFocused();
 
   // Already on Matters: the same action opens it again, by keyboard, and the
   // address is left clean so a reload does not reopen it.

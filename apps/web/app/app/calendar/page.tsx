@@ -480,13 +480,18 @@ export default function CalendarPage() {
   return (
     <div className="flex flex-col gap-5">
       <OAuthCallbackNotice area="calendar" />
-      <ScheduleViews current="calendar" />
+      {/* Below 768 px the switcher sits close to the title and the title's
+          one-line description is left out, so the Year view still opens with
+          January on the first screen of a phone (ENH-017). */}
+      <div className="-mb-3 md:mb-0">
+        <ScheduleViews current="calendar" />
+      </div>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
             Calendar
           </h1>
-          <p className="mt-1 text-xs text-[var(--color-mute)]">
+          <p className="mt-1 hidden text-xs text-[var(--color-mute)] md:block">
             Hearings, task due dates, and deadlines across all matters in
             this workspace.
           </p>
