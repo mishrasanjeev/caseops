@@ -259,7 +259,7 @@ test.describe("Public landing page and user guide", () => {
 
     await page.goto("/guide");
     await expect(page.getByText("User guide · v7 · 2026", { exact: true })).toBeVisible();
-    await expect(page.locator("main > header")).toContainText(/Updated\s+2 December 2026/);
+    await expect(page.locator("main > header")).toContainText(/Updated\s+5 December 2026/);
   });
 
   test("homepage links the Android app on Google Play with a scannable QR code", async ({ page }) => {
