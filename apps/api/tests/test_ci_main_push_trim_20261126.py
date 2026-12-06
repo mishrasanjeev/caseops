@@ -44,8 +44,13 @@ def test_only_the_heavy_suites_skip_a_push_to_main() -> None:
     jobs = _workflow()["jobs"]
     gated = {name for name, job in jobs.items() if PUSH_GATE in str(job.get("if", ""))}
     assert gated == PUSH_SKIPPED
-    for name in ("api-ruff", "web"):
+    for name in ("api-ruff", "web", "web-docker-builder"):
         assert "if" not in jobs[name], name
+    # The required Web check is a gate over the web job and the Docker builder.
+    # It reports on a push to main as well, and fails when either did not pass.
+    assert jobs["web-gate"]["name"] == "Web (typecheck + vitest + build)"
+    assert jobs["web-gate"]["needs"] == ["web", "web-docker-builder"]
+    assert jobs["web-gate"]["if"] == "always() && !cancelled()"
     # e2e-projects has no condition of its own; it skips a push to main
     # because it needs the skipped api job.
     assert "if" not in jobs["e2e-projects"]

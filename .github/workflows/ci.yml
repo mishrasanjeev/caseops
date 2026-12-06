@@ -708,7 +708,10 @@ jobs:
           include-hidden-files: false
 
   web:
-    name: Web (typecheck + vitest + build)
+    # The required check "Web (typecheck + vitest + build)" is the web-gate job
+    # below, which needs this job and the Docker builder. This job keeps every
+    # step it had except the image build, and its own 15-minute limit.
+    name: Web checks (typecheck + vitest + Next build)
     # Match the existing browser jobs: the locked Playwright release does not
     # provide a Chromium download for the newly selected Ubuntu 26.04 image.
     runs-on: ubuntu-24.04
@@ -885,11 +888,12 @@ jobs:
   web-docker-builder:
     name: Web Docker builder
     # Split from the Web job, which was cancelled at its 15-minute limit on
-    # slower runners after every test passed (47602300594: 904 s, of which this
-    # build took 118 s). It now runs beside the Web job from a clean checkout,
-    # so no host install or build output can reach the image context. The App
-    # suite needs it, so a failing image build still fails the required
-    # "Playwright app suite" check on pull requests.
+    # slower runners after every test passed (47602300594: cancelled at 904 s,
+    # 118 s into this build). It now runs beside the Web job from a clean checkout,
+    # so no host install or build output can reach the image context. The
+    # required Web check (web-gate) and the App suite both need it, so a failed,
+    # skipped or timed-out image build fails "Web (typecheck + vitest + build)"
+    # on every event and "Playwright app suite" on pull requests.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -898,6 +902,30 @@ jobs:
       - name: Web Docker builder
         timeout-minutes: 12
         run: docker build --pull --target builder --file apps/web/Dockerfile --tag "caseops-web-builder:${{ github.sha }}" .
+
+  web-gate:
+    # Branch protection requires this exact name. It was the name of the web
+    # job while that job also built the image; it now reports both jobs, so the
+    # required check still fails when typecheck, vitest, the Next build or the
+    # Docker builder fails. A needed job that is skipped or cancelled (for
+    # example by its own time limit) is not success, so this check fails too.
+    # Without always() a failed need would skip this job, and branch protection
+    # accepts a skipped required check. Like the other aggregates it stops when
+    # the whole run is cancelled, so it never holds the concurrency group.
+    name: Web (typecheck + vitest + build)
+    runs-on: ubuntu-24.04
+    needs: [web, web-docker-builder]
+    if: always() && !cancelled()
+    timeout-minutes: 5
+    steps:
+      - name: Require the web checks and the Docker builder
+        env:
+          WEB_CHECKS_RESULT: ${{ needs.web.result }}
+          WEB_DOCKER_BUILDER_RESULT: ${{ needs['web-docker-builder'].result }}
+        run: |
+          echo "Web checks: $WEB_CHECKS_RESULT"
+          echo "Web Docker builder: $WEB_DOCKER_BUILDER_RESULT"
+          test "$WEB_CHECKS_RESULT" = success && test "$WEB_DOCKER_BUILDER_RESULT" = success
 
   e2e-projects:
     name: Playwright app suite (${{ matrix.partition }})
