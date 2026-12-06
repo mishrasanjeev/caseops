@@ -36,10 +36,10 @@ BUILD_TOOL_SOURCES = {
         "a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09",
     "license-policy/upstream/glob_14.0.6/package.json":
         "46065b223266140254eb17d347469ab824681beaa843516bc1e0008eec612157",
-    "license-policy/upstream/minimatch_11.0.8/LICENSE.md":
+    "license-policy/upstream/minimatch_11.0.10/LICENSE.md":
         "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
-    "license-policy/upstream/minimatch_11.0.8/package.json":
-        "e041e4eea42d4e631dcc9ec8d3e0a1ee7a29a2873f6be55ad92b5567ef0d4177",
+    "license-policy/upstream/minimatch_11.0.10/package.json":
+        "61fb2aeeb35887e9235d34ac6826005ee347406b93cc859e16d223bfdd2c8cca",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md":
         "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json":

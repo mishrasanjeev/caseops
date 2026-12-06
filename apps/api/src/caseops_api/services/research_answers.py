@@ -1865,7 +1865,7 @@ def _run(session: Session, answer: ResearchAnswer) -> None:
     ) as reader:
         matter = reader.get(Matter, matter_id) if matter_id else None
         sources: list[_Source] = []
-        focus = _Focus()
+        focus: _Focus
         matter_facts: list[ResearchMatterFact] = []
         try:
             focus = _resolve_focus(reader, query, matter)

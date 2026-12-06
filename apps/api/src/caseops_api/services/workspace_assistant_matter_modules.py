@@ -75,11 +75,37 @@ from caseops_api.db.models import (
     User,
 )
 from caseops_api.services.session_context import SessionContext
-from caseops_api.services.workspace_assistant import (
-    MAX_SOURCE_TEXT_CHARS,
-    _bounded_items,
-    _quoted,
-)
+
+MAX_SOURCE_TEXT_CHARS = 1600
+
+
+def _quoted(value: str | None, *, limit: int = 120) -> str:
+    """Render user-entered record text as one quoted data value."""
+
+    text = " ".join((value or "").split())
+    if len(text) > limit:
+        text = f"{text[: limit - 1]}…"
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _bounded_items(heading: str, items: list[str], *, total: int, budget: int) -> str:
+    """List as many items as fit in ``budget`` and state the bound when cut."""
+
+    if total == 0:
+        return f"{heading}: none recorded."
+    shown: list[str] = []
+    used = 0
+    for item in items:
+        if shown and used + len(item) + 2 > budget:
+            break
+        shown.append(item)
+        used += len(item) + 2
+    bound = (
+        f"{total}"
+        if len(shown) == total
+        else f"{total}, showing the first {len(shown)}"
+    )
+    return f"{heading} ({bound}): " + "; ".join(shown) + "."
 
 # (source type, label, href template). ``{base}`` is the Matter page; notes
 # live on the overview, and Research opens the Research workspace launched

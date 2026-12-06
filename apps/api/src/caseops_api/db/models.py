@@ -23103,4 +23103,16 @@ ClientKycDocument = _client_kyc_models.ClientKycDocument
 ensure_foreign_key_indexes(Base.metadata)
 
 # Every ORM read hides removed matter documents (US-075); see the module.
-from caseops_api.db import matter_document_visibility as _document_visibility  # noqa: E402, F401
+from caseops_api.db import matter_document_visibility as _document_visibility  # noqa: E402
+
+_document_visibility.install_matter_document_visibility(
+    matter_attachment_model=MatterAttachment,
+    owned_derived_models={
+        MatterAttachmentChunk: "attachment_id",
+        MatterAttachmentRendition: "attachment_id",
+        MatterAttachmentAnnotation: "matter_attachment_id",
+        AffidavitIntelligenceRun: "attachment_id",
+        AffidavitStatement: "attachment_id",
+        AffidavitQuestion: "attachment_id",
+    },
+)

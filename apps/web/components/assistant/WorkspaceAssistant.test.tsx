@@ -189,15 +189,6 @@ function downloadSpies() {
   } };
 }
 
-async function blobText(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsText(blob);
-  });
-}
-
 async function openStoredConversation(user: ReturnType<typeof userEvent.setup>) {
   render(<WorkspaceAssistant />);
   await user.click(await screen.findByRole("button", { name: SESSION.title }));
