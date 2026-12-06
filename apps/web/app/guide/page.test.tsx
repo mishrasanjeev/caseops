@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
+import { formatGuideDate, PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 
 import GuidePage from "./page";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 function section(id: string): HTMLElement {
   return document.getElementById(id) as HTMLElement;
@@ -17,6 +23,20 @@ describe("public guide current-product content", () => {
     expect(document.querySelectorAll("article > section[id]")).toHaveLength(
       PRODUCT_GUIDE_CATALOG.sections.length,
     );
+  });
+
+  it("shows the catalog's date, the same one the browser spec expects", () => {
+    // The browser spec repeats the date as a literal. When the catalog moved to
+    // 5 December 2026 the spec still said 2 December, and only the browser
+    // suite could tell.
+    const shown = formatGuideDate(PRODUCT_GUIDE_CATALOG.updated_on);
+    render(<GuidePage />);
+    expect(document.querySelector("main > header")).toHaveTextContent(`Updated ${shown}`);
+    const spec = readFileSync(
+      path.resolve(here, "../../../../tests/e2e/public-content.spec.ts"),
+      "utf8",
+    );
+    expect(spec).toContain(`toContainText(/Updated\\s+${shown}/)`);
   });
 
   it("keeps the public shell and signed-out calls to action that /app/guide omits", () => {
