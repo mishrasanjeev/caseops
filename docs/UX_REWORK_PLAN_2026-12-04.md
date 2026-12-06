@@ -1165,6 +1165,18 @@ section 14.
   client, and any matter the reader cannot open: the reader is told that a
   record they cannot open matched, the check stays pending, and only someone
   who can see every match can decide it.
+- **The IP portfolio and a matter's client.** A person may be allowed to open
+  an IP record whose linked matter they cannot open. The trademark portfolio
+  names that matter's client only to a person who can open the matter. For
+  anyone else the record stays in the portfolio with no client: the Client
+  column reads as it does for a record that has none, the client filter and
+  the search box do not find the record by the client's name, the export
+  leaves the Client cell empty, and Client families counts the record among
+  the ungrouped applications. This is the matter's own rule, so it holds for
+  a matter that is walled, restricted or team-scoped against the reader, and
+  for the older typed client name that has no client record. The owner sees
+  every client. Built on branch `fix/ip-portfolio-client-wall-20261205`,
+  stacked on this one.
 - **Calendar.** When Outlook, Google Calendar or Gmail is not set up the page
   says so in a sentence and says where an admin can see what is missing
   (Admin, Integrations). It names no setting.
@@ -1221,6 +1233,80 @@ the new browser spec pressed it on the moved page.
   owner. Until this ships, the JSONL export on the deployed build fails in
   the browser and the CSV export works.
 
+### Two defects fixed on the stacked branch
+
+Branch `fix/ip-portfolio-client-wall-20261205`, stacked on this one. Local
+only: not pushed, not deployed.
+
+**The IP portfolio named a matter's client to a person who could not open the
+matter.** A person may hold an IP record whose linked matter is walled or
+restricted against them. The portfolio gave that person the matter's client in
+each row, in Client families, through the client filter and the search box
+(which confirmed a name by returning the record) and in the export.
+
+- Root cause: IP docket access does not inherit matter access, and the
+  portfolio read the linked matter's client with a firm check only, in every
+  place that reads it.
+- Fix: one gate, the matter rule itself (`visible_matters_filter`), on each
+  of those reads. The export takes its client from the same rows.
+- What the reader sees instead: the record stays in the portfolio with no
+  client, exactly as a record that never had one. Client families counts it
+  among the ungrouped applications, so every record is in one family or in
+  that count, and the count is the same on every page of the list.
+- Wider than the wall: the gate is the matter rule, so it also holds for a
+  matter that is only restricted or team-scoped against the reader. Such a
+  client is still listed on Clients; the portfolio does not say which record
+  is theirs.
+- Limit, for the owner: this hides the matter's client record, not what the
+  IP record itself says. A mark's proprietor or applicant is often the
+  client, and a person allowed to open the IP record reads it there. Keeping
+  the client from that person needs a wall on the IP record as well.
+- Adjacent paths checked: the portfolio register report is built from the
+  same rows, so it carries the same client or none (tested); a saved view
+  stores the filter text its author typed and reads no client; the page
+  already shows a record without a client and a count of ungrouped
+  applications, so no screen changed; no browser spec reads the Client column
+  or Client families as anyone but the owner, so none was edited.
+- Regression proof: `test_ip_portfolio_client_wall_20261205.py`, on SQLite
+  and on PostgreSQL. Every case that reads as the walled person fails on the
+  code before the fix. It covers a wall, a restriction, team scoping, the
+  typed client name, a client with one matter open and one walled, the client
+  returning when the wall goes, and the list and the families agreeing under
+  seven filters.
+- Independent review: a second reading of the whole change found no way left
+  for the walled person to learn or confirm the client, and no error in the
+  families view. It led to one gate and one client lookup per record in the
+  grouped view where there were several, to no extra query when rows are
+  loaded, to the cases for team scoping, for two families that share a name,
+  for the register report and for the list and the families agreeing, and to
+  corrected numbers in the plan test.
+- Verdict: `Inconclusive`. Proven at the API on SQLite and on PostgreSQL.
+  There is no browser case and nothing has run on the deployed build.
+
+**Client families read the whole portfolio once per record.** Found by the new
+PostgreSQL plan test, for the owner as well as for a walled person, so it
+predates this work. The client-families plans had never been checked: the
+earlier plan tests read the families grouped by mark.
+
+- Root cause: the client a record is grouped under is worked out per record,
+  so PostgreSQL has no statistics for a test on it. It expected "has no
+  client" and "belongs to this one family" to match about one record, and
+  with that estimate joined the applications and marks by a sequential scan
+  per record. On 1,000 records the ungrouped count read the applications
+  table 100 times for the owner and 550 times for the walled admin. This is
+  the failure behind the portfolio timeouts of 6 November 2026, on a path
+  that fix did not cover.
+- Fix: each record's client family is worked out once in a materialised step
+  and read as a plain column; every later join is by primary key. Mark
+  families are unchanged.
+- Regression proof: `test_ip_portfolio_client_wall_postgres_20261205.py`.
+  Its plan check fails on the earlier shape and passes on this one.
+- Still true: Client families looks up the client of every record in scope on
+  each request, which grows with the portfolio in a straight line. That
+  lookup predates this work and now runs once per record for each of the
+  view's three reads.
+- Verdict: `Inconclusive`. Measured on a local PostgreSQL 17 only.
+
 ### Corrections to the plan
 
 **Correction 13: Dispose moves on the matter page only.** The Matters list
@@ -1261,7 +1347,8 @@ the check, not to what the scan compares.
 | Four stored codes still shown: three on the IP page, and the priority of an intake request | `Partially implemented` | The IP page was changing in the release this work waited behind. Any edit to the Intake page must come with a data-map update under the data-governance gate, which a one-word label does not justify on its own. `raw-code-display-audit.test.ts` lists the four. |
 | Filters button on Hearings and Intake | `Missing` | The decision covered Matters and Notices. |
 | Bulk tagging only after rows are selected | `Missing` | The Matters table has no row selection. |
-| The client of a linked matter in the IP portfolio | `Partially implemented`, for the owner | The portfolio shows that client in its rows, its group-by-client view, its client filter and its export to anyone who may open the docket, including a person walled from the matter. IP docket access is a separate policy, and these are grouped queries whose plans need checking on PostgreSQL. |
+| The client of a linked matter in the IP portfolio | Built after this table was written | Branch `fix/ip-portfolio-client-wall-20261205`, stacked on this one; see "What a user sees" and "Proof". |
+| The responsible lawyer and team of a linked matter in the IP portfolio | `Missing`, for the owner | The portfolio's rows and export also carry the linked matter's responsible lawyer and team, and its filters and search match on them, for anyone who may open the docket, including a person who cannot open the matter. Found while fixing the client and not changed: whether the staffing of a matter is hidden with it is a decision of its own. |
 | A taken client name | Known limit | A walled person who tries to create a client under a hidden client's exact name is told the name is in use. Allowing the duplicate would give the firm two records for one client. Pinned by a test named as a limit. |
 
 ### Specs that run in production and were edited
@@ -1287,6 +1374,8 @@ runs on the loopback stack was changed the same way and run.
 | What | Where |
 |---|---|
 | The client rule: who loses which client, the 404 that matches a client that does not exist, linking, unlinking and naming on a new matter, pickers, tag suggestions, Ask Workspace, conflict checks cut to what the reader may open and decidable only by someone who sees every match, a patent family keeping its own client, the client returning when a matter opens or the wall goes, another firm, every module that reads clients with its reason, and how many times each composes the rule | `apps/api/tests/test_client_wall_visibility_20261205.py` |
+| The portfolio's client for a walled admin and for the owner: rows, Client families and their paging and counts, the client filter, search, the export, the client returning when the wall goes, the typed client name, a restricted matter, and how many times the portfolio composes the matter rule | `apps/api/tests/test_ip_portfolio_client_wall_20261205.py` |
+| The same portfolio reads planned on PostgreSQL for a walled admin and for the owner: 1,000 records, 858 linked to 200 matters of 50 clients, 100 matters walled, with retained revoked walls and grants; no read rescans the portfolio per record, and each family is the size that reader may see | `apps/api/tests/test_ip_portfolio_client_wall_postgres_20261205.py` |
 | A hidden conflict match drawn as one plain line, with no decision offered | `components/matters/ConflictCheckCard.test.tsx` |
 | Earlier conversations: the two lists, counts, paging, clearing, read-only view, starting anew, deleting, a failed read said out loud | `components/assistant/WorkspaceAssistant.test.tsx` |
 | The Filters button: classes that hide and show, the count, closing on Apply and Reset, staying open on a refused range | `matters/page.test.tsx`, `notices/page.test.tsx` |
@@ -1303,7 +1392,9 @@ and the retrieval path that composes it runs only there), and the specs that
 need Docker, among them twelve statute-catalog cases in
 `ram-2026-09-05-bugs.spec.ts` whose catalog is seeded only in that stack.
 Every browser case for the client rule is local; nothing here has run on the
-deployed build.
+deployed build. The portfolio change has no browser case: the page already
+shows a record without a client, and it is proven at the API on SQLite and
+planned on PostgreSQL.
 
 ### What the independent review changed
 
@@ -1353,12 +1444,27 @@ What it changed:
 
 Recorded and not changed, each for the owner:
 
-- **The IP portfolio can name a walled client.** It shows the client of the
-  matter an IP docket is linked to, in its rows, its group-by-client view, its
-  client filter and its export, to anyone who may open the docket, including
-  a person walled from that matter. IP docket access is a separate policy and
-  these are grouped queries whose plans need checking on PostgreSQL. SEC-038
-  is `Partially implemented` until this is settled.
+- **The IP portfolio could name a walled client.** It showed the client of
+  the matter an IP docket is linked to, in its rows, its group-by-client view,
+  its client filter, its search and its export, to anyone who may open the
+  docket, including a person walled from that matter. Settled after this
+  review on branch `fix/ip-portfolio-client-wall-20261205`: the portfolio
+  names a matter's client only to a person who can open that matter, and the
+  plans were checked on PostgreSQL. SEC-038 stays `Partially implemented`
+  because none of it is deployed.
+- **The IP portfolio still shows who is responsible for a matter the reader
+  cannot open.** Its rows and export carry the linked matter's id, its
+  responsible lawyer and its team, and its filters and search match on them.
+  Found while fixing the client; not changed.
+- **Four smaller things in the portfolio, found by the same work and not
+  changed.** An export a person made before a wall went up stays theirs to
+  download. A saved view shared with a team shows its members the client name
+  or search text its author typed. A row names only the client marked
+  primary, while Client families falls back to the oldest linked client and
+  the filter matches any linked client, so a matter with no primary client is
+  grouped under a client its row does not show. Two typed client names that
+  differ only in capitals share one family key and are listed as two
+  families.
 - **A taken name is still refused.** A walled person who tries to create a
   client under a hidden client's exact name is told the name is in use.
   Allowing the duplicate would give the firm two records for one client. The

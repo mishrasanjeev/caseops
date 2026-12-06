@@ -495,11 +495,12 @@ CLIENT_READERS: dict[str, str] = {
         "is filtered; the read in this module is the portal user's, scoped by a Matter grant."
     ),
     "services/ip_portfolio.py": (
-        "OPEN, not sound: the portfolio shows the client of the Matter an IP docket is linked "
-        "to, in its rows, its group-by-client view, its client filter and its export, to "
-        "anyone who may open the docket, including a person walled from that Matter. IP "
-        "docket access is a separate policy and these are grouped queries whose plans need "
-        "checking on PostgreSQL, so it is recorded for the owner in plan section 15."
+        "Reads a client only through the Matter an IP docket is linked to, and names, groups "
+        "on, filters by and searches it only where that Matter passes visible_matters_filter "
+        "for the reader. That is the stricter rule and implies this one: a person who can open "
+        "one of a client's Matters may see the client. It also covers the client name typed on "
+        "a Matter, which has no Client row. tests/test_ip_portfolio_client_wall_20261205.py "
+        "proves it for each reader and counts the reads."
     ),
     "services/private_retrieval_jobs.py": (
         "Builds and repairs the search index as the system. No member reads through it; "
