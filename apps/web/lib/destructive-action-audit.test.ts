@@ -474,7 +474,7 @@ describe("destructive action audit (Aishwarya 2026-12-03)", () => {
   });
 
   it("keeps every reviewed exception live and justified", () => {
-    for (const [key, { reason, evidence, paths }] of Object.entries(ALLOWED)) {
+    for (const [key, { reason, evidence }] of Object.entries(ALLOWED)) {
       expect(reason.length, key).toBeGreaterThan(40);
       expect(findingKeys, `${key} no longer needs an exception; remove it`).toContain(key);
       const file = key.split("::")[0];

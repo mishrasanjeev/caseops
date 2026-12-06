@@ -191,6 +191,8 @@ apps/api/vendor/opentelemetry-util-http-0.66b2/provenance.json text eol=lf
 apps/mobile/vendor/picomatch-4.0.7-caseops.1/** -text
 scripts/mobile/rebuild-picomatch-compat.py text eol=lf
 scripts/mobile/rebuild-picomatch-compat.test.py text eol=lf
+scripts/mobile/rebuild-glob-default-bundle.py text eol=lf
+scripts/mobile/rebuild-glob-default-bundle.test.py text eol=lf
 scripts/mobile/picomatch-security.test.mjs text eol=lf
 scripts/mobile/picomatch-installed.test.mjs text eol=lf
 scripts/mobile/fixtures/picomatch-byte-input.mjs text eol=lf
