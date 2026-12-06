@@ -1636,6 +1636,22 @@ was acted on.
 - **The plan and the PRD carried the old statuses.** This section and the
   notes added to sections 9, 10, 11 and 15 bring them up to date.
 
+### After the first full browser run
+
+The follow-ups branch under this one failed three browser cases once its app
+suite ran, and a read of the specs that run only in production found more
+(section 15, "What the first full browser run changed"). Those fixes are
+merged here. Two points are this branch's own:
+
+- **The Calendar's empty-state sentence.**
+  `ram-batch-2026-04-26-prod.spec.ts` expected "calendar populates from
+  hearings" in two cases. This branch reworded that sentence, so the spec
+  expects "recorded on your matters appear here". It runs only in production,
+  so nothing has run this edit.
+- **Year view on a phone.** This branch's shorter empty state had hidden the
+  fault: at 375 by 812 px January was 55% on screen here, against 49% on the
+  follow-ups branch. With the fix it is 72%.
+
 ### Where the work is now
 
 This replaces the table in section 14. The stack was rebased onto `main`
