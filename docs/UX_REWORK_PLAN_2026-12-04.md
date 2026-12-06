@@ -1117,6 +1117,35 @@ gives no verdict on one), a phone, and the deployed build. The plain notice
 keeps the library's neutral colours and its 1.12:1 border; nothing raises
 one.
 
+The review of that fix found one more fault, in keyboard focus. The library
+removes the outline from a notice and from an action button inside one, and
+its stylesheet outranks the product's own focus outline. What it leaves is a
+ring of 20% black around the notice, 1.59:1 to 1.61:1 against the page, and
+one of 40% black around the button, 2.80:1 to 2.85:1 against the notice. A
+focus indicator needs 3:1. In a browser, reached with the keyboard alone, the
+notice and the action button showed no outline; the close button already
+showed the product's.
+
+Fixed on the same branch by a second rule in `app/globals.css` that restores
+the product's outline on both (2 px, `--color-brand-500`, 2 px clear of the
+edge): 3.99:1 to 4.43:1 against the page and 4.04:1 to 4.43:1 against every
+notice colour. The library's ring stays, between the edge and the outline.
+`lib/toast-contrast.test.ts` holds the rule to the same two values as the
+product's own focus rule and computes those ratios. A second case in the
+browser spec raises a notice with Enter on Save, goes to it with Alt+T and
+Tab, and requires the notice, its close button and an action button to show
+exactly the outline Save showed. The action button in that case is added to
+the live notice: the one screen that raises a notice with an action button
+(a hearing's Outlook sync, refused) needs a connected Outlook account to
+reach. Not checked: that real notice, any browser but Chromium, a phone, a
+screen reader, the deployed build.
+
+Left as the library has them: the list that holds the notices takes focus on
+Alt+T and shows nothing itself (the notices open out when it does); a fourth
+and later notice can be reached with Tab while it is hidden behind the first
+three; and reaching a notice with Tab alone, without Alt+T, does not stop
+its four-second clock.
+
 Also checked by test in earlier phases: every new control is reachable and
 operable by keyboard (the search box, the sidebar groups, More on a matter,
 More details on New matter), and each is at least 44 px tall on a phone.

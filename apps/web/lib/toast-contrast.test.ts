@@ -14,10 +14,16 @@ import { describe, expect, it } from "vitest";
 // app/globals.css now gives each type house tokens. This audit reads the
 // installed library stylesheet and that override, works out what a notice
 // paints, and fails on the library's colours.
+//
+// Keyboard focus is the same story. The library removes the outline from a
+// notice and from its action button and leaves rings of 20% and 40% black,
+// under the 3:1 a focus indicator needs. A second rule restores the house
+// outline; the last four tests cover it.
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const requireFromWeb = createRequire(path.join(webRoot, "package.json"));
 const libraryCss = readFileSync(requireFromWeb.resolve("sonner/dist/styles.css"), "utf8");
+const libraryCode = readFileSync(requireFromWeb.resolve("sonner"), "utf8");
 const themeCss = readFileSync(path.join(webRoot, "app", "globals.css"), "utf8");
 
 const TYPES = ["success", "info", "warning", "error"] as const;
@@ -112,6 +118,13 @@ function luminance(colour: string): number {
 function contrast(first: string, second: string): number {
   const [lighter, darker] = [luminance(first), luminance(second)].sort((a, b) => b - a);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Black at the given opacity painted over a colour, as an sRGB hex. */
+function blackOver(alpha: number, background: string): string {
+  return `#${toSrgb(background)
+    .map((value) => Math.round(Math.min(1, Math.max(0, value)) * 255 * (1 - alpha)).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 const libraryRules = cssRules(libraryCss);
@@ -233,6 +246,15 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+// Every place the shipped source mounts a notice list. Read once, here, and
+// not inside a test: on a busy disk the walk can take longer than a test may.
+const toasterMounts = ["app", "components", "lib"]
+  .flatMap((dir) => sourceFiles(path.join(webRoot, dir)))
+  .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/<Toaster\b[^>]*>/g)].map((match) => ({
+    file: path.relative(webRoot, file).split(path.sep).join("/"),
+    tag: match[0],
+  })));
+
 describe("notice colours", () => {
   it("reads the stylesheet of the installed sonner the way a notice uses it", () => {
     // If a release renames these, the audit must be re-read, not pass empty.
@@ -322,16 +344,88 @@ describe("notice colours", () => {
   });
 
   it("mounts one notice list, on the light theme the override is written for", () => {
-    const mounts = ["app", "components", "lib"]
-      .flatMap((dir) => sourceFiles(path.join(webRoot, dir)))
-      .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/<Toaster\b[^>]*>/g)].map((match) => ({
-        file: path.relative(webRoot, file).split(path.sep).join("/"),
-        tag: match[0],
-      })));
-    expect(mounts.map((mount) => mount.file)).toEqual(["lib/providers.tsx"]);
+    expect(toasterMounts.map((mount) => mount.file)).toEqual(["lib/providers.tsx"]);
     // sonner's dark palette is reached only through `theme`; "system" would
     // follow the device and leave these colours behind.
-    expect(mounts[0].tag).toContain('theme="light"');
-    expect(mounts[0].tag).toContain("richColors");
+    expect(toasterMounts[0].tag).toContain('theme="light"');
+    expect(toasterMounts[0].tag).toContain("richColors");
+  });
+});
+
+const FOCUS_SELECTORS = ":root [data-sonner-toast]:focus-visible, :root [data-sonner-toast] [data-button]:focus-visible";
+const NOTICE_RING = "[data-sonner-toast]:focus-visible";
+const ACTION_RING = "[data-sonner-toast][data-styled=true] [data-button]:focus-visible";
+
+/** The opacity of the 2px black ring the library draws on focus. */
+function libraryRing(selector: string): number {
+  return Number(libraryRule(selector).get("box-shadow")?.match(/0 0 0 2px rgba\(0, 0, 0, ([\d.]+)\)/)?.[1]);
+}
+
+/** The outline the product draws on keyboard focus, from the theme's base layer. */
+function houseFocus(): Map<string, string> {
+  const rule = cssRules(themeCss).find((candidate) => candidate.selector === ":focus-visible" && candidate.context.join() === "@layer base");
+  if (!rule) throw new Error("The theme no longer has a :focus-visible rule in @layer base");
+  return rule.declarations;
+}
+
+describe("notice focus", () => {
+  it("reads where the installed sonner removes the outline, and the rings it leaves", () => {
+    // If a release changes these, the rule in globals.css must be re-read.
+    expect(libraryRule("[data-sonner-toast]").get("outline")).toBe("none");
+    expect(libraryRule("[data-sonner-toast][data-styled=true] [data-button]").get("outline")).toBe("none");
+    // The close button never loses the house outline: nothing removes it there.
+    expect(libraryRule("[data-sonner-toast][data-styled=true] [data-close-button]").has("outline")).toBe(false);
+    // The list that holds the notices loses it too and is left alone: it holds
+    // focus only between Alt+T and the first Tab, and the notices open out.
+    expect(libraryRule("[data-sonner-toaster]").get("outline")).toBe("none");
+    // The markup the rule keys on: a focusable notice, and an action and a
+    // cancel button that both carry data-button.
+    expect(libraryCode.match(/tabIndex: 0/g)).toHaveLength(1);
+    expect(libraryCode.match(/"data-button": true/g)).toHaveLength(2);
+    expect(libraryRing(NOTICE_RING)).toBe(0.2);
+    expect(libraryRing(ACTION_RING)).toBe(0.4);
+  });
+
+  it("finds both of the library's rings under 3:1", () => {
+    // Around a notice the ring lies on the page; around an action button it lies on the notice.
+    const aroundNotice = PAGE_SURFACES.map((surface) => houseTokens.get(surface) ?? "")
+      .map((page) => contrast(blackOver(libraryRing(NOTICE_RING), page), page));
+    const aroundAction = Object.values(paintedNotices(themeCss))
+      .map((paint) => contrast(blackOver(libraryRing(ACTION_RING), paint.background), paint.background));
+    expect(aroundNotice).toHaveLength(PAGE_SURFACES.length);
+    expect(aroundAction).toHaveLength(TYPES.length + 1);
+    expect(Math.max(...aroundNotice)).toBeLessThan(BORDER_FLOOR);
+    expect(Math.min(...aroundNotice)).toBeGreaterThan(1.5);
+    expect(Math.max(...aroundAction)).toBeLessThan(BORDER_FLOOR);
+    expect(Math.min(...aroundAction)).toBeGreaterThan(2.7);
+  });
+
+  it("restores the house outline on a focused notice and its action button, in one rule the library cannot override", () => {
+    const rules = cssRules(themeCss).filter((rule) => rule.selector.includes("[data-sonner-toast]") && rule.selector.includes(":focus-visible"));
+    expect(rules).toHaveLength(1);
+    const [rule] = rules;
+    // The house outline sits in @layer base, and the library's `outline: none`
+    // is outside any layer, so it wins there. This rule is outside the layers
+    // too, and each selector outranks the library's: the notice's is the
+    // library's with :root and the focus state added; the button's leaves out
+    // the styled attribute and is still one stronger.
+    expect(rule.context, "outside every @layer").toEqual([]);
+    expect(rule.selector).toBe(FOCUS_SELECTORS);
+    const house = houseFocus();
+    expect(house.get("outline")).toMatch(/^2px solid var\(--color-[a-z0-9-]+\)$/);
+    expect(Object.fromEntries(rule.declarations)).toEqual({
+      outline: house.get("outline"),
+      "outline-offset": house.get("outline-offset"),
+    });
+  });
+
+  it("keeps that outline at 3:1 or better against the page and against every notice colour", () => {
+    const colour = resolve((houseFocus().get("outline") ?? "").replace(/^2px solid /, ""), new Map());
+    const against = [
+      ...PAGE_SURFACES.map((surface) => houseTokens.get(surface) ?? ""),
+      ...Object.values(paintedNotices(themeCss)).map((paint) => paint.background),
+    ];
+    expect(against).toHaveLength(PAGE_SURFACES.length + TYPES.length + 1);
+    expect(against.map((other) => contrast(colour, other)).filter((ratio) => ratio < BORDER_FLOOR)).toEqual([]);
   });
 });

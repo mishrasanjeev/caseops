@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 869, "app-mobile": 93}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 870, "app-mobile": 93}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 852, "app-mobile": 83}
+APP_COUNTS = {"app-chromium": 853, "app-mobile": 83}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -4428,6 +4428,11 @@ APP_REQUIRED_NATIVE_CASES = (
         "[local-only] every kind of notice keeps its text at 4.5:1 or better, the "
         "coloured kinds on house colours",
     )),
+    ("app-chromium", UX_DEC05F_FILE, (
+        UX_DEC05F_FILE,
+        "[local-only] a notice, its close button and its action button show the house "
+        "focus outline from the keyboard",
+    )),
 )
 
 
@@ -4743,13 +4748,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all935_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all936_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 935
+    assert sum(APP_COUNTS.values()) == 936
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

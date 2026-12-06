@@ -491,10 +491,11 @@ const uxDec05eCases = [
 ] as const;
 const uxDec05eKeys = new Set(uxDec05eCases.map(([project, title]) => JSON.stringify([project, [uxDec05eFile, title]])));
 const isUxDec05e = (row: Case) => row.file === uxDec05eFile;
-// UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast). Local-only.
+// UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast) and its keyboard focus outline. Local-only.
 const uxDec05fFile = "ux-rework-2026-12-05-toast-contrast.spec.ts";
 const uxDec05fCases = [
   ["app-chromium", "[local-only] every kind of notice keeps its text at 4.5:1 or better, the coloured kinds on house colours"],
+  ["app-chromium", "[local-only] a notice, its close button and its action button show the house focus outline from the keyboard"],
 ] as const;
 const uxDec05fKeys = new Set(uxDec05fCases.map(([project, title]) => JSON.stringify([project, [uxDec05fFile, title]])));
 const isUxDec05f = (row: Case) => row.file === uxDec05fFile;
@@ -753,7 +754,7 @@ describe("complete independent App CI project inventory", () => {
       ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 869, "app-mobile": 93 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 870, "app-mobile": 93 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -897,7 +898,7 @@ describe("complete independent App CI project inventory", () => {
       .toEqual([...uxDec05fKeys].sort());
     expect(new Set(uxDec05f.map(row => row.id)).size).toBe(uxDec05fCases.length);
     expect(uxDec05f.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
-    expect(counts(uxDec05f.map(row => row.project))).toEqual({ "app-chromium": 1 });
+    expect(counts(uxDec05f.map(row => row.project))).toEqual({ "app-chromium": 2 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
