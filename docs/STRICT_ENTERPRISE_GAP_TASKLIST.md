@@ -7319,14 +7319,15 @@ log row.
   to a client record. The Matter communications list returns the id only; the
   timeline, client portal, workspace assistant and IP modules do not read the
   column.
-- **Existing rows (Missing):** the read-only audit query in that test module
-  (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) has not been run on production. It
-  cannot find emails sent with an unknown id (no row was written; look for 5xx
-  on `POST /api/matters/{id}/communications/send-email` in request logs) or
-  rows already cleared by `ON DELETE SET NULL`. The audit must be run, and the
-  owner must decide on any row it returns, before the migration below is
-  released: the migration refuses to run while such a row exists, which would
-  stop the release at its migration step.
+- **Existing rows (audit run, none found):** the read-only audit query in that
+  test module (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) was run on production
+  on 6 December 2026 at 01:29Z: 0 cross-firm rows, 0 rows with any client.
+  The migration below has nothing to refuse today; it still refuses, with
+  their ids, any such row written before the release that ships it, and the
+  owner must then decide on each one. The audit cannot find emails sent with
+  an unknown id (no row was written; look for 5xx on
+  `POST /api/matters/{id}/communications/send-email` in request logs, which
+  have not been checked) or rows already cleared by `ON DELETE SET NULL`.
 - **Database backstop (Implemented in code, not deployed):** migration
   `20261205_0001` replaces the single-column key with
   `fk_communications_client_company`, `(client_id, company_id)` referencing
