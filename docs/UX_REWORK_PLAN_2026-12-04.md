@@ -531,7 +531,10 @@ branch. Local only: not pushed, not deployed.
 - **User menu.** Notifications, User guide, and Admin for a person who can
   open Admin. Each is also in the sidebar under the same name.
 - **Schedule switcher.** Calendar, Hearings and Cause list each carry the same
-  three links, so the two pages under More are one click from Calendar.
+  three links, so the two pages under More are one click from Calendar. Below
+  768 px the Calendar's switcher sits close to the title and the title's
+  one-line description is left out (section 15, "What the first full browser
+  run changed").
 - **Home.** The four counters are gone. Home leads with the work waiting for
   the person: Hearings this week, Tasks due or overdue, Deadlines due or
   overdue and Drafts to review, plus IP deadlines and Overdue invoices only
@@ -1274,6 +1277,7 @@ runs on the loopback stack was changed the same way and run.
 | `ram-2026-12-02-assistant-conversations.spec.ts` (Bug-006) | "Every conversation is reachable" now means both lists: each is paged to the end and held to the server's count for it, and the two counts must add up to the server's total. |
 | `ram-2026-10-17-calendar-readiness.spec.ts`, `hari-2026-06-08-bugs.spec.ts` | The plain sentences; no setting name anywhere on the page. |
 | `ram-2026-07-15-prod.spec.ts`, `ram-2026-07-22-prod.spec.ts` and thirteen specs or helpers that retire their own test matters | Dispose and Reopen through Matter actions (`support/matter-menu.ts`). |
+| `ram-2026-08-16-prod.spec.ts` | Its block on writes lets the Cause list's opening preview through. It has no twin; run by hand on the loopback stack in its local-bootstrap mode, the walk passes with the allowance and fails without it. |
 
 `ram-2026-07-29-prod.spec.ts` checks eight Admin links by name and address at
 360 px. It was not edited: the eight keep their names and addresses.
@@ -1371,6 +1375,81 @@ Recorded and not changed, each for the owner:
   ethical-walls card on the Admin page "Coming soon".
 - **On a phone or tablet, bulk tagging and Manage tags sit behind the button
   named Filters,** because they share its panel.
+
+### What the first full browser run changed
+
+The app suite did not start on this branch until ten hours after the push,
+behind a long queue. It then failed three cases, each a fault of this work.
+A read of every spec that runs only in production followed, because no
+workflow runs those before a deploy; it found one stale expectation and one
+defect in the product. A case of this branch's own then failed once on a
+pull request stacked on it.
+
+- **The guide's date.** The Product Guide catalog moved to 5 December 2026.
+  `public-content.spec.ts` kept "2 December 2026" as a literal and failed. It
+  expects the new date, and the guide's unit test now checks that the page
+  shows the catalog's date and that the browser spec expects that same date,
+  so the next catalog edit fails in seconds.
+- **A status in words.** The outside-counsel portal shows an invoice as
+  "Needs review"; `oc-portal.spec.ts` looked for `needs_review` and failed. It
+  expects the words and checks the code is not on the page.
+- **Year view on a phone.** The schedule switcher is one more row above the
+  Calendar. At 375 by 812 px, right after tapping Year, January was under the
+  half on screen that the Year view journey requires (ENH-017), and the phone
+  run failed. Below 768 px the switcher now sits close to the title and the
+  title's one-line description is left out, which moves the grid up 48 px.
+  With that, January measures 66% on screen. Take the 48 px away again and it
+  is 49%; on `main`, without the switcher, the same sum gives 75%. Wider
+  screens are unchanged.
+- **A refused save lost its reason.** An edit left open is closed when the
+  matter becomes disposed, because Dispose moved to the matter's menu. The
+  same rule fired when a save was refused as stale and the reload showed that
+  someone else had disposed the matter: "This matter changed in another
+  session" appeared and went with the form a moment later. The edit now stays
+  open while that message is shown, and on a disposed matter the message no
+  longer says to reopen the editor, which is not offered there. Two unit
+  tests cover the rule, which had none; the second fails on the earlier code.
+- **The Cause list's opening preview read as a write.**
+  `ram-2026-08-16-prod.spec.ts` blocks and counts every request that is not a
+  GET while it walks the sidebar at 360 px. The Cause list now asks for
+  tomorrow's list as it opens, with a POST that carries the filters, so that
+  walk would have failed after deploy. The block lets that one request
+  through. Run on the loopback stack in its local-bootstrap mode, the walk
+  passes with the allowance and fails without it, naming that one request.
+  The server only reads for it, and
+  `test_cause_list_matter_fields_20261202.py` watches that it writes no audit
+  entry.
+- **A race in this branch's own search case.**
+  `ux-rework-2026-12-05-followups.spec.ts` closes the New matter form and
+  types in the search box at once. A closed form hands focus back to its
+  button a moment later; if that lands after the typing, the box loses focus
+  and its results close. The case failed once in CI, on a pull request stacked
+  on this branch, at the first expectation after the typing. It did not fail
+  as written in 25 local runs. With the hand-back delayed 100 ms it failed 4
+  of 4 at that expectation, and passed 4 of 4 once the case waited for the
+  button to have focus, which it now does. That shows the hazard and its
+  cure, not what happened in CI.
+
+Not settled by reading, so still open until a run on the deployed build:
+
+- `smoke/prod.spec.ts` runs the accessibility rules and the 360 px overflow
+  check on Home, Calendar and the sign-in page, all of which this work
+  changed. Reading the source cannot say whether they still pass.
+- `ram-2026-11-07-assistant.spec.ts` needs two retained conversations in the
+  production workspace to be listed. Cleared conversations now sit under
+  "Earlier conversations"; whether those two were ever cleared is production
+  data.
+
+Found on the way, on `main` today and not caused by this work:
+
+- The sidebar list inside `ram-2026-08-16-prod.spec.ts` gives "IP client
+  portal" a different capability from the Product Guide catalog and has no
+  entry for "Forum aliases". It matters only to a user whose capabilities
+  differ on those two.
+- `hari-2026-07-02-prod.spec.ts` and its loopback twin accept `needs_ocr` as
+  a state of a matter's notice row. The row shows that state as "needs ocr",
+  so the alternative cannot match. It matters only when an uploaded notice
+  needs OCR.
 
 ## Appendix A — Findings from the remaining pages
 
