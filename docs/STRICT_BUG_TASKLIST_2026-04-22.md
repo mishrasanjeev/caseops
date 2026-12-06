@@ -77,8 +77,10 @@ Adjacent defects found through these releases:
   exposed.
 - Login 503s for the journal-feed run-as member at :45 on even UTC hours
   (prod-verify `47336609928` oct13-a): `caseops-ip-journal-watch` held the
-  member's `FOR UPDATE` across whole batches. Not fixed in production; fix in
-  PR #725 (`6203c3e85`), unreleased.
+  member's `FOR UPDATE` across whole batches. Fixed in PR #725 (`6203c3e85`),
+  released in `016c57e7a` (2026-12-06). Cloud SQL logged no
+  `company_memberships` lock timeout from 2026-12-05 through the 00:45Z run on
+  12-06; that shows no recurrence but does not prove a login landed inside a run.
 - Cold starts under bursts: EH-EDGE-01 in
   `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Partially implemented: the
   Cloud Armor edge policy `caseops-api-edge` blocks non-`/api` scanner paths
