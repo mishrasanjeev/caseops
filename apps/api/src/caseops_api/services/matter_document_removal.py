@@ -59,6 +59,7 @@ from caseops_api.db.models import (
     IpEvidenceCandidate,
     MailboxAttachmentCandidate,
     Matter,
+    MatterActivity,
     MatterAttachment,
     MatterAttachmentAnnotation,
     MatterComplianceExtractionRun,
@@ -77,9 +78,15 @@ from caseops_api.schemas.matter_document_removal import (
     MatterDocumentDeletionResult,
     MatterDocumentDependency,
 )
+from caseops_api.services.assignment_memberships import (
+    lock_company_memberships_for_assignment,
+    require_locked_membership_capability,
+)
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.capabilities import membership_has_capability
+from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import matter_is_operational
+from caseops_api.services.matter_write_fence import lock_matter_private_authority
 from caseops_api.services.session_context import SessionContext
 
 DELETE_CAPABILITY = "documents:delete"
@@ -673,26 +680,39 @@ def _load_document(
 def _readable_matter(
     session: Session, *, context: SessionContext, matter_id: str, for_update: bool
 ) -> Matter:
-    from caseops_api.services.matters import _get_matter_model, _lock_matter_mutation_actor
-
     if for_update:
-        from caseops_api.services.matter_write_fence import lock_matter_private_authority
-
         # Same order as every Matter writer: tenant private authority, then the
         # actor's membership (its capability rechecked under the lock), then
         # the Matter row. The projection tombstone below needs the tenant lock.
         lock_matter_private_authority(session, company_id=context.company.id)
-        _lock_matter_mutation_actor(
-            session, context=context, required_capability=DELETE_CAPABILITY
+        memberships = lock_company_memberships_for_assignment(
+            session,
+            company_id=context.company.id,
+            membership_ids={context.membership.id},
         )
+        actor = memberships.get(context.membership.id)
+        if actor is None or not actor.is_active or actor.user is None or not actor.user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="An active company membership is required for Matter changes.",
+            )
+        require_locked_membership_capability(session, actor, DELETE_CAPABILITY)
+        context.membership = actor
+        context.user = actor.user
     # Tenant scope and matter access (ethical walls override role access).
-    return _get_matter_model(
-        session,
-        context=context,
-        matter_id=matter_id,
-        lock_for_update=for_update,
-        load_locked_children=False,
+    statement = select(Matter).where(
+        Matter.id == matter_id,
+        Matter.company_id == context.company.id,
     )
+    if for_update:
+        statement = statement.with_for_update(of=Matter, read=False).execution_options(
+            populate_existing=True
+        )
+    matter = session.scalar(statement)
+    if matter is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
+    assert_access(session, context=context, matter=matter)
+    return matter
 
 
 def _split(
@@ -895,7 +915,6 @@ def delete_matter_document(
     stopped = _stop_processing(session, attachment=attachment, now=now)
     session.flush()
 
-    from caseops_api.services.matters import _append_activity
     from caseops_api.services.private_retrieval import propagate_private_source_change_if_indexed
 
     # Tombstone the document's private retrieval projections (text and vectors
@@ -911,13 +930,14 @@ def delete_matter_document(
         target_version=attachment.sha256_hex,
         reason_code="matter_document_deleted",
     )
-    _append_activity(
-        session,
-        matter_id=matter.id,
-        actor_membership_id=context.membership.id,
-        event_type="attachment_deleted",
-        title="Document deleted",
-        detail=f"{attachment.original_filename}. Reason: {payload.reason}",
+    session.add(
+        MatterActivity(
+            matter_id=matter.id,
+            actor_membership_id=context.membership.id,
+            event_type="attachment_deleted",
+            title="Document deleted",
+            detail=f"{attachment.original_filename}. Reason: {payload.reason}",
+        )
     )
     record_from_context(
         session,
@@ -943,6 +963,8 @@ def delete_matter_document(
 
 
 __all__ = [
+    "CITING_FOREIGN_KEYS",
+    "CITING_ID_REFERENCES",
     "DELETE_CAPABILITY",
     "RETENTION_NOTE",
     "delete_matter_document",

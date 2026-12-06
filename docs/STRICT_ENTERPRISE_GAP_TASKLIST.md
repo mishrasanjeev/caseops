@@ -1,3 +1,56 @@
+## December 6 - mobile installer audit red on a new minimatch advisory
+
+**Partially implemented** (in code on `fix/mobile-minimatch-advisory-20261206`,
+not yet proven on hosted CI). Both "Installed mobile dependency audit" jobs of
+"Mobile source gates" fail at `npm-tooling.mjs --audit-cli` on main
+`016c57e7a` (run 47526319753) and on open PRs. The only finding is
+GHSA-3924-r96c-gp9w (low): minimatch `>=11.0.6 <=11.0.9`.
+
+Cause: the vendored npm 11.12.1 installer carries minimatch 11.0.8 twice:
+the installed `node_modules/minimatch` and the copy esbuild compiled into the
+default bundles of private glob 14.0.6-caseops.2. The advisory inventory reads
+both, so replacing only the installed copy leaves the gate red.
+
+Fix:
+- `scripts/mobile/rebuild-glob-default-bundle.py` rebuilds glob
+  14.0.6-caseops.3 from caseops.2 with official esbuild 0.28.2 and official
+  minimatch 11.0.10. Before building, a minimatch 11.0.8 control build must
+  reproduce the caseops.2 bundles exactly; two fresh builds must be equal; every
+  bundled source must equal its official package source. Only the four bundle
+  leaves, `package.json` version and the three CaseOps records change.
+- `npm-11.12.1-caseops-security.tgz` December 6 layer
+  (`3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8`):
+  official minimatch 11.0.10 and private glob 14.0.6-caseops.3 replace their
+  predecessors; only ten parent ranges change. npm's and its dependents'
+  JavaScript is unchanged. The builder refuses any other change.
+- The retained build-tool licence material moves to
+  `license-policy/upstream/minimatch_11.0.10`; its LICENSE.md bytes are
+  unchanged.
+
+Evidence:
+- `npm-tooling.mjs --audit-cli` on Node 24.22.3 (Linux container) returns 0
+  advisories for the new artifact; on the base commit's artifact it fails with
+  GHSA-3924-r96c-gp9w exactly as hosted CI did.
+- Mobile `npm ci` with the old and new installer gives identical trees: 26,721
+  files by SHA-256, identical modes and identical `npm ls --all --json`. The
+  web workspace gives identical trees after `ci --include=dev` (23,825 files)
+  and `prune --omit=dev` (19,236). The installer's own `npm ls` health reports
+  no problems.
+- `tooling.test.mjs` pinned the bytes read while verifying the installed npm
+  root; the new value is exactly 2 x (payload 17,171,932 + 8,542 + 113 + 113).
+- The original caseops.2 compiler (`10b6243d...`) is the official
+  `@esbuild/darwin-arm64` 0.28.2 binary. The Windows (`win32-x64`) and Linux
+  container (`linux-x64`, no network) factory runs produce the same glob
+  (`5276e0b1...`) and provenance (`b16868a8...`), and the installer builder
+  reproduces all 16 vendor files byte-for-byte on both.
+- Builders need standard zlib. CPython 3.14 on Windows links zlib-ng, whose
+  deflate output differs; the existing builder test fails there on the base
+  commit too. The glob factory refuses zlib-ng explicitly.
+
+Out of scope (the low advisory does not fail these `--audit-level=high`
+audits): the mobile app graph and the Appium tooling still use minimatch
+11.0.8 and glob 14.0.6-caseops.2.
+
 ## December 3 - actor-lock race test read a stale waiter query
 
 **Implemented** (merged in #719 as `d934645c1`; the full CI dispatch
