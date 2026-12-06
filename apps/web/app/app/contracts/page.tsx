@@ -183,7 +183,7 @@ export default function ContractsPage() {
           title="No contracts yet"
           description={
             canCreateContract
-              ? "Create your first contract. You can upload the draft, extract clauses and obligations, and run the playbook comparison from the detail page."
+              ? "Create the first contract to upload its draft, extract clauses and obligations, and compare it with a playbook."
               : "Ask a team member with contract-create access to add the first contract."
           }
           action={canCreateContract ? <NewContractDialog /> : undefined}

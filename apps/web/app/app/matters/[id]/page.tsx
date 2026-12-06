@@ -486,6 +486,9 @@ export default function MatterOverviewPage() {
     .filter((h) => h.hearing_on || h.scheduled_for || h.listing_date);
   const upcomingHearings = scheduledHearings.slice(0, 4);
   const latestOrder = data.court_orders[0];
+  // Newest first, as the server sends them; removed documents are not sent.
+  const allDocuments = data.attachments ?? [];
+  const latestDocuments = allDocuments.slice(0, 3);
 
   function beginMatterEdit(matter: Matter) {
     // Freeze both the comparison record and OCC token for the lifetime of the
@@ -677,6 +680,47 @@ export default function MatterOverviewPage() {
                 </span>
               ) : null}
             </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* The three most recent documents. Shown only when the matter has
+          documents, and across the full row, so it never leaves a gap
+          beside the cards above and below it. */}
+      {latestDocuments.length > 0 ? (
+        <Card className="lg:col-span-3" data-testid="matter-overview-documents">
+          <CardHeader>
+            <CardTitle>Latest documents</CardTitle>
+            <CardDescription>The most recent uploads on this matter.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="grid gap-3 sm:grid-cols-3">
+              {latestDocuments.map((doc) => (
+                <li
+                  key={doc.id}
+                  className="min-w-0 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                >
+                  <Link
+                    href={`/app/matters/${params.id}/documents/${doc.id}/view`}
+                    className="block truncate text-sm font-medium text-[var(--color-ink)] underline-offset-2 hover:underline"
+                    title={doc.original_filename ?? doc.filename ?? undefined}
+                  >
+                    {doc.original_filename ?? doc.filename ?? "Document"}
+                  </Link>
+                  <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                    Added {formatDate(doc.created_at)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <OverviewSummaryCount
+              shown={latestDocuments.length}
+              total={allDocuments.length}
+              noun="documents"
+              href={`/app/matters/${params.id}/documents`}
+              linkLabel="View all documents"
+              testId="matter-overview-documents-count"
+            />
           </CardContent>
         </Card>
       ) : null}

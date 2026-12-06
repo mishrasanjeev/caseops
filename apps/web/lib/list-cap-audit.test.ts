@@ -113,6 +113,11 @@ const REVIEWED: Array<{ file: string; code: string; reason: string }> = [
   },
   {
     file: "app/app/matters/[id]/page.tsx",
+    code: "const latestDocuments = allDocuments.slice(0, 3);",
+    reason: "Overview summary: states 'Showing N of M documents' and links to the Documents tab.",
+  },
+  {
+    file: "app/app/matters/[id]/page.tsx",
     code: "const upcomingHearings = scheduledHearings.slice(0, 4);",
     reason: "Overview summary: states 'Showing N of M upcoming hearings' and links to the Hearings tab.",
   },

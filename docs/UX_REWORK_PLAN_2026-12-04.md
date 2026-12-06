@@ -1,8 +1,9 @@
 # CaseOps UX rework plan — 2026-12-04
 
-Status: Phase 0 is in pull request 728 (baseline test with lawyers not done).
-Phase 1 has started: slice 1 is recorded in section 9, with two corrections to
-this plan.
+Status: all six phases, the owner-approved follow-ups (section 15) and the
+closing items (section 16) are built and in pull requests; none is merged or
+deployed. Section 16 has the current status of every item and where the work
+is. The baseline test with lawyers is not done.
 Successor to `docs/UX_REVIEW_2026-08-16.md`.
 
 Goal: a lawyer who has never seen CaseOps can find a matter, add a hearing,
@@ -472,7 +473,8 @@ or text that must be shown exactly.
   and an evidence label (document text); a provider's own event name; a
   public lead's entry-point key; and three values shown as an upper-case
   word or kept for an operator to correct.
-- 6 remain pending, each listed in the audit by its own expression:
+- 6 remained pending when this phase ended, each listed in the audit by its
+  own expression. (None remains: section 16.)
   - the reminder channel on the IP docket page, which a unit test, a browser
     spec and the production-only `ram-2026-08-10-prod.spec.ts` assert as
     `in_app`;
@@ -573,6 +575,9 @@ remain three pages joined by the switcher. Merging them would change three
 pages with their own production proofs for no gain a user would see.
 
 ### Not built in this phase
+
+As this phase ended. New matter was added in section 15, and notices and New
+notice in section 16, which has the current status of each row.
 
 | Plan item | Status | Why |
 |---|---|---|
@@ -749,7 +754,8 @@ Five labelled facts do not fit two lines at 360 px without hiding one. The
 same card is used on a tablet.
 
 **Not built: a "latest documents" card on the Overview.** There is none today;
-it would need its own data and tests. `Missing`.
+it would need its own data and tests. `Missing`. (Built on 6 December from
+the documents the page already loads: section 16.)
 
 The tab keeps the name "Tasks & Deadlines"; the six tabs and More fit one row
 at 1024 px with it, which the browser spec asserts.
@@ -1109,6 +1115,9 @@ choice. None was built in Phases 1 to 6. **The owner decided all seven on
 
 ### Where the work is
 
+As the follow-ups ended, before the stack was rebased. Section 16 has the
+current branches and pull requests.
+
 Ten commits on stacked branches in one worktree, none merged:
 
 | Branch | Commit | Holds |
@@ -1249,6 +1258,10 @@ the check, not to what the scan compares.
 
 ### Not built
 
+As the follow-ups ended. Section 16 closes each of these rows: the stored
+codes, the Hearings and Intake filters, notices in search and New notice are
+built there; the home page and the matter code are closed by decision.
+
 | Item | Status | Why |
 |---|---|---|
 | Public home page | Draft for approval | `docs/marketing/HOME_PAGE_WORDING_DRAFT_2026-12-05.md`: the proposed wording, where each required public limit goes, eight decisions for the owner, and the checks a build would touch. |
@@ -1371,6 +1384,200 @@ Recorded and not changed, each for the owner:
   ethical-walls card on the Admin page "Coming soon".
 - **On a phone or tablet, bulk tagging and Manage tags sit behind the button
   named Filters,** because they share its panel.
+
+## 16. Closing record (6 December 2026)
+
+Branch `feat/ux-closing-20261206`, stacked on the follow-ups branch. Not
+deployed.
+
+### The owner's decisions
+
+Asked on 6 December 2026 how to close the rework, the owner decided:
+
+| Question | Decision |
+|---|---|
+| How far to take the landing | Pull requests are opened and their checks made green; the owner merges. (By the owner's separate decision recorded on pull request 733, the release owner's session does the merges, sets their order and runs the next deploy.) |
+| What else to build | Three groups and nothing beyond them: the remaining labels and filters, search and actions, and empty states with the documents card. |
+| Public home page | Leave the site as it is. The wording draft stays a document. |
+| A matter code filled in for the lawyer | No. It stays typed by hand. |
+
+### What a user sees
+
+- **Stored codes read as words.** The audit's list of sites still to do is
+  empty. The last four were: on the IP page a provider's legal coverage, a
+  self-test's result with its failure reason, and a reminder's channel
+  ("In-app", not "in_app"); on Intake a request's priority. Three more on the
+  IP page were outside what the audit reads and are also in words: the
+  channels in the reminder preview and on a saved hearing, and the notice
+  shown after a self-test.
+- **Hearings and Intake on a phone or tablet.** Below 1024 px the hearings
+  come first and the date filter opens from "Filters". On Intake the queue
+  comes first and the status tiles open from "Filters"; choosing a status
+  closes them and is counted on the button. At 1024 px and wider Intake is
+  unchanged. On Hearings the total, with its cut-off notice, moved from
+  inside the date-filter card to the line below it, at every width.
+- **Notices in the search box.** A fourth group, after Clients, lists the
+  notices that match, each with Received or Sent and its matter code. Picking
+  one opens the Notices page on that notice: its own tab, the notice first
+  and marked "Opened from search", the register searched by its subject. It
+  works when the Notices page is already open, and Back then returns to
+  where the person was.
+- **New notice from the search box,** for a person who may add one. It opens
+  the form.
+- **Empty pages.** Hearings, Calendar, Drafting, Recommendations and
+  Portfolio each say in one sentence what appears there and give one button
+  to a person who may add the first one. A person who cannot create a matter
+  is told whom to ask and is offered no button. Contracts and Outside counsel
+  say theirs in one sentence.
+- **Latest documents on a matter.** The Overview shows the three most recent
+  documents, each opening the document, with a link to the rest. A matter
+  with no documents shows no card.
+
+### Found and fixed on the way
+
+- **The Intake "All" tile counted the list as filtered.** Choosing a status
+  made "All" read that status's count. It counts the whole queue.
+- **Three access messages named a capability** ("intake:submit",
+  "authorities:search", "teams:manage"). They say what to ask for in words.
+- **The Calendar's empty state had two links to the same page.** It has one.
+
+### Corrections to the plan
+
+**Correction 18: a notice is opened through the register, by its id.** The
+plan assumed a notice needs a page of its own before search can list it. The
+Notices page is sent the notice's id, reads that notice, and shows it first
+with its own actions. The id travels in the address; the subject, which can
+be confidential, does not.
+
+**Correction 19: no New hearing or New draft action.** Both are made on a
+matter, so neither has a form that a link can open on its own. The search box
+offers New matter and New notice.
+
+**Correction 20: on Intake the counts are behind the button on a narrow
+screen.** The status tiles are the page's filters and its counts at once.
+Below 1024 px they open from "Filters"; the queue itself, which is what a
+person on a phone came for, is on the first screen.
+
+**Correction 21: the Notices empty state keeps "Create notice".** The header
+button says "New notice". Renaming the empty-state button would put two
+buttons with one name on the page.
+
+**Correction 22: the Portfolio and the matter lists do not say the firm has
+no matters.** They show the matters a person can open. The empty state says
+"No matters to show".
+
+**Correction 23: the audit of stored codes does not see everything.** It
+reads the expressions a page renders. A list joined into text, and a notice
+(toast), are outside it. The three such sites the review found on the IP page
+are fixed; others of that kind may remain, so FT-137 stays `Partially
+implemented`.
+
+### Closed without building
+
+Every item still open in sections 9 to 15 is closed here, built or not.
+
+| Item | Closed as | Why |
+|---|---|---|
+| Public home page rewrite | Not built, by decision | The owner left the site as it is. `docs/marketing/HOME_PAGE_WORDING_DRAFT_2026-12-05.md` is kept. |
+| A generated matter code | Not built, by decision | The owner keeps it typed by hand. |
+| Documents and drafts in the search box; a Drafting page that lists drafts across matters | `Missing` | Each needs a new endpoint that searches across matters, with its own access tests. Not part of a wording and layout rework. |
+| Pasting a CNR fills the form | `Missing` | It needs a paid court-data lookup on every paste. |
+| Bulk tagging only after rows are selected | `Missing` | The Matters table has no row selection. |
+| Sign-in asks for the workspace only when the email belongs to more than one | `Missing` | It changes how sign-in works on the server and must not reveal whether an email is registered. It needs its own design and review. |
+| Steps two and three guided after the first matter | `Missing` | The matter's own Overview already asks for a hearing. |
+| Ask Workspace ready on arrival with a default scope | `Partially implemented`, kept | One click starts a whole-workspace conversation. A conversation's scope is set when it is created on the server. |
+| The client of a linked matter in the IP portfolio | Separate pull request | Fixed in draft pull request 740 (`fix/ip-portfolio-client-wall-20261205`), stacked on this work. |
+| The contrast of notices (toasts) | Separate pull request | Fixed in draft pull request 742 (`fix/notice-contrast-20261205`), stacked on this work. |
+| A taken client name when its client is hidden | Known limit | Section 15. |
+
+### Proof
+
+| What | Where |
+|---|---|
+| No raw stored code in a rendered expression on any application page | `lib/raw-code-display-audit.test.ts` (its pending list is empty) |
+| The IP page: coverage, self-test result and notice, channels, reminder rows | `app/app/ip/page.test.tsx`; `tests/e2e/iplf-025b-calendar-workflow-2026-08-10.spec.ts`; in production verification `tests/e2e/ram-2026-08-10-prod.spec.ts` |
+| Intake: the All count, priority in words, the Filters button | `app/app/intake/page.test.tsx` |
+| Hearings: the Filters button, the total outside the filter card, the empty state | `app/app/hearings/page.test.tsx` |
+| Notices in search, group order, the New notice action, failed searches said out loud, a same-page pick | `components/app/WorkspaceSearch.test.tsx` |
+| The Notices page answers `?find=` and `?new=1` once each, shows the picked notice first among others of its subject and when the search misses it, refuses a value that is not an id, and says so when a notice cannot be found | `app/app/notices/page.test.tsx` |
+| Empty states | `app/app/portfolio/page.test.tsx`, `app/app/drafting/page.test.tsx`, `app/app/recommendations/page.test.tsx`, `components/app/MatterHubList.test.tsx`, `app/app/calendar/page.test.tsx` |
+| The latest-documents card | `app/app/matters/[id]/page.test.tsx`; its entry in `lib/list-cap-audit.test.ts` |
+| All of it in a browser, with the accessibility rules run on each new surface; a notice on a walled matter is absent from search, never reaches the browser and cannot be opened by its id | `tests/e2e/ux-rework-2026-12-06-closing.spec.ts` |
+
+The data-governance map carries a note for the Intake page change, as its
+gate requires for any edit to that page; the generated view and the
+data-class projection were regenerated from it.
+
+### What the independent review changed
+
+An independent review read the whole change and reported twelve findings. Each
+was acted on.
+
+- **A list-cap audit entry was missing** for the three-document card. The web
+  unit run would have failed. Added.
+- **A production-only spec still expected the old reminder text**
+  (`tests/e2e/ram-2026-08-10-prod.spec.ts`). It runs only in production
+  verification, so the pull-request checks would have passed and the release
+  would have failed. It changed with the page.
+- **Three stored codes that the audit cannot see** were still printed on the
+  IP page: the channels in the reminder preview and on a saved hearing
+  ("email, in_app"), and the notice after a self-test ("source_open failed:
+  provider_terms_not_accepted"). All three read in words, and a self-test is
+  named as its button is. A reminder's status is capitalised like the channel
+  beside it ("Email · Queued").
+- **A notice picked in search was searched for, not shown.** Two notices with
+  one subject looked alike, and a subject the server's search does not match
+  to itself gave "No notices match these filters". The notice is read by its
+  id, shown first, marked "Opened from search", and refreshed with the
+  register. Editing a filter or changing the tab drops the mark.
+- **On a narrow screen the Hearings total and its cut-off notice sat inside
+  the closed filter card.** They are below the card, at every width.
+- **`?new=1` opened a form the server would refuse** for a person who may
+  edit notices but not add one. The form opens only for a person who may add
+  one.
+- **A `?find=` value not shaped like an id was sent to the server,** where it
+  could name another address under the same path. The page refuses it.
+- **A pick that led to the page already open left two identical history
+  entries,** so the first Back seemed to do nothing. Such a pick replaces the
+  entry, and an earlier pick that answers late cannot overtake a later one.
+- **A notice search that has been typed past is dropped,** not left to
+  finish. Whether a dropped read frees its server instance sooner has not
+  been measured.
+- **Wording.** "No matters are assigned to you yet" was untrue in a workspace
+  with no matters, and "No matters yet" was untrue for a person who can open
+  none of a firm's many. Both say what is true in either case. Three failed
+  searches read "matters, clients or notices". The Teams page no longer names
+  a capability.
+- **Tests that could not fail were rewritten.** Absence is checked against a
+  notice on the same tab. Group order is tested with every group present.
+  The link tests run with each effect doubled. A browser case proves that a
+  notice on a walled matter is absent from search, never reaches the browser,
+  and answers "Notice not found." by its id. Recommendations' empty states
+  and the self-test result have tests.
+- **The plan and the PRD carried the old statuses.** This section and the
+  notes added to sections 9, 10, 11 and 15 bring them up to date.
+
+### Where the work is now
+
+This replaces the table in section 14. The stack was rebased onto `main`
+after release `016c57e7a` closed. Nothing is merged or deployed.
+
+| Pull request | Branch | Holds |
+|---|---|---|
+| 739 (draft) | `feat/ux-followups-20261205` | Phases 0 to 6 and the follow-ups of section 15: one branch, ten commits. It supersedes pull requests 728 and 730, which were closed on 6 December. |
+| The closing pull request (draft) | `feat/ux-closing-20261206` | This section: one commit on top of 739. |
+| 738 | `fix/audit-export-jsonl-20261206` | The default audit export could not be saved (section 15). Independent of the stack. |
+| 740 (draft) | `fix/ip-portfolio-client-wall-20261205` | The IP portfolio and a walled matter's client. On top of 739. |
+| 742 (draft) | `fix/notice-contrast-20261205` | The contrast and keyboard focus of notices (toasts). On top of 739. |
+
+Each branch is brought up to date by merging `main` into it, as the release
+owner asked on pull request 733; none is rebased or force-pushed once pushed.
+
+### What still needs people
+
+Unchanged from section 14: the five-task test with three lawyers, proof on
+the deployed build, the release sign-off, and telling the GBA Law Office that
+a completed matter reads "Disposed". Nothing in this rework is deployed.
 
 ## Appendix A — Findings from the remaining pages
 

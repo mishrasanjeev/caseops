@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 868, "app-mobile": 93}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 851, "app-mobile": 83}
+APP_PROJECT_COUNTS = {"app-chromium": 872, "app-mobile": 94}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 855, "app-mobile": 84}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -377,6 +377,23 @@ UX_DEC05E_DESKTOP_CASES = (
 UX_DEC05E_MOBILE_CASES = (
     (UX_DEC05E_FILE,
      "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"),
+)
+# UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card
+# Local-only cases; no production role runs them.
+UX_DEC06_FILE = "ux-rework-2026-12-06-closing.spec.ts"
+UX_DEC06_DESKTOP_CASES = (
+    (UX_DEC06_FILE,
+     "[local-only] the search box finds a notice and opens the Notices page on it, and offers New notice"),
+    (UX_DEC06_FILE,
+     "[local-only] on a tablet the Hearings date filter and the Intake tiles open from a Filters button"),
+    (UX_DEC06_FILE,
+     "[local-only] an empty page says what appears there and gives one button to add the first one"),
+    (UX_DEC06_FILE,
+     "[local-only] the matter Overview shows the three latest documents and opens one"),
+)
+UX_DEC06_MOBILE_CASES = (
+    (UX_DEC06_FILE,
+     "[mobile][local-only] on a phone the Hearings and Intake filters are behind Filters and nothing runs off the screen"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -761,6 +778,9 @@ APP_REQUIRED_CASES = (
     # UX rework Dec05e.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC05E_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC05E_MOBILE_CASES),
+    # UX rework Dec06.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC06_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC06_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

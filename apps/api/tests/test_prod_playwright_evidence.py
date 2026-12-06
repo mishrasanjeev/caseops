@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 868, "app-mobile": 93}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 872, "app-mobile": 94}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 851, "app-mobile": 83}
+APP_COUNTS = {"app-chromium": 855, "app-mobile": 84}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3788,6 +3788,7 @@ UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
 UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
 UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
 UX_DEC05E_FILE = "ux-rework-2026-12-05-followups.spec.ts"
+UX_DEC06_FILE = "ux-rework-2026-12-06-closing.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4422,6 +4423,30 @@ APP_REQUIRED_NATIVE_CASES = (
         UX_DEC05E_FILE,
         "[mobile][local-only] on a phone the matter list comes first and Filters opens above it",
     )),
+    ("app-chromium", UX_DEC06_FILE, (
+        UX_DEC06_FILE,
+        "[local-only] the search box finds a notice and opens the Notices page on it, "
+        "and offers New notice",
+    )),
+    ("app-chromium", UX_DEC06_FILE, (
+        UX_DEC06_FILE,
+        "[local-only] on a tablet the Hearings date filter and the Intake tiles open "
+        "from a Filters button",
+    )),
+    ("app-chromium", UX_DEC06_FILE, (
+        UX_DEC06_FILE,
+        "[local-only] an empty page says what appears there and gives one button to add "
+        "the first one",
+    )),
+    ("app-chromium", UX_DEC06_FILE, (
+        UX_DEC06_FILE,
+        "[local-only] the matter Overview shows the three latest documents and opens one",
+    )),
+    ("app-mobile", UX_DEC06_FILE, (
+        UX_DEC06_FILE,
+        "[mobile][local-only] on a phone the Hearings and Intake filters are behind "
+        "Filters and nothing runs off the screen",
+    )),
 )
 
 
@@ -4737,13 +4762,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all934_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all939_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 934
+    assert sum(APP_COUNTS.values()) == 939
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

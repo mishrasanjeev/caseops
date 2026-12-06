@@ -196,7 +196,7 @@ test("[local-only] an ethical wall also keeps the client from the walled colleag
   // Search by the hidden client's own name finds no client.
   const theirList = await searchFor(theirs, word);
   await expect(theirList.getByRole("group", { name: "Clients" })).toHaveCount(0);
-  await expect(theirs.getByText(`No page, matter or client matches “${word}”.`)).toBeVisible();
+  await expect(theirs.getByText(`No page, matter, client or notice matches “${word}”.`)).toBeVisible();
 
   // Its address answers like a client that does not exist.
   const probed = theirs.waitForResponse((response) => new URL(response.url()).pathname === `/api/clients/${hiddenId}`);

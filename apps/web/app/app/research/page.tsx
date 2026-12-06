@@ -640,7 +640,7 @@ export default function ResearchPage() {
         <EmptyState
           icon={LibraryBig}
           title="You don't have access to authority search"
-          description="Ask a workspace admin to grant the authorities:search capability."
+          description="Ask a workspace admin for access to authority search."
         />
       ) : !hasSearched ? (
         <EmptyState

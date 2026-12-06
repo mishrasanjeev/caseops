@@ -13,6 +13,11 @@ vi.mock("@/lib/api/endpoints", () => ({
   listMatters: listMattersMock,
 }));
 
+const { canCreateMatter } = vi.hoisted(() => ({ canCreateMatter: { current: false } }));
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: (capability: string) => capability === "matters:create" && canCreateMatter.current,
+}));
+
 import PortfolioPage from "@/app/app/portfolio/page";
 
 function withClient(children: ReactNode) {
@@ -100,6 +105,23 @@ describe("PortfolioPage", () => {
     render(withClient(<PortfolioPage />));
     expect(await screen.findByText(/Could not load the portfolio/i)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.getByText("No matters yet")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("No matters to show")).toBeVisible());
+    // It does not claim the firm has no matters: the count is of the ones this person can open.
+    expect(screen.getByText("The portfolio counts the matters you can open, and there are none yet.")).toBeVisible();
+    // A person who cannot create a matter is offered no button to try.
+    expect(screen.queryByRole("link", { name: "New matter" })).not.toBeInTheDocument();
+  });
+
+  it("gives a person who may create a matter one button on the empty portfolio", async () => {
+    canCreateMatter.current = true;
+    try {
+      fetchMatterPortfolioHealthMock.mockResolvedValue({
+        ...HEALTH, total_visible_count: 0, status_counts: [], idle_active_count: 0, idle_active_matters: [],
+      });
+      render(withClient(<PortfolioPage />));
+      expect(await screen.findByRole("link", { name: "New matter" })).toHaveAttribute("href", "/app/matters?new=1");
+    } finally {
+      canCreateMatter.current = false;
+    }
   });
 });

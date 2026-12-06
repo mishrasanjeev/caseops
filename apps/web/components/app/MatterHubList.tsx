@@ -3,7 +3,7 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowUpRight, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -31,6 +31,7 @@ export function MatterHubList({
   testIdPrefix,
   emptyIcon,
   noMattersText,
+  noMattersAction,
 }: {
   /** Distinguishes this hub's cache entry. */
   scope: string;
@@ -38,6 +39,8 @@ export function MatterHubList({
   testIdPrefix: string;
   emptyIcon: LucideIcon;
   noMattersText: string;
+  /** The one button shown when there is no matter at all (never beside a search that found nothing). */
+  noMattersAction?: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -88,12 +91,13 @@ export function MatterHubList({
       ) : matters.length === 0 ? (
         <EmptyState
           icon={emptyIcon}
-          title={query ? "No matter matches" : "No matters yet"}
+          title={query ? "No matter matches" : "No matters to show"}
           description={
             query
               ? `No matter you can see matches “${query}”. Search by matter code, title, client or case number.`
               : noMattersText
           }
+          action={query ? undefined : noMattersAction}
         />
       ) : (
         <>

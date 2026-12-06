@@ -119,7 +119,7 @@ import { recordStatusLabel } from "@/lib/ip/portfolio-status";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
-import { codeLabel, IP_COST_STATUS_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, IP_COST_STATUS_LABELS, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
 
 const TODAY = todayLocalDateInput();
 const FORM_SELECT_CLASS =
@@ -791,6 +791,15 @@ function IpReadinessGate({
   );
 }
 
+// Each self-test and the words on its button. The notice after a run names
+// the test the same way.
+const WORKSPACE_TESTS = [
+  ["connection", "Test provider connection"],
+  ["source_open", "Test source open"],
+  ["notification", "Test notification (dry run)"],
+  ["deadline_calculation", "Test sample deadline"],
+] as const;
+
 function IpWorkspaceSetupCard({
   status,
   currentMembershipId,
@@ -878,8 +887,9 @@ function IpWorkspaceSetupCard({
       });
     },
     onSuccess: async (result) => {
-      if (result.status === "passed") toast.success(`${result.test_kind} test passed.`);
-      else toast.error(`${result.test_kind} failed: ${result.failure_code ?? "unknown failure"}.`);
+      const name = WORKSPACE_TESTS.find(([kind]) => kind === result.test_kind)?.[1] ?? "The test";
+      if (result.status === "passed") toast.success(`${name}: passed.`);
+      else toast.error(`${name} failed: ${codeLabel(result.failure_code) || "no reason was given"}.`);
       await onChanged();
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Readiness test could not run.")),
@@ -992,7 +1002,7 @@ function IpWorkspaceSetupCard({
             {selectedAdapter.legal_coverage.map((coverage) => (
               <div key={`${coverage.jurisdiction}:${coverage.office}`} className="mt-2 text-xs">
                 {coverage.jurisdiction} · {coverage.office} · {coverage.asset_types.join(", ")}
-                {" · "}{coverage.coverage_status} legal coverage
+                {" · "}{codeLabel(coverage.coverage_status)} legal coverage
               </div>
             ))}
             {selectedAdapter.activation_blockers.length ? (
@@ -1071,17 +1081,14 @@ function IpWorkspaceSetupCard({
         </div>
 
         <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {([
-            ["connection", "Test provider connection"],
-            ["source_open", "Test source open"],
-            ["notification", "Test notification (dry run)"],
-            ["deadline_calculation", "Test sample deadline"],
-          ] as const).map(([kind, label]) => {
+          {WORKSPACE_TESTS.map(([kind, label]) => {
             const result = latest.get(kind);
             return (
               <div key={kind} className="flex min-w-0 flex-col gap-2 rounded-md bg-[var(--color-bg-2)] p-3">
                 <div className="break-words text-xs text-[var(--color-mute)]">
-                  {result ? `${result.status}${result.failure_code ? ` · ${result.failure_code}` : ""}` : "Not run"}
+                  {result
+                    ? [enumLabel(result.status), codeLabel(result.failure_code)].filter(Boolean).join(" · ")
+                    : "Not run"}
                 </div>
                 <Button
                   size="sm"
@@ -1748,7 +1755,7 @@ function HearingWorkflowCard({
               <div className="col-span-full min-w-0 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="ip-hearing-preview">
                 <strong>Confirm reminder policy</strong>
                 <div className="mt-1 break-words">{timeStatus === "exact" ? `Exact time ${hearingTime}` : timeStatus === "session" ? `Session: ${sessionLabel}` : "Date-based reminder only; no hearing time will be invented."}</div>
-                <div className="mt-1 break-words">Recipients: {recipientIds.length ? recipientIds.map((id, index) => <span key={id}>{index ? ", " : ""}<PersonName membershipId={id} /></span>) : "none"} · Offsets: {offsetValues.join(", ") || "none"} hours · Channels: {reminderChannels.join(", ") || "none"}</div>
+                <div className="mt-1 break-words">Recipients: {recipientIds.length ? recipientIds.map((id, index) => <span key={id}>{index ? ", " : ""}<PersonName membershipId={id} /></span>) : "none"} · Offsets: {offsetValues.join(", ") || "none"} hours · Channels: {reminderChannels.map((channel) => enumLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ") || "none"}</div>
               </div>
             ) : null}
             <div className="col-span-full flex min-w-0 flex-wrap gap-2">
@@ -1780,7 +1787,7 @@ function HearingWorkflowCard({
                     <p className="mt-1 break-words text-xs">Source: {hearing.source}</p>
                     {hearing.reminder_policy ? <div className="mt-1 space-y-1 break-words text-xs" data-testid="ip-hearing-saved-policy">
                       <p>Reminder offsets: {(hearing.reminder_policy.offsets_hours ?? []).join(", ")} hours</p>
-                      <p>Channels: {(hearing.reminder_policy.channels ?? []).join(", ")}</p>
+                      <p>Channels: {(hearing.reminder_policy.channels ?? []).map((channel) => enumLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ")}</p>
                       <p data-testid="ip-hearing-policy-recipients" data-recipient-membership-ids={(hearing.reminder_policy.recipient_membership_ids ?? []).join(",")}>
                         Recipients: {hearing.reminder_policy.recipient_membership_ids?.length ?? 0}
                       </p>
@@ -1823,7 +1830,7 @@ function HearingWorkflowCard({
                         <div className={IP_FORM_GRID}>
                           {generationRows.map((reminder) => (
                             <div key={reminder.id} className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-2 text-xs">
-                              <strong>{reminder.channel}</strong> · {codeLabel(reminder.status)}
+                              <strong>{enumLabel(reminder.channel, NOTIFICATION_CHANNEL_LABELS)}</strong> · {enumLabel(reminder.status)}
                               <div className="break-words text-[var(--color-mute)]">{new Date(reminder.scheduled_for).toLocaleString()} · attempts {reminder.attempts}{reminder.last_error ? ` · ${reminder.last_error}` : ""}</div>
                             </div>
                           ))}

@@ -6,7 +6,7 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `8dd4ae6c8415bf4c0e302cffde2e5df7097593f2d771502e9ec867138acbe902`
+- Canonical map SHA-256: `5ddf0c5d6e1559f5a4ce6cabe9f8f8d078cd4ccf0b298e586a1c61a6b2c6757f`
 - SQL tables: `378`
 - SQL columns: `6066`
 - ORM indexes: `1879`

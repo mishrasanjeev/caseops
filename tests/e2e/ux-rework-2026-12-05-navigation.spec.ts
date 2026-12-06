@@ -299,7 +299,7 @@ test("[local-only] the search box never shows a matter the person is walled from
   for (const words of ["walled merger", walled.code]) {
     const list = await memberSearch(words);
     await expect(list.getByRole("group", { name: "Matters" })).toHaveCount(0);
-    await expect(memberPage.getByText(`No page, matter or client matches “${words}”.`)).toBeVisible();
+    await expect(memberPage.getByText(`No page, matter, client or notice matches “${words}”.`)).toBeVisible();
   }
   // Not hidden by the page: the walled matter never reached this browser.
   expect(matterResponses).toHaveLength(3);

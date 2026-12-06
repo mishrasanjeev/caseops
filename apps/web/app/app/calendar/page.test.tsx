@@ -1358,6 +1358,12 @@ describe("CalendarPage", () => {
 
       expect(await screen.findByTestId("calendar-month-label")).toHaveTextContent("2026");
       expect(screen.getByTestId("calendar-view-year")).toHaveAttribute("aria-selected", "true");
+      // One sentence on what appears here and one way on (there were two links to the same page).
+      const empty = await screen.findByTestId("calendar-empty-state");
+      expect(empty).toHaveTextContent("Hearings, tasks and deadlines recorded on your matters appear here.");
+      expect(within(empty).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+        ["Open Matters", "/app/matters"],
+      ]);
       expect(await screen.findByTestId("calendar-empty-state")).toHaveTextContent(
         "No open hearings, tasks or deadlines in 2026",
       );
