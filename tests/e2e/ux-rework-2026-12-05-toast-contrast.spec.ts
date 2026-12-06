@@ -19,8 +19,20 @@
  * wraps onto a second line (the rule gives no verdict on one; the colours are
  * the same), a phone, and any deployed build.
  *
- * The case creates its own tenant, so it cannot run against production; the
- * title says so.
+ * The second case is keyboard focus. The library removes the outline from a
+ * notice and from its action button and leaves a faint ring; app/globals.css
+ * restores the house outline. The case reaches a real notice with the
+ * keyboard alone (Enter on Save, Alt+T, Tab) and requires the notice, its
+ * close button and an action button to show the outline that Save itself
+ * showed a moment before. One screen raises a notice with an action button
+ * (a hearing's Outlook sync, when it is refused), and reaching it needs a
+ * connected Outlook account. This case adds a button to the live notice
+ * instead: the stylesheet keys on the attribute alone, and
+ * lib/toast-contrast.test.ts pins that the library still renders the button
+ * with it. Chromium only.
+ *
+ * Each case creates its own tenant, so neither can run against production;
+ * the titles say so.
  */
 import { randomUUID } from "node:crypto";
 
@@ -216,4 +228,87 @@ test("[local-only] every kind of notice keeps its text at 4.5:1 or better, the c
     contentType: "application/json",
   });
   expect(readings.map((reading) => reading.kind)).toEqual(["success", "warning", "info", "plain", "error"]);
+});
+
+type FocusReading = { focusVisible: boolean; style: string; width: string; offset: string; colour: string };
+
+/** The outline the browser draws on the element that has keyboard focus. */
+async function focusOutline(target: Locator): Promise<FocusReading> {
+  await expect(target).toBeFocused();
+  return target.evaluate(async (element) => {
+    // A button eases its outline in; read it once that has finished.
+    await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+    const style = getComputedStyle(element);
+    return {
+      focusVisible: element.matches(":focus-visible"),
+      style: style.outlineStyle,
+      width: style.outlineWidth,
+      offset: style.outlineOffset,
+      colour: style.outlineColor,
+    };
+  });
+}
+
+test("[local-only] a notice, its close button and its action button show the house focus outline from the keyboard", async ({ page }, testInfo) => {
+  const tenant = await freshTenant(page);
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await signIn(page, tenant);
+  await page.goto("/app/notification-preferences");
+  await expect(page.getByRole("heading", { level: 2, name: "Channels" })).toBeVisible();
+
+  // Save, reached with the keyboard, shows the house outline. That reading is
+  // what every part of the notice is held to.
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  const house = await focusOutline(save);
+  expect(house).toEqual({
+    focusVisible: true,
+    style: "solid",
+    width: "2px",
+    offset: "2px",
+    colour: await tokenColour(page, "--color-brand-500"),
+  });
+
+  // Raise the notice and go to it without the pointer. Alt+T is the library's
+  // key for the notice list; it also stops the notice's four-second clock.
+  await page.keyboard.press("Enter");
+  const notice = page.locator("[data-sonner-toast]");
+  await expect(notice).toHaveCount(1);
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator("[data-sonner-toaster]")).toBeFocused();
+  await expect(notice).toHaveAttribute("data-type", "success");
+  await notice.evaluate((element) => {
+    const action = document.createElement("button");
+    action.setAttribute("data-button", "");
+    action.setAttribute("data-action", "");
+    action.textContent = "Retry";
+    element.append(action);
+  });
+
+  const readings: Record<string, FocusReading> = { save: house };
+  for (const [part, target] of [
+    ["notice", notice],
+    ["close button", notice.locator("[data-close-button]")],
+    ["action button", notice.locator("[data-button]")],
+  ] as const) {
+    await page.keyboard.press("Tab");
+    readings[part] = await focusOutline(target);
+    expect.soft(readings[part], `${part}: the same outline as Save`).toEqual(house);
+    // A picture of each, for a person to look at; nothing is asserted on it.
+    const box = (await notice.boundingBox())!;
+    await testInfo.attach(`notice-focus-${part.replace(" ", "-")}.png`, {
+      body: await page.screenshot({
+        clip: { x: box.x - 16, y: Math.max(0, box.y - 16), width: box.width + 32, height: box.height + 32 },
+      }),
+      contentType: "image/png",
+    });
+  }
+
+  await testInfo.attach("notice-focus-readings.json", {
+    body: JSON.stringify(readings, null, 2),
+    contentType: "application/json",
+  });
+  expect(Object.keys(readings)).toEqual(["save", "notice", "close button", "action button"]);
 });

@@ -241,6 +241,19 @@
   --error-text: var(--color-danger-700);
 }
 
+/* Keyboard focus on a notice. sonner sets `outline: none` on the notice and
+ * on its action button, outside any layer, which beats the house
+ * :focus-visible outline in @layer base. It leaves rings of 20% and 40%
+ * black: 1.6:1 against the page and 2.8:1 against the notice, under the 3:1
+ * a focus indicator needs. The house outline is restored on both, with the
+ * same two values as the rule above in @layer base. The close button never
+ * lost it. The list that holds the notices is left as the library has it. */
+:root [data-sonner-toast]:focus-visible,
+:root [data-sonner-toast] [data-button]:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
 @utility container-page {
   width: 100%;
   max-width: 1200px;
