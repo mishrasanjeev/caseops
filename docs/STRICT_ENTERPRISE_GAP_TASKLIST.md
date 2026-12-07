@@ -1,3 +1,25 @@
+## December 7 - conversation pagination CI render boundary
+
+**Partially implemented** in the isolated Codex test-only candidate. J14/M14,
+US-040..042: PR735 run47783950882, job146616624769, exact merge441ba360,
+retains217 browser identities (212passed/4explicit skips/1failed). The original
+conversation journey clicked Show more again after its final HTTP response but
+before React rendered the31rows and removed that control. Native error context
+retains both15-second wait/click failures; no unchanged rerun qualifies it.
+
+The loop now waits for a larger rendered row count after each successful page,
+following the existing PR739 render-wait approach without taking its UX changes
+or editing its branch. All total/count/delete/download assertions, original
+budgets, zero retries and the200-page guard remain. The source-bound unit
+regression executes that actual loop and its response-only counterfactual.
+Focused proof: four cases passed on Vitest4.1.12/TypeScript6.0.3, with no install,
+and the changed spec plus regression passed a no-emit semantic typecheck using
+the existing pinned tools. The same four-case loop proof also passed against
+PR739's frozen source. Earlier retained4.1.6 tool checks and its missing-jsqr/
+jszip type-resolution failure are not frozen-candidate qualification.
+Complete CI and exact deployed workflow proof remain due; this is not a
+production bug closure or whole-release acceptance.
+
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 
 **Partially implemented** (landed in code on
