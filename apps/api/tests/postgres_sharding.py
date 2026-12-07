@@ -95,6 +95,19 @@ _MEASURED_FIRST_CHILD_EXCHANGES = {
         "tests/test_postgres_validation.py::"
         "test_invoice_amounts_remain_updatable_on_postgres",
     ),),
+    # CI47739416380 recorded 624.74 and 308.33 phase seconds in children 16 and
+    # 32. Child 16 passed all 137 cases but crossed the twelve-minute job
+    # deadline, and again on rerun: sixteen cases added earlier in sort order
+    # moved this 98.32-second sibling of the decisions case exchanged above into
+    # the same child. Move it against a measured 0.058-second counterpart, only
+    # when both still belong to parent 16 in the observed children.
+    16: ((
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_"
+        "before_current_head[recommendation_options]",
+        "tests/test_postgres_validation.py::"
+        "test_iplf057a_madrid_tenant_fks_and_designation_identity_on_postgres",
+    ),),
 }
 
 

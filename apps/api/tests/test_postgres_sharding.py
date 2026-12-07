@@ -1008,6 +1008,95 @@ def test_measured_parent_sixteen_exchange_keeps_exact_inventory_and_report_gate(
             verify_reports(tmp_path, 32)
 
 
+_RECOMMENDATION_OPTIONS = (
+    "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+    "test_named_0008_waits_for_acknowledged_historical_source_writer_"
+    "before_current_head[recommendation_options]"
+)
+_MADRID_GUARD = (
+    "tests/test_postgres_validation.py::"
+    "test_iplf057a_madrid_tenant_fks_and_designation_identity_on_postgres"
+)
+
+
+@pytest.mark.parametrize(
+    ("leading", "between", "omitted", "expected_exchange"),
+    [(15, 15, None, True), (15, 47, None, False), (31, 15, None, False),
+     (14, 15, None, False), (15, 15, "heavy", False), (15, 15, "light", False)],
+    ids=["measured-opposite", "same-child", "already-balanced", "different-parent",
+         "missing-heavy", "missing-light"],
+)
+def test_measured_parent_sixteen_options_exchange_moves_it_out_of_the_first_child(
+    leading, between, omitted, expected_exchange,
+):
+    heavy, light = _RECOMMENDATION_OPTIONS, _MADRID_GUARD
+    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
+             + [heavy]
+             + [f"tests/test_na.py::test_case[{i:03}]" for i in range(between)]
+             + [light]
+             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
+    if omitted is not None:
+        nodes.remove(heavy if omitted == "heavy" else light)
+    assert nodes == sorted(nodes)
+    baseline = {}
+    for parent in range(1, 17):
+        for index, node in enumerate(nodes[parent - 1 :: 16]):
+            baseline[node] = parent + (16 if index % 4 in (1, 2) else 0)
+    expected = dict(baseline)
+    if expected_exchange:
+        assert baseline[heavy] == 16 and baseline[light] == 32
+        expected[heavy], expected[light] = 32, 16
+    actual = {}
+    for child in range(1, 33):
+        selected = partition(list(reversed(nodes)), child, 32)
+        assert len(selected) == sum(value == child for value in baseline.values())
+        assert selected == [node for node in nodes if expected[node] == child]
+        for node in selected:
+            assert node not in actual
+            actual[node] = child
+    assert actual == expected and set(actual) == set(nodes)
+    assert {node for node in actual if actual[node] != baseline[node]} == (
+        {heavy, light} if expected_exchange else set()
+    )
+    assert all((actual[node] - 1) % 16 == (baseline[node] - 1) % 16 for node in nodes)
+
+
+def test_measured_parent_sixteen_exchanges_compose_in_the_observed_collection_shape():
+    # CI47739416380's shape: both readthrough siblings in child 16 at once.
+    decisions = (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_"
+        "before_current_head[recommendation_decisions]"
+    )
+    invoice = (
+        "tests/test_postgres_validation.py::"
+        "test_invoice_number_cannot_be_rewritten_on_postgres"
+    )
+    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(46)]
+             + [decisions, _RECOMMENDATION_OPTIONS]
+             + [f"tests/test_na.py::test_case[{i:03}]" for i in range(15)]
+             + [invoice]
+             + [f"tests/test_postgres_validation.py::test_io_case[{i:03}]" for i in range(15)]
+             + [_MADRID_GUARD]
+             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
+    assert nodes == sorted(nodes)
+    baseline = _independent_child_assignments(nodes)
+    moved = (decisions, _RECOMMENDATION_OPTIONS, invoice, _MADRID_GUARD)
+    assert [baseline[node] for node in moved] == [32, 16, 16, 32]
+    expected = {**baseline, decisions: 16, _RECOMMENDATION_OPTIONS: 32,
+                invoice: 32, _MADRID_GUARD: 16}
+    actual = {}
+    for child in range(1, 33):
+        selected = partition(list(reversed(nodes)), child, 32)
+        assert len(selected) == sum(value == child for value in baseline.values())
+        assert selected == [node for node in nodes if expected[node] == child]
+        for node in selected:
+            assert node not in actual
+            actual[node] = child
+    assert actual == expected
+    assert {node for node in actual if actual[node] != baseline[node]} == set(moved)
+
+
 @pytest.mark.parametrize(
     "fault", [None, "old-ordinal32", "old16", "missing-child", "duplicate-child",
               "wrong-parent", "duplicate-case"]
