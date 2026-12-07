@@ -19,6 +19,7 @@ text-page geometry, so it must never supply the measured ink box.
 from __future__ import annotations
 
 import ctypes
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
@@ -28,6 +29,15 @@ DPI = 200
 SCALE = DPI / 72
 MIN_CONTRAST = 4.5
 _GRID = 32  # pixels per neighbour-lookup cell
+
+# Every billing PDF prints the link behind its QR code on one line under the
+# code (billing_document_layout._draw_closing_block). The link ends in a fresh
+# secrets.token_urlsafe(32) token: 43 characters of letters, digits, "-" and
+# "_", so about one PDF in a hundred prints "--" inside it.
+VERIFICATION_LINK = re.compile(
+    r"(Verification link: \S*/verify/)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"
+)
+VERIFICATION_TOKEN_PLACEHOLDER = "<verification token>"
 
 
 @dataclass(frozen=True)
@@ -227,6 +237,21 @@ def compact(text: str) -> str:
     """Whitespace-free text, so wrapped lines compare equal to their source."""
 
     return "".join(text.split())
+
+
+def without_verification_token(text: str, *, links: int = 1) -> str:
+    """Extracted billing-PDF text with each printed verification token replaced.
+
+    Absence checks over a whole page ("--", "DRAFT", "Item") judge what the
+    document says, not random token bytes: CI run 47600315202 failed BUG-016's
+    "--" check on a correct invoice because its token held "--". Exactly
+    ``links`` printed links must be found, so a missing or reworded link fails
+    here instead of the scoping silently removing nothing.
+    """
+
+    scoped, found = VERIFICATION_LINK.subn(rf"\g<1>{VERIFICATION_TOKEN_PLACEHOLDER}", text)
+    assert found == links, f"expected {links} printed verification link(s), found {found}"
+    return scoped
 
 
 def assert_legible(pdf_bytes: bytes) -> RenderedPdf:

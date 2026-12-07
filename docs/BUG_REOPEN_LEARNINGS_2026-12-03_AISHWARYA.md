@@ -129,6 +129,24 @@ rows.
 27. A request added to a shared hook, layout or provider runs on every page.
     Check it against the per-page read budget (IPLF-063B: at most two reads in
     flight on first load) and keep background reads out of first-load bursts.
+28. A red release run is a defect until its mechanism is reproduced. The
+    7414aad96 full CI failed once on a 503 from bulk-update preview (SQLite: a
+    SAVEPOINT opens a DEFERRED transaction and its write skips
+    `busy_timeout`). The rerun unblocked the release only after the mechanism
+    was reproduced and shown not to reach production PostgreSQL; the fix
+    belongs to the engine, in its own PR (#729). Prod-verify then failed once
+    on IPLF-080: a vulnerability scanner's burst kept the four warm API
+    instances busy, and the preview waited 21 s on an autoscaled instance that
+    was still starting (the request log reported 0.69 s). It was proven from
+    the instance's own log before the job was rerun, and it is tracked as an
+    operational gap, not hidden by a longer timeout.
+29. A write to a table guarded by a PostgreSQL trigger is tested on
+    PostgreSQL in production's queue state. Row 6 passed every SQLite test and
+    the SQLite journey, then the exact-release `nova-dec03` journey got 503:
+    the delete set `document_processing_jobs.status` outside a claimed attempt
+    and `caseops_document_execution_protocol` raised "Document execution
+    context is required." Local uploads process inline, so the job was never
+    queued in any local run.
 
 ## Verification evidence
 
@@ -147,5 +165,9 @@ Pre-fix failures were recorded for every new test (lane reports and
   independent scrolling, billing storage parity, email-subject redaction,
   one removed-source read per matter).
 
-Production verdicts are recorded in the summary workbook after the `nova-dec03`
-prod-verify suite runs on the deployed release.
+Production: on `7414aad96` (prod-verify `47336609928`) rows 1-5 passed on
+desktop and row 6 answered 503 (rule 29). On `4788d3e62` (PRs #721 and #731,
+prod-verify `47418038237`) all six rows passed on desktop and phone, 12 of 12
+on the first attempt: every row Properly fixed
+(`docs/STRICT_BUG_TASKLIST_2026-04-22.md`,
+`docs/runbooks/release-signoff-2026-12-04-4788d3e.md`).

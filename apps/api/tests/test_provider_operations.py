@@ -50,6 +50,7 @@ from caseops_api.services.calendar_sync import (
 from caseops_api.services.phone_providers import PROVIDER_KEY_BY_CHANNEL, PhoneChannelReadiness
 from caseops_api.services.provider_operations import update_provider_operation_state
 from caseops_api.services.session_context import SessionContext
+from tests.generated_values import without_generated_json_values
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_legalworkspace_calendar_sync import _create_matter
 
@@ -352,7 +353,9 @@ def test_provider_operations_are_admin_only_redacted_and_tenant_scoped(
     assert "remote-event-secret-value" not in text
     assert "signed-secret" not in text
     assert "dead-letter-secret" not in text
-    assert "98765" not in text
+    # A five-digit run can also occur by chance inside a generated UUID,
+    # microsecond timestamp or hashed reference; every other value is judged.
+    assert "98765" not in without_generated_json_values(text)
 
     body = response.json()
     assert len(body["operations"]) == 2
@@ -363,6 +366,33 @@ def test_provider_operations_are_admin_only_redacted_and_tenant_scoped(
     }
     assert all(op["company_id"] == company_a for op in body["operations"])
     assert all(op["source_ref"].startswith("id:") for op in body["operations"])
+
+
+def test_generated_value_scoping_still_catches_a_leaked_phone_fragment() -> None:
+    # Low-entropy stand-ins for the generated values the jobs list returns,
+    # each holding the needle by chance, as a real body occasionally does.
+    generated = {
+        "id": "calendar_sync:12398765-0000-4000-8000-000000000000",
+        "company_id": "00000000-0000-4000-8000-000000098765",
+        "created_at": "2026-12-06T10:49:38.987650",
+        "recorded_at": "2026-12-06T10:49:38.198765Z",
+        "source_ref": "id:00000098765f",
+    }
+    chance = json.dumps(generated)
+    assert "98765" in chance
+    scoped = without_generated_json_values(chance)
+    assert "98765" not in scoped and scoped.count('"<generated>"') == len(generated)
+    # A real leak in free text, a number, a list or a near-miss shape stays visible.
+    leaks = {
+        "error_redacted": "phone +91 98765 43210",
+        "attempts": 98765,
+        "notes": ["dispatch phone=98765"],
+        "provider_item_ref": "id:00000098765f0",  # 13 hex: not a redact_identifier value
+        "matter_id": "00000000-0000-4000-8000-000000098765 trailing",
+    }
+    for key, value in leaks.items():
+        leaked = json.dumps({**generated, key: value})
+        assert "98765" in without_generated_json_values(leaked), key
 
 
 def test_provider_operation_replay_is_idempotent_and_audited(

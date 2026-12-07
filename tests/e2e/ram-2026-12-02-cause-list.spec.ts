@@ -36,7 +36,15 @@ const DESKTOP = { width: 1440, height: 900 };
 const MIN_CONTRAST = 4.5;
 const stampedCode = (prefix: string) => stamp(prefix).replace(/[^A-Za-z0-9]+/g, "-").toUpperCase();
 
-type MatterRow = { id: string; matter_code: string; court_forum_number: string | null; responsible_lawyer_membership_id: string | null };
+type MatterRow = {
+  id: string; matter_code: string; status?: string; court_forum_number: string | null;
+  responsible_lawyer_membership_id: string | null; assignee_membership_id?: string | null;
+};
+type MatterWorkspaceOracle = {
+  matter: MatterRow;
+  hearings: { id: string; hearing_on: string; status: string }[];
+  cause_list_entries: { id: string; listing_date: string; courtroom: string | null }[];
+};
 type CompanyUser = { membership_id: string; full_name: string | null; email: string };
 type CauseRow = {
   file_number: string; court_item: string; court_number: string; item_number: string;
@@ -103,17 +111,20 @@ async function scheduleHearingThroughUi(page: Page, rt: TesterRuntime, matterId:
   expect([200, 201]).toContain((await created).status());
 }
 
-async function previewForDay(page: Page, rt: TesterRuntime, day: string): Promise<CauseRow[]> {
+async function previewForDay(page: Page, rt: TesterRuntime, day: string, includeDisposed = false): Promise<CauseRow[]> {
   await page.goto(`${rt.web.origin}/app/cause-list`);
   const filters = page.locator("main");
   await filters.getByLabel("From", { exact: true }).fill(day);
   await filters.getByLabel("To", { exact: true }).fill(day);
+  if (includeDisposed) await filters.getByRole("checkbox", { name: "Include disposed" }).check();
   // The page asks for tomorrow's list by itself on arrival, so wait for the
-  // answer to this day's request, not for the first preview that comes back.
+  // answer to this day's request with this choice of disposed matters, not for
+  // the first preview that comes back.
   const previewed = page.waitForResponse(r => {
     if (new URL(r.url()).pathname !== "/api/cause-lists/preview" || r.request().method() !== "POST") return false;
-    const asked = r.request().postDataJSON() as { date_from?: string; date_to?: string } | null;
-    return asked?.date_from === day && asked?.date_to === day;
+    const asked = r.request().postDataJSON() as
+      { date_from?: string; date_to?: string; include_disposed?: boolean } | null;
+    return asked?.date_from === day && asked?.date_to === day && Boolean(asked?.include_disposed) === includeDisposed;
   });
   await page.getByRole("button", { name: /Preview/ }).click();
   return (await json<{ rows: CauseRow[] }>(await previewed, "Preview the cause list")).rows;
@@ -218,18 +229,34 @@ test("BUG-004 production: the tester's own matter 9587 shows its recorded court 
   const items = listed.matters as MatterRow[];
   const target = items.find(item => item.matter_code === "9587");
   test.skip(!target, "Matter 9587 no longer exists in test-legal; the QA journey above carries the proof.");
-  const matter = await readMatter(rt, request, target!.id);
+  const workspace = await json<MatterWorkspaceOracle>(
+    await request.get(`${rt.api.origin}/api/matters/${target!.id}/workspace`, { headers: rt.headers }),
+    "Read matter 9587 workspace (read-only oracle)",
+  );
+  const matter = workspace.matter;
   const users = await companyUsers(rt, request);
-  const lawyer = users.find(user => user.membership_id === matter.responsible_lawyer_membership_id);
-  const rows = await previewForDay(page, rt, "2026-12-01");
+  const effectiveLawyerId = matter.responsible_lawyer_membership_id || matter.assignee_membership_id;
+  const lawyer = users.find(user => user.membership_id === effectiveLawyerId);
+  const activeHearingDays = workspace.hearings
+    .filter(item => item.status !== "cancelled")
+    .map(item => item.hearing_on);
+  const entryDays = workspace.cause_list_entries.map(item => item.listing_date);
+  const candidateDays = [...activeHearingDays, ...entryDays];
+  const listingDay = candidateDays.includes("2026-12-01") ? "2026-12-01" : candidateDays[0];
+  test.skip(!listingDay, "Matter 9587 has no non-cancelled hearing or cause-list listing any more.");
+  const rows = await previewForDay(page, rt, listingDay, matter.status === "disposed");
   const row = rows.find(item => item.file_number === "9587");
-  test.skip(!row, "Matter 9587 has no hearing listed on 2026-12-01 any more.");
-  if (matter.court_forum_number) expect(row!.court_item.startsWith(matter.court_forum_number.trim())).toBe(true);
+  expect(row, `Matter 9587 appears on the cause list for ${listingDay}`).toBeTruthy();
+  const entryCourt = row!.source === "cause_list_entries"
+    ? workspace.cause_list_entries.find(entry => entry.id === row!.source_ref)?.courtroom?.trim()
+    : undefined;
+  const expectedCourt = entryCourt || matter.court_forum_number?.trim() || "";
+  if (expectedCourt) expect(row!.court_item.startsWith(expectedCourt)).toBe(true);
   else expect(row!.court_number).toBe("Not available");
   if (lawyer) expect(row!.lawyers_appearing).toBe(lawyer.full_name?.trim() || lawyer.email);
   expect(row!.court_item).not.toBe("Not available/Not available");
   await markPositive(info, "bug004-tester-matter-9587", {
-    court_item: row!.court_item, lawyer_matches: Boolean(lawyer),
+    listing_day: listingDay, court_item: row!.court_item, lawyer_matches: Boolean(lawyer),
   });
   await rt.release();
 });

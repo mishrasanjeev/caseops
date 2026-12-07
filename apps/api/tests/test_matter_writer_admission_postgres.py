@@ -57,6 +57,7 @@ from caseops_api.services import (
 )
 from caseops_api.services.private_retrieval import ensure_active_private_generation
 from tests.fixtures_historical_attachments import seed_historical_attachment
+from tests.postgres_lock_wait import shows_lock_wait
 from tests.test_document_finalizer_overlap_20261009_postgres import _PassiveOverlapTiming
 from tests.test_postgres_validation import (
     _ensure_migrations,  # noqa: F401
@@ -222,15 +223,27 @@ class _Race:
         return {"activity": [dict(row) for row in rows], "locks": [dict(row) for row in locks]}
 
     def blocked(self, waiter, holder, fragment):
+        # `fragment` names the waiting statement: one fragment, or a tuple of
+        # the statements the caller accepts. A row whose live wait and blocker
+        # pair with an earlier statement is torn; keep polling past it.
+        fragments = (fragment,) if isinstance(fragment, str) else tuple(fragment or ())
+        assert fragments, "blocked() needs the waiting statement"
         deadline = monotonic() + 5
         while monotonic() < deadline:
             snapshot = self.snapshot()
             rows = {row["pid"]: row for row in snapshot["activity"]}
             row = rows.get(self.pids.get(waiter), {})
-            if self.pids.get(holder) in row.get("blockers", []):
+            if any(
+                shows_lock_wait(
+                    snapshot["activity"],
+                    waiter=self.pids.get(waiter),
+                    blocker=self.pids.get(holder),
+                    query=query,
+                )
+                for query in fragments
+            ):
                 self.record("one_way_wait", waiter=waiter, holder=holder, **snapshot)
-                if fragment is not None:
-                    assert fragment in row["query"], row
+                assert any(query in row["query"] for query in fragments), row
                 assert self.pids[waiter] not in rows[self.pids[holder]]["blockers"]
                 return row
             sleep(0.02)
@@ -849,7 +862,9 @@ def test_matter_worker_historical_actor_precedes_parent(pg_engine, monkeypatch, 
     a = race.submit(first, operations[first])
     assert race.paused.wait(10)
     b = race.submit(second, operations[second])
-    waiting = race.blocked(second, first, None)
+    # Both orders must wait on the actor membership. A wait on the parent
+    # Matter is the pre-repair edge, accepted here so it is retained below.
+    waiting = race.blocked(second, first, ("FROM company_memberships", "FROM matters"))
     race.release.set()
     if first == "worker" and "FROM matters" in waiting["query"]:
         # Retain the exact pre-repair reverse edge rather than guessing a cycle.
