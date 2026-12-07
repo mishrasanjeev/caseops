@@ -38,13 +38,13 @@ PICOMATCH_MATERIALS = {
 ARBORIST_MATERIALS = {
     "apps/web/public/third-party-notices/npm-arborist-9.9.3-ISC-LICENSE.txt",
     "license-policy/upstream/_npmcli_arborist_9.9.3/LICENSE.md",
-    "license-policy/upstream/_npmcli_arborist_9.9.3/package.json",
+    "license-policy/upstream/_npmcli_arborist_9.9.3/upstream-package.json",
 }
 MOBILE_MATCHER_MATERIALS = {
     "license-policy/upstream/glob_14.0.6/LICENSE.md",
     "license-policy/upstream/glob_14.0.6/package.json",
-    "license-policy/upstream/minimatch_11.0.8/LICENSE.md",
-    "license-policy/upstream/minimatch_11.0.8/package.json",
+    "license-policy/upstream/minimatch_11.0.10/LICENSE.md",
+    "license-policy/upstream/minimatch_11.0.10/package.json",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json",
     "license-policy/upstream/brace-expansion_5.0.13/LICENSE",
@@ -56,7 +56,7 @@ ROOT_SECURITY_MATERIALS = {
     "license-policy/upstream/vite_8.2.6/LICENSE.md",
     "license-policy/upstream/rolldown_1.2.19/LICENSE",
     "license-policy/upstream/rolldown_1.2.19/THIRD-PARTY-LICENSE",
-    "license-policy/upstream/rolldown_1.2.19/package.json",
+    "license-policy/upstream/rolldown_1.2.19/upstream-package.json",
     "license-policy/upstream/undici_7.30.2/lib/web/fetch/LICENSE",
     "license-policy/upstream/undici_7.30.2/LICENSE",
     "license-policy/upstream/undici_7.30.2/package.json",
