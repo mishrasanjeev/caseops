@@ -30,3 +30,9 @@ only in tar8) as private tar8.0.5-caseops.1 with tar-compat/caseops-v7-compat.cj
 gives npm's unchanged callers the tar7 stream forms. Orphaned @isaacs/fs-minipass,
 chownr and yallist are removed. npm's and its dependents' JavaScript is unchanged;
 only four parent tar ranges change. The audit maps the private version to tar8.0.5.
+
+December6 successor: official minimatch11.0.10 replaces minimatch11.0.8
+(GHSA-3924-r96c-gp9w affects 11.0.6 to 11.0.9), and private glob14.0.6-caseops.3
+replaces caseops.2 with minimatch11.0.10 inside its default bundles, rebuilt by
+scripts/mobile/rebuild-glob-default-bundle.py. Only ten parent ranges change;
+npm's and its dependents' JavaScript is unchanged. The audit sees both copies.
