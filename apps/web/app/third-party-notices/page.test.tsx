@@ -98,7 +98,7 @@ describe("third-party license notices", () => {
         // rather than the application's node_modules. Native npm and producer
         // tests bind its shipped bytes to this exact official source input.
         const source = JSON.parse(readFileSync(path.join(repoRoot,
-          "license-policy/upstream/_npmcli_arborist_9.9.3/package.json"), "utf8"));
+          "license-policy/upstream/_npmcli_arborist_9.9.3/upstream-package.json"), "utf8"));
         expect(source.name).toBe(component.packageName);
         expect(source.version).toBe(component.version);
         continue;
