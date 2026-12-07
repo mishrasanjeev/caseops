@@ -49,6 +49,7 @@ from caseops_api.services.private_retrieval import (
     ensure_active_private_generation,
     lock_private_authority_writer,
 )
+from tests.postgres_lock_wait import shows_lock_wait
 from tests.test_ip_patent_postgres import _seed
 from tests.test_postgres_validation import (
     _ensure_migrations,  # noqa: F401
@@ -349,7 +350,8 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
             dict(row)
             for row in connection.execute(
                 text(
-                    "SELECT pid, query, wait_event_type, pg_blocking_pids(pid) AS blockers "
+                    "SELECT pid, state, query, wait_event_type, "
+                    "pg_blocking_pids(pid) AS blockers "
                     "FROM pg_stat_activity WHERE pid IN (:writer, :offboarding)"
                 ),
                 {"writer": pids.get("writer", 0), "offboarding": pids.get("offboarding", 0)},
@@ -372,7 +374,12 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                             (
                                 row
                                 for row in rows
-                                if row["pid"] == pids.get(second) and pids[first] in row["blockers"]
+                                if shows_lock_wait(
+                                    [row],
+                                    waiter=pids.get(second),
+                                    blocker=pids[first],
+                                    query="FROM company_memberships",
+                                )
                             ),
                             None,
                         )

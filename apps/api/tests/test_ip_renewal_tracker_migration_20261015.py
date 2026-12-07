@@ -14,6 +14,7 @@ from alembic import command
 from caseops_api.core.settings import get_settings
 from caseops_api.db.session import clear_engine_cache
 from tests.fixtures_postgres_client import temporary_http_database
+from tests.postgres_lock_wait import shows_lock_wait
 
 TABLES = {"ip_portfolio_renewal_series", "ip_portfolio_renewal_occurrences"}
 PREVIOUS = "20261011_0001"
@@ -253,11 +254,14 @@ def test_downgrade_refuses_policy_writer_committed_while_waiting_for_ddl(
             blocked = None
             with engine.connect() as observer:
                 while monotonic() < deadline:
+                    # Each read needs its own transaction: the activity snapshot
+                    # lasts until the transaction that first read it ends.
                     observer.rollback()
                     blocked = (
                         observer.execute(
                             text(
-                                "SELECT query, wait_event_type, pg_blocking_pids(pid) AS blockers "
+                                "SELECT pid, state, query, wait_event_type, "
+                                "pg_blocking_pids(pid) AS blockers "
                                 "FROM pg_stat_activity WHERE pid = :pid"
                             ),
                             {"pid": state["migration_pid"]},
@@ -265,7 +269,12 @@ def test_downgrade_refuses_policy_writer_committed_while_waiting_for_ddl(
                         .mappings()
                         .one()
                     )
-                    if writer_pid in blocked["blockers"]:
+                    if shows_lock_wait(
+                        [blocked],
+                        waiter=state["migration_pid"],
+                        blocker=writer_pid,
+                        query="LOCK TABLE ",
+                    ):
                         break
                     assert not future.done(), "Downgrade did not wait for the actual writer."
                     Event().wait(0.02)
