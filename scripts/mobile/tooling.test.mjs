@@ -6605,17 +6605,35 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
-  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '55e38f4a475c699671f007ade319dc3240f73f77b5b3537c1615073f35313a3e');
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '95488cec612e69932e333198345d4092e47249af3b5dda7e7290b783234e0222');
+  // The pre-2026-12-06 lock (glob 14.0.6-caseops.2, minimatch 11.0.8, node-forge 1.4.3, terser 5.51.2) must be refused.
+  const pre20261206 = JSON.parse(bytes);
+  pre20261206.packages[''].devDependencies.glob = 'file:vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz';
+  Object.assign(pre20261206.packages['node_modules/glob'], { version: '14.0.6-caseops.2',
+    resolved: 'file:vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz',
+    integrity: 'sha512-YA4MNLphlYJDAlq8V1BT3YcF6Z+xbmu2Ni9Az2c9KmSyLBjGDEKZYFQRJNghu/BXjuEzQjK7y8fnM0uIxwLcVw==' });
+  Object.assign(pre20261206.packages['node_modules/minimatch'], { version: '11.0.8',
+    resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-11.0.8.tgz',
+    integrity: 'sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==' });
+  Object.assign(pre20261206.packages['node_modules/node-forge'], { version: '1.4.3',
+    resolved: 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.3.tgz',
+    integrity: 'sha512-P6wzfh6t70avmV8FrVEAd/36sOPJQ+hkaJVX1Laap9J/77m7M0eyozDvc8SwnDf4P7MP94gwbAAo0rg3YVXT+g==' });
+  Object.assign(pre20261206.packages['node_modules/terser'], { version: '5.51.2',
+    resolved: 'https://registry.npmjs.org/terser/-/terser-5.51.2.tgz',
+    integrity: 'sha512-bWnjSNscmuI+GJze6ZupnHP8G/cTcsJF+bXCeQknk2SHQsgbNJnLrqiH9jZ2W4STPVXH2mDKKRX3iwPhc9Cn/Q==' });
+  const pre20261206Bytes = Buffer.from(JSON.stringify(pre20261206, null, 2) + '\n');
+  assert.equal(pre20261206Bytes.length, 266709);
+  assert.equal(createHash('sha256').update(pre20261206Bytes).digest('hex'), '3187cd586e7209d41c7a18f8ffa7bbff64f14f0d67c3f2be5d5fca6c23b8c8ea');
   // The lock with cross-spawn patched but ws before GHSA-37g9-w4hg-h9qr must be refused.
   const ws7 = { version: '7.5.13', resolved: 'https://registry.npmjs.org/ws/-/ws-7.5.13.tgz',
     integrity: 'sha512-rsKI6xDBFVf4r/x8XyChGK04QR/XHroxs/jUcoWvtEZM8TPU/X/uIY9B1CsSzYws9ZJb/6bbBu7dPhFW00CAoA==' };
-  const preWs = JSON.parse(bytes);
+  const preWs = structuredClone(pre20261206);
   Object.assign(preWs.packages['node_modules/ws'], ws7);
   Object.assign(preWs.packages['node_modules/expo/node_modules/@react-native/dev-middleware/node_modules/ws'], ws7);
   Object.assign(preWs.packages['node_modules/expo/node_modules/ws'], { version: '8.22.0', resolved: 'https://registry.npmjs.org/ws/-/ws-8.22.0.tgz',
     integrity: 'sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==' });
   const preWsBytes = Buffer.from(JSON.stringify(preWs, null, 2) + '\n');
-  assert.equal(preWsBytes.length, bytes.length);
+  assert.equal(preWsBytes.length, 266709);
   assert.equal(createHash('sha256').update(preWsBytes).digest('hex'), '34bd5abcec88ac7c6ba6a511715d447c567a7b75149470266554628cdc78d8ef');
   // The exact pre-GHSA-ghv9-86vm-4v8m lock (cross-spawn 7.0.6) must be refused,
   // and every earlier witness below is derived from it so its bytes stay pinned.
@@ -6624,11 +6642,11 @@ test('iOS local archive admission accepts the current full lock and refuses stal
     resolved: 'https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz',
     integrity: 'sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==' });
   const preCrossSpawnBytes = Buffer.from(JSON.stringify(preCrossSpawn, null, 2) + '\n');
-  assert.equal(preCrossSpawnBytes.length, bytes.length);
+  assert.equal(preCrossSpawnBytes.length, 266709);
   assert.equal(createHash('sha256').update(preCrossSpawnBytes).digest('hex'), 'e898a9964a9601733acb2284171d103520cd881aa91281d9b6bd04f92defc814');
   const old = structuredClone(preCrossSpawn); revertForge(old);
   const staleForgeBytes = Buffer.from(JSON.stringify(old, null, 2) + '\n');
-  assert.equal(staleForgeBytes.length, bytes.length);
+  assert.equal(staleForgeBytes.length, 266709);
   assert.equal(createHash('sha256').update(staleForgeBytes).digest('hex'), '4657b8329dcc46699fde9e659c14b3a8c376540e94d29ea15384da70636e6d2d');
   // Preserve both original full historical witnesses; the current matcher
   // lock with only node-forge reverted is an additional independent negative.
@@ -6695,8 +6713,8 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const oldBytes = Buffer.from(JSON.stringify(historicalOld, null, 2) + '\n');
   assert.equal(oldBytes.length, 266715);
   assert.equal(createHash('sha256').update(oldBytes).digest('hex'), '53c67dc370ed29978716f044794098ef3f67ad16cb888eab02c3618a7df72cdc');
-  for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_HASH_CHANGED/],
-    [preCrossSpawnBytes, /IOS_HOST_HASH_CHANGED/], [preWsBytes, /IOS_HOST_HASH_CHANGED/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
+  for (const [rejectedBytes, expectedError] of [[oldBytes, /IOS_HOST_FILE_IDENTITY/], [historicalForgeBytes, /IOS_HOST_FILE_IDENTITY/], [staleForgeBytes, /IOS_HOST_FILE_IDENTITY/],
+    [preCrossSpawnBytes, /IOS_HOST_FILE_IDENTITY/], [preWsBytes, /IOS_HOST_FILE_IDENTITY/], [pre20261206Bytes, /IOS_HOST_FILE_IDENTITY/], [currentStaleForgeBytes, /IOS_HOST_HASH_CHANGED/]]) {
     try {
       fs.writeFileSync(lock, rejectedBytes);
       fs.openSync = (file, ...rest) => { if (file === path.join(root, relative)) archiveOpens++; return open(file, ...rest); };

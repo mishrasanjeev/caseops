@@ -134,9 +134,9 @@ test('actual installed Expo consumer resolves the protected runtime with unchang
 
 // The mobile-only glob backport shares this already selected installed-artifact
 // module; the original deepmerge graph and every original assertion stay intact.
-const globVendor = path.join(app, 'vendor/glob-14.0.6-caseops.2');
+const globVendor = path.join(app, 'vendor/glob-14.0.6-caseops.3');
 const globProvenance = json(path.join(globVendor, 'provenance.json'));
-const globArchiveSpec = 'file:vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz';
+const globArchiveSpec = 'file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz';
 
 function mobileMatcherCopies() {
   const found = { glob: [], minimatch: [] }, visited = new Set();
@@ -193,7 +193,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
   const declared = json(path.join(app, 'package.json'));
   assert.equal(declared.devDependencies.glob, globArchiveSpec);
   assert.equal(declared.overrides.glob, '$glob');
-  assert.equal(declared.overrides.minimatch, '11.0.8');
+  assert.equal(declared.overrides.minimatch, '11.0.10');
   const lock = json(path.join(app, 'package-lock.json'));
   const hidden = json(path.join(app, 'node_modules/.package-lock.json'));
   const physical = mobileMatcherCopies();
@@ -204,7 +204,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
     assert.deepEqual(Object.keys(hidden.packages).filter(file => file.endsWith('/' + name)).sort(), rows.map(([file]) => file).sort());
     for (const [file, identity] of rows) {
       const directory = path.join(app, file);
-      assert.equal(identity.version, name === 'glob' ? '14.0.6-caseops.2' : '11.0.8');
+      assert.equal(identity.version, name === 'glob' ? '14.0.6-caseops.3' : '11.0.10');
       const actual = json(path.join(directory, 'package.json'));
       assert.equal(actual.name, name);
       assert.equal(actual.version, identity.version);
@@ -218,7 +218,7 @@ test('every mobile locked hidden-lock and physical glob or minimatch copy is the
     }
   }
   const archive = bytes(path.join(globVendor, globProvenance.artifact.filename));
-  assert.equal(sha(archive), 'f9c33abe2f13a5965bd3c32d70955742821d4e5e8ee6edb7a7f16d1c0aaaf374');
+  assert.equal(sha(archive), '5276e0b13328feede786c2f3ab40c26580572c46fdaddb4376f3fa8fd5010a86');
   assert.equal(sha(archive), globProvenance.artifact.sha256);
   assert.equal('sha512-' + createHash('sha512').update(archive).digest('base64'), globProvenance.artifact.integrity);
 });
@@ -246,7 +246,7 @@ test('both installed default glob bundles contain fixed matcher source and actua
         assert.equal(digest, '604f4419e411f11308e5d8ec5cffbcab8385f33f855823ec7e5409edad02035d'); fixedBrace = true;
       }
       if (map.sources[i].endsWith('/minimatch/src/index.ts')) {
-        assert.equal(digest, '60fc4cab220c5455347129b2b96cc2767894d3f8954d6c1a6734cae6397a8f2e'); fixedMinimatch = true;
+        assert.equal(digest, '3ba9cc667845f53a21f620cbc4a4b51abc3afa7e95d58e5e7586a1a69b0278be'); fixedMinimatch = true;
       }
       if (map.sources[i].endsWith('/@isaacs/nonrecursive-glob-match/src/index.ts')) {
         assert.equal(digest, 'f3e15136137f81cbafa23ee1f43414c3b068943ffc79cfc41a01ca8ce1d0686c'); fixedMatcher = true;
@@ -304,7 +304,7 @@ test('glob private artifact preserves complete embedded licences without changin
   assert.equal(globProvenance.auditExceptionAdded, false);
   const attributes = bytes(path.join(repo, '.gitattributes')).toString('utf8');
   for (const rule of ['*.tgz -text', '*.json text eol=lf', '*.md text eol=lf', '*.txt text eol=lf'])
-    assert.equal(attributes.includes('apps/mobile/vendor/glob-14.0.6-caseops.2/' + rule), true);
+    assert.equal(attributes.includes('apps/mobile/vendor/glob-14.0.6-caseops.3/' + rule), true);
   const names = globProvenance.embeddedPackages.map(row => row.name).sort();
   assert.deepEqual(names, ['@isaacs/nonrecursive-glob-match', 'balanced-match', 'brace-expansion', 'glob', 'lru-cache', 'minimatch', 'minipass', 'path-scurry']);
   const licences = bytes(path.join(globVendor, 'BUNDLED-LICENSES.txt'));
@@ -312,7 +312,7 @@ test('glob private artifact preserves complete embedded licences without changin
   assert.equal(bytes(path.join(app, 'BUILD_TOOL_NOTICES.txt')).includes(licences), true);
   const officialInputs = {
     glob: ['14.0.6', '25783530017d408140b709492053f419379b272ecd6ec36b09e23b65bc2e7467'],
-    minimatch: ['11.0.8', '1dc838a033c6105308d3d49c1881f9304b2b6821683dfe4815c37f8e19e7956a'],
+    minimatch: ['11.0.10', 'd40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258'],
     '@isaacs/nonrecursive-glob-match': ['1.1.0', 'd8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658'],
     'path-scurry': ['3.0.0', '28d5862f70595973f00d63bb219083d6ed7a28488685a73a1c3340ba55688675'],
     minipass: ['7.1.3', '52ac61be743755e3fdc98e560086d0d4a1e2c7fd3643387792db38e322d27d12'],
