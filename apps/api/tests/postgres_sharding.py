@@ -70,6 +70,17 @@ _MEASURED_CHILD_EXCHANGES = {
             "[False-True-create_savepoint-ip-False]",
         ),
     ),
+    # CI47639806623 recorded449.41 and628.95 phase seconds in children16/32.
+    # Child32 passed136 cases but reached the unchanged12-minute job deadline
+    # before its native exit receipt completed. Exchange only this observed
+    # 116.78-second case and its0.028-second counterpart within parent16.
+    16: ((
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_"
+        "before_current_head[recommendation_decisions]",
+        "tests/test_postgres_validation.py::"
+        "test_invoice_number_cannot_be_rewritten_on_postgres",
+    ),),
 }
 
 # CI46993837181 recorded 615.55 and 350.79 phase seconds in children 12 and 28.
