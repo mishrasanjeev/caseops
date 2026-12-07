@@ -97,8 +97,14 @@
   (SQLITE_BUSY_SNAPSHOT) when another request commits. Production PostgreSQL is
   not exposed. The fix (`BEGIN IMMEDIATE` at the engine) is draft PR #729.
 - Test-legal logins can answer 503 for the length of the journal-watch run
-  (:45 on even UTC hours, 19 s to 4 min today). Fixed in PR #725
-  (`6203c3e85`), released in `016c57e7a` on 2026-12-06.
+  (:45 on even UTC hours, 19 s to 4 min today). Source fix in PR #725
+  (`6203c3e85`), released in `016c57e7a` on 2026-12-06. Production verdict:
+  **Inconclusive**, per the release-owner correction in #733 comment
+  [7450546754](https://github.com/mishrasanjeev/caseops/pull/733#issuecomment-7450546754).
+  The feed has not taken that member lock since the deploy, so faster empty
+  runs and clean sign-ins in other workspaces are not acceptance. The
+  PostgreSQL regression in draft #744 covers the code only; the production
+  outcome is still unverified.
 - Cold starts under request bursts (EH-EDGE-01, Partially implemented): a
   scanner burst and page fan-out queued requests 21-31 s on starting
   instances. The owner-approved edge policy `caseops-api-edge` has blocked

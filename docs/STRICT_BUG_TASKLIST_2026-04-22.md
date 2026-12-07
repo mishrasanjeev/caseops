@@ -77,10 +77,16 @@ Adjacent defects found through these releases:
   exposed.
 - Login 503s for the journal-feed run-as member at :45 on even UTC hours
   (prod-verify `47336609928` oct13-a): `caseops-ip-journal-watch` held the
-  member's `FOR UPDATE` across whole batches. Fixed in PR #725 (`6203c3e85`),
-  released in `016c57e7a` (2026-12-06). Cloud SQL logged no
-  `company_memberships` lock timeout from 2026-12-05 through the 00:45Z run on
-  12-06; that shows no recurrence but does not prove a login landed inside a run.
+  member's `FOR UPDATE` across whole batches. Source fix in PR #725
+  (`6203c3e85`), released in `016c57e7a` (2026-12-06). Production verdict:
+  **Inconclusive**, per the release-owner correction in #733 comment
+  [7450546754](https://github.com/mishrasanjeev/caseops/pull/733#issuecomment-7450546754).
+  Since the deploy the feed has ingested nothing for the one workspace that has
+  it turned on, so it never took that member lock, and none of the overlapping
+  sign-ins was in that workspace. Cloud SQL logging no `company_memberships`
+  lock timeout from 2026-12-05 through the 00:45Z run on 12-06 is therefore not
+  acceptance. The PostgreSQL regression in draft #744 covers the code only;
+  production proof waits for the next lock-taking ingest for that workspace.
 - Cold starts under bursts: EH-EDGE-01 in
   `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Partially implemented: the
   Cloud Armor edge policy `caseops-api-edge` blocks non-`/api` scanner paths
