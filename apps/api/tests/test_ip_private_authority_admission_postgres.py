@@ -87,6 +87,26 @@ MUTATIONS = [
 ]
 
 
+def _shows_lock_wait(rows, *, waiter, blocker, query):
+    """Whether pg_stat_activity rows show `waiter` blocked by `blocker` in `query`.
+
+    One read of pg_stat_activity can tear. state and query come from the
+    backend-status snapshot taken as the read starts, while wait_event_type
+    and pg_blocking_pids() are read live. A waiter that enters its lock wait
+    during the read pairs its previous statement, often "idle in transaction",
+    with the live Lock wait and blocker; CI run 47705067908 read that row.
+    Only a row on which all of them agree names the statement that waits.
+    """
+    return any(
+        row["pid"] == waiter
+        and row["state"] == "active"
+        and row["wait_event_type"] == "Lock"
+        and blocker in row["blockers"]
+        and query in row["query"]
+        for row in rows
+    )
+
+
 def _transition(version, target):
     return IpLifecycleTransitionRequest(
         expected_lifecycle_version=version,
@@ -597,7 +617,15 @@ def _overlap(engine, data, mutation, autoflush, first, record, *, dirty_source=F
                 deadline = monotonic() + 10
                 while monotonic() < deadline:
                     observed = snapshot()
-                    if any(row["blockers"] for row in observed) or second_done.is_set():
+                    if (
+                        _shows_lock_wait(
+                            observed,
+                            waiter=pids.get(second),
+                            blocker=pids[first],
+                            query="FROM companies",
+                        )
+                        or second_done.is_set()
+                    ):
                         break
                     sleep(0.01)
                 record("held_boundary", rows=observed)
@@ -909,7 +937,8 @@ def test_ip_import_advisory_waiter_owns_no_authority_or_actor_lock(
                         waiting = (
                             conn.execute(
                                 text(
-                                    "SELECT pid, query, pg_blocking_pids(pid) AS blockers "
+                                    "SELECT pid, state, wait_event_type, query, "
+                                    "pg_blocking_pids(pid) AS blockers "
                                     "FROM pg_stat_activity "
                                     "WHERE pid = ANY(:pids) AND wait_event_type='Lock'"
                                 ),
@@ -918,7 +947,12 @@ def test_ip_import_advisory_waiter_owns_no_authority_or_actor_lock(
                             .mappings()
                             .first()
                         )
-                    if waiting:
+                    if waiting and _shows_lock_wait(
+                        [waiting],
+                        waiter=waiting["pid"],
+                        blocker=owner_pid[0],
+                        query="pg_advisory_lock(",
+                    ):
                         break
                     sleep(0.01)
                 assert (
@@ -1081,13 +1115,22 @@ def test_lifecycle_event_actor_precedes_parent_during_real_offboarding(
                             dict(row)
                             for row in conn.execute(
                                 text(
-                                    "SELECT pid, query, pg_blocking_pids(pid) AS blockers "
+                                    "SELECT pid, state, wait_event_type, query, "
+                                    "pg_blocking_pids(pid) AS blockers "
                                     "FROM pg_stat_activity WHERE pid = ANY(:pids)"
                                 ),
                                 {"pids": list(pids.values())},
                             ).mappings()
                         ]
-                    if any(row["blockers"] for row in observed) or lifecycle.done():
+                    if (
+                        _shows_lock_wait(
+                            observed,
+                            waiter=pids.get("lifecycle"),
+                            blocker=pids["offboard"],
+                            query="FROM company_memberships",
+                        )
+                        or lifecycle.done()
+                    ):
                         break
                     sleep(0.01)
                 record("held_boundary", rows=observed)
