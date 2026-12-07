@@ -39,6 +39,66 @@ project passes on the deployed release. Analysis:
   `test_matter_document_visibility_20261203.py`,
   `aishwarya-2026-12-03-document-delete.spec.ts`.
 
+First production release `7414aad96` (PR #721; API `caseops-api-00553-pvs`,
+web `caseops-web-00529-w2c`; prod-verify `47336609928` as the test-legal
+tester): `nova-dec03` desktop passed rows 1-5. Row 6 answered 503: deleting a
+just-uploaded document wrote `document_processing_jobs.status` outside a
+claimed attempt, and the PostgreSQL trigger `caseops_document_execution_protocol`
+raised "Document execution context is required." SQLite has no trigger and
+local uploads process inline, so every local test passed. The phone project
+did not run. Row 6 was Not fixed on `7414aad96`. Fixed in PR #731: the delete
+leaves queued jobs to the worker, which fails them inside the protocol
+because the document is hidden. `test_matter_document_delete_queued_job_20261204.py`
+covers SQLite and PostgreSQL; on `7414aad96` the PostgreSQL case answers 503.
+
+Verdicts (production release `4788d3e62`, PRs #721 and #731, API
+`caseops-api-00554-rd4`, web `caseops-web-00530-gpd`; prod-verify
+`47418038237` as the test-legal tester: `nova-dec03` desktop 6/6 and phone
+6/6, none skipped, all on the first attempt):
+
+- Row 1: Properly fixed (`aishwarya-2026-12-03-assistant-composer.spec.ts:157`
+  desktop, `:164` phone).
+- Row 2: Properly fixed (`aishwarya-2026-12-03-hearings-past-listing.spec.ts:154`,
+  `:159`).
+- Row 3: Properly fixed (`aishwarya-2026-12-03-team-delete-confirm.spec.ts:135`,
+  `:142`).
+- Row 4: Properly fixed (`aishwarya-2026-12-03-india-code-link.spec.ts:185`,
+  `:192`).
+- Row 5: Properly fixed (`aishwarya-2026-12-03-court-source.spec.ts:172`,
+  `:181`).
+- Row 6: Properly fixed (`aishwarya-2026-12-03-document-delete.spec.ts:166`,
+  `:173`), on `4788d3e62` after the `7414aad96` reopen above.
+
+Adjacent defects found through these releases:
+- SQLite savepoint transactions failed instead of waiting (full CI
+  `47303701045` attempt 1; bulk-update preview 503): a SAVEPOINT opened a
+  DEFERRED transaction whose write skips `busy_timeout`. Not fixed; fix in
+  draft PR #729 (`BEGIN IMMEDIATE` at the engine). Production PostgreSQL is not
+  exposed.
+- Login 503s for the journal-feed run-as member at :45 on even UTC hours
+  (prod-verify `47336609928` oct13-a): `caseops-ip-journal-watch` held the
+  member's `FOR UPDATE` across whole batches. Source fix in PR #725
+  (`6203c3e85`), released in `016c57e7a` (2026-12-06). Production verdict:
+  **Inconclusive**, per the release-owner correction in #733 comment
+  [7450546754](https://github.com/mishrasanjeev/caseops/pull/733#issuecomment-7450546754).
+  Since the deploy the feed has ingested nothing for the one workspace that has
+  it turned on, so it never took that member lock, and none of the overlapping
+  sign-ins was in that workspace. Cloud SQL logging no `company_memberships`
+  lock timeout from 2026-12-05 through the 00:45Z run on 12-06 is therefore not
+  acceptance. The PostgreSQL regression in draft #744 covers the code only;
+  production proof waits for the next lock-taking ingest for that workspace.
+- Cold starts under bursts: EH-EDGE-01 in
+  `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md` (Partially implemented: the
+  Cloud Armor edge policy `caseops-api-edge` blocks non-`/api` scanner paths
+  since 2026-12-05 01:02Z; legitimate bursts still queue behind cold starts).
+- Stale specs: batch4 `ram-2026-10-31-watch.spec.ts:184` assumed the journal
+  feed is off (fixed in #731, passed in `47418038237`); Docker acceptance
+  `hari-2026-06-09-bugs.spec.ts:105` matched the GSTIN twice once the branding
+  preview shows it (fixed in this docs PR).
+
+Release record: `docs/runbooks/release-signoff-2026-12-04-4788d3e.md`.
+Recorded by Sanjeev Kumar.
+
 ## December 2 - workbook "CaseOps_Bugs (lll)" (Ram, test-legal, 6 rows)
 
 Branch `fix/bugs-lll-20261202` from `d0a8bd8ed`. Six rows reconciled (BUG-001
@@ -8971,3 +9031,62 @@ for the first time; no tester reported it.
   file is written against the reworked Admin pages and arrives with them. The
   verdict stays Inconclusive until an owner saves a JSONL export on the
   deployed build.
+
+## December 6 — BUG-016 typography check failed on a random verification token (Ram, test defect)
+
+**Properly fixed (test defect; product unchanged).** J11/M10 billing, BUG-016
+adjacent. CI run 47600315202 (PR #743, job 145926771132, API pytest coverage
+shard 11/13) failed `test_bug016_invoice_pdf_prints_typed_punctuation_as_typed`
+at `assert "--" not in rendered.text` on a correct invoice. The `--` sat inside
+the verification token printed under the QR code (`Verification link:
+.../verify/<token>`). `billing_document_verification.issue_verification` draws
+it with `secrets.token_urlsafe(32)`: 43 base64url characters, so about one PDF
+in a hundred prints `--` there. The typed line items rendered as typed.
+
+Root cause: the absence check scanned the whole page, including random token
+bytes, rather than what the document says.
+
+Fix (tests only), in two parts. The typography test itself was repaired on
+main by PR #743 (commit 4a505ca6): a fixture pins the token to a valid
+43-character value that contains `--`, the test asserts that each typed line
+(and a deliberately typed `A--B`) prints exactly as typed, and
+`test_bug016_punctuation_oracle_rejects_a_damaged_pdf_description` damages one
+description and proves that check rejects it. PR #747 adds
+`tests/pdf_legibility.py::without_verification_token` for the remaining
+whole-page absence checks below. It replaces exactly the one printed
+43-character token and fails when the link is missing, reworded or repeated;
+the negative control `test_bug016_token_scoping_still_catches_typed_double_hyphen`
+proves a typed `--` outside the token is still seen. Reproduction: with the
+old whole-text assertion, a token forced to hold `--` failed deterministically
+on two runs. #747 first carried its own `drawn`/`double_hyphen` version of the
+typography test; it was dropped when main was merged in, because #743's
+fixture covers the same case.
+
+Sweep: an AST scan of every `"<literal>" not in <expr>` under `apps/api/tests`
+whose literal is at most 5 base64url or 8 hex-alphabet characters (116 hits),
+then reading each one whose haystack is free text or a response body. Fixed,
+same mechanism:
+- Verification token in billing PDFs: `test_bug016` `"DRAFT"` twice (issued
+  invoices, about 4e-8 per run), `test_enh001` `"Item"` (about 2e-6) and
+  `"minor"`/`"2500000"` on the SaaS invoice (below 1e-7).
+- Generated UUIDs, microsecond timestamps and hashed `id:` references in JSON:
+  `test_provider_operations` `"98765"` (about 1.5e-4 per run: 3 UUIDs, 4
+  timestamps and 5 references measured in the real body) and
+  `test_ip_specialist_workflows` `"125000"`/`"250000"` (about 7e-6). New
+  `tests/generated_values.py::without_generated_json_values` replaces only
+  complete JSON string values of those shapes; free text and numbers stay, as
+  the negative control
+  `test_generated_value_scoping_still_catches_a_leaked_phone_fragment` proves.
+
+Left unchanged, no generated value in the haystack: dict-key, SQL, workflow and
+configuration checks; static prompts; `test_webhook_security` `"321"` (fixed
+payload, also guarded by `or "[redacted]"`); `test_ip_039f_cost_linkage`
+`"475000"` (the audit metadata holds only fixed fields). Literals with spaces
+or punctuation outside the token alphabet cannot match a token.
+
+Evidence: `scripts/verify-backend.sh` (ruff clean) on the four changed files:
+85 passed at 1d0fa4f6. After main (with #743) was merged into #747, the same
+script on the nine test files that edit or import these helpers: 160 passed,
+including the typography test, the punctuation oracle and both scoping
+negative controls, with source hashes unchanged during the run. No production
+code changed, so no production journey applies; PR CI on the merge is pending.

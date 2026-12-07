@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 from uuid import uuid4
 
@@ -14,6 +15,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import ip_specialist_workflows as service
 from tests import test_ip_specialist as intake
+from tests.generated_values import without_generated_json_values
 
 registered_intake = intake.registered_intake
 
@@ -340,7 +342,9 @@ def test_licence_review_effective_period_obligations_recordal_and_financial_reda
         assert private.status_code == 200, private.text
         assert private.json()["facts"]["financial_terms"] is None
         assert private.json()["facts"]["financial_terms_withheld"] is True
-        assert "125000" not in private.text and "250000" not in private.text
+        # Generated UUIDs and microsecond timestamps can hold these digits by chance.
+        withheld = without_generated_json_values(private.text)
+        assert "125000" not in withheld and "250000" not in withheld
         assert "confidential royalty" not in client.get(url(record), headers=headers).text
         save(client, headers, record, recorded, active, status=403)
     assert client.get(url(record, active), headers=headers).json() == original
@@ -356,7 +360,7 @@ def test_licence_review_effective_period_obligations_recordal_and_financial_reda
         interest = session.get(IpTitleInterest, terminal["canonical_title_interest_id"])
         assert str(interest.effective_from) == "2026-01-01"
         assert str(interest.effective_until) == "2026-09-09"
-        assert "125000" not in str(interest.scope_json)
+        assert "125000" not in without_generated_json_values(json.dumps(interest.scope_json))
 
 
 def test_workflow_stale_source_tenant_and_replay_boundaries(client, registered_intake):
