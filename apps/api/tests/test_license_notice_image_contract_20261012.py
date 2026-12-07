@@ -24,7 +24,7 @@ NEXT_SOURCE_SHA256 = "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c7
 BUILD_TOOL_SOURCES = {
     "license-policy/upstream/_npmcli_arborist_9.9.3/LICENSE.md":
         "27d998b503b18cdb16c49e93da04069a99ba8a1d7e18d67146de8e242f9a6d21",
-    "license-policy/upstream/_npmcli_arborist_9.9.3/package.json":
+    "license-policy/upstream/_npmcli_arborist_9.9.3/upstream-package.json":
         "df0a95f15021d3cb892047195ee24fe6cd78bc8ad5f302f5acc7f8d97848183b",
     "license-policy/upstream/picomatch_4.0.7-caseops.1/LICENSE":
         "d0cd141b0c322fded5dfad1d4645bb2fedfc05b7321fe1009469638190d59ef9",
@@ -36,10 +36,10 @@ BUILD_TOOL_SOURCES = {
         "a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09",
     "license-policy/upstream/glob_14.0.6/package.json":
         "46065b223266140254eb17d347469ab824681beaa843516bc1e0008eec612157",
-    "license-policy/upstream/minimatch_11.0.8/LICENSE.md":
+    "license-policy/upstream/minimatch_11.0.10/LICENSE.md":
         "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
-    "license-policy/upstream/minimatch_11.0.8/package.json":
-        "e041e4eea42d4e631dcc9ec8d3e0a1ee7a29a2873f6be55ad92b5567ef0d4177",
+    "license-policy/upstream/minimatch_11.0.10/package.json":
+        "61fb2aeeb35887e9235d34ac6826005ee347406b93cc859e16d223bfdd2c8cca",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md":
         "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json":
@@ -58,7 +58,7 @@ BUILD_TOOL_SOURCES = {
         "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
     "license-policy/upstream/rolldown_1.2.19/THIRD-PARTY-LICENSE":
         "a877291d800ed43692f3f9ae09d8e01cc6f7293ad39d43896059c188ffbb8b7c",
-    "license-policy/upstream/rolldown_1.2.19/package.json":
+    "license-policy/upstream/rolldown_1.2.19/upstream-package.json":
         "73ea5ca898ac22574e23d66e54dc9c5b3714f9d8c1be934412824d62f25e21fc",
     "license-policy/upstream/undici_7.30.2/lib/web/fetch/LICENSE":
         "a21d6c8d3fc631198b97e57584697f7f9c37805c71c6cf9a12e4442b40394b88",
