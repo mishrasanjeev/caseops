@@ -460,7 +460,9 @@ def test_a_request_that_read_clients_and_then_writes_a_communication_does_not_de
             try:
                 command.upgrade(config, REVISION)
                 outcome["migration"] = "upgraded"
-            except BaseException as error:  # reported by the assertion below
+            except Exception as error:
+                # Reported by the final assertion. Anything that is not an
+                # Exception leaves ``outcome`` empty, which it rejects too.
                 outcome["migration"] = error
 
         request = engine.connect()
