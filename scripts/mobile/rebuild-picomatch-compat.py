@@ -60,6 +60,32 @@ later (GHSA-7c32-79xj-j3jp: 8.0.2). The private version names modified
 packaging, not an upstream fix or a scanner waiver. The advisory inventory
 maps it to upstream tar 8.0.5, so advisories for tar 8 still fail the audit.
 """
+# December 6 layer: official minimatch 11.0.10 (GHSA-3924-r96c-gp9w affects
+# 11.0.6 to 11.0.9) as the installed copy and inside the default bundles of
+# private glob 14.0.6-caseops.3, over the exact December 2 artifact.
+NPM_DEC02_SHA256 = "92580c9ba2c0d29f87ce4f23d8a420a9e33a75962c808d5a0c1301cf3feab1d4"
+MINIMATCH_ADVISORY = "GHSA-3924-r96c-gp9w"
+MINIMATCH_FIXED_VERSION = "11.0.10"
+MINIMATCH_FIXED_SHA256 = "d40cebf4cdc8685dc7d4dad80e9da37e37d40a182d23232a9468062a46304258"
+MINIMATCH_FIXED_INTEGRITY = "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw=="
+GLOB_FIXED_VERSION = "14.0.6-caseops.3"
+# Outputs of scripts/mobile/rebuild-glob-default-bundle.py; Windows and Linux
+# builds with the official esbuild 0.28.2 binaries are byte-equal.
+GLOB_FIXED_SHA256 = "5276e0b13328feede786c2f3ab40c26580572c46fdaddb4376f3fa8fd5010a86"
+GLOB_FIXED_PROVENANCE_SHA256 = "b16868a80e1692c771741a8315638361adf987c46ded9d31de96d485ea8d0b46"
+MINIMATCH_REPLACED = {"minimatch": ("11.0.8", MINIMATCH_FIXED_VERSION), "glob": ("14.0.6-caseops.2", GLOB_FIXED_VERSION)}
+MINIMATCH_PARENT_EDGES = (
+    ("package/node_modules/@npmcli/arborist/package.json", "minimatch"),
+    ("package/node_modules/@npmcli/map-workspaces/package.json", "minimatch"),
+    ("package/node_modules/@tufjs/models/package.json", "minimatch"),
+    ("package/node_modules/ignore-walk/package.json", "minimatch"),
+    ("package/node_modules/libnpmdiff/package.json", "minimatch"),
+    ("package/package.json", "minimatch"),
+    ("package/node_modules/@npmcli/map-workspaces/package.json", "glob"),
+    ("package/node_modules/@npmcli/package-json/package.json", "glob"),
+    ("package/node_modules/cacache/package.json", "glob"),
+    ("package/package.json", "glob"),
+)
 
 
 def _node_resolves(files, owner, name):
@@ -675,6 +701,117 @@ def build_npm_tar8(previous, tar_raw, compat_raw):
     return result
 
 
+def build_npm_minimatch(previous, minimatch_raw, glob_raw, glob_provenance_raw):
+    """Replace minimatch 11.0.8 and private glob 14.0.6-caseops.2 over the December 2 output."""
+    if "sha512-" + base64.b64encode(hashlib.sha512(minimatch_raw).digest()).decode() != MINIMATCH_FIXED_INTEGRITY:
+        raise ValueError("EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED")
+    replacements = {
+        "minimatch": _regular_package(minimatch_raw, MINIMATCH_FIXED_SHA256, "minimatch", MINIMATCH_FIXED_VERSION),
+        "glob": _regular_package(glob_raw, GLOB_FIXED_SHA256, "glob", GLOB_FIXED_VERSION),
+    }
+    if digest(glob_provenance_raw) != GLOB_FIXED_PROVENANCE_SHA256:
+        raise ValueError("EXACT_GLOB_PROVENANCE_INPUT_REQUIRED")
+    glob_record = json.loads(glob_provenance_raw)
+    if (glob_record["artifact"]["sha256"] != GLOB_FIXED_SHA256 or glob_record["version"] != GLOB_FIXED_VERSION
+            or glob_record["replacedEmbeddedPackage"] != {"name": "minimatch", "from": "11.0.8",
+                                                          "to": MINIMATCH_FIXED_VERSION}):
+        raise ValueError("EXACT_GLOB_PROVENANCE_INPUT_REQUIRED")
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC02_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    prefixes = tuple("package/node_modules/" + name + "/" for name in MINIMATCH_REPLACED)
+    for name, (before, _) in MINIMATCH_REPLACED.items():
+        prefix = "package/node_modules/" + name + "/"
+        manifest = json.loads(files[prefix + "package.json"])
+        if manifest.get("version") != before or any(m.startswith(prefix + "node_modules/") for m in files):
+            raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+        for member in [m for m in files if m.startswith(prefix)]:
+            del files[member]
+            del modes[member]
+        selected, selected_modes = replacements[name]
+        for member, body in selected.items():
+            files[prefix + member[8:]], modes[prefix + member[8:]] = body, selected_modes[member]
+        # Same dependency ranges, so every existing resolution stays unchanged.
+        after = json.loads(files[prefix + "package.json"])
+        if any(manifest.get(field) != after.get(field)
+               for field in ("dependencies", "optionalDependencies", "peerDependencies")):
+            raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    edits = []
+    for member, name in MINIMATCH_PARENT_EDGES:
+        before, after = MINIMATCH_REPLACED[name]
+        parent = json.loads(files[member])
+        if parent["dependencies"].get(name) != before:
+            raise ValueError("EXACT_CURRENT_PARENT_RANGE_REQUIRED")
+        parent["dependencies"][name] = after
+        edits.append({"path": member, "field": "dependencies." + name, "from": before, "to": after})
+        files[member] = (json.dumps(parent, indent=2) + "\n").encode()
+    parents = {member for member, _ in MINIMATCH_PARENT_EDGES}
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if (any(not name.startswith(prefixes) and name not in parents for name in changed)
+            or any(not name.startswith(prefixes) for name in removed)):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    current_rows = {
+        "minimatch": {"name": "minimatch", "version": MINIMATCH_FIXED_VERSION, "kind": "official",
+                      "targetPrefix": "package/node_modules/minimatch/",
+                      "archive": {"sha256": MINIMATCH_FIXED_SHA256, "sizeBytes": len(minimatch_raw)},
+                      "integrity": MINIMATCH_FIXED_INTEGRITY,
+                      "url": "https://registry.npmjs.org/minimatch/-/minimatch-" + MINIMATCH_FIXED_VERSION + ".tgz"},
+        "glob": {"name": "glob", "version": GLOB_FIXED_VERSION, "kind": "verified-local-glob",
+                 "targetPrefix": "package/node_modules/glob/",
+                 "archive": {"sha256": GLOB_FIXED_SHA256, "sizeBytes": len(glob_raw)},
+                 "integrity": "sha512-" + base64.b64encode(hashlib.sha512(glob_raw).digest()).decode(),
+                 "localArtifact": "upstream/glob-" + GLOB_FIXED_VERSION + ".tgz",
+                 "provenance": "upstream/glob-" + GLOB_FIXED_VERSION + ".provenance.json",
+                 "factory": "scripts/mobile/rebuild-glob-default-bundle.py"},
+    }
+    replaced_rows = [row for row in provenance["upstreamInputs"] if row["name"] in current_rows]
+    if sorted(row["name"] for row in replaced_rows) != ["glob", "minimatch"]:
+        raise ValueError("EXACT_CURRENT_UPSTREAM_INPUTS_REQUIRED")
+    provenance["upstreamInputs"] = [current_rows.get(row["name"], row) for row in provenance["upstreamInputs"]]
+    provenance["dependencySecurityLayer20261206"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_tar8",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": edits,
+        "memberCount": len(files),
+        "replaced": [{"name": "minimatch", "from": "11.0.8", "to": MINIMATCH_FIXED_VERSION},
+                     {"name": "glob", "from": "14.0.6-caseops.2", "to": GLOB_FIXED_VERSION,
+                      "embeddedMinimatch": {"from": "11.0.8", "to": MINIMATCH_FIXED_VERSION}}],
+        "advisoriesResolved": [MINIMATCH_ADVISORY],
+        "replacedUpstreamInputs": replaced_rows,
+        "globProvenanceSha256": GLOB_FIXED_PROVENANCE_SHA256,
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    provenance["manifestEdits"].extend(edits)
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({artifact_name: packed,
+                   "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+                   "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+                   "upstream/minimatch-" + MINIMATCH_FIXED_VERSION + ".tgz": minimatch_raw,
+                   "upstream/glob-" + GLOB_FIXED_VERSION + ".tgz": glob_raw,
+                   "upstream/glob-" + GLOB_FIXED_VERSION + ".provenance.json": glob_provenance_raw})
+    result["README.md"] += (
+        b"\nDecember6 successor: official minimatch11.0.10 replaces minimatch11.0.8\n"
+        b"(GHSA-3924-r96c-gp9w affects 11.0.6 to 11.0.9), and private glob14.0.6-caseops.3\n"
+        b"replaces caseops.2 with minimatch11.0.10 inside its default bundles, rebuilt by\n"
+        b"scripts/mobile/rebuild-glob-default-bundle.py. Only ten parent ranges change;\n"
+        b"npm's and its dependents' JavaScript is unchanged. The audit sees both copies.\n")
+    return result
+
+
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
     for name in expected:
@@ -765,6 +902,9 @@ def main():
     parser.add_argument("--brace-tarball", type=Path)
     parser.add_argument("--tar-tarball", type=Path)
     parser.add_argument("--tar-compat", type=Path)
+    parser.add_argument("--minimatch-fixed-tarball", type=Path)
+    parser.add_argument("--glob-fixed-tarball", type=Path)
+    parser.add_argument("--glob-fixed-provenance", type=Path)
     args = parser.parse_args()
     if ((args.npm_baseline is None) != (args.npm_provenance is None)
             or (args.npm_baseline is None) != (args.arborist_tarball is None)
@@ -773,7 +913,10 @@ def main():
             or (args.npm_baseline is None) != (args.nonrecursive_tarball is None)
             or (args.npm_baseline is None) != (args.brace_tarball is None)
             or (args.npm_baseline is None) != (args.tar_tarball is None)
-            or (args.npm_baseline is None) != (args.tar_compat is None)):
+            or (args.npm_baseline is None) != (args.tar_compat is None)
+            or (args.npm_baseline is None) != (args.minimatch_fixed_tarball is None)
+            or (args.npm_baseline is None) != (args.glob_fixed_tarball is None)
+            or (args.npm_baseline is None) != (args.glob_fixed_provenance is None)):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
     if not args.output.is_absolute() or args.output.parent.resolve() != args.output.parent:
         raise ValueError("NEW_CANONICAL_OUTPUT_REQUIRED")
@@ -789,6 +932,10 @@ def main():
                           read_pinned(args.brace_tarball, BRACE_SECURITY_SHA256, 1048576))
         files = build_npm_tar8(files, read_pinned(args.tar_tarball, TAR_UPSTREAM_SHA256, 2097152, TAR_UPSTREAM_INTEGRITY),
                                read_pinned(args.tar_compat, TAR_COMPAT_SHA256, 65536))
+        files = build_npm_minimatch(
+            files, read_pinned(args.minimatch_fixed_tarball, MINIMATCH_FIXED_SHA256, 1048576, MINIMATCH_FIXED_INTEGRITY),
+            read_pinned(args.glob_fixed_tarball, GLOB_FIXED_SHA256, 2097152),
+            read_pinned(args.glob_fixed_provenance, GLOB_FIXED_PROVENANCE_SHA256, 65536))
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()
