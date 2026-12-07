@@ -1,3 +1,82 @@
+## December 7 - three more lock-wait observers could stop on a torn activity row
+
+**Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,
+stacked on #750's branch, proven locally; Implemented once both merge and the
+PostgreSQL shards pass on main). The IP authority entry below fixed that
+module's observers and named three more with the same flaw. Each stopped on
+the first pg_stat_activity row with a live blocker and then asserted that
+row's `query`. `state` and `query` come from the backend-status snapshot fixed
+at the statement's first pg_stat_activity access; `wait_event_type` and
+`pg_blocking_pids()` read live. A waiter that enters its lock wait during the
+read can show its previous statement beside the live wait, and the assertion
+then fails although both writers behave correctly. No CI failure has been
+traced to these three yet; they were found by reading the code.
+
+- `test_client_private_authority_postgres.py`, offboarding overlap (20
+  cases): stopped on the waiter's pid with the first writer among its
+  blockers, then asserted `FROM company_memberships`. Its query now also
+  reads `state`.
+- `test_matter_writer_admission_postgres.py`, `_Race.blocked()`: stopped on a
+  live blocker, then asserted the fragment. Seven PostgreSQL modules call it
+  (matter writer, matter outer, communication upload boundaries, Drive, Gmail,
+  IP upload and notice upload admission).
+  `test_matter_worker_historical_actor_precedes_parent` called it with no
+  fragment and then asserted `FROM company_memberships`.
+- `test_ip_renewal_tracker_migration_20261015.py`, downgrade race (3 cases):
+  stopped on a live blocker, then asserted the query starts with
+  `LOCK TABLE `. This observer is not autocommit; its rollback before each
+  poll already gives every read its own snapshot, and a comment now says so.
+
+Fix: #750's predicate moved to `tests/postgres_lock_wait.py` as
+`shows_lock_wait` and is the stop condition of all of these and of #750's
+three IP observers. A loop stops only on a row that is `active`, waits on
+`Lock`, lists the expected holder among its blockers and shows the expected
+statement. `blocked()` now requires the waiting statement; the
+historical-actor test names the repaired membership wait and the retained
+pre-repair Matter wait, so its cycle record still runs. If no whole wait
+appears, the client test still releases the first writer and looks for a
+cycle, then fails with the last rows read, which it also writes to its
+evidence JSON. Deadlines, assertions and journal records are otherwise
+unchanged.
+
+Evidence (local PostgreSQL 17.12, pgvector image):
+- Forced interleaving: a scratch plugin (generalised from #750's) made each
+  test's first three observer reads that found a blocked backend return that
+  backend's earlier `SELECT pg_backend_pid()` with the live wait. It ran
+  twice: once with state `idle in transaction` (the CI shape) and once with
+  `active` (the snapshot caught the earlier statement still running). It
+  covered 123 cases: 20 client offboarding, 100 `blocked()` and 3 renewal
+  cases. Main's observers failed all 119 idle-state cases that received a
+  torn read, and 117 of 120 active-state ones. The other 3 had already
+  stopped on a whole membership row, as their journals show. One more main
+  case, which received no torn read, timed out at `race.paused.wait(10)`
+  before any observer read; it passed in every later run. The fixed observers
+  passed 123 of 123 in both runs; 120 of them skipped two or three torn
+  reads each. #750's three IP cases also passed with the shared predicate.
+- Negative control: with every read torn, the client case fails at its 5 s
+  deadline with the last rows in the message and the JSON, and both writers
+  still commit.
+- `tests/test_postgres_lock_wait_observers.py` (10 cases, no database): 6 of
+  its 7 `_Race.blocked()` checks fail on main's helper (torn rows, named
+  statements, missing statement, timeout). The seventh, the one-way-wait
+  check, passes on both, as it should. The three checks of the client and
+  renewal rows exercise the shared predicate only, so they cannot fail on the
+  old inline loops; the forced runs cover those loops.
+- Every module that imports a changed file, directly or through another
+  test module (26 test modules), at the original lock and deadline budgets
+  on commit `dffc6062`: `-m postgres` 1557 passed, 0 failed, 0 skipped in
+  one session; the same files' database-free nodes 95 passed. JUnit
+  identities match the phase journal one to one, with setup, call and
+  teardown passed for every case.
+- The new check lives outside the PostgreSQL modules and the probe plugin
+  stays scratch evidence, so the PostgreSQL collection and its shard
+  assignment are unchanged.
+
+Open: a row read while the waiter's previous statement was still running is
+`active`. If that statement also contains the expected fragment, the
+predicate can accept it. The old loops had the same gap. Requiring the same
+whole wait on a second read in a new transaction would close it.
+
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 
 **Partially implemented** (landed in code on
@@ -22,8 +101,9 @@ cannot be in a lock wait, so that row mixes two moments. The poll stopped on
 the first row with any blocker. Both writers then finished correctly. The
 rerun attempt 2 is not evidence either way.
 
-Fix: `_shows_lock_wait` is now the stop condition of the module's three
-observers (`_overlap`, the offboarding test and the import advisory waiter).
+Fix: `_shows_lock_wait` (moved by the entry above to
+`tests/postgres_lock_wait.py` as `shows_lock_wait`) is now the stop condition
+of the module's three observers (`_overlap`, the offboarding test and the import advisory waiter).
 They poll until the waiter's row is `active`, waits on `Lock`, lists the
 expected holder among its blockers and shows the expected statement. The 10 s
 deadlines, every assertion and the journal events are unchanged. Two observer
@@ -63,7 +143,7 @@ assert snapshot query text: `test_client_private_authority_postgres.py`
 (loop near line 370, asserted near 429), `test_matter_writer_admission_postgres.py`
 (`blocked()` near line 227, and near 868) and
 `test_ip_renewal_tracker_migration_20261015.py` (loop near line 255, asserted
-near 299).
+near 299). The entry above fixes all three.
 
 ## December 6 - mobile installer audit red on a new minimatch advisory
 
@@ -117,6 +197,75 @@ Evidence:
 Out of scope (the low advisory does not fail these `--audit-level=high`
 audits): the mobile app graph and the Appium tooling still use minimatch
 11.0.8 and glob 14.0.6-caseops.2.
+
+## December 4 - external scan bursts force API cold starts (EH-EDGE-01)
+
+**Partially implemented** (2026-12-05: the scanner trigger is blocked at the
+edge; cold starts under legitimate bursts remain). Found through release
+`7414aad96`'s exact-release prod-verify
+(run `47336609928`, suite patent-statute): one of 23 patent tests,
+`iplf-080a-patent-family-2026-09-06.spec.ts:177` at 768px, did not see the
+reopen preview within its 10 s expect window. The release did not cause it;
+it exposed an operational gap.
+
+Evidence (Cloud Run logs, UTC 2026-12-04):
+- A vulnerability scanner sent 570 requests in 16.8 s (13:47:48.3 to
+  13:48:05.1), 569 of them for paths outside `/api` (`/.env`, `/.git` and
+  similar), all answered 404 by caseops-api itself.
+- caseops-api runs `containerConcurrency=1` with `minScale=4`. The burst kept
+  the four warm instances busy, so Cloud Run started more ("Starting new
+  instance. Reason: AUTOSCALING" at 13:47:50.964).
+- The test's `POST /api/ip/dockets/<id>/lifecycle/preview` (13:47:55.403)
+  was queued on that new instance. Its ClamAV sidecar passed its probe at
+  13:48:09.65 and the API container at 13:48:15.65; the instance's own log
+  shows `lifecycle/preview 200 OK` at 13:48:16.42, about 21 s after the
+  request arrived and 11 s after the test's window closed.
+- The request log reported a latency of 0.69 s: Cloud Run's request latency
+  excludes time queued for a starting instance. Read the instance's own log.
+- There is no Cloud Armor policy on `caseops-api-backend`, and the URL map
+  sends every path on api.caseops.ai to caseops-api. caseops-api started 432
+  instances by autoscaling in the 7 days before.
+
+Second occurrence, same run, no scanner involved: in test-legal-write-oct13-a
+(`ram-2026-10-15-ip-controls.spec.ts:515`) the suite's own traffic (107 API
+requests in 50 s) started a new instance at 15:06:25.3, and the reload's
+`GET /api/ip/hearings` received at 15:06:25.27 answered after 30.85 s while
+that instance's ClamAV sidecar was still loading at 15:06:43. With one request
+per instance and four warm instances, any burst above four concurrent requests
+can queue a user behind a cold start.
+
+Impact: any user request that lands on a starting instance waits about
+20-50 s (the UI keeps the form disabled and completes; past 90 s it shows a
+timeout). Earlier evidence: `scripts/deploy-prod.sh` records a 49.758 s queued
+request on 2026-08-28. Pre-existing; not a regression of `7414aad96`.
+
+Edge policy (owner-approved, applied 2026-12-05 01:02Z with
+`scripts/apply-api-edge-path-policy.sh --apply`):
+- Cloud Armor policy `caseops-api-edge` is attached to `caseops-api-backend`.
+  Rule 1000 is `deny(404)` when `!request.path.startsWith('/api/')`, enforced;
+  the default rule is allow. Cost is about USD 5 per policy, USD 1 per rule and
+  USD 0.75 per million requests a month.
+- Before applying: the API serves no route outside `/api/` in production
+  (`/docs`, `/redoc` and `/openapi.json` are off and already answered 404), the
+  URL map sends only api.caseops.ai to this backend, the project has no uptime
+  checks, and `reconcile_rate_identity_edge.py` patches only
+  `customRequestHeaders`, so deploys keep the policy.
+- After applying: the script's readback passes. `/.env` and similar paths
+  answer 404 from Google Frontend, and six probes (01:05-01:10Z) never reached
+  caseops-api. The same Cloud Run log query found the pre-propagation probes at
+  01:03:41Z, the positive control. `/api/health` still reaches caseops-api
+  (200, 01:11:18Z), `/api/auth/me` answers 401 and the CORS preflight on
+  `/api/auth/login` answers 200.
+
+Still open:
+- the cold start itself: the ClamAV sidecar's signature load is about 17 s of
+  the 25 s;
+- burst capacity for legitimate traffic: page fan-out above four concurrent
+  requests, as in the second occurrence;
+- whether to add a per-IP throttle, given firms behind shared NAT.
+
+The prod-verify job was rerun only after this mechanism was proven; its
+timeout was not raised. Recorded by Sanjeev Kumar.
 
 ## December 3 - actor-lock race test read a stale waiter query
 
@@ -7370,5 +7519,40 @@ user-facing routes without a web or mobile caller.
   operational deadlines and tasks, firm profile, MFA policy, inbound email
   actions and others). Each needs a screen or a product decision that it is
   API-only. Bulk import and bulk update lack claim and tag columns.
+
+Recorded by Sanjeev Kumar.
+
+## EH-TENANT-FK-01 — a communication's client was not checked against the firm (2026-12-05)
+
+**Partially implemented.** Found by code review on 5 December 2026, not by a
+tester. Logging a communication and sending a Matter email stored `client_id`
+from the request as sent. `communications.client_id` is a plain foreign key to
+`clients.id`, so a user of one firm could save a row pointing at another
+firm's client, and a saved row against a foreign-key failure showed whether a
+client id existed in any firm. Send-email also delivered the message before
+the row was written, so an unknown id sent an email and then failed without a
+log row.
+
+- **Writer check (Implemented in code, not deployed):** log, preview-email and
+  send-email resolve the id through `client_access.get_client_model` before
+  any side effect. A client outside the firm answers 404 "Client not found.",
+  the same as an unknown id, and nothing is written or sent. Any client of the
+  firm may be named, linked to the Matter or not.
+  `apps/api/tests/test_communication_client_tenant_scope_20261205.py` covers
+  it and audits every `Communication(...)` constructor from source. Not
+  verified on a deployed build.
+- **Read paths (reviewed, no change needed):** no reader resolves `client_id`
+  to a client record. The Matter communications list returns the id only; the
+  timeline, client portal, workspace assistant and IP modules do not read the
+  column.
+- **Existing rows (Missing):** the read-only audit query in that test module
+  (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) has not been run on production. It
+  cannot find emails sent with an unknown id (no row was written; look for 5xx
+  on `POST /api/matters/{id}/communications/send-email` in request logs) or
+  rows already cleared by `ON DELETE SET NULL`.
+- **Database backstop (Missing):** the column has no firm-scoped foreign key.
+  `clients` already carries `uq_clients_id_company`, and the patent-family
+  table uses `(client_id, company_id)`; the same constraint on
+  `communications` needs a migration, after the audit comes back clean.
 
 Recorded by Sanjeev Kumar.

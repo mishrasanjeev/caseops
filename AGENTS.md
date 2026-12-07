@@ -3561,6 +3561,20 @@ requirements when using the fallback.
   it out of first-load bursts (IPLF-063B allows at most two reads in flight;
   each API instance serves one request) by waiting for API quiet
   (`lib/api/activity.ts`).
+- A red release run is a defect until its mechanism is reproduced. A 25 ms 503
+  on bulk-update preview in the 7414aad96 full CI was a SQLite SAVEPOINT that
+  opened a DEFERRED transaction whose write skipped `busy_timeout` after the
+  page's GETs committed view audits; its prod-verify IPLF-080 failure was a
+  scanner burst forcing a cold start that answered 21 s late (the request log
+  said 0.69 s; the instance log did not). Rerun only once the mechanism is
+  proven and shown not to come from the release; track what reaches
+  production and fix the shared engine or edge, never the spec's timeout.
+- A write to a table guarded by a PostgreSQL trigger is tested on PostgreSQL
+  in production's queue state: row 6's delete passed every SQLite test, then
+  answered 503 in production because it set `document_processing_jobs.status`
+  outside a claimed attempt (`caseops_document_execution_protocol`). Find
+  triggers with `grep "CREATE TRIGGER" alembic/versions`; leave dispatch
+  queued in the `-m postgres` test.
 - Automated production runs that may only assert the no-paid rejection cannot
   observe a provider-search fix. Replay stored evidence instead of spending: a
   checked-in verification fixture is refreshed only by the window-enforcing
