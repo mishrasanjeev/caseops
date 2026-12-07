@@ -49,6 +49,7 @@ from caseops_api.services.private_retrieval import (
     ensure_active_private_generation,
     lock_private_authority_writer,
 )
+from tests.postgres_lock_wait import shows_lock_wait
 from tests.test_ip_patent_postgres import _seed
 from tests.test_postgres_validation import (
     _ensure_migrations,  # noqa: F401
@@ -258,7 +259,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
     sql, pids, errors, outcomes = {"writer": [], "offboarding": []}, {}, [], {}
     observer = create_engine(pg_engine.url, poolclass=NullPool)
     second = "offboarding" if first == "writer" else "writer"
-    observed, cycle = None, None
+    observed, cycle, last_wait = None, None, None
 
     def before(conn, cursor, statement, parameters, context, many):
         role = getattr(thread, "role", None)
@@ -349,7 +350,8 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
             dict(row)
             for row in connection.execute(
                 text(
-                    "SELECT pid, query, wait_event_type, pg_blocking_pids(pid) AS blockers "
+                    "SELECT pid, state, query, wait_event_type, "
+                    "pg_blocking_pids(pid) AS blockers "
                     "FROM pg_stat_activity WHERE pid IN (:writer, :offboarding)"
                 ),
                 {"writer": pids.get("writer", 0), "offboarding": pids.get("offboarding", 0)},
@@ -368,18 +370,25 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                     deadline = monotonic() + 5
                     while monotonic() < deadline:
                         rows = snapshot(obs)
+                        last_wait = rows
                         observed = next(
                             (
                                 row
                                 for row in rows
-                                if row["pid"] == pids.get(second) and pids[first] in row["blockers"]
+                                if shows_lock_wait(
+                                    [row],
+                                    waiter=pids.get(second),
+                                    blocker=pids[first],
+                                    query="FROM company_memberships",
+                                )
                             ),
                             None,
                         )
                         if observed:
                             break
                         sleep(0.01)
-                    assert observed is not None, errors
+                    # A wait on any other statement is a failure too; still
+                    # release the first writer and record any cycle first.
                     resume.set()
                     deadline = monotonic() + 0.9
                     while monotonic() < deadline and not (a.done() and b.done()):
@@ -388,6 +397,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                             cycle = rows
                             break
                         sleep(0.01)
+                    assert observed is not None, dict(errors=errors, last_wait=last_wait)
             finally:
                 resume.set()
             a.result(15)
@@ -414,6 +424,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                 dict(
                     sql=sql,
                     observed=observed,
+                    last_wait=last_wait,
                     cycle=cycle,
                     errors=errors,
                     outcomes=outcomes,

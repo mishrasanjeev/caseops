@@ -30,18 +30,18 @@ function accepted(der) {
   catch { return false; }
 }
 
-test('installed Expo dependency uses the official node-forge 1.4.3 release', () => {
+test('installed Expo dependency uses the official node-forge 1.4.4 release', () => {
   const version = require('node-forge/package.json').version;
-  assert.equal(version, '1.4.3');
+  assert.equal(version, '1.4.4');
 });
 test('every locked and installed node-forge identity is the reviewed release', () => {
   const lock = JSON.parse(readFileSync(path.join(app, 'package-lock.json'), 'utf8'));
   const copies = Object.entries(lock.packages).filter(([name]) => name.endsWith('/node-forge'));
   assert.equal(copies.length > 0, true);
   for (const [name, record] of copies) {
-    assert.equal(record.version, '1.4.3');
-    assert.equal(record.resolved, 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.3.tgz');
-    assert.equal(record.integrity, 'sha512-P6wzfh6t70avmV8FrVEAd/36sOPJQ+hkaJVX1Laap9J/77m7M0eyozDvc8SwnDf4P7MP94gwbAAo0rg3YVXT+g==');
+    assert.equal(record.version, '1.4.4');
+    assert.equal(record.resolved, 'https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz');
+    assert.equal(record.integrity, 'sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==');
     const installed = JSON.parse(readFileSync(path.join(app, name, 'package.json'), 'utf8'));
     assert.equal(installed.name, 'node-forge');
     assert.equal(installed.version, record.version);
@@ -51,7 +51,7 @@ test('every locked and installed node-forge identity is the reviewed release', (
 test('retained build-tool notice includes the exact installed upstream licence', () => {
   const licence = readFileSync(require.resolve('node-forge/LICENSE'), 'utf8');
   const notice = readFileSync(path.join(app, 'BUILD_TOOL_NOTICES.txt'), 'utf8');
-  assert.equal(notice.includes('node-forge 1.4.3'), true);
+  assert.equal(notice.includes('node-forge 1.4.4'), true);
   assert.equal(notice.includes(licence), true);
 });
 test('Git checkout preserves the exact stored build-tool notice bytes', () => {

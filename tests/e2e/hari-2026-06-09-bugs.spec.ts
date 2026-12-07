@@ -117,8 +117,13 @@ test.describe("Hari 2026-06-09 bugs", () => {
     await page.getByLabel("Default SAC/HSN").fill("9982");
     await page.getByRole("button", { name: /Save default profile/i }).click();
 
-    await expect(page.getByText("07ABCDE1234F1Z5")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("9982")).toBeVisible();
+    // The saved default profile's own row. The document-branding preview also
+    // prints "GSTIN: ... | PAN: ..." once a profile exists (Docker acceptance on
+    // 7414aad96 failed on that duplicate), so a page-wide text match is ambiguous.
+    const savedDefault = page.getByRole("row").filter({ hasText: "(default)" });
+    await expect(savedDefault.getByRole("cell", { name: "07ABCDE1234F1Z5", exact: true }))
+      .toBeVisible({ timeout: 15_000 });
+    await expect(savedDefault.getByRole("cell", { name: "9982", exact: true })).toBeVisible();
   });
 
   test("BUG-055: authorized matter billing user downloads invoice PDF", async ({

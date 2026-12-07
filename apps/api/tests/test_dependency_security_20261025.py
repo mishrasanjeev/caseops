@@ -141,12 +141,12 @@ def test_filelock_manifest_lock_and_installed_distribution_are_reviewed():
     api = Path(__file__).resolve().parents[1]
     manifest = tomllib.loads((api / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((api / "uv.lock").read_text(encoding="utf-8"))
-    assert "filelock==4.2.4" in manifest["project"]["dependencies"]
+    assert "filelock==4.3.3" in manifest["project"]["dependencies"]
     rows = [row for row in lock["package"] if row["name"] == "filelock"]
     assert len(rows) == 1
-    assert rows[0]["version"] == "4.2.4"
+    assert rows[0]["version"] == "4.3.3"
     assert all(wheel["hash"].startswith("sha256:") for wheel in rows[0]["wheels"])
-    assert importlib.metadata.version("filelock") == "4.2.4"
+    assert importlib.metadata.version("filelock") == "4.3.3"
 
 
 def test_huggingface_cache_lock_excludes_another_process_and_recovers(tmp_path):
