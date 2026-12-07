@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_ip_private_authority_admission_postgres import _shows_lock_wait
+from tests.postgres_lock_wait import shows_lock_wait
 
 HOLDER, WAITER = 1096, 1098
 USERS_QUERY = (
@@ -51,7 +51,7 @@ WAITING = {**TORN, "state": "active", "query": COMPANIES_QUERY}
 
 
 def _companies_wait(rows):
-    return _shows_lock_wait(rows, waiter=WAITER, blocker=HOLDER, query="FROM companies")
+    return shows_lock_wait(rows, waiter=WAITER, blocker=HOLDER, query="FROM companies")
 
 
 def test_torn_ci_row_keeps_polling_and_the_whole_wait_stops_it():
@@ -89,5 +89,5 @@ def test_advisory_waiter_needs_its_lock_statement_and_owner():
         "query": "SELECT pg_advisory_lock(hashtextextended($1, 0))",
     }
     expected = {"waiter": WAITER, "blocker": HOLDER, "query": "pg_advisory_lock("}
-    assert _shows_lock_wait([torn], **expected) is False
-    assert _shows_lock_wait([waiting], **expected) is True
+    assert shows_lock_wait([torn], **expected) is False
+    assert shows_lock_wait([waiting], **expected) is True
