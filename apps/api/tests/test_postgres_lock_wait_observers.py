@@ -77,9 +77,11 @@ def test_race_blocked_accepts_each_named_statement_only_when_whole():
     retained = {**WAITING, "query": MATTER_WAIT}
     torn = {**TORN, "query": MATTER_WAIT}
     race = _Observed(torn, retained)
-    assert race.blocked("note", "worker", statements) == retained
+    row = race.blocked("note", "worker", statements)
+    assert row == retained
     assert race.reads == 2
-    assert _Observed(WAITING).blocked("note", "worker", statements) == WAITING
+    row = _Observed(WAITING).blocked("note", "worker", statements)
+    assert row == WAITING
 
 
 @pytest.mark.parametrize("statement", [None, ()], ids=["none", "empty"])
@@ -109,6 +111,9 @@ def test_race_blocked_keeps_its_one_way_assertion():
     assert race.records == ["one_way_wait"]
 
 
+# The client offboarding and renewal downgrade loops are inline in their
+# PostgreSQL tests; these two check the stop condition they now use, with
+# their rows. The loops themselves only run against PostgreSQL.
 @pytest.mark.parametrize("torn", [TORN, TORN_ACTIVE], ids=["idle-snapshot", "active-snapshot"])
 def test_client_offboarding_observer_needs_the_membership_wait(torn):
     expected = {"waiter": WAITER, "blocker": HOLDER, "query": "FROM company_memberships"}

@@ -259,7 +259,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
     sql, pids, errors, outcomes = {"writer": [], "offboarding": []}, {}, [], {}
     observer = create_engine(pg_engine.url, poolclass=NullPool)
     second = "offboarding" if first == "writer" else "writer"
-    observed, cycle = None, None
+    observed, cycle, last_wait = None, None, None
 
     def before(conn, cursor, statement, parameters, context, many):
         role = getattr(thread, "role", None)
@@ -370,6 +370,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                     deadline = monotonic() + 5
                     while monotonic() < deadline:
                         rows = snapshot(obs)
+                        last_wait = rows
                         observed = next(
                             (
                                 row
@@ -386,7 +387,8 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                         if observed:
                             break
                         sleep(0.01)
-                    assert observed is not None, errors
+                    # A wait on any other statement is a failure too; still
+                    # release the first writer and record any cycle first.
                     resume.set()
                     deadline = monotonic() + 0.9
                     while monotonic() < deadline and not (a.done() and b.done()):
@@ -395,6 +397,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                             cycle = rows
                             break
                         sleep(0.01)
+                    assert observed is not None, dict(errors=errors, last_wait=last_wait)
             finally:
                 resume.set()
             a.result(15)
@@ -421,6 +424,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
                 dict(
                     sql=sql,
                     observed=observed,
+                    last_wait=last_wait,
                     cycle=cycle,
                     errors=errors,
                     outcomes=outcomes,
