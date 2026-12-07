@@ -21,7 +21,6 @@ import json
 import os
 import platform
 import posixpath
-import stat
 import subprocess
 import sys
 import tarfile
