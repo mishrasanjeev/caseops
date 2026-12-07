@@ -68,10 +68,17 @@ class Backport(unittest.TestCase):
         inputs.update(changes)
         return builder.build_npm(**inputs)
 
-    def current_npm(self, **changes):
+    def dec02_npm(self, **changes):
         tar_raw = changes.pop("tar_raw", (NPM / "upstream/tar-8.0.5.tgz").read_bytes())
         compat_raw = changes.pop("compat_raw", (NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes())
         return builder.build_npm_tar8(self.nov22_npm(**changes), tar_raw, compat_raw)
+
+    def current_npm(self, **changes):
+        minimatch_raw = changes.pop("minimatch_fixed_raw", (NPM / "upstream/minimatch-11.0.10.tgz").read_bytes())
+        glob_raw = changes.pop("glob_fixed_raw", (NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes())
+        glob_provenance_raw = changes.pop(
+            "glob_fixed_provenance_raw", (NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes())
+        return builder.build_npm_minimatch(self.dec02_npm(**changes), minimatch_raw, glob_raw, glob_provenance_raw)
 
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
@@ -196,8 +203,9 @@ class Backport(unittest.TestCase):
 
     def test_tar8_layer_changes_only_tar_its_orphans_and_four_parent_ranges(self):
         artifact = "npm-11.12.1-caseops-security.tgz"
-        previous, current = self.nov22_npm(), self.current_npm()
+        previous, current = self.nov22_npm(), self.dec02_npm()
         self.assertEqual(builder.digest(previous[artifact]), builder.NPM_NOV22_SHA256)
+        self.assertEqual(builder.digest(current[artifact]), builder.NPM_DEC02_SHA256)
         before, after = self.members(previous[artifact]), self.members(current[artifact])
         prefix = "package/node_modules/tar/"
         orphans = builder.TAR_ORPHAN_PREFIXES
@@ -252,12 +260,97 @@ class Backport(unittest.TestCase):
         tar_raw = (NPM / "upstream/tar-8.0.5.tgz").read_bytes()
         compat_raw = (NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes()
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(tar_raw=tar_raw + b"x")
+            self.dec02_npm(tar_raw=tar_raw + b"x")
         with self.assertRaisesRegex(ValueError, "EXACT_TAR_COMPAT_INPUT_REQUIRED"):
-            self.current_npm(compat_raw=compat_raw + b"x")
+            self.dec02_npm(compat_raw=compat_raw + b"x")
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
             builder.build_npm_tar8({"npm-11.12.1-caseops-security.tgz": b"not the November 22 artifact"},
                                    tar_raw, compat_raw)
+
+    @staticmethod
+    def minimatch_versions(raw):
+        """Every minimatch the installer carries: installed manifests and glob's embedded sources."""
+        installed, embedded = [], []
+        for name, (body, _) in Backport.members(raw).items():
+            if name.endswith("/package.json"):
+                value = json.loads(body)
+                if isinstance(value, dict) and value.get("name") == "minimatch":
+                    installed.append(value["version"])
+            if name.endswith("/CASEOPS-BUNDLE-SOURCES.json"):
+                embedded += [row["version"] for row in json.loads(body)["sourceArchives"] if row["name"] == "minimatch"]
+        return installed, embedded
+
+    def test_committed_installer_carries_no_minimatch_affected_by_ghsa_3924_r96c_gp9w(self):
+        installed, embedded = self.minimatch_versions(
+            (NPM / "npm-11.12.1-caseops-security.tgz").read_bytes())
+        self.assertEqual((installed, embedded), (["11.0.10"], ["11.0.10"]))
+        for version in installed + embedded:
+            parts = tuple(int(part) for part in version.split("."))
+            # GHSA-3924-r96c-gp9w: >=11.0.6 <=11.0.9.
+            self.assertFalse((11, 0, 6) <= parts <= (11, 0, 9), version)
+        # The previous layer carried the affected 11.0.8 in both places.
+        self.assertEqual(self.minimatch_versions(self.dec02_npm()["npm-11.12.1-caseops-security.tgz"]),
+                         (["11.0.8"], ["11.0.8"]))
+
+    def test_minimatch_layer_changes_only_minimatch_glob_and_ten_parent_ranges(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.dec02_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC02_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefixes = ("package/node_modules/minimatch/", "package/node_modules/glob/")
+        parents = {member for member, _ in builder.MINIMATCH_PARENT_EDGES}
+        self.assertEqual(len(builder.MINIMATCH_PARENT_EDGES), 10)
+        for name, value in before.items():
+            if not name.startswith(prefixes) and name not in parents:
+                self.assertEqual(after[name], value, name)
+        self.assertEqual({name for name in after if not name.startswith(prefixes)},
+                         {name for name in before if not name.startswith(prefixes)})
+        # npm's own code is byte-identical.
+        for name in before:
+            if name.startswith(("package/lib/", "package/bin/")):
+                self.assertEqual(after[name], before[name], name)
+        # Both replacements are the exact reviewed archives, payload bytes and modes.
+        for prefix, source in (("package/node_modules/minimatch/", "upstream/minimatch-11.0.10.tgz"),
+                               ("package/node_modules/glob/", "upstream/glob-14.0.6-caseops.3.tgz")):
+            wanted = {prefix + member[8:]: value for member, value in self.members((NPM / source).read_bytes()).items()}
+            self.assertEqual({member: value for member, value in after.items() if member.startswith(prefix)}, wanted)
+        for member in parents:
+            old, new = json.loads(before[member][0]), json.loads(after[member][0])
+            for edge_member, name in builder.MINIMATCH_PARENT_EDGES:
+                if edge_member == member:
+                    self.assertEqual(old["dependencies"][name], builder.MINIMATCH_REPLACED[name][0])
+                    self.assertEqual(new["dependencies"][name], builder.MINIMATCH_REPLACED[name][1])
+                    new["dependencies"][name] = old["dependencies"][name]
+            self.assertEqual(new, old)
+        proof = json.loads(current["PROVENANCE.json"])
+        layer = proof["dependencySecurityLayer20261206"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_DEC02_SHA256)
+        self.assertEqual(layer["advisoriesResolved"], ["GHSA-3924-r96c-gp9w"])
+        self.assertEqual(set(layer["changedMembers"]), {name for name in after if after[name] != before.get(name)})
+        self.assertEqual(set(layer["removedMembers"]), set(before) - set(after))
+        self.assertEqual(proof["manifestEdits"][-10:], layer["manifestEdits"])
+        inputs = {row["name"]: row for row in proof["upstreamInputs"]}
+        self.assertEqual((inputs["minimatch"]["version"], inputs["glob"]["version"]), ("11.0.10", "14.0.6-caseops.3"))
+        self.assertEqual(sorted(row["version"] for row in layer["replacedUpstreamInputs"]),
+                         ["11.0.8", "14.0.6-caseops.2"])
+        glob_record = json.loads((NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes())
+        self.assertEqual(glob_record["artifact"]["sha256"], builder.GLOB_FIXED_SHA256)
+
+    def test_minimatch_layer_requires_the_exact_minimatch_glob_and_glob_provenance(self):
+        minimatch_raw = (NPM / "upstream/minimatch-11.0.10.tgz").read_bytes()
+        glob_raw = (NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes()
+        provenance_raw = (NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(minimatch_fixed_raw=(NPM / "upstream/minimatch-11.0.8.tgz").read_bytes())
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(glob_fixed_raw=(NPM / "upstream/glob-14.0.6-caseops.2.tgz").read_bytes())
+        with self.assertRaisesRegex(ValueError, "EXACT_GLOB_PROVENANCE_INPUT_REQUIRED"):
+            self.current_npm(glob_fixed_provenance_raw=provenance_raw + b"\n")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_minimatch({"npm-11.12.1-caseops-security.tgz": b"not the December 2 artifact"},
+                                        minimatch_raw, glob_raw, provenance_raw)
 
     def test_removed_packages_must_have_no_resolving_dependent(self):
         files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",

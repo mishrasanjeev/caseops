@@ -667,3 +667,24 @@ used as a link, and a record type with no removal path. Full analysis:
     first-load budget (at most two reads in flight; each API instance serves
     one request). Background reads in a shared hook, layout or provider wait
     for the page's own reads to be quiet (`lib/api/activity.ts`).
+28. **A red release run is a defect until its mechanism is reproduced.** The
+    7414aad96 full CI failed once: bulk-update preview returned 503
+    `database_temporarily_unavailable` in 25 ms while the documents page's GETs
+    committed view audits. Under SQLite a SAVEPOINT on an idle connection
+    opens a DEFERRED transaction, and its later write skips `busy_timeout`
+    (SQLITE_BUSY_SNAPSHOT). Its prod-verify then failed once on IPLF-080: a
+    vulnerability scanner's burst forced an autoscaling cold start, and the
+    preview answered 21 s later on a booting instance (request logs said
+    0.69 s; the instance log said otherwise). A rerun may unblock a release
+    only after the mechanism is proven from logs or a deterministic test and
+    shown not to come from the release. A mechanism that reaches production
+    becomes a tracked defect; the fix goes in the shared primitive (engine,
+    edge), never a wait or timeout added to the spec.
+29. **A write to a table guarded by a PostgreSQL trigger is tested on
+    PostgreSQL, in production's queue state.** Row 6's document delete passed
+    every SQLite test and the SQLite journey, then answered 503 in production:
+    it wrote `document_processing_jobs.status` outside a claimed attempt and
+    `caseops_document_execution_protocol` raised. Local uploads process inline,
+    so no job was ever queued. List triggers with `grep "CREATE TRIGGER"
+    alembic/versions` and add a `-m postgres` test of the path, with dispatch
+    left queued.
