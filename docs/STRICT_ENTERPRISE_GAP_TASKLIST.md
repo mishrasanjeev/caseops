@@ -1,3 +1,82 @@
+## December 7 - three more lock-wait observers could stop on a torn activity row
+
+**Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,
+stacked on #750's branch, proven locally; Implemented once both merge and the
+PostgreSQL shards pass on main). The IP authority entry below fixed that
+module's observers and named three more with the same flaw. Each stopped on
+the first pg_stat_activity row with a live blocker and then asserted that
+row's `query`. `state` and `query` come from the backend-status snapshot fixed
+at the statement's first pg_stat_activity access; `wait_event_type` and
+`pg_blocking_pids()` read live. A waiter that enters its lock wait during the
+read can show its previous statement beside the live wait, and the assertion
+then fails although both writers behave correctly. No CI failure has been
+traced to these three yet; they were found by reading the code.
+
+- `test_client_private_authority_postgres.py`, offboarding overlap (20
+  cases): stopped on the waiter's pid with the first writer among its
+  blockers, then asserted `FROM company_memberships`. Its query now also
+  reads `state`.
+- `test_matter_writer_admission_postgres.py`, `_Race.blocked()`: stopped on a
+  live blocker, then asserted the fragment. Seven PostgreSQL modules call it
+  (matter writer, matter outer, communication upload boundaries, Drive, Gmail,
+  IP upload and notice upload admission).
+  `test_matter_worker_historical_actor_precedes_parent` called it with no
+  fragment and then asserted `FROM company_memberships`.
+- `test_ip_renewal_tracker_migration_20261015.py`, downgrade race (3 cases):
+  stopped on a live blocker, then asserted the query starts with
+  `LOCK TABLE `. This observer is not autocommit; its rollback before each
+  poll already gives every read its own snapshot, and a comment now says so.
+
+Fix: #750's predicate moved to `tests/postgres_lock_wait.py` as
+`shows_lock_wait` and is the stop condition of all of these and of #750's
+three IP observers. A loop stops only on a row that is `active`, waits on
+`Lock`, lists the expected holder among its blockers and shows the expected
+statement. `blocked()` now requires the waiting statement; the
+historical-actor test names the repaired membership wait and the retained
+pre-repair Matter wait, so its cycle record still runs. If no whole wait
+appears, the client test still releases the first writer and looks for a
+cycle, then fails with the last rows read, which it also writes to its
+evidence JSON. Deadlines, assertions and journal records are otherwise
+unchanged.
+
+Evidence (local PostgreSQL 17.12, pgvector image):
+- Forced interleaving: a scratch plugin (generalised from #750's) made each
+  test's first three observer reads that found a blocked backend return that
+  backend's earlier `SELECT pg_backend_pid()` with the live wait. It ran
+  twice: once with state `idle in transaction` (the CI shape) and once with
+  `active` (the snapshot caught the earlier statement still running). It
+  covered 123 cases: 20 client offboarding, 100 `blocked()` and 3 renewal
+  cases. Main's observers failed all 119 idle-state cases that received a
+  torn read, and 117 of 120 active-state ones. The other 3 had already
+  stopped on a whole membership row, as their journals show. One more main
+  case, which received no torn read, timed out at `race.paused.wait(10)`
+  before any observer read; it passed in every later run. The fixed observers
+  passed 123 of 123 in both runs; 120 of them skipped two or three torn
+  reads each. #750's three IP cases also passed with the shared predicate.
+- Negative control: with every read torn, the client case fails at its 5 s
+  deadline with the last rows in the message and the JSON, and both writers
+  still commit.
+- `tests/test_postgres_lock_wait_observers.py` (10 cases, no database): 6 of
+  its 7 `_Race.blocked()` checks fail on main's helper (torn rows, named
+  statements, missing statement, timeout). The seventh, the one-way-wait
+  check, passes on both, as it should. The three checks of the client and
+  renewal rows exercise the shared predicate only, so they cannot fail on the
+  old inline loops; the forced runs cover those loops.
+- Every module that imports a changed file, directly or through another
+  test module (26 test modules), at the original lock and deadline budgets
+  on commit `dffc6062`: `-m postgres` 1557 passed, 0 failed, 0 skipped in
+  one session; the same files' database-free nodes 95 passed. JUnit
+  identities match the phase journal one to one, with setup, call and
+  teardown passed for every case.
+- The new check lives outside the PostgreSQL modules and the probe plugin
+  stays scratch evidence, so the PostgreSQL collection and its shard
+  assignment are unchanged.
+
+Open: a row read while the waiter's previous statement was still running is
+`active`. If that statement also contains the expected fragment, the
+predicate can accept it. The old loops had the same gap. Requiring the same
+whole wait on a second read in a new transaction would close it.
+
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 
 **Partially implemented** (landed in code on
@@ -22,8 +101,9 @@ cannot be in a lock wait, so that row mixes two moments. The poll stopped on
 the first row with any blocker. Both writers then finished correctly. The
 rerun attempt 2 is not evidence either way.
 
-Fix: `_shows_lock_wait` is now the stop condition of the module's three
-observers (`_overlap`, the offboarding test and the import advisory waiter).
+Fix: `_shows_lock_wait` (moved by the entry above to
+`tests/postgres_lock_wait.py` as `shows_lock_wait`) is now the stop condition
+of the module's three observers (`_overlap`, the offboarding test and the import advisory waiter).
 They poll until the waiter's row is `active`, waits on `Lock`, lists the
 expected holder among its blockers and shows the expected statement. The 10 s
 deadlines, every assertion and the journal events are unchanged. Two observer
@@ -63,7 +143,7 @@ assert snapshot query text: `test_client_private_authority_postgres.py`
 (loop near line 370, asserted near 429), `test_matter_writer_admission_postgres.py`
 (`blocked()` near line 227, and near 868) and
 `test_ip_renewal_tracker_migration_20261015.py` (loop near line 255, asserted
-near 299).
+near 299). The entry above fixes all three.
 
 ## December 6 - mobile installer audit red on a new minimatch advisory
 
