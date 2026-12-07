@@ -43,7 +43,7 @@ from caseops_api.services.billing_document_layout import (
     qr_modules,
     watermark_png,
 )
-from tests.pdf_legibility import assert_legible, compact
+from tests.pdf_legibility import assert_legible, compact, without_verification_token
 from tests.test_auth_company import auth_headers
 from tests.test_bug016_invoice_pdf_legibility import _member_token, _profile
 from tests.test_gba_law_office_prd import _bootstrap, _create_matter
@@ -767,12 +767,14 @@ def test_enh001_fixed_fee_lines_print_charge_type_and_amount_not_blank_rate(
             {"description": "Filing charges", "amount_minor": 400000, "category": "court_fee"},
         ],
     )
-    text = compact(assert_legible(_download(client, token, str(matter["id"]), invoice["id"])).text)
+    rendered = assert_legible(_download(client, token, str(matter["id"]), invoice["id"]))
+    text = compact(rendered.text)
     assert compact("Drafting the written statement Fixed fee INR 17,500.00") in text
     assert compact("Filing charges Court fee INR 4,000.00") in text
     # Time entries keep hours and the hourly rate.
     assert compact("Conference with client 1.50 hrs INR 9,000.00/hr") in text
-    assert "Item" not in text
+    # The printed verification token is random base64url bytes, not a column heading.
+    assert "Item" not in compact(without_verification_token(rendered.text))
 
 
 def test_enh001_saas_invoice_and_statement_print_currency_not_minor_units(
@@ -810,7 +812,8 @@ def test_enh001_saas_invoice_and_statement_print_currency_not_minor_units(
     for expected in ("Amount INR 25,000.00", "GST/tax INR 4,500.00", "Total INR 29,500.00",
                      "Received INR 10,000.00", "Status Partially paid"):
         assert compact(expected) in compact(text), expected
-    assert "minor" not in text and "2500000" not in text
+    content = without_verification_token(text)
+    assert "minor" not in content and "2500000" not in content
     statement = client.get("/api/billing/statement?format=pdf", headers=auth_headers(token))
     statement_text = assert_legible(statement.content).text
     assert compact("Partially paid | total INR 29,500.00") in compact(statement_text)

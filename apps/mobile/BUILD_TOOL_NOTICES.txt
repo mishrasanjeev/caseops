@@ -1,8 +1,8 @@
 CaseOps mobile build-tool notices
 
-node-forge 1.4.3
-Source: https://github.com/digitalbazaar/forge/tree/936b24d939dc7261ee37982576f9cf2b410084ee
-Package: https://registry.npmjs.org/node-forge/-/node-forge-1.4.3.tgz
+node-forge 1.4.4
+Source: https://github.com/digitalbazaar/forge/tree/7437e75874da8b4cffaf19ab0345696b7b2b1f31
+Package: https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz
 Licence selection: BSD-3-Clause. Original dual-licence text retained below.
 This package is used by Expo command-line and certificate build tools.
 This notice does not classify the final application bundle.
@@ -835,7 +835,7 @@ SOFTWARE.
 End of third-party build-tool notices.
 
 
-ADDITIONAL CURRENT MOBILE BUILD SUPPLIER: glob 14.0.6-caseops.2
+ADDITIONAL CURRENT MOBILE BUILD SUPPLIER: glob 14.0.6-caseops.3
 
 CaseOps glob bundle dependency attributions
 Original package notices are retained verbatim.
@@ -911,8 +911,8 @@ software or this license, under any kind of legal claim.***
 
 
 ========================================================================
-minimatch 11.0.8
-sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==
+minimatch 11.0.10
+sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==
 
 Upstream LICENSE.md
 # Blue Oak Model License
@@ -1279,4 +1279,4 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-End of additional glob 14.0.6-caseops.2 attribution.
+End of additional glob 14.0.6-caseops.3 attribution.
