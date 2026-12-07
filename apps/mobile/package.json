@@ -38,18 +38,19 @@
     "@types/react": "19.3.0",
     "deepmerge": "file:vendor/deepmerge-4.3.1-caseops.1/deepmerge-4.3.1-caseops.1.tgz",
     "fdir": "6.5.0",
-    "glob": "file:vendor/glob-14.0.6-caseops.2/glob-14.0.6-caseops.2.tgz",
+    "glob": "file:vendor/glob-14.0.6-caseops.3/glob-14.0.6-caseops.3.tgz",
     "pdfjs-dist": "6.4.299",
     "picomatch": "file:vendor/picomatch-4.0.7-caseops.1/picomatch-4.0.7-caseops.1.tgz",
     "prettier": "3.6.2",
     "typescript": "6.0.3"
   },
   "overrides": {
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
+    "terser": "5.51.4",
     "zod": "$zod",
     "deepmerge": "$deepmerge",
     "glob": "$glob",
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.10",
     "picomatch": "$picomatch"
   }
 }
