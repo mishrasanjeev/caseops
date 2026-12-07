@@ -933,6 +933,82 @@ def test_measured_parent_six_exchanges_keep_child_and_parent_inventories(missing
 
 
 @pytest.mark.parametrize(
+    ("leading", "between", "near_match", "expected_exchange"),
+    [(31, 31, None, True), (31, 15, None, False), (15, 15, None, False),
+     (31, 31, "heavy", False), (31, 31, "light", False), (31, 30, None, False)],
+    ids=["measured-opposite", "same-child", "already-balanced", "near-heavy", "near-light",
+         "different-parent"],
+)
+def test_measured_parent_sixteen_exchange_keeps_exact_inventory_and_report_gate(
+    tmp_path, leading, between, near_match, expected_exchange,
+):
+    heavy = (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_"
+        "before_current_head[recommendation_decisions]"
+    )
+    light = (
+        "tests/test_postgres_validation.py::"
+        "test_invoice_number_cannot_be_rewritten_on_postgres"
+    )
+    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
+             + [heavy]
+             + [f"tests/test_na.py::test_case[{i:03}]" for i in range(between)]
+             + [light]
+             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
+    if near_match is not None:
+        original = heavy if near_match == "heavy" else light
+        nodes[nodes.index(original)] = original + "-near-match"
+    assert nodes == sorted(nodes)
+    baseline = {
+        node: parent + (16 if index % 4 in (1, 2) else 0)
+        for parent in range(1, 17)
+        for index, node in enumerate(nodes[parent - 1 :: 16])
+    }
+    expected = dict(baseline)
+    if expected_exchange:
+        assert baseline[heavy] == 32 and baseline[light] == 16
+        expected[heavy], expected[light] = 16, 32
+    actual = {}
+    for child in range(1, 33):
+        selected = partition(list(reversed(nodes)), child, 32)
+        assert selected == [node for node in nodes if expected[node] == child]
+        assert len(selected) == sum(value == child for value in baseline.values())
+        for node in selected:
+            assert node not in actual
+            actual[node] = child
+    assert actual == expected
+    assert {node for node in actual if actual[node] != baseline[node]} == (
+        {heavy, light} if expected_exchange else set()
+    )
+    for parent in range(1, 17):
+        assert partition(nodes, parent, 16) == nodes[parent - 1 :: 16]
+        assert all((actual[node] - 1) % 16 == parent - 1
+                   for node in nodes[parent - 1 :: 16])
+
+    def reports(assignment):
+        for child in range(1, 33):
+            selected = [node for node in nodes if assignment[node] == child]
+            inventory = {"shard": child, "total": 32, "nodeids": nodes, "selected": selected}
+            (tmp_path / f"postgres-shard-{child}.json").write_text(json.dumps(inventory))
+            suite = ElementTree.Element("testsuite")
+            for node in selected:
+                classname, name = _junit_identity(node)
+                ElementTree.SubElement(suite, "testcase", classname=classname, name=name)
+            ElementTree.ElementTree(suite).write(tmp_path / f"postgres-shard-{child}.xml")
+
+    # Prove baseline admission before testing an obsolete but complete allocation.
+    reports(expected)
+    assert verify_reports(tmp_path, 32) == {
+        "status": "passed", "shards": 32, "collected": len(nodes), "skipped": 0,
+    }
+    if expected_exchange:
+        reports(baseline)
+        with pytest.raises(ValueError, match="collection or partition drifted"):
+            verify_reports(tmp_path, 32)
+
+
+@pytest.mark.parametrize(
     "fault", [None, "old-ordinal32", "old16", "missing-child", "duplicate-child",
               "wrong-parent", "duplicate-case"]
 )

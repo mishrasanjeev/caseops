@@ -61,6 +61,7 @@ from caseops_api.services import (
 )
 from caseops_api.services.private_retrieval import ensure_active_private_generation
 from tests import test_ip_specialist as specialist_journeys
+from tests.postgres_lock_wait import shows_lock_wait
 from tests.test_ip_lifecycle_service import _particulars
 from tests.test_ip_patent_postgres import _seed
 from tests.test_postgres_validation import (
@@ -597,7 +598,15 @@ def _overlap(engine, data, mutation, autoflush, first, record, *, dirty_source=F
                 deadline = monotonic() + 10
                 while monotonic() < deadline:
                     observed = snapshot()
-                    if any(row["blockers"] for row in observed) or second_done.is_set():
+                    if (
+                        shows_lock_wait(
+                            observed,
+                            waiter=pids.get(second),
+                            blocker=pids[first],
+                            query="FROM companies",
+                        )
+                        or second_done.is_set()
+                    ):
                         break
                     sleep(0.01)
                 record("held_boundary", rows=observed)
@@ -909,7 +918,8 @@ def test_ip_import_advisory_waiter_owns_no_authority_or_actor_lock(
                         waiting = (
                             conn.execute(
                                 text(
-                                    "SELECT pid, query, pg_blocking_pids(pid) AS blockers "
+                                    "SELECT pid, state, wait_event_type, query, "
+                                    "pg_blocking_pids(pid) AS blockers "
                                     "FROM pg_stat_activity "
                                     "WHERE pid = ANY(:pids) AND wait_event_type='Lock'"
                                 ),
@@ -918,7 +928,12 @@ def test_ip_import_advisory_waiter_owns_no_authority_or_actor_lock(
                             .mappings()
                             .first()
                         )
-                    if waiting:
+                    if waiting and shows_lock_wait(
+                        [waiting],
+                        waiter=waiting["pid"],
+                        blocker=owner_pid[0],
+                        query="pg_advisory_lock(",
+                    ):
                         break
                     sleep(0.01)
                 assert (
@@ -1081,13 +1096,22 @@ def test_lifecycle_event_actor_precedes_parent_during_real_offboarding(
                             dict(row)
                             for row in conn.execute(
                                 text(
-                                    "SELECT pid, query, pg_blocking_pids(pid) AS blockers "
+                                    "SELECT pid, state, wait_event_type, query, "
+                                    "pg_blocking_pids(pid) AS blockers "
                                     "FROM pg_stat_activity WHERE pid = ANY(:pids)"
                                 ),
                                 {"pids": list(pids.values())},
                             ).mappings()
                         ]
-                    if any(row["blockers"] for row in observed) or lifecycle.done():
+                    if (
+                        shows_lock_wait(
+                            observed,
+                            waiter=pids.get("lifecycle"),
+                            blocker=pids["offboard"],
+                            query="FROM company_memberships",
+                        )
+                        or lifecycle.done()
+                    ):
                         break
                     sleep(0.01)
                 record("held_boundary", rows=observed)
