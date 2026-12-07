@@ -54,6 +54,8 @@ The guards in `apps/web/lib/e2e-run-only-bodies.test.ts` enforce these.
   that titles read stay in the spec. Every test or hook callback is a single forwarding call. It
   forwards exactly the fixtures it destructures, then `testInfo` if it takes it. Loop or
   `describe` values come last as one `{ name }` object. Nothing else calls `body()`.
+  Only constants and loop variables may be passed this way: a capture is a copy, so a
+  `describe`-level `let` that a hook assigns and tests read must live in the body module.
 - **Body (G2).**
   - The file starts with `// @ts-check` and has no `@ts-ignore`, `@ts-nocheck` or `@ts-expect-error`.
   - It uses `require`, not `import`, and ends with `module.exports = { ... }` listing exactly the

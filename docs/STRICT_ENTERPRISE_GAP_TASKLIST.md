@@ -1,10 +1,13 @@
 ## December 7 - cold App metadata collection outgrows its Windows bound (#729)
 
-**Partially implemented.** 22 of 209 App specs are converted and proven
-locally: the foundation and 2 specs on `fix/app-list-run-only-bodies-20261207`,
-and batch 1's 20 specs on `fix/app-list-run-only-bodies-b1-20261207`, which is
-stacked on it. What remains:
-- 187 specs to convert (57 more specs outside the App project are also
+**Partially implemented.** 40 of 209 App specs are converted and proven
+locally, on three stacked branches:
+- the foundation and 2 specs on `fix/app-list-run-only-bodies-20261207`;
+- batch 1's 20 specs on `fix/app-list-run-only-bodies-b1-20261207`;
+- batch 2's 18 specs on `fix/app-list-run-only-bodies-b2-20261207`.
+
+What remains:
+- 169 specs to convert (57 more specs outside the App project are also
   pending: 55 at the top level and 2 under `smoke/`);
 - a hosted cold-collection timing proof;
 - the release owner's review of the plan's decisions 2-4 and of the
@@ -77,6 +80,18 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
     multi-line casts.
   - The cold listing compiles 11.2% fewer bytes (18.5 MB against 20.8 MB of
     transform output). Wall-clock timing waits for a quiet host.
+- Batch 2: the next 18 such specs. Two candidates were held back.
+  - `iplf-054b` keeps `describe`-level `let` state that a hook assigns and the
+    tests read. A capture is a copy, so the hook's assignment would be lost.
+    The equivalence check cannot see this, because the moved code is
+    identical. G1 now rejects a captured `let`/`var`, and the codemod flags it.
+  - `release-identity-transport` defines its own test object with
+    `.extend()`, which the codemod does not convert yet; it is flagged.
+  - Results: equivalence 142 of 142, `typecheck:e2e` passes, and the listing
+    keeps 931 identical rows with no body loads. Against unreachable servers,
+    both trees give the same 45 results. A planted failure is reported at its
+    exact body position.
+  - Transform output falls to 17.4 MB, 16.3% below PR 0.
 
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 

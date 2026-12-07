@@ -96,9 +96,12 @@ function runOnlyCallbacks(source: ts.SourceFile): Fn[] {
 }
 
 // Bindings a callback can capture from the skeleton: loop variables, describe-local constants
-// and enclosing parameters, never module-level declarations.
-function enclosingBindings(node: ts.Node): Set<string> {
+// and enclosing parameters, never module-level declarations. Captures are passed by value, so a
+// describe-local `let` or `var` (state a hook assigns and tests read) is reported as mutable: a
+// body's assignment to it would never reach the other callbacks.
+function enclosingBindings(node: ts.Node): { names: Set<string>; mutable: Set<string> } {
   const names = new Set<string>();
+  const mutable = new Set<string>();
   for (let parent = node.parent; parent && !ts.isSourceFile(parent); parent = parent.parent) {
     if ((ts.isForOfStatement(parent) || ts.isForInStatement(parent) || ts.isForStatement(parent))
       && parent.initializer && ts.isVariableDeclarationList(parent.initializer)) {
@@ -106,14 +109,14 @@ function enclosingBindings(node: ts.Node): Set<string> {
     }
     if (ts.isBlock(parent) && ts.isFunctionLike(parent.parent)) {
       for (const statement of parent.statements) {
-        if (ts.isVariableStatement(statement)) {
-          statement.declarationList.declarations.forEach(d => bindingNames(d.name).forEach(n => names.add(n)));
-        }
+        if (!ts.isVariableStatement(statement)) continue;
+        const into = statement.declarationList.flags & ts.NodeFlags.Const ? names : mutable;
+        statement.declarationList.declarations.forEach(d => bindingNames(d.name).forEach(n => into.add(n)));
       }
     }
     if (ts.isFunctionLike(parent)) parent.parameters.forEach(p => bindingNames(p.name).forEach(n => names.add(n)));
   }
-  return names;
+  return { names, mutable };
 }
 
 // G1: the spec is a declaration skeleton. Returns violations and the body functions it calls.
@@ -170,10 +173,14 @@ export function skeletonViolations(spec: string, text: string): { violations: st
     if (fn.parameters.length > 2) violations.push(`${at}: a callback takes at most fixtures and testInfo`);
     const captured = args.shift();
     if (captured) {
-      const allowed = enclosingBindings(fn);
+      const { names: allowed, mutable } = enclosingBindings(fn);
+      const shorthand = ts.isObjectLiteralExpression(captured) ? captured.properties.filter(ts.isShorthandPropertyAssignment) : [];
+      const passedMutable = shorthand.map(p => p.name.text).filter(name => mutable.has(name));
       const ok = ts.isObjectLiteralExpression(captured) && captured.properties.length > 0
-        && captured.properties.every(p => ts.isShorthandPropertyAssignment(p) && allowed.has(p.name.text));
-      if (!ok) violations.push(`${at}: the extra argument may only carry loop or describe bindings as { name }`);
+        && captured.properties.every(p => ts.isShorthandPropertyAssignment(p) && (allowed.has(p.name.text) || mutable.has(p.name.text)));
+      if (passedMutable.length) {
+        violations.push(`${at}: describe-level let/var state (${passedMutable.join(", ")}) would be copied by the capture; keep it in the body module`);
+      } else if (!ok) violations.push(`${at}: the extra argument may only carry loop or describe bindings as { name }`);
     }
     if (args.length) violations.push(`${at}: unexpected extra arguments`);
   }
@@ -440,6 +447,8 @@ describe("run-only body guards reject planted violations", () => {
     ["a renamed fixture", good.replace("request: api }, testInfo)", "request }, testInfo)"), "forward exactly"],
     ["testInfo not forwarded", good.replace("body().a({ page, request: api }, testInfo)", "body().a({ page, request: api })"), "forward testInfo"],
     ["a module-level capture", good.replace("body().b({ width })", "body().b({ width, spec })"), "loop or describe bindings"],
+    ["a captured describe-level let", good.replace("for (const width of [1, 2]) {",
+      "test.describe(\"d\", () => {\n  let api;\n  test(\"c\", () => body().c({ api }));\n});\nfor (const width of [1, 2]) {"), "keep it in the body module"],
     ["a second body() call at list time", good + "body().a;\n", "only be called inside"],
     ["a wrong loader target", good.replaceAll(BODY, "./other.body.cjs"), "exactly one loader"],
     ["a duplicated body function", good.replace("body().b({ width })", "body().a({ width })"), "exactly one declaration"],
@@ -466,6 +475,12 @@ describe("run-only body guards reject planted violations", () => {
     ["a relative script require", good, goodBody.replace(`require("${HELPER}")`, `require("${SCRIPT}")`), "TypeScript module or JSON"],
   ])("G4 rejects %s", (_, specText, bodyText, message) => {
     expect(requireViolations(spec, specText, bodyText, resolve).join("\n")).toContain(message);
+  });
+
+  it("G1 accepts a captured describe-level const", () => {
+    const text = good.replace("for (const width of [1, 2]) {",
+      "test.describe(\"d\", () => {\n  const label = \"x\";\n  test(\"c\", () => body().c({ label }));\n});\nfor (const width of [1, 2]) {");
+    expect(skeletonViolations(spec, text).violations).toEqual([]);
   });
 
   it("G4 accepts a helper the spec uses as a value, and JSON data", () => {
