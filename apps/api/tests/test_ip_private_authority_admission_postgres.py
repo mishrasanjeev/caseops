@@ -61,6 +61,7 @@ from caseops_api.services import (
 )
 from caseops_api.services.private_retrieval import ensure_active_private_generation
 from tests import test_ip_specialist as specialist_journeys
+from tests.postgres_lock_wait import shows_lock_wait
 from tests.test_ip_lifecycle_service import _particulars
 from tests.test_ip_patent_postgres import _seed
 from tests.test_postgres_validation import (
@@ -85,26 +86,6 @@ MUTATIONS = [
     "import",
     "import-resume",
 ]
-
-
-def _shows_lock_wait(rows, *, waiter, blocker, query):
-    """Whether pg_stat_activity rows show `waiter` blocked by `blocker` in `query`.
-
-    One read of pg_stat_activity can tear. state and query come from the
-    backend-status snapshot taken as the read starts, while wait_event_type
-    and pg_blocking_pids() are read live. A waiter that enters its lock wait
-    during the read pairs its previous statement, often "idle in transaction",
-    with the live Lock wait and blocker; CI run 47705067908 read that row.
-    Only a row on which all of them agree names the statement that waits.
-    """
-    return any(
-        row["pid"] == waiter
-        and row["state"] == "active"
-        and row["wait_event_type"] == "Lock"
-        and blocker in row["blockers"]
-        and query in row["query"]
-        for row in rows
-    )
 
 
 def _transition(version, target):
@@ -618,7 +599,7 @@ def _overlap(engine, data, mutation, autoflush, first, record, *, dirty_source=F
                 while monotonic() < deadline:
                     observed = snapshot()
                     if (
-                        _shows_lock_wait(
+                        shows_lock_wait(
                             observed,
                             waiter=pids.get(second),
                             blocker=pids[first],
@@ -947,7 +928,7 @@ def test_ip_import_advisory_waiter_owns_no_authority_or_actor_lock(
                             .mappings()
                             .first()
                         )
-                    if waiting and _shows_lock_wait(
+                    if waiting and shows_lock_wait(
                         [waiting],
                         waiter=waiting["pid"],
                         blocker=owner_pid[0],
@@ -1123,7 +1104,7 @@ def test_lifecycle_event_actor_precedes_parent_during_real_offboarding(
                             ).mappings()
                         ]
                     if (
-                        _shows_lock_wait(
+                        shows_lock_wait(
                             observed,
                             waiter=pids.get("lifecycle"),
                             blocker=pids["offboard"],
