@@ -1,9 +1,10 @@
 ## December 7 - cold App metadata collection outgrows its Windows bound (#729)
 
-**Partially implemented.** The foundation and the first 2 of 209 App specs are
-converted on `fix/app-list-run-only-bodies-20261207`, proven locally. What
-remains:
-- 207 specs to convert (57 more specs outside the App project are also
+**Partially implemented.** 22 of 209 App specs are converted and proven
+locally: the foundation and 2 specs on `fix/app-list-run-only-bodies-20261207`,
+and batch 1's 20 specs on `fix/app-list-run-only-bodies-b1-20261207`, which is
+stacked on it. What remains:
+- 187 specs to convert (57 more specs outside the App project are also
   pending: 55 at the top level and 2 under `smoke/`);
 - a hosted cold-collection timing proof;
 - the release owner's review of the plan's decisions 2-4 and of the
@@ -53,7 +54,7 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
   - Running against unreachable servers gives the same statuses and the same
     helper failure locations as the original. Without the spec-side helper
     import, a helper failure is reported at 24:14 against the real 40:14.
-- This branch, against main `662e6d67a`: the native listing keeps 931 rows with
+- PR 0, against main `662e6d67a`: the native listing keeps 931 rows with
   identical identities in order. Only the 11 converted declarations move line.
   No body loads during `--list`, `typecheck:e2e` passes with `checkJs`, and the
   equivalence checker finds 15 of 15 items identical.
@@ -61,6 +62,21 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
   `apps/web`, so the web image's builder inputs are unchanged. The Python
   contracts that read the changed files pass. On Windows, three that read
   `ci.yml` need UTF-8 mode; they fail the same way on main.
+- Batch 1, against the same main: the 20 specs with the most removable bytes
+  that no open branch, source reader or production config touches.
+  - The listing keeps 931 identical rows; 117 declarations in 22 files move
+    line, and no body loads.
+  - Equivalence is 272 of 272, and `typecheck:e2e` passes.
+  - Against unreachable servers, the original and converted trees give the
+    same 97 results (32 passed, 65 failed), with the same message and source
+    line at every failure. A planted failure is reported at its exact body
+    line and column.
+  - One generated body had a multi-line cast after `return`, which ends the
+    statement, so the function returned undefined. The equivalence check
+    caught it, the codemod now writes casts on one line, and G2 rejects
+    multi-line casts.
+  - The cold listing compiles 11.2% fewer bytes (18.5 MB against 20.8 MB of
+    transform output). Wall-clock timing waits for a quiet host.
 
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 

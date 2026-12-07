@@ -200,6 +200,13 @@ export function bodyViolations(file: string, text: string, calls: string[]): str
   const violations: string[] = [];
   if (!text.startsWith("// @ts-check")) violations.push(`${file}: first line must be // @ts-check`);
   if (/@ts-(?:ignore|nocheck|expect-error)\b/.test(text)) violations.push(`${file}: type checks may not be suppressed`);
+  // A line break inside a comment directly after `return` or `throw` ends the statement (ASI), so
+  // `return /** @type {{⏎ ... }} */ (value);` returns undefined. Casts stay on one line.
+  for (const cast of text.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\/(?=\s*\()/g)) {
+    if (/@(?:type|satisfies)\b/.test(cast[1]) && /\n/.test(cast[1])) {
+      violations.push(`${file}:${text.slice(0, cast.index).split("\n").length}: keep a JSDoc cast on one line`);
+    }
+  }
   const source = parse(file, text, ts.ScriptKind.JS);
   const functions = new Set(source.statements.filter(ts.isFunctionDeclaration).flatMap(f => f.name ? [f.name.text] : []));
   const exportsAt = source.statements.filter(s => ts.isExpressionStatement(s) && ts.isBinaryExpression(s.expression)
@@ -446,6 +453,8 @@ describe("run-only body guards reject planted violations", () => {
     ["a missing export", goodBody.replace("a, b }", "a }"), "missing exports b"],
     ["an extra export", goodBody.replace("function b(", "function c() {}\nfunction b(").replace("a, b }", "a, b, c }"), "not called by its spec c"],
     ["ES module syntax", goodBody.replace(`"use strict";`, `import x from "y";`), "not ES module syntax"],
+    ["a multi-line cast after return", goodBody.replace("function b({ width }) { helper(width); }",
+      "function b({ width }) { return /** @type {{\n w: number }} */ (helper(width)); }"), "keep a JSDoc cast on one line"],
   ])("G2 rejects %s", (_, text, message) => {
     expect(bodyViolations("demo.body.cjs", text, ["beforeAll", "a", "b"]).join("\n")).toContain(message);
   });

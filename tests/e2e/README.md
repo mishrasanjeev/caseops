@@ -60,6 +60,8 @@ The guards in `apps/web/lib/e2e-run-only-bodies.test.ts` enforce these.
     functions its spec calls.
   - Types are JSDoc. Use `TestArgs` (tests and per-test hooks) or `WorkerArgs` (`beforeAll`/`afterAll`)
     from `support/run-only-bodies.ts`, and cast with `/** @type {T} */ (expr)`.
+  - Keep each cast on one line. A line break inside a comment right after `return` or `throw` ends
+    the statement, so a multi-line cast there returns `undefined`.
   - `npm run typecheck:e2e` checks bodies with `checkJs`.
 - **Configs (G3).** Every root `playwright*.config.ts` whose `testDir` is under `tests/e2e` sets
   `build: { external: RUN_ONLY_BODY_FILES }`. A config that spreads another inherits it.
