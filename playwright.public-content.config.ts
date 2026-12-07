@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 const browserExecutableCandidates = [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -19,6 +20,7 @@ const localBaseUrl = "http://127.0.0.1:3101";
 
 export default defineConfig({
   testDir: path.join("tests", "e2e"),
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: /public-content\.spec\.ts/,
   outputDir: path.join("test-results", "public-content"),
   fullyParallel: false,

@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import fs from "node:fs";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 const candidates = [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -13,6 +14,7 @@ const QA_STORAGE_STATE = "tests/e2e/.auth/qa-storage.json";
 
 export default defineConfig({
   testDir: "tests/e2e",
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: /(notice-module-prod\.spec\.ts|qa-auth\.setup\.ts)$/,
   timeout: 120_000,
   expect: { timeout: 15_000 },

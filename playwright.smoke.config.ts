@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 import { defineConfig, devices } from "@playwright/test";
 
@@ -34,6 +35,7 @@ const baseURL = process.env.BASE_URL ?? "https://caseops.ai";
 
 export default defineConfig({
   testDir: path.join("tests", "e2e", "smoke"),
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: [/prod\.spec\.ts/, /bug\d+-.*\.spec\.ts/],
   fullyParallel: false,
   workers: 1,

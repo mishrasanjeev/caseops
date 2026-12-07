@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 import { localTransportHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 import {
   apiBaseUrl,
   e2eEnv,
@@ -29,6 +30,7 @@ const apiServerCommand = apiPythonOverride
 
 export default defineConfig({
   testDir: path.join("tests", "e2e"),
+  build: { external: RUN_ONLY_BODY_FILES },
   // Live-tenant mutation canaries are permitted only through their dedicated
   // exact-release configs/workflows, never the general local entrypoint.
   testIgnore: [
