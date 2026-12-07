@@ -1,3 +1,70 @@
+## December 7 - IP authority overlap observer stopped on a torn activity row
+
+**Partially implemented** (landed in code on
+`fix/ip-authority-torn-activity-20261207`, proven locally; Implemented once it
+merges and the PostgreSQL shards pass on main). On PR #734's CI (run
+47705067908, job 146257620560, head `e534a725`), "Postgres + pgvector shard
+29/32" failed once:
+`test_ip_private_authority_overlap[import-ip-same-actor-production]` found no
+observed row for the patent waiter with `FROM companies` in its query. #734
+does not touch this test or IP code; the test bytes equal main `0203f9c8e`.
+
+Cause: the test's observer, not product lock order. This is the December 3
+actor-lock class inside one statement. pg_stat_activity takes `state` and
+`query` from the backend-status snapshot fixed at the statement's first
+pg_stat_activity access; `wait_event_type` and `pg_blocking_pids()` read live.
+The journal of attempt 1 (artifact `postgres-shard-29`,
+`ip-authority-0ab770047d3ab00a061b.jsonl`) has the patent writer's
+`held_boundary` row as `idle in transaction`, `wait_event_type` `Lock`, the IP
+writer as blocker and the earlier `SELECT ... FROM users`, although the writer
+had already sent its `FROM companies ... FOR NO KEY UPDATE`. An idle backend
+cannot be in a lock wait, so that row mixes two moments. The poll stopped on
+the first row with any blocker. Both writers then finished correctly. The
+rerun attempt 2 is not evidence either way.
+
+Fix: `_shows_lock_wait` is now the stop condition of the module's three
+observers (`_overlap`, the offboarding test and the import advisory waiter).
+They poll until the waiter's row is `active`, waits on `Lock`, lists the
+expected holder among its blockers and shows the expected statement. The 10 s
+deadlines, every assertion and the journal events are unchanged. Two observer
+queries also read `state` and `wait_event_type`, so the offboarding journal
+rows now carry those columns too.
+
+Evidence (local PostgreSQL 17.12, pgvector image):
+- Mechanism, deterministic: one AUTOCOMMIT statement (a plpgsql function)
+  read pg_stat_activity once, then held on an advisory gate until the waiter
+  was seen in a real row-lock wait, then read the waiter again. 20 of 20
+  rounds returned the CI shape: `idle in transaction`, the previous query,
+  `Lock`, the holder as blocker. Control: the same gate without the first
+  read returned `active` with the waiting `FOR NO KEY UPDATE` in 20 of 20.
+  The old stop condition accepted all 20 torn rows; `_shows_lock_wait`
+  rejected all 20 and accepted all 20 live rows.
+- Forced interleaving in the real tests: a scratch plugin made each test's
+  first three blocked observer reads return that torn shape. Over 5 sessions
+  of the CI overlap case, `close-production` offboarding and the
+  `same-actor-production` advisory waiter, the original observers failed all
+  13 tests that received a torn read, with the CI assertion. The 2 that
+  received none passed. The fixed observers passed 15 of 15, each after 3
+  torn reads.
+- `tests/test_ip_private_authority_lock_wait_observer.py` (8 cases, no
+  database) feeds the CI rows: the torn row keeps polling, the whole wait
+  stops it, and any one disagreeing field keeps polling. With either old stop
+  condition swapped in, 7 of 8 fail, including the CI row.
+- The whole module, `-m postgres`, original lock and deadline budgets, twice:
+  149 passed, 0 failed, 0 skipped each; all 120 `held_boundary` rows per run
+  show a whole waiter row.
+- The check lives outside the PostgreSQL module, so the PostgreSQL collection
+  and its shard assignment are unchanged. The mechanism probe and plugin stay
+  scratch evidence for the same reason: a new PostgreSQL node moves every
+  later node to another shard.
+
+Open, same class, not changed here: these stop on a live blocker and then
+assert snapshot query text: `test_client_private_authority_postgres.py`
+(loop near line 370, asserted near 429), `test_matter_writer_admission_postgres.py`
+(`blocked()` near line 227, and near 868) and
+`test_ip_renewal_tracker_migration_20261015.py` (loop near line 255, asserted
+near 299).
+
 ## December 6 - mobile installer audit red on a new minimatch advisory
 
 **Partially implemented** (in code on `fix/mobile-minimatch-advisory-20261206`,
