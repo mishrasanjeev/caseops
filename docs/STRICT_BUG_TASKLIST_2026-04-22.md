@@ -8932,3 +8932,62 @@ No new store artifact or production update is claimed. Release stays **NO-GO**.
 ## December 1 — null-safe capture follow-up (F)
 
 **Partially fixed; fresh F CI pending.** J20/M22, US-MOB-01 through US-MOB-08. E's 30-case runtime pass and one CodeQL note remain retained. F restores the original supervisor assertion, removes only the explicit null-if/throw, and makes exactly three captured field reads optional; the unchanged 30-case file retains malformed-role, getter, receiver, promise and no-coercion assertions. Focused30 passes 30/30 with zero failures/cancellations/skips/todos, with source/runtime/FD finals and natural process cleanup. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--null-safe-capture-follow-up-f). Earlier D full45/40/144 gates retain only their exact scope; fresh F CI and a zero-alert verdict remain unverified. No latest-main parity, native Android/iOS 83-case acceptance, signing or store result is claimed. Both platforms remain 0/83; release stays **NO-GO**.
+
+## December 6 — BUG-016 typography check failed on a random verification token (Ram, test defect)
+
+**Properly fixed (test defect; product unchanged).** J11/M10 billing, BUG-016
+adjacent. CI run 47600315202 (PR #743, job 145926771132, API pytest coverage
+shard 11/13) failed `test_bug016_invoice_pdf_prints_typed_punctuation_as_typed`
+at `assert "--" not in rendered.text` on a correct invoice. The `--` sat inside
+the verification token printed under the QR code (`Verification link:
+.../verify/<token>`). `billing_document_verification.issue_verification` draws
+it with `secrets.token_urlsafe(32)`: 43 base64url characters, so about one PDF
+in a hundred prints `--` there. The typed line items rendered as typed.
+
+Root cause: the absence check scanned the whole page, including random token
+bytes, rather than what the document says.
+
+Fix (tests only), in two parts. The typography test itself was repaired on
+main by PR #743 (commit 4a505ca6): a fixture pins the token to a valid
+43-character value that contains `--`, the test asserts that each typed line
+(and a deliberately typed `A--B`) prints exactly as typed, and
+`test_bug016_punctuation_oracle_rejects_a_damaged_pdf_description` damages one
+description and proves that check rejects it. PR #747 adds
+`tests/pdf_legibility.py::without_verification_token` for the remaining
+whole-page absence checks below. It replaces exactly the one printed
+43-character token and fails when the link is missing, reworded or repeated;
+the negative control `test_bug016_token_scoping_still_catches_typed_double_hyphen`
+proves a typed `--` outside the token is still seen. Reproduction: with the
+old whole-text assertion, a token forced to hold `--` failed deterministically
+on two runs. #747 first carried its own `drawn`/`double_hyphen` version of the
+typography test; it was dropped when main was merged in, because #743's
+fixture covers the same case.
+
+Sweep: an AST scan of every `"<literal>" not in <expr>` under `apps/api/tests`
+whose literal is at most 5 base64url or 8 hex-alphabet characters (116 hits),
+then reading each one whose haystack is free text or a response body. Fixed,
+same mechanism:
+- Verification token in billing PDFs: `test_bug016` `"DRAFT"` twice (issued
+  invoices, about 4e-8 per run), `test_enh001` `"Item"` (about 2e-6) and
+  `"minor"`/`"2500000"` on the SaaS invoice (below 1e-7).
+- Generated UUIDs, microsecond timestamps and hashed `id:` references in JSON:
+  `test_provider_operations` `"98765"` (about 1.5e-4 per run: 3 UUIDs, 4
+  timestamps and 5 references measured in the real body) and
+  `test_ip_specialist_workflows` `"125000"`/`"250000"` (about 7e-6). New
+  `tests/generated_values.py::without_generated_json_values` replaces only
+  complete JSON string values of those shapes; free text and numbers stay, as
+  the negative control
+  `test_generated_value_scoping_still_catches_a_leaked_phone_fragment` proves.
+
+Left unchanged, no generated value in the haystack: dict-key, SQL, workflow and
+configuration checks; static prompts; `test_webhook_security` `"321"` (fixed
+payload, also guarded by `or "[redacted]"`); `test_ip_039f_cost_linkage`
+`"475000"` (the audit metadata holds only fixed fields). Literals with spaces
+or punctuation outside the token alphabet cannot match a token.
+
+Evidence: `scripts/verify-backend.sh` (ruff clean) on the four changed files:
+85 passed at 1d0fa4f6. After main (with #743) was merged into #747, the same
+script on the nine test files that edit or import these helpers: 160 passed,
+including the typography test, the punctuation oracle and both scoping
+negative controls, with source hashes unchanged during the run. No production
+code changed, so no production journey applies; PR CI on the merge is pending.
