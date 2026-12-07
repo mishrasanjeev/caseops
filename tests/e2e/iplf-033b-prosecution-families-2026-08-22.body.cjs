@@ -353,4 +353,6 @@ async function iplf033bCompletesFamilyAndProsecution({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf033bCompletesFamilyAndProsecution };
+module.exports = {
+  iplf033bCompletesFamilyAndProsecution,
+};

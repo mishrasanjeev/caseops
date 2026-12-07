@@ -320,4 +320,7 @@ async function madridForeignAssociateAndRecordalLists({ page, request, baseURL }
   }
 }
 
-module.exports = { madridParentIr101IsSelectableAfter, madridForeignAssociateAndRecordalLists };
+module.exports = {
+  madridParentIr101IsSelectableAfter,
+  madridForeignAssociateAndRecordalLists,
+};

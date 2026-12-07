@@ -187,4 +187,6 @@ async function iplf080ImmutablePatentPackageAnd({ page, playwright }, testInfo, 
   await patentScreenshot(page, testInfo, `patent-retained-work-${width}.png`);
 }
 
-module.exports = { iplf080ImmutablePatentPackageAnd };
+module.exports = {
+  iplf080ImmutablePatentPackageAnd,
+};

@@ -1,13 +1,14 @@
 ## December 7 - cold App metadata collection outgrows its Windows bound (#729)
 
-**Partially implemented.** 40 of 209 App specs are converted and proven
-locally, on three stacked branches:
+**Partially implemented.** 59 of 209 App specs are converted and proven
+locally, on four stacked branches:
 - the foundation and 2 specs on `fix/app-list-run-only-bodies-20261207`;
 - batch 1's 20 specs on `fix/app-list-run-only-bodies-b1-20261207`;
-- batch 2's 18 specs on `fix/app-list-run-only-bodies-b2-20261207`.
+- batch 2's 18 specs on `fix/app-list-run-only-bodies-b2-20261207`;
+- batch 3's 19 specs on `fix/app-list-run-only-bodies-b3-20261207`.
 
 What remains:
-- 169 specs to convert (57 more specs outside the App project are also
+- 150 specs to convert (57 more specs outside the App project are also
   pending: 55 at the top level and 2 under `smoke/`);
 - a hosted cold-collection timing proof;
 - the release owner's review of the plan's decisions 2-4 and of the
@@ -92,6 +93,22 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
     both trees give the same 45 results. A planted failure is reported at its
     exact body position.
   - Transform output falls to 17.4 MB, 16.3% below PR 0.
+- Batch 3: 19 specs.
+  - Production membership now comes from real `--list` runs of every
+    production config (131 specs listed). None of the 59 converted specs is
+    among them.
+  - `notice-module` was held back: a helper function declared inside its
+    `describe` would stay in the skeleton. The codemod now flags this.
+  - Results: equivalence 100 of 100, `typecheck:e2e` passes, the listing
+    keeps 931 identical rows, both trees give the same 30 results against
+    unreachable servers, and a planted failure is reported at its exact
+    position.
+  - Transform output is 16.7 MB, 19.8% below PR 0.
+  - The secret-scan gate failed on one body. Its one-line exports
+    (`bug034ApiCatalogFlagsNon, bug034UiProtected…`) look to gitleaks'
+    generic-api-key rule like a key assignment, and the gate allows no new
+    suppression. Bodies now list exports one per line, which the pinned
+    gitleaks image accepts, and G2 enforces it.
 
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 

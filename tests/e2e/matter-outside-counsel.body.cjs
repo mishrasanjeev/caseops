@@ -229,4 +229,7 @@ async function rendersAssignmentsKpisForTheMatter({
   await expect(page.getByTestId("matter-oc-assign-open")).toBeVisible();
 }
 
-module.exports = { workspaceOcPageRendersCanonicalAssignment, rendersAssignmentsKpisForTheMatter };
+module.exports = {
+  workspaceOcPageRendersCanonicalAssignment,
+  rendersAssignmentsKpisForTheMatter,
+};

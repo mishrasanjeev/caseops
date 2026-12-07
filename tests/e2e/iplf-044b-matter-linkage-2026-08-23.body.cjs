@@ -285,4 +285,6 @@ async function iplf044bLinksIndependentMatterAnd({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf044bLinksIndependentMatterAnd };
+module.exports = {
+  iplf044bLinksIndependentMatterAnd,
+};

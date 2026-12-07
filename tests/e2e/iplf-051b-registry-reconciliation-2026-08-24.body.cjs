@@ -326,4 +326,6 @@ async function iplf051ReconcilesImmutableRegistryEvidence({
   await api.dispose();
 }
 
-module.exports = { iplf051ReconcilesImmutableRegistryEvidence };
+module.exports = {
+  iplf051ReconcilesImmutableRegistryEvidence,
+};

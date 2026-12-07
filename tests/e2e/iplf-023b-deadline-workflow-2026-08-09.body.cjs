@@ -529,4 +529,6 @@ async function iplf023bLegalDeadlineRemainsExplicit({
   }
 }
 
-module.exports = { iplf023bLegalDeadlineRemainsExplicit };
+module.exports = {
+  iplf023bLegalDeadlineRemainsExplicit,
+};

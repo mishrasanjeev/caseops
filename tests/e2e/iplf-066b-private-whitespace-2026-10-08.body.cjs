@@ -203,4 +203,6 @@ async function iplfUj66MultilineSourcesSurvive({
   await page.screenshot({ path: testInfo.outputPath("revoked-mobile.png"), fullPage: true });
 }
 
-module.exports = { iplfUj66MultilineSourcesSurvive };
+module.exports = {
+  iplfUj66MultilineSourcesSurvive,
+};

@@ -430,4 +430,26 @@ async function persistedFixtureBindingRejectsPrivateIdentity({}, testInfo) {
   expect(testInfo.attachments).toEqual([]);
 }
 
-module.exports = { fixtureReceiptDistinguishesANonzeroExit, fixtureReceiptRetainsTheNativeTimeout, fixtureReceiptExcludesSignedTokensWithout, loopbackWebResponsesExplicitlyCloseCompleted, fixtureDatabaseRejects, fixtureDatabaseAccepts, transportHeaderPolicyIsLocalOnly, resolvedBrowserHeadersRetainTheAuthoritative, fixtureDatabaseRefusesSqliteInDocker, fixtureDatabaseRefusesAnEmptyDestination, driveSupervisorEvidenceRequiresTheExact, driveSupervisorEvidenceCannotTurnMissing, driveSupervisorEvidenceRejectsUnboundedOr, persistedFixtureReceiptsRetainSelectedMetadata, persistedFixtureReceiptsKeepDistinctFiles, persistedFixtureReceiptsRejectExistingDestinations, persistedDriveEvidenceRetainsTheExact, persistedDriveFailuresRetainFullReviewed, persistedDriveOverflowFailsAdmissionWithout, persistedDriveEvidenceRejectsCredentialBearing, persistedFixtureBindingRejectsPrivateIdentity };
+module.exports = {
+  fixtureReceiptDistinguishesANonzeroExit,
+  fixtureReceiptRetainsTheNativeTimeout,
+  fixtureReceiptExcludesSignedTokensWithout,
+  loopbackWebResponsesExplicitlyCloseCompleted,
+  fixtureDatabaseRejects,
+  fixtureDatabaseAccepts,
+  transportHeaderPolicyIsLocalOnly,
+  resolvedBrowserHeadersRetainTheAuthoritative,
+  fixtureDatabaseRefusesSqliteInDocker,
+  fixtureDatabaseRefusesAnEmptyDestination,
+  driveSupervisorEvidenceRequiresTheExact,
+  driveSupervisorEvidenceCannotTurnMissing,
+  driveSupervisorEvidenceRejectsUnboundedOr,
+  persistedFixtureReceiptsRetainSelectedMetadata,
+  persistedFixtureReceiptsKeepDistinctFiles,
+  persistedFixtureReceiptsRejectExistingDestinations,
+  persistedDriveEvidenceRetainsTheExact,
+  persistedDriveFailuresRetainFullReviewed,
+  persistedDriveOverflowFailsAdmissionWithout,
+  persistedDriveEvidenceRejectsCredentialBearing,
+  persistedFixtureBindingRejectsPrivateIdentity,
+};

@@ -296,4 +296,6 @@ async function iplf040bCompletesApplicantAndOpponent({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf040bCompletesApplicantAndOpponent };
+module.exports = {
+  iplf040bCompletesApplicantAndOpponent,
+};

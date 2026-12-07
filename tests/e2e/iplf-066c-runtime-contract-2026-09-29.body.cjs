@@ -67,4 +67,11 @@ function iplf066cMissingGitEvidenceIs() {
   })).toThrow("candidate Git lookup failed");
 }
 
-module.exports = { iplf066cStandardLocalServersReceive, iplf066cExplicitDockerIdentityWins, iplf066cAbsentIdentityResolvesThe, iplf066cInvalidExplicitIdentityFails, iplf066cInvalidGitIdentityFails, iplf066cMissingGitEvidenceIs };
+module.exports = {
+  iplf066cStandardLocalServersReceive,
+  iplf066cExplicitDockerIdentityWins,
+  iplf066cAbsentIdentityResolvesThe,
+  iplf066cInvalidExplicitIdentityFails,
+  iplf066cInvalidGitIdentityFails,
+  iplf066cMissingGitEvidenceIs,
+};

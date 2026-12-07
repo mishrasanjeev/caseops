@@ -326,4 +326,6 @@ async function iplf046bValidatesCorrectsFilesRejects({ page, baseURL, request: a
 
 }
 
-module.exports = { iplf046bValidatesCorrectsFilesRejects };
+module.exports = {
+  iplf046bValidatesCorrectsFilesRejects,
+};

@@ -276,4 +276,8 @@ async function bug024ResearchDoesNotRender({
   expect(alertCalls).toBe(0);
 }
 
-module.exports = { bug042DisabledProviderStillAllows, bug042043ConfiguredSearchSupports, bug024ResearchDoesNotRender };
+module.exports = {
+  bug042DisabledProviderStillAllows,
+  bug042043ConfiguredSearchSupports,
+  bug024ResearchDoesNotRender,
+};

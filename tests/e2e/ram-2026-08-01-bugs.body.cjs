@@ -332,4 +332,7 @@ async function linkedMatterEvidenceObligationsCoverageAnd({ page }) {
   await expect(page.getByText("Docket lifecycle transition recorded.")).toBeVisible();
 }
 
-module.exports = { ipDocketCreatesAValidatedTrademark, linkedMatterEvidenceObligationsCoverageAnd };
+module.exports = {
+  ipDocketCreatesAValidatedTrademark,
+  linkedMatterEvidenceObligationsCoverageAnd,
+};

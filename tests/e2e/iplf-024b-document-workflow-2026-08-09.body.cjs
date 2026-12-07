@@ -370,4 +370,7 @@ async function iplf024bKeepsEveryDocumentAction({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf024bCompletesTheControlledDocument, iplf024bKeepsEveryDocumentAction };
+module.exports = {
+  iplf024bCompletesTheControlledDocument,
+  iplf024bKeepsEveryDocumentAction,
+};

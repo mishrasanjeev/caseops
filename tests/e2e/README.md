@@ -43,7 +43,11 @@ async function opensTheMatter({ page }, testInfo) { /* ... */ }
  *  @param {{ width: number }} captured */
 async function fitsWidth({ page }, { width }) { /* ... */ }
 
-module.exports = { beforeAll, opensTheMatter, fitsWidth };
+module.exports = {
+  beforeAll,
+  opensTheMatter,
+  fitsWidth,
+};
 ```
 
 ### Rules
@@ -59,7 +63,9 @@ The guards in `apps/web/lib/e2e-run-only-bodies.test.ts` enforce these.
 - **Body (G2).**
   - The file starts with `// @ts-check` and has no `@ts-ignore`, `@ts-nocheck` or `@ts-expect-error`.
   - It uses `require`, not `import`, and ends with `module.exports = { ... }` listing exactly the
-    functions its spec calls.
+    functions its spec calls, one name per line. On one line, a name such as `fooApiBar` followed
+    by a comma and another long name reads to the secret scan as a key assignment, and that gate
+    permits no new suppression.
   - Types are JSDoc. Use `TestArgs` (tests and per-test hooks) or `WorkerArgs` (`beforeAll`/`afterAll`)
     from `support/run-only-bodies.ts`, and cast with `/** @type {T} */ (expr)`.
   - Keep each cast on one line. A line break inside a comment right after `return` or `throw` ends

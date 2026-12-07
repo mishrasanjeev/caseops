@@ -298,4 +298,8 @@ async function caseReopeningAuditDisposedMatterRemains({
   ).toHaveCount(0);
 }
 
-module.exports = { bug001ContextResearchSuppressesUnreadable, bug002FilterChangesKeepSearch, caseReopeningAuditDisposedMatterRemains };
+module.exports = {
+  bug001ContextResearchSuppressesUnreadable,
+  bug002FilterChangesKeepSearch,
+  caseReopeningAuditDisposedMatterRemains,
+};

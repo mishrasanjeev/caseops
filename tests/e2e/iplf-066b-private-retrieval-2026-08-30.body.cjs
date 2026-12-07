@@ -206,4 +206,6 @@ async function iplfUj66RevocationHidesIndexed({
   ).toBe(false);
 }
 
-module.exports = { iplfUj66RevocationHidesIndexed };
+module.exports = {
+  iplfUj66RevocationHidesIndexed,
+};

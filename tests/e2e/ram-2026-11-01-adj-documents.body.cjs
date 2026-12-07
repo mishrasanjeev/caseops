@@ -165,4 +165,7 @@ async function b4Adj07MobileTheRetire({ page, request, baseURL }, info) {
   await retirementJourney(page, request, rt, info, true);
 }
 
-module.exports = { b4Adj07RamRetiresA, b4Adj07MobileTheRetire };
+module.exports = {
+  b4Adj07RamRetiresA,
+  b4Adj07MobileTheRetire,
+};

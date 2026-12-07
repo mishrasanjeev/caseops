@@ -305,4 +305,10 @@ async function courtComplexAliasesResolveWithContext({
   await expect(page.getByText("South District Court, New Delhi").first()).toBeVisible();
 }
 
-module.exports = { beforeAll, afterAll, providerEndpointsPublishInr1000, aVerificationPendingBareActSection, courtComplexAliasesResolveWithContext };
+module.exports = {
+  beforeAll,
+  afterAll,
+  providerEndpointsPublishInr1000,
+  aVerificationPendingBareActSection,
+  courtComplexAliasesResolveWithContext,
+};

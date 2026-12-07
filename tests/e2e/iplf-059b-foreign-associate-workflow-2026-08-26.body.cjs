@@ -240,4 +240,7 @@ async function iplf059bReconcilesACommittedTransaction() {
   expect(result.event.id).toBe("event-committed-on-server");
 }
 
-module.exports = { iplf059bCompletesEveryUj37, iplf059bReconcilesACommittedTransaction };
+module.exports = {
+  iplf059bCompletesEveryUj37,
+  iplf059bReconcilesACommittedTransaction,
+};

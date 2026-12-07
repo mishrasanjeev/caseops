@@ -311,4 +311,9 @@ async function bug049SuccessfulWatchlistCreatePersists({
   await expect(page.getByTestId("legal-update-create-error")).toHaveCount(0);
 }
 
-module.exports = { bug042ConfiguredSearchWithZero, bug042ProviderErrorRendersThe, bug049FailedWatchlistCreateRenders, bug049SuccessfulWatchlistCreatePersists };
+module.exports = {
+  bug042ConfiguredSearchWithZero,
+  bug042ProviderErrorRendersThe,
+  bug049FailedWatchlistCreateRenders,
+  bug049SuccessfulWatchlistCreatePersists,
+};

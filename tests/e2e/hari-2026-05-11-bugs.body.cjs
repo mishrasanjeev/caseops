@@ -479,4 +479,14 @@ async function bug048UiEditemployeedialogRendersThe({
   await expect(rows.first()).toBeVisible();
 }
 
-module.exports = { bug042UiHearingsOrderList, bug043UiDocumentSearchFilters, bug044ApiApiCalendarSync, bug044UiHearingsPageRenders, bug045ApiUiHearingId, bug046UiStaleReportMatter, bug047UiStaleReportAdmin, bug048ApiApiCompaniesCurrent, bug048UiEditemployeedialogRendersThe };
+module.exports = {
+  bug042UiHearingsOrderList,
+  bug043UiDocumentSearchFilters,
+  bug044ApiApiCalendarSync,
+  bug044UiHearingsPageRenders,
+  bug045ApiUiHearingId,
+  bug046UiStaleReportMatter,
+  bug047UiStaleReportAdmin,
+  bug048ApiApiCompaniesCurrent,
+  bug048UiEditemployeedialogRendersThe,
+};

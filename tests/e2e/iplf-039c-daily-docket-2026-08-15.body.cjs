@@ -406,4 +406,7 @@ async function iplf039cSignsOffAnIndependently({
   expect(signedManifest).toContain("e2e:registry-snapshot");
 }
 
-module.exports = { iplf039cAcknowledgesExportsAndRecords, iplf039cSignsOffAnIndependently };
+module.exports = {
+  iplf039cAcknowledgesExportsAndRecords,
+  iplf039cSignsOffAnIndependently,
+};

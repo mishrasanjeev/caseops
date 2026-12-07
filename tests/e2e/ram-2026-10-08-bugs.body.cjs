@@ -286,4 +286,11 @@ async function bug004AnActualInFlight({ page, context }) {
   expect(await evidence(page, attempt)).toMatchObject({ token_calls: 1, userinfo_calls: 1 });
 }
 
-module.exports = { offlineOauthHarnessRejectsProductionActivation, beforeEach, bug003ConsentReturnsToCalendar, bug003004IdentityRejectionIs, bug003004DeclinedProviderConsent, bug004AnActualInFlight };
+module.exports = {
+  offlineOauthHarnessRejectsProductionActivation,
+  beforeEach,
+  bug003ConsentReturnsToCalendar,
+  bug003004IdentityRejectionIs,
+  bug003004DeclinedProviderConsent,
+  bug004AnActualInFlight,
+};

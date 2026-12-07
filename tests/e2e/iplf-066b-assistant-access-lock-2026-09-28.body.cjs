@@ -250,4 +250,6 @@ async function iplf066bAnAccessChangeAnd({
   ).toBe(false);
 }
 
-module.exports = { iplf066bAnAccessChangeAnd };
+module.exports = {
+  iplf066bAnAccessChangeAnd,
+};

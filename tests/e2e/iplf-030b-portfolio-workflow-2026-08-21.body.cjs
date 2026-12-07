@@ -310,4 +310,6 @@ async function iplf030bCompletesUj04Normal({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf030bCompletesUj04Normal };
+module.exports = {
+  iplf030bCompletesUj04Normal,
+};

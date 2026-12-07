@@ -104,4 +104,9 @@ async function bug002TheFullAdminAction({
   }
 }
 
-module.exports = { beforeAll, afterAll, bug001JudgeAliasesRemainsDiscoverable, bug002TheFullAdminAction };
+module.exports = {
+  beforeAll,
+  afterAll,
+  bug001JudgeAliasesRemainsDiscoverable,
+  bug002TheFullAdminAction,
+};

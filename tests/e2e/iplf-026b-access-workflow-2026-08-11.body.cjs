@@ -289,4 +289,6 @@ async function iplf026bPreviewsGrantsAndRevokes({
   await api.dispose();
 }
 
-module.exports = { iplf026bPreviewsGrantsAndRevokes };
+module.exports = {
+  iplf026bPreviewsGrantsAndRevokes,
+};

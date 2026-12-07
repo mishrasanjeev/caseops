@@ -316,4 +316,6 @@ async function iplf031bCompletesManualIdentityAnd({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf031bCompletesManualIdentityAnd };
+module.exports = {
+  iplf031bCompletesManualIdentityAnd,
+};

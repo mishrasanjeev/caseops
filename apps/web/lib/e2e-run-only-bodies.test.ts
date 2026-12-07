@@ -227,6 +227,11 @@ export function bodyViolations(file: string, text: string, calls: string[]): str
     violations.push(`${file}: end with one module.exports = { name, ... } of shorthand names`);
     return violations;
   }
+  // One name per line: gitleaks' generic-api-key rule reads `fooApiBar, longName` on one line as a
+  // key assignment, and the secret-scan gate permits no new suppression.
+  const lines = [object.getStart(source), ...object.properties.map(p => p.getStart(source))]
+    .map(at => source.getLineAndCharacterOfPosition(at).line);
+  if (new Set(lines).size !== lines.length) violations.push(`${file}: list module.exports names one per line`);
   const exported = object.properties.map(p => (p as ts.ShorthandPropertyAssignment).name.text);
   const missing = calls.filter(name => !exported.includes(name));
   const extra = exported.filter(name => !calls.includes(name));
@@ -429,7 +434,7 @@ describe("run-only body guards reject planted violations", () => {
     "async function beforeAll() {}",
     "async function a({ page, request }, testInfo) { expect(page).toBeTruthy(); }",
     "function b({ width }) { helper(width); }",
-    "module.exports = { beforeAll, a, b };",
+    "module.exports = {\n  beforeAll,\n  a,\n  b,\n};",
   ].join("\n");
   const resolve = (s: string) => (s === HELPER ? "/x/support/helper.ts" : s === DATA ? "/x/data.json" : null);
 
@@ -459,8 +464,9 @@ describe("run-only body guards reject planted violations", () => {
   it.each([
     ["a missing // @ts-check", goodBody.replace("// @ts-check\n", ""), "@ts-check"],
     ["a suppressed check", goodBody.replace("function b", "// @ts-ignore\nfunction b"), "may not be suppressed"],
-    ["a missing export", goodBody.replace("a, b }", "a }"), "missing exports b"],
-    ["an extra export", goodBody.replace("function b(", "function c() {}\nfunction b(").replace("a, b }", "a, b, c }"), "not called by its spec c"],
+    ["a missing export", goodBody.replace("  b,\n", ""), "missing exports b"],
+    ["an extra export", goodBody.replace("function b(", "function c() {}\nfunction b(").replace("  b,\n};", "  b,\n  c,\n};"), "not called by its spec c"],
+    ["exports on one line", goodBody.replace("module.exports = {\n  beforeAll,\n  a,\n  b,\n};", "module.exports = { beforeAll, a, b };"), "one per line"],
     ["ES module syntax", goodBody.replace(`"use strict";`, `import x from "y";`), "not ES module syntax"],
     ["a multi-line cast after return", goodBody.replace("function b({ width }) { helper(width); }",
       "function b({ width }) { return /** @type {{\n w: number }} */ (helper(width)); }"), "keep a JSDoc cast on one line"],

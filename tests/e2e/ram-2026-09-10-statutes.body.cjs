@@ -186,4 +186,8 @@ async function bug013PositiveAttachExactSourceAnd({ page }, info, { width, id, n
   await expect(savedLink).toBeVisible();
 }
 
-module.exports = { beforeAll, afterAll, bug013PositiveAttachExactSourceAnd };
+module.exports = {
+  beforeAll,
+  afterAll,
+  bug013PositiveAttachExactSourceAnd,
+};

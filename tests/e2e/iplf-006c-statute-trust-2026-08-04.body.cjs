@@ -244,4 +244,6 @@ async function iplfUj15Uj48Verified({
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-module.exports = { iplfUj15Uj48Verified };
+module.exports = {
+  iplfUj15Uj48Verified,
+};

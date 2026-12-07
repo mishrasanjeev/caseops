@@ -784,4 +784,13 @@ async function b4Adj08MobileLocalOnly({
   }
 }
 
-module.exports = { b4Adj12ARegistryIdentity, b4Adj12MobileTheRegistry, b4Adj01LocalOnlyA, b4Adj01MobileLocalOnly, b4Adj01LocalOnlyA2, b4Adj01MobileLocalOnly2, b4Adj08LocalOnlyThe, b4Adj08MobileLocalOnly };
+module.exports = {
+  b4Adj12ARegistryIdentity,
+  b4Adj12MobileTheRegistry,
+  b4Adj01LocalOnlyA,
+  b4Adj01MobileLocalOnly,
+  b4Adj01LocalOnlyA2,
+  b4Adj01MobileLocalOnly2,
+  b4Adj08LocalOnlyThe,
+  b4Adj08MobileLocalOnly,
+};

@@ -219,4 +219,6 @@ async function cal17RefreshEventCrudAndRevoked({ page, baseURL }, { width, provi
   await release(page, web);
 }
 
-module.exports = { cal17RefreshEventCrudAndRevoked };
+module.exports = {
+  cal17RefreshEventCrudAndRevoked,
+};

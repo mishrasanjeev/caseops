@@ -707,4 +707,7 @@ async function mobilePra0108Pixel5({ page, browser, baseURL }, info) {
   await journey(page, browser, baseURL, true, info);
 }
 
-module.exports = { pra0108DesktopManagerSetup, mobilePra0108Pixel5 };
+module.exports = {
+  pra0108DesktopManagerSetup,
+  mobilePra0108Pixel5,
+};

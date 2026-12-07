@@ -277,4 +277,6 @@ async function iplf037bCompletesUj26And({ page }) {
   await api.dispose();
 }
 
-module.exports = { iplf037bCompletesUj26And };
+module.exports = {
+  iplf037bCompletesUj26And,
+};

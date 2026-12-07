@@ -338,4 +338,8 @@ async function import409RefreshesRevokedConsentAnd({ page, baseURL }, testInfo) 
   });
 }
 
-module.exports = { driveBrowserEmulatorCannotActivateIn, importPublishesOnceSurvivesReloadAnd, import409RefreshesRevokedConsentAnd };
+module.exports = {
+  driveBrowserEmulatorCannotActivateIn,
+  importPublishesOnceSurvivesReloadAnd,
+  import409RefreshesRevokedConsentAnd,
+};

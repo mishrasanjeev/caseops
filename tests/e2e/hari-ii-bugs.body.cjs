@@ -503,4 +503,14 @@ async function bug011CompanionAPopulatedMatter({
   await expect(page.getByText("Open tasks")).toHaveCount(0);
 }
 
-module.exports = { bug014RunSyncDisabledActionable, bug017IntakePromoteOnDup, bug021PromoteDialogDisablesCreate, hariIiBug019AppMatters, bug018ResearchPageRendersGrounded, bug013ScheduleHearingDialogCarries, bug013InAppHearingReminder, bug011Bug019025Overview, bug011CompanionAPopulatedMatter };
+module.exports = {
+  bug014RunSyncDisabledActionable,
+  bug017IntakePromoteOnDup,
+  bug021PromoteDialogDisablesCreate,
+  hariIiBug019AppMatters,
+  bug018ResearchPageRendersGrounded,
+  bug013ScheduleHearingDialogCarries,
+  bug013InAppHearingReminder,
+  bug011Bug019025Overview,
+  bug011CompanionAPopulatedMatter,
+};
