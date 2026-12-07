@@ -1,15 +1,18 @@
 ## December 7 - cold App metadata collection outgrows its Windows bound (#729)
 
-**Partially implemented.** 59 of 209 App specs are converted and proven
-locally, on four stacked branches:
+**Partially implemented.** 79 of 209 App specs are converted and proven
+locally, on five stacked branches:
 - the foundation and 2 specs on `fix/app-list-run-only-bodies-20261207`;
 - batch 1's 20 specs on `fix/app-list-run-only-bodies-b1-20261207`;
 - batch 2's 18 specs on `fix/app-list-run-only-bodies-b2-20261207`;
-- batch 3's 19 specs on `fix/app-list-run-only-bodies-b3-20261207`.
+- batch 3's 19 specs on `fix/app-list-run-only-bodies-b3v2-20261207`;
+- batch 4's 20 specs on `fix/app-list-run-only-bodies-b4-20261207`.
 
 What remains:
-- 150 specs to convert (57 more specs outside the App project are also
-  pending: 55 at the top level and 2 under `smoke/`);
+- 130 specs to convert (57 more specs outside the App project are also
+  pending: 55 at the top level and 2 under `smoke/`). These are the harder
+  specs: ones named by a source reader, run by a production config, edited
+  by an open branch, or using patterns the codemod flags;
 - a hosted cold-collection timing proof;
 - the release owner's review of the plan's decisions 2-4 and of the
   report-only hosted timing step, in #733 comments 7477019262 and
@@ -109,6 +112,16 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
     generic-api-key rule like a key assignment, and the gate allows no new
     suppression. Bodies now list exports one per line, which the pinned
     gitleaks image accepts, and G2 enforces it.
+- Batch 4: the last 20 specs of the clean pool.
+  - One generated body read `require("...PRODUCT_GUIDE_CATALOG.json").default`,
+    which is undefined because JSON has no ES-module default. Neither the
+    equivalence check nor `typecheck:e2e` can see it, since synthetic default
+    imports type a JSON `default`. G2 now rejects `.default` on a required JSON
+    file or Node built-in, and the codemod requires both directly.
+  - Results: equivalence 82 of 82, the listing keeps 931 identical rows, both
+    trees give the same 27 results against unreachable servers, and a
+    planted failure is reported at its exact position.
+  - Transform output is 16.3 MB, 21.7% below PR 0.
 
 ## December 7 - IP authority overlap observer stopped on a torn activity row
 

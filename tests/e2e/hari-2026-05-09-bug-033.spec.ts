@@ -35,76 +35,28 @@
  * with full assertions; the prod-Playwright variant additionally
  * proves the route is live on caseops.ai.
  */
-import { expect, test } from "@playwright/test";
+import { test } from "@playwright/test";
+
+// Run-only bodies load when a test runs, never while tests are listed (#729).
+// A literal require keeps Playwright's native CommonJS worker loader.
+const body = (): typeof import("./hari-2026-05-09-bug-033.body.cjs") => require("./hari-2026-05-09-bug-033.body.cjs");
 
 test.describe("BUG-033 Hari 2026-05-09 — account setup + password reset", () => {
   test.setTimeout(60_000);
 
   test("BUG-033 (setup): missing-token query string renders an actionable empty state, not the 404 page", async ({
     page,
-  }) => {
-    await page.goto(`/account/setup`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: /Set up your CaseOps account/i }),
-    ).toBeVisible();
-    await expect(page.getByTestId("account-setup-missing-token")).toBeVisible();
-    // The not-found page's signature heading must NOT be on the
-    // page. This is the regression assertion for Hari's symptom.
-    await expect(
-      page.getByRole("heading", { name: /isn't on the matter graph/i }),
-    ).toHaveCount(0);
-  });
+  }) => body().bug033SetupMissingTokenQuery({ page }));
 
   test("BUG-033 (setup): /account/setup?token=<value> renders the password form, not the 404 page", async ({
     page,
-  }) => {
-    // Token is intentionally invalid (the regression we are pinning
-    // is route-existence; submission against a bad token returns 400
-    // and lands on SubmitErrorState, which is asserted by the prod
-    // spec). The form must render BEFORE submit.
-    await page.goto(
-      `/account/setup?token=local-probe-${Date.now()}-aaaaaaaaaaaaaaaa`,
-    );
-    await expect(
-      page.getByRole("heading", { level: 1, name: /Set up your CaseOps account/i }),
-    ).toBeVisible();
-    await expect(page.getByTestId("account-setup-password")).toBeVisible();
-    await expect(page.getByTestId("account-setup-confirm")).toBeVisible();
-    await expect(page.getByTestId("account-setup-submit")).toBeEnabled();
-    await expect(
-      page.getByRole("heading", { name: /isn't on the matter graph/i }),
-    ).toHaveCount(0);
-  });
+  }) => body().bug033SetupAccountSetupToken({ page }));
 
   test("BUG-033 (reset): missing-token query string renders an actionable empty state, not the 404 page", async ({
     page,
-  }) => {
-    await page.goto(`/account/reset-password`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: /Reset your CaseOps password/i }),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("reset-password-missing-token"),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: /isn't on the matter graph/i }),
-    ).toHaveCount(0);
-  });
+  }) => body().bug033ResetMissingTokenQuery({ page }));
 
   test("BUG-033 (reset): /account/reset-password?token=<value> renders the password form, not the 404 page", async ({
     page,
-  }) => {
-    await page.goto(
-      `/account/reset-password?token=local-probe-${Date.now()}-aaaaaaaaaaaaaaaa`,
-    );
-    await expect(
-      page.getByRole("heading", { level: 1, name: /Reset your CaseOps password/i }),
-    ).toBeVisible();
-    await expect(page.getByTestId("reset-password-password")).toBeVisible();
-    await expect(page.getByTestId("reset-password-confirm")).toBeVisible();
-    await expect(page.getByTestId("reset-password-submit")).toBeEnabled();
-    await expect(
-      page.getByRole("heading", { name: /isn't on the matter graph/i }),
-    ).toHaveCount(0);
-  });
+  }) => body().bug033ResetAccountResetPassword({ page }));
 });

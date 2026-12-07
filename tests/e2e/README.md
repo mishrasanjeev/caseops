@@ -68,6 +68,9 @@ The guards in `apps/web/lib/e2e-run-only-bodies.test.ts` enforce these.
     permits no new suppression.
   - Types are JSDoc. Use `TestArgs` (tests and per-test hooks) or `WorkerArgs` (`beforeAll`/`afterAll`)
     from `support/run-only-bodies.ts`, and cast with `/** @type {T} */ (expr)`.
+  - Require JSON files and Node built-ins directly: `require("node:path")`, not
+    `require("node:path").default`. Neither has an ES-module default, and the type check cannot
+    tell.
   - Keep each cast on one line. A line break inside a comment right after `return` or `throw` ends
     the statement, so a multi-line cast there returns `undefined`.
   - `npm run typecheck:e2e` checks bodies with `checkJs`.

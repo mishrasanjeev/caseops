@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -222,6 +223,20 @@ export function bodyViolations(file: string, text: string, calls: string[]): str
     || (ts.canHaveModifiers(s) && ts.getModifiers(s)?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)))) {
     violations.push(`${file}: use require and module.exports, not ES module syntax`);
   }
+  // JSON files and Node built-ins have no ES-module default, so `require(x).default` is undefined.
+  // checkJs cannot see it: synthetic default imports give a JSON module a typed `default`.
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "default" && ts.isCallExpression(node.expression)
+      && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "require"
+      && node.expression.arguments.length === 1 && ts.isStringLiteral(node.expression.arguments[0])) {
+      const target = node.expression.arguments[0].text;
+      if (target.endsWith(".json") || target.startsWith("node:") || builtinModules.includes(target)) {
+        violations.push(`${file}: require("${target}") has no .default; use the module itself`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
   const object = exportsAt.length === 1 ? ((exportsAt[0] as ts.ExpressionStatement).expression as ts.BinaryExpression).right : null;
   if (!object || !ts.isObjectLiteralExpression(object) || !object.properties.every(ts.isShorthandPropertyAssignment)) {
     violations.push(`${file}: end with one module.exports = { name, ... } of shorthand names`);
@@ -466,6 +481,8 @@ describe("run-only body guards reject planted violations", () => {
     ["a suppressed check", goodBody.replace("function b", "// @ts-ignore\nfunction b"), "may not be suppressed"],
     ["a missing export", goodBody.replace("  b,\n", ""), "missing exports b"],
     ["an extra export", goodBody.replace("function b(", "function c() {}\nfunction b(").replace("  b,\n};", "  b,\n  c,\n};"), "not called by its spec c"],
+    ["a JSON default", goodBody.replace(`"use strict";`, `"use strict";\nconst catalog = require("${DATA}.json").default;`), "has no .default"],
+    ["a built-in default", goodBody.replace(`"use strict";`, `"use strict";\nconst path = require("node:path").default;`), "has no .default"],
     ["exports on one line", goodBody.replace("module.exports = {\n  beforeAll,\n  a,\n  b,\n};", "module.exports = { beforeAll, a, b };"), "one per line"],
     ["ES module syntax", goodBody.replace(`"use strict";`, `import x from "y";`), "not ES module syntax"],
     ["a multi-line cast after return", goodBody.replace("function b({ width }) { helper(width); }",
