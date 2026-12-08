@@ -515,6 +515,7 @@ class BootstrapTests(unittest.TestCase):
         for omitted in ("tests/e2e/ram-2026-11-11-bugs.spec.ts",
                         "tests/e2e/ram-2026-10-22-drafting.prod.spec.ts",
                         "tests/e2e/drafting-formats20261115.spec.ts",
+                        "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
                         "tests/fixtures/contract-preview-probe.ts",
                         "tests/fixtures/node-local-tls-certificates.cjs",
                         "scripts/mobile/npm-tooling.mjs", "scripts/mobile/npm-registry.mjs",
@@ -533,6 +534,7 @@ class BootstrapTests(unittest.TestCase):
         omitted = {"tests/e2e/ram-2026-11-11-bugs.spec.ts",
                    "tests/e2e/ram-2026-10-22-drafting.prod.spec.ts",
                    "tests/e2e/drafting-formats20261115.spec.ts",
+                   "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
                    "tests/fixtures/contract-preview-probe.ts",
                    "tests/fixtures/node-local-tls-certificates.cjs",
                    "scripts/mobile/npm-tooling.mjs", "apps/api/pyproject.toml"}
@@ -549,6 +551,7 @@ class BootstrapTests(unittest.TestCase):
             "tests/e2e/support", "tests/e2e/ram-2026-11-11-bugs.spec.ts",
             "tests/e2e/ram-2026-10-22-drafting.prod.spec.ts",
             "tests/e2e/drafting-formats20261115.spec.ts",
+            "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
             "tests/fixtures/statutes/structured-schedule-api.json",
             "tests/fixtures/node-default-tls-probe.cjs",
             "tests/fixtures/undici-loopback-redirect-probe.cjs",
@@ -560,7 +563,11 @@ class BootstrapTests(unittest.TestCase):
         inputs = ("tests/e2e/ram-2026-11-11-bugs.spec.ts", "tests/e2e/support/env.ts",
                   "tests/e2e/support/ram-bugs4.ts", "tests/e2e/drafting-formats20261115.spec.ts",
                   "tests/fixtures/contract-preview-probe.ts",
-                  "tests/fixtures/node-local-tls-certificates.cjs")
+                  "tests/fixtures/node-local-tls-certificates.cjs",
+                  "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
+                  "tests/e2e/support/billing-pdf-proof.ts",
+                  "tests/e2e/support/external-journey-loaders.ts",
+                  "tests/e2e/support/ram-2026-12-02.ts")
         neighbor = "tests/e2e/unlisted-communications.spec.ts"
         for selected in inputs:
             with self.subTest(path=selected), tempfile.TemporaryDirectory() as directory:

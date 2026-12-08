@@ -1,3 +1,48 @@
+## December 7 - conversation pagination CI render boundary
+
+**Partially implemented** in the isolated Codex test-only candidate. J14/M14,
+US-040..042: PR735 run47783950882, job146616624769, exact merge441ba360,
+retains217 browser identities (212passed/4explicit skips/1failed). The original
+conversation journey clicked Show more again after its final HTTP response but
+before React rendered the31rows and removed that control. Native error context
+retains both15-second wait/click failures; no unchanged rerun qualifies it.
+
+The loop now waits for a larger rendered row count after each successful page,
+following the existing PR739 render-wait approach without taking its UX changes
+or editing its branch. All total/count/delete/download assertions, original
+budgets, zero retries and the200-page guard remain. The source-bound unit
+regression executes that actual loop and its response-only counterfactual.
+Focused proof: four cases passed on Vitest4.1.12/TypeScript6.0.3, with no install,
+and the changed spec plus regression passed a no-emit semantic typecheck using
+the existing pinned tools. The same four-case loop proof also passed against
+PR739's frozen source. Earlier retained4.1.6 tool checks and its missing-jsqr/
+jszip type-resolution failure are not frozen-candidate qualification.
+Complete CI and exact deployed workflow proof remain due; this is not a
+production bug closure or whole-release acceptance.
+
+December 8 review found a separate P1 in PR755: the new source-reading unit
+added a dated browser journey and three transitive helpers to the Web builder
+without admitting them to every finite build-input guard. The candidate now
+uses the existing literal Node URL fixture pattern and declares exactly those
+four builder-only files in Docker COPY, local/cloud upload allowlists, the
+deployment dirty fence, native source fingerprint and CI path filters. Focused
+omission and static dirty-input checks passed in a 101-case focused inventory;
+four fingerprint, three static upload and four actual-loop cases plus semantic
+types passed. Native modified/untracked Git, Docker context, full Mobile source
+and complete replacement CI remain due; the earlier green head did not prove
+this closure. Deployed journey proof remains due. No broad tests directory, runtime
+image test files, timeout increase or retry was introduced.
+
+On head84d7d3cc, the actual Docker builder and Mobile source gate passed, but
+Linux Web job147151813979/run47969528064 failed: jsdom rewrote this new unit's
+source URL to HTTP, which Node's file reader rejected before its four cases
+were collected. The earlier Node-only component config missed that mismatch.
+The same failure was reproduced locally under a jsdom-default config. This
+filesystem/AST/VM-only unit now declares the existing Node test environment,
+as the communications source-reader already does; no DOM or browser journey
+changes environment. Both source contracts pin that declaration. Replacement
+component/full-CI proof remains due, and the failed whole head stays failed.
+
 ## December 7 - three more lock-wait observers could stop on a torn activity row
 
 **Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,
