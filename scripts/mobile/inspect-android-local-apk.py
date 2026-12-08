@@ -1,6 +1,6 @@
 """Bounded local APK contents inspection; runtime admission belongs to its caller."""
 
-import hashlib,json,pathlib,re,sys,zipfile
+import json,pathlib,re,sys,zipfile
 root,apk=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2])
 assert 0 < apk.stat().st_size <= 512*1024*1024, 'APK_FILE_SIZE_BOUND'
 plan=json.loads((root/'android-resources.json').read_text())

@@ -13,11 +13,11 @@ import tempfile
 import time
 import unittest
 
-CATALOGUE_SHA = 'c0705e24345a228d22741c2479c406960931ec9eb556f485f873ef5392b42707'
-CATALOGUE_SIZE = 98305
+CATALOGUE_SHA = '01aa5d661d1f392b74ee237668e4e90d99cebcdc56b2168402b913d73adcfc51'
+CATALOGUE_SIZE = 103271
 FIXTURE_NAME = 'fixtures/runtime_cleanup_controls_test.py'
-FIXTURE_SHA = '1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707'
-FIXTURE_SIZE = 17332
+FIXTURE_SHA = '3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7'
+FIXTURE_SIZE = 20025
 SOURCE_PATHS = {
     "owner": "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
     "lifecycle": "runtime/sdk300_runtime_lifecycle_SOURCE17.py",

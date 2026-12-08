@@ -46,6 +46,8 @@ def make_owner(path):
  global read_seed,obs_seed
  request={'parentReadBytes':read_seed,'parentFileObservations':obs_seed,'childPhysicalReadLimitBytes':16777216,'childFilesystemObservationLimit':5000,'artifactOutput':path,'ready':True,'artifactWriteLimit':8388608,'modules':{'provider':{'path':q['sources']['newProvider']['path']}}};owned=io.OwnedIO(request,END);owners.append(owned);owned.origins_closed=owned.plans_closed=owned.clean_java_exit=True;owned.bind_budget(budget);p=object.__new__(provider.Pipeline);p.io=owned;p.a=archive;p.budget=budget;return owned,p
 receipts=[]
+def capture():
+ stack=ExitStack();stack.push(lambda t,e,b:e is None or(cleanup_errors.append(e),True)[1]);return stack
 with tempfile.TemporaryDirectory(prefix='caseops-stream-public-')as temporary:
  try:
   owned,p=make_owner(temporary+'/main');old_p=object.__new__(old.Pipeline);old_p.io=owned;old_p.a=archive;old_p.budget=budget
@@ -129,8 +131,6 @@ with tempfile.TemporaryDirectory(prefix='caseops-stream-public-')as temporary:
  finally:
   from contextlib import ExitStack
   body_error=sys.exception();cleanup_errors=[]
-  def capture():
-   stack=ExitStack();stack.push(lambda t,e,b:e is None or(cleanup_errors.append(e),True)[1]);return stack
   for x in owners:
    fds=list(x.files)
    with capture():

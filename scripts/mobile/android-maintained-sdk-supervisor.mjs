@@ -125,9 +125,9 @@ function census(c) {
     assert.ok(same(frame(s),row.frame),'SDK_STARTUP_RUNTIME_FRAME9');
     if(row.kind==='directory') {
       assert.ok(s.isDirectory()&&!s.isSymbolicLink(),'SDK_STARTUP_RUNTIME_DIRECTORY');charge(c,0,1);
-      const d=fs.opendirSync(p); let primary,hasPrimary=false;
+      const d=fs.opendirSync(p); let hasPrimary=false;
       try { for(;;){charge(c,0,1);const item=d.readSync();if(!item)break;const next=rel==='.'?item.name:rel+'/'+item.name;assert.ok(c.expected.has(next),'SDK_STARTUP_NO_EXTRA_RUNTIME_MEMBER');pending.push(next);} }
-      catch(error){primary=error;hasPrimary=true;throw error;}
+      catch(error){hasPrimary=true;throw error;}
       finally { try{d.closeSync();}catch(error){c.report.separate.push({phase:'runtime-directory-close',type:error?.constructor?.name??'Error'});if(!hasPrimary)throw error;} }
     } else if(row.kind==='link') {charge(c,0,1);assert.ok(s.isSymbolicLink()&&fs.readlinkSync(p)===row.target,'SDK_STARTUP_RUNTIME_LINK');}
     else assert.ok(s.isFile(),'SDK_STARTUP_RUNTIME_FILE');

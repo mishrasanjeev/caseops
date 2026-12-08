@@ -4574,6 +4574,17 @@ proof, not an actual SDK build, signed AAB, native 83-case acceptance or Play
 submission. Original interrupted/failed component reports remain retained.
 See [scope and remaining acceptance](mobile/ANDROID_STORE_PURPOSE_2026-12-08.md).
 
+2026-12-08 CI follow-up: **Inconclusive; release NO-GO.** PR761's actual
+Mobile job failed in stale SDK-owner protocol fixtures after its Node gates
+passed. Its separate CodeQL verdict reports 22 annotations after all three
+analysis jobs completed. The isolated repair retains those reports, fixes
+descriptor acquisition/registration failure paths, preserves primary cleanup
+errors and exact native inventories, and reconciles the shared iOS entry and
+APK inspector source pins. Contract tests and the passing harmless protected
+transport constructor do not establish a current APK, AAB, native83 result or
+Play submission. Replacement complete source/fixture gates and the separate
+hosted alert verdict remain required before release acceptance.
+
 2026-11-23 PR645 dependency-release follow-up: the actual hosted licence scan
 selected Vite's development-only Nanoid copy for a production identity. Preserve
 that failed report and the strict installed-path guard. The host producer now

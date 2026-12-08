@@ -7227,6 +7227,16 @@ the original work/cleanup ends. Complete component checks cover 72 Node and
 signed AAB, complete native acceptance or store submission. See
 [scope, retained failures and remaining acceptance](mobile/ANDROID_STORE_PURPOSE_2026-12-08.md).
 
+2026-12-08 CI follow-up: J20/M22, US-MOB-01/02/08 remain **Partially
+implemented; Inconclusive; release NO-GO**. The actual PR761 Mobile failure
+and separate 22-annotation CodeQL failure are retained. Repairs cover stale
+owner-protocol fixtures, descriptor registration/cleanup failure paths and the
+complete shared-host source-pin chain. All original caps, negative guards and
+release gates stay required. A harmless actual store transport check passed
+at its dated candidate; it provides no APK/AAB, native83 or submission credit.
+Complete replacement gates, actual native builds/tests and store receipts are
+still required.
+
 ## November 23 - Matter Documents OCR & Translate (EH-OCRT-01..04)
 
 New paid-provider surface. Statuses are separate for what is in code and what is

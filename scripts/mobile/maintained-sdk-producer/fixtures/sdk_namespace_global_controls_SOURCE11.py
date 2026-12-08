@@ -1,4 +1,3 @@
-"""SOURCE ONLY. Public fixtures."""
 import os,sys,stat,time,hashlib,types,json
 from pathlib import Path
 START=NAMESPACE_CONTROL['start'];END=NAMESPACE_CONTROL['end'];counts=dict(NAMESPACE_CONTROL['incomingSourceLedger']);OUT=Path(NAMESPACE_CONTROL['output']);FIELDS=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns');frame=lambda s:tuple(getattr(s,k)for k in FIELDS)
@@ -11,7 +10,7 @@ def fixture(module,name,insert,late=False):
  meter=NAMESPACE_CONTROL['charge'];meter(obs=3);root=OUT/name;root.mkdir(mode=0o700);left=root/'left';right=root/'right';left.mkdir(mode=0o700);right.mkdir(mode=0o700);fds=[];paths=[]
  try:
   for parent in(left,right):
-   meter(obs=2);path=parent/'PUBLIC.data';fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);fds.append(fd);need(os.write(fd,b'PUBLIC')==6,'PUBLIC_FULL_WRITE');os.fsync(fd);paths.append(path)
+   meter(obs=2);path=parent/'PUBLIC.data';fds.append(None);fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);fds[-1]=fd;need(os.write(fd,b'PUBLIC')==6,'PUBLIC_FULL_WRITE');os.fsync(fd);paths.append(path)
   meter(obs=5);io=module.OwnedIO.__new__(module.OwnedIO);io.root=root;io.end=END;io.reads=io.observations=0;io.read_limit=1073741824;io.observation_limit=5000;io.dirs={p:p.lstat()for p in(root,left,right)};io.outputs={i:{'path':path,'fd':fd,'frame':frame(os.fstat(fd))}for i,(path,fd)in enumerate(zip(paths,fds,strict=True))}
   class OS:
    def __getattr__(self,key):return getattr(os,key)
@@ -51,7 +50,8 @@ def fixture(module,name,insert,late=False):
    need(type(error)is module.IoRefusal and error.args==('LATE_FINAL_EVERY_OUTPUT_DIRECTORY9',),'LATE_AFTER_GUARD_INSERT_REFUSED');late_refused=True
   counts.update(NAMESPACE_CONTROL['snapshot']());need(time.monotonic()<END and counts['observations']<=50000 and counts['readBytes']<=8388608,'ORIGINAL_NAMESPACE_CONTROL_LEDGER');need(not insert or len(inserted)==1,'ACTUAL_INSERT_REACHED');return {'proof':proof,'error':caught,'observations':io.observations,'inserted':bool(inserted),'lateRefused':late_refused,'errorCode':None if caught is None else caught.args[0]if len(caught.args)==1 and type(caught.args[0])is str else None}
  finally:
-  for fd in fds:os.close(fd)
+  for fd in fds:
+   if fd is not None:os.close(fd)
 def run_extra_qualification(ctx):
  need=ctx['need'];charge=ctx['charge'];snapshot=ctx['snapshot'];clock=ctx['clock'];os=ctx['os'];stat=ctx['stat'];ast=ctx['ast'];types=ctx['types'];hashlib=ctx['hashlib'];json=ctx['json'];time=ctx['time'];io=ctx['io'];Path=io.Path;frame=io.frame;root=Path(ctx['output']);cases=[]
  charge(obs=2);root.mkdir(mode=0o700);(root/'namespace-controls').mkdir(mode=0o700)

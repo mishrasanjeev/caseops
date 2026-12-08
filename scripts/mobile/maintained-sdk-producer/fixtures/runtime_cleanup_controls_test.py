@@ -5,6 +5,17 @@ FIELDS=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_m
 def frame(s):return tuple(getattr(s,k)for k in FIELDS)
 def need(ok,code):
  if not ok:raise RuntimeError(code)
+def registered_fd(path,flags,mode,files):
+ fd=os.open(path,flags,mode)
+ try:files.append(fd)
+ except BaseException as primary:
+  if fd not in files:
+   try:os.close(fd)
+   except BaseException as separate:primary.add_note('Separate descriptor registration cleanup: '+type(separate).__name__)
+  raise
+ return fd
+def cleanup_capture(errors):
+ stack=ExitStack();stack.push(lambda t,e,b:e is None or(errors.append(e),True)[1]);return stack
 class FalsyError(Exception):
  def __bool__(self):return False
 class FalsyControl(BaseException):
@@ -36,10 +47,16 @@ class CleanupControls(unittest.TestCase):
  def setUp(self):self.temporary=tempfile.TemporaryDirectory(prefix='caseops-public-cleanup-');self.root=pathlib.Path(self.temporary.name)
  def tearDown(self):self.temporary.cleanup()
  def descriptors(self,label):
-  base=self.root/label;base.mkdir(mode=0o700);rows=[]
-  for i in range(3):
-   p=base/('PUBLIC_'+str(i));fd=os.open(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);os.write(fd,b'PUBLIC');rows.append((fd,p,frame(os.fstat(fd))))
-  return rows
+  base=self.root/label;base.mkdir(mode=0o700);rows=[];files=[]
+  try:
+   for i in range(3):
+    p=base/('PUBLIC_'+str(i));fd=registered_fd(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files);os.write(fd,b'PUBLIC');rows.append((fd,p,frame(os.fstat(fd))))
+   return rows
+  except BaseException as primary:
+   for fd in files:
+    try:os.close(fd)
+    except BaseException as separate:primary.add_note('Separate fixture descriptor cleanup: '+type(separate).__name__)
+   raise
  def closed(self,rows):
   for fd,*unused in rows:
    with self.assertRaises(OSError)as caught:os.fstat(fd)
@@ -134,7 +151,8 @@ class CleanupControls(unittest.TestCase):
   tree=ast.parse(TEXTS[key]);blocks=[n.finalbody for n in ast.walk(tree)if type(n)is ast.Try and n.finalbody and any(type(x)is ast.Assign and any(type(y)is ast.Name and y.id=='cleanup_errors'for y in x.targets)for x in n.finalbody)]
   need(len(blocks)==1,'EXACT_FIXTURE_FINAL_BLOCK');body_nodes=[]
   if body is not None:body_nodes=[ast.Raise(exc=ast.Name(id='PUBLIC_BODY',ctx=ast.Load()),cause=None)]
-  fn=ast.FunctionDef(name='exercise',args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=[ast.Global(names=['obs_seed']),ast.Try(body=body_nodes or[ast.Pass()],handlers=[],orelse=[],finalbody=blocks[0])],decorator_list=[]);scope['PUBLIC_BODY']=body;exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),'held-fixture-final','exec'),scope);caught,_=observed(scope['exercise']);self.assertIs(caught,body if body is not None else error);self.closed(rows);self.assertEqual(len([x for x in events if x[0]=='close']),3);self.assertNotIn('PUBLIC',modules)
+  helpers=[n for n in tree.body if type(n)is ast.FunctionDef and n.name=='capture'];need(len(helpers)==1,'EXACT_FIXTURE_CLEANUP_COLLECTOR')
+  fn=ast.FunctionDef(name='exercise',args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=[ast.Global(names=['obs_seed']),*helpers,ast.Try(body=body_nodes or[ast.Pass()],handlers=[],orelse=[],finalbody=blocks[0])],decorator_list=[]);scope['PUBLIC_BODY']=body;exec(compile(ast.fix_missing_locations(ast.Module(body=[fn],type_ignores=[])),'held-fixture-final','exec'),scope);caught,_=observed(scope['exercise']);self.assertIs(caught,body if body is not None else error);self.closed(rows);self.assertEqual(len([x for x in events if x[0]=='close']),3);self.assertNotIn('PUBLIC',modules)
   if key=='project':self.assertNotIn(owner,archive._MIN_ORIG);self.assertNotIn(owner,wire._PACK_OWN);self.assertNotIn(owner,wire._PACK_ADMITTED);self.assertEqual(len([x for x in events if x[0]=='report']),1)
  def test_distribution_fixture_primary_and_cleanup_selection(self):
   for kind in VECTORS:
@@ -147,20 +165,53 @@ class CleanupControls(unittest.TestCase):
   for key,text in TEXTS.items():compile(text,key,'exec')
   self.assertEqual(ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['producer_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]),ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['old_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]))
   namespace=ast.parse(TEXTS['namespace']);self.assertEqual(len([n for n in ast.walk(namespace)if type(n)is ast.FunctionDef and n.name=='owner_attempt']),0);self.assertIn("'owner_attempt'),g)",TEXTS['namespace']);self.assertIn("ExitStack=__import__('contextlib').ExitStack,_OWNER_ERRORS=[]",TEXTS['namespace'])
+  scope={'os':os};select(TEXTS['old_io'],('registered_fd',),scope)
+  for name,opener in(('fixture',registered_fd),('old-io',scope['registered_fd'])):
+   for retained in(False,True):
+    for kind in VECTORS:
+     with self.subTest(registration=name,retained=retained,vector=kind):
+      error=problem(kind);seen=[];path=self.root/('registration-'+name+'-'+str(retained)+'-'+kind)
+      class Files(list):
+       def append(self,fd):
+        seen.append(fd)
+        if retained:super().append(fd)
+        if error is not None:raise error
+        if not retained:super().append(fd)
+      files=Files();caught,fd=observed(lambda:opener(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files));self.assertIs(caught,error);self.assertEqual(len(seen),1)
+      if error is None or retained:
+       self.assertEqual(files,[seen[0]]);self.assertTrue(stat.S_ISREG(os.fstat(seen[0]).st_mode));os.close(files.pop())
+      else:self.assertEqual(files,[])
+      with self.assertRaises(OSError)as closed:os.fstat(seen[0])
+      self.assertEqual(closed.exception.errno,errno.EBADF)
+  original_texts,original_need=TEXTS,need
+  for kind in VECTORS[:-1]:
+   with self.subTest(preflight_pending=kind):
+    pending=problem(kind)
+    def controlled_need(ok,code):
+     if not ok and code=='ORIGINAL20_DEADLINE':raise pending
+     return original_need(ok,code)
+    try:
+     run_preflight.__globals__['need']=controlled_need
+     caught,_=observed(lambda:run_preflight({'sources':{'PUBLIC':{}}},0))
+    finally:
+     run_preflight.__globals__['need']=original_need;run_preflight.__globals__['TEXTS']=original_texts
+    self.assertIs(caught,pending);self.assertTrue(any('Separate preflight cleanup: RuntimeError'==note for note in pending.__notes__))
+    self.assertIs(need,original_need);self.assertIs(TEXTS,original_texts)
 NATIVE_IDS=('test_owner_close_preserves_rows_and_all_closes','test_owner_terminal_attempts_preserve_pending_object','test_runtime_input_finalizer_controls','test_fixture_input_finalizer_controls','test_guard_restores_objects_and_closes_after_control','test_old_io_close_preserves_ordinary_contract_and_controls','test_namespace_fd_cleanup_preserves_pending_body','test_distribution_fixture_primary_and_cleanup_selection','test_project_fixture_primary_and_cleanup_selection','test_complete_sources_compile_and_selected_contracts')
 def run_preflight(config,body_end):
  global TEXTS
- TEXTS={};held=[];read=0;observations=0;result=None
+ TEXTS={};held=[];files=[];read=0;observations=0;result=None
  try:
   for key,ref in config['sources'].items():
-   need(time.monotonic()<body_end,'ORIGINAL20_DEADLINE');fd=os.open(ref['path'],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK);held.append((fd,ref,None));a=os.fstat(fd);need(stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size==ref['sizeBytes']<=32768 and frame(a)==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_OWNED_DESCRIPTOR');raw=os.pread(fd,a.st_size,0);read+=len(raw);observations+=3;need(len(raw)==a.st_size and hashlib.sha256(raw).hexdigest()==ref['sha256']and frame(a)==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_SAME_FD_SHA9');held[-1]=(fd,ref,frame(a));TEXTS[key]=raw.decode('utf-8','strict');compile(TEXTS[key],ref['path'],'exec')
+   need(time.monotonic()<body_end,'ORIGINAL20_DEADLINE');fd=registered_fd(ref['path'],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,0o777,files);held.append((fd,ref,None));a=os.fstat(fd);need(stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size==ref['sizeBytes']<=32768 and frame(a)==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_OWNED_DESCRIPTOR');raw=os.pread(fd,a.st_size,0);read+=len(raw);observations+=3;need(len(raw)==a.st_size and hashlib.sha256(raw).hexdigest()==ref['sha256']and frame(a)==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_SAME_FD_SHA9');held[-1]=(fd,ref,frame(a));TEXTS[key]=raw.decode('utf-8','strict');compile(TEXTS[key],ref['path'],'exec')
   suite=unittest.TestSuite(CleanupControls(name)for name in NATIVE_IDS);log=io.StringIO();runner=unittest.TextTestRunner(stream=log,verbosity=2);result=runner.run(suite);need(result.testsRun==len(NATIVE_IDS)and not result.skipped,'EXACT10_NATIVE_CASES');failed={getattr(test,'test_case',test)._testMethodName for test,detail in result.failures+result.errors};checks=[{'id':name,'passed':name not in failed}for name in NATIVE_IDS];return {'passed':result.wasSuccessful(),'checks':checks,'testsRun':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),'nativeLog':log.getvalue(),'vectors':list(VECTORS),'newMatrixOnly':True,'producer54Requalified':False,'native83Credit':False,'uniqueSelectedSourceCount':len(TEXTS),'uniqueCompiledSourceCount':len(TEXTS),'heldSourceDescriptors':len(held),'readBytes':read,'metadataObservations':observations+2*len(held),'originalBodySeconds':20}
  finally:
-  errors=[]
+  primary=sys.exception();errors=[]
   for fd,ref,before in held:
-   with ExitStack()as stack:
-    stack.push(lambda t,e,b:e is None or(errors.append(e),True)[1]);need(before is not None and before==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'GLOBAL_FINAL_EVERY_HELD_SOURCE9')
-  for fd,ref,before in held:
-   with ExitStack()as stack:stack.push(lambda t,e,b:e is None or(errors.append(e),True)[1]);os.close(fd)
-  need(read<=8388608 and observations+2*len(held)<=50000 and time.monotonic()<body_end,'ORIGINAL_MATRIX_CAPS')
-  if errors:raise errors[0]
+   with cleanup_capture(errors):need(before is not None and before==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'GLOBAL_FINAL_EVERY_HELD_SOURCE9')
+  for fd in files:
+   with cleanup_capture(errors):os.close(fd)
+  with cleanup_capture(errors):need(read<=8388608 and observations+2*len(held)<=50000 and time.monotonic()<body_end,'ORIGINAL_MATRIX_CAPS')
+  if primary is not None:
+   for error in errors:primary.add_note('Separate preflight cleanup: '+type(error).__name__)
+  elif errors:raise errors[0]

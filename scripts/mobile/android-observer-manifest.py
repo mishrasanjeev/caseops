@@ -132,7 +132,7 @@ def manifest_startup(v,q,b):
  with Capture()as body:
   opened=os.fstat(fd);b.charge();need(same(before,opened),'QA_OBSERVER_MANIFEST_CACHE_FD')
   with os.scandir(fd)as iterator:
-   for entry in iterator:b.charge();need(False,'QA_OBSERVER_MANIFEST_CACHE_NOT_EMPTY')
+   for _ in iterator:b.charge();need(False,'QA_OBSERVER_MANIFEST_CACHE_NOT_EMPTY')
   b.charge();need(same(opened,os.fstat(fd))and same(before,cp.lstat()),'QA_OBSERVER_MANIFEST_CACHE_CHANGED')
  with Capture()as closing:os.close(fd)
  selected=body.error if body.error is not None else closing.error

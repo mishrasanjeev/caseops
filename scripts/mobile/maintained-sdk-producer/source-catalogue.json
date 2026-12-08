@@ -260,26 +260,46 @@
     {
       "name": "fixtures/runtime_cleanup_controls_test.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/runtime_cleanup_controls_test.py",
-      "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
-      "sizeBytes": 17332,
-      "gitBlobSha": "7d497b7973537d602641edd1d7f8c67ac097181d",
+      "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+      "sizeBytes": 20025,
+      "gitBlobSha": "0def17abab8fffbc7e040e02f9b7c3c423116f50",
       "gitMode": "100644",
       "role": "publicCleanupRegressionMatrix",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
+        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+        "sizeBytes": 20025
+      },
+      "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
         "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
         "sizeBytes": 17332
+      },
+      "priorFixtureRepairSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test.py",
+        "sha256": "f1e8ade22277d97ebbb8e0ea0fd567586ee4a5a485d989d1be67c4b7e7e8bda9",
+        "sizeBytes": 19039
+      },
+      "priorRegistrationSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
+        "sha256": "c5671bc2ecb7cd1674b4adac1c6baede48534117f8d27ff104642a54dddf6a78",
+        "sizeBytes": 19774
       }
     },
     {
       "name": "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk_distribution_stream_controls_SOURCE05.py",
-      "sha256": "83ecf565093990ee32231a8e3204785f6ebd5e508169f3469286416396badab1",
-      "sizeBytes": 14133,
-      "gitBlobSha": "b449386deaf070e65badb22f4b05ce16af58fd5c",
+      "sha256": "cab6f337213c7f8b53d9d21e43f2d42f365ec927e2267672beabd8585db03de3",
+      "sizeBytes": 14129,
+      "gitBlobSha": "18d20e12df9ace97048b2412ea4416e5b8819502",
       "gitMode": "100644",
       "role": "publicStreamDependency",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk_distribution_stream_controls_SOURCE05.py",
+        "sha256": "cab6f337213c7f8b53d9d21e43f2d42f365ec927e2267672beabd8585db03de3",
+        "sizeBytes": 14129
+      },
+      "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk_distribution_stream_controls_SOURCE05.py",
         "sha256": "83ecf565093990ee32231a8e3204785f6ebd5e508169f3469286416396badab1",
         "sizeBytes": 14133
@@ -288,12 +308,17 @@
     {
       "name": "fixtures/sdk_namespace_global_controls_SOURCE11.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk_namespace_global_controls_SOURCE11.py",
-      "sha256": "367754065173bf3fe9e8036032144ed0ecc6acc7f8284491572f8f036ca7bad6",
-      "sizeBytes": 32761,
-      "gitBlobSha": "15dd505ec132d0c8fa734cf7dee5b90351b102bf",
+      "sha256": "c2e1615866f534784eed6d5bcd4a61f48586edccccad65a5c40c81702d6932eb",
+      "sizeBytes": 32760,
+      "gitBlobSha": "ca0f212fe55ee42b1506b5ce053ef280c7e309f6",
       "gitMode": "100644",
       "role": "public13Dependency",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "c2e1615866f534784eed6d5bcd4a61f48586edccccad65a5c40c81702d6932eb",
+        "sizeBytes": 32760
+      },
+      "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk_namespace_global_controls_SOURCE11.py",
         "sha256": "367754065173bf3fe9e8036032144ed0ecc6acc7f8284491572f8f036ca7bad6",
         "sizeBytes": 32761
@@ -302,12 +327,17 @@
     {
       "name": "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
-      "sha256": "fd1b71c6108f225a1d334ce85e32930137a134b7497d46301187754ebcf8a7c6",
-      "sizeBytes": 19684,
-      "gitBlobSha": "9d2855418d82f2346dfed8e5b077dc855a16c55f",
+      "sha256": "b92a9f2c56a36daeddc74427e8c0de23a80f27db904ac524b169330edda1c5b8",
+      "sizeBytes": 19665,
+      "gitBlobSha": "e011fd9438367b07bff1079a763dfe58455d9cd1",
       "gitMode": "100644",
       "role": "publicStreamDependency",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk_project_compiler_stream_controls_SOURCE06.py",
+        "sha256": "b92a9f2c56a36daeddc74427e8c0de23a80f27db904ac524b169330edda1c5b8",
+        "sizeBytes": 19665
+      },
+      "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
         "sha256": "fd1b71c6108f225a1d334ce85e32930137a134b7497d46301187754ebcf8a7c6",
         "sizeBytes": 19684
@@ -316,15 +346,25 @@
     {
       "name": "fixtures/sdk300_owned_io_SdkOrigins10.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk300_owned_io_SdkOrigins10.py",
-      "sha256": "99a72bb8f19b3442a28dc8ab0d1b6429a52591a4724e60da1f58889e016105b5",
-      "sizeBytes": 18173,
-      "gitBlobSha": "cf8874cab582447f2736c2b674b83af0d4b62453",
+      "sha256": "483547c514056e1c6a4582e3a13c7dd283fbcef3fe7daeea497438fba4e07045",
+      "sizeBytes": 18470,
+      "gitBlobSha": "e8a636f75688bc40e471e5c325d0fedc13b81312",
       "gitMode": "100644",
       "role": "public13Dependency",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk300_owned_io_SdkOrigins10-SOURCE02.py",
+        "sha256": "483547c514056e1c6a4582e3a13c7dd283fbcef3fe7daeea497438fba4e07045",
+        "sizeBytes": 18470
+      },
+      "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk300_owned_io_SdkOrigins10.py",
         "sha256": "99a72bb8f19b3442a28dc8ab0d1b6429a52591a4724e60da1f58889e016105b5",
         "sizeBytes": 18173
+      },
+      "priorRegistrationSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk300_owned_io_SdkOrigins10.py",
+        "sha256": "607b9d3ab703f6cef49b6bdf012f4dc96c23154680b61d01f89c9e10ff3b6fb5",
+        "sizeBytes": 18446
       }
     },
     {
@@ -1547,9 +1587,9 @@
     "cleanupMatrixNativeCases": 10,
     "currentFixture": {
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
-        "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
-        "sizeBytes": 17332
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
+        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+        "sizeBytes": 20025
       },
       "selectedPythonSourceCount": 18,
       "selectedPythonSources": {
@@ -1585,7 +1625,12 @@
         "test_complete_sources_compile_and_selected_contracts"
       ],
       "qualification": null,
-      "status": "PENDING_FRESH_H_CLEANUP10_REPLAY"
+      "status": "PENDING_SCANNER_REPAIR_CLEANUP10_REPLAY",
+      "priorPostgateSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
+        "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
+        "sizeBytes": 17332
+      }
     },
     "cleanupMatrixActual": null,
     "priorStage03CleanupMatrixActual": {
@@ -1831,5 +1876,31 @@
     },
     "eightOutputRecordsIdenticalSDK16": true,
     "scope": "Complete current producer/runtime only; no 57-view Gradle/APK/native83/registry activation acceptance"
+  },
+  "postgateCodeqlRepair": {
+    "date": "2026-12-08",
+    "scope": "Only five public fixture ownership/cleanup-control repairs; no portable54 producer body or installed SDK artifact changes.",
+    "priorCatalogue": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/source-catalogue-before.json",
+      "sha256": "c0705e24345a228d22741c2479c406960931ec9eb556f485f873ef5392b42707",
+      "sizeBytes": 98305
+    },
+    "currentChangedNames": [
+      "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+      "fixtures/sdk_namespace_global_controls_SOURCE11.py",
+      "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
+      "fixtures/sdk300_owned_io_SdkOrigins10.py",
+      "fixtures/runtime_cleanup_controls_test.py"
+    ],
+    "allPortable54BodiesUnchanged": true,
+    "producerFingerprintUnchanged": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "allOriginalNativeCaseIdsAndCapsUnchanged": true,
+    "namespaceSourceBytes": 32760,
+    "sourcePerFileMaximumBytes": 32768,
+    "sourceRepairNativeQualification": false,
+    "CodeQLDatabaseScanExecuted": false,
+    "noGradle57ApkNative83OrStoreAcceptance": true,
+    "pendingFailureRegression": "Actual expired preflight preserves each ordinary/falsy/KeyboardInterrupt/SystemExit/custom BaseException object through independent final-budget refusal, inside existing nativecase10.",
+    "registrationOwnershipRegression": "Both registered_fd helpers leave an inserted-then-raised descriptor open in its actual owning registry; existingcase10 proves refused/retained handoff, exact primary and owner-close EBADF across all six vectors."
   }
 }

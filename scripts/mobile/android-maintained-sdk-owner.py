@@ -5,7 +5,7 @@ program buffer. There is no CLI for an arbitrary executable or SDK pathname.
 The target group is Bash B, never the live Node/Python supervisors N/S.
 """
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -104,6 +104,23 @@ def deadline_seconds(ns):
     return seconds
 
 
+@contextmanager
+def manifest_descriptor_handoff(rows, key, path, flags, mode=0o777):
+    """Retain a descriptor only after its caller registers final-close ownership."""
+    fd, row = None, None
+    try:
+        fd = os.open(path, flags, mode)
+        row = {'fd': fd, 'path': path, 'frame': None}
+        yield row
+    except BaseException as primary:
+        if fd is not None and (row is None or rows.get(key) is not row):
+            try:
+                os.close(fd)
+            except BaseException as separate:
+                primary.add_note('Separate manifest handoff close: ' + type(separate).__name__)
+        raise
+
+
 class ManifestAdmission:
     """One fixed merged-manifest child, within the caller's prepaid ledger."""
     def __init__(self, spec, source_root, end):
@@ -167,9 +184,9 @@ class ManifestAdmission:
              'MANIFEST_PARENT_FIXED_WRITE')
         path = self.root / name
         self.charge()
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        row = {'fd': fd, 'path': path, 'frame': None}
-        self.rows[str(path)] = row
+        with manifest_descriptor_handoff(self.rows, str(path), path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600) as row:
+            self.rows[str(path)] = row
+        fd = row['fd']
         first = os.fstat(fd)
         self.charge()
         need(stat.S_ISREG(first.st_mode) and first.st_uid == os.getuid()
@@ -203,9 +220,9 @@ class ManifestAdmission:
                  and named.st_uid == os.getuid() and named.st_nlink == 1
                  and 0 <= named.st_size <= maximum, 'MANIFEST_PARENT_OWNED_INPUT')
             self.charge()
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            row = {'fd': fd, 'path': path, 'frame': None, 'initial': self.frame(named)}
-            self.rows[key] = row
+            with manifest_descriptor_handoff(self.rows, key, path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK) as row:
+                row['initial'] = self.frame(named)
+                self.rows[key] = row
         fd = row['fd']
         self.charge()
         now = os.fstat(fd)

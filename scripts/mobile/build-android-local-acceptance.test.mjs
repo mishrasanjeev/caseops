@@ -99,22 +99,24 @@ function fixture(t, extra = {}) {
   const producer = 'scripts/mobile/maintained-sdk-producer', pendingProducer = [''];
   while (pendingProducer.length) {
     const relative = pendingProducer.pop(), source = path.join(repo, producer, relative);
-    const value = fs.lstatSync(source, { bigint: true });
-    assert.equal(value.uid, BigInt(process.getuid())); assert.equal(value.isSymbolicLink(), false);
-    if (value.isDirectory()) {
-      mkdirSync(path.join(checkout, producer, relative), { recursive: true });
-      for (const name of readdirSync(source)) pendingProducer.push(relative ? relative + '/' + name : name);
-    } else {
-      assert.equal(value.isFile(), true); assert.equal(value.nlink, 1n); assert.ok(value.size <= 2097152n);
-      const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-      try {
-        const before = fs.fstatSync(fd, { bigint: true }), keys = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
-        assert.ok(keys.every(key => before[key] === value[key]));
+    const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const before = fs.fstatSync(fd, { bigint: true }), namedBefore = fs.lstatSync(source, { bigint: true });
+      const keys = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+      assert.equal(before.uid, BigInt(process.getuid())); assert.equal(namedBefore.isSymbolicLink(), false);
+      assert.ok(keys.every(key => before[key] === namedBefore[key]));
+      if (before.isDirectory()) {
+        mkdirSync(path.join(checkout, producer, relative), { recursive: true });
+        for (const name of readdirSync(source)) pendingProducer.push(relative ? relative + '/' + name : name);
+      } else {
+        assert.equal(before.isFile(), true); assert.equal(before.nlink, 1n); assert.ok(before.size <= 2097152n);
         const bytes = fs.readFileSync(fd), after = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(source, { bigint: true });
         assert.ok(keys.every(key => before[key] === after[key] && before[key] === named[key]));
         writeFileSync(path.join(checkout, producer, relative), bytes, { flag: 'wx' });
-      } finally { fs.closeSync(fd); }
-    }
+      }
+      const after = fs.fstatSync(fd, { bigint: true }), namedAfter = fs.lstatSync(source, { bigint: true });
+      assert.ok(keys.every(key => before[key] === after[key] && before[key] === namedAfter[key]));
+    } finally { fs.closeSync(fd); }
   }
 
   // Trace actual source capture in the temporary contract fixture, so an order
@@ -659,7 +661,7 @@ async function vector(mode){
  const shorter={workEndNs:base+5000000000n,hardEndNs:base+35000000000n};assert.equal(fn.platformProbePhase(shorter).phaseEndNs,shorter.workEndNs);
  const policy={pythonRecipe:recipe,pythonExecutable:py,sourceFiles:{platform:{path:'/PUBLIC_PLATFORM_SOURCE.py'}},nodeEnvironment:{},gradlePolicyReference:{path:'/PUBLIC_POLICY',sha256:'b'.repeat(64)},privateJavaHome:'/PUBLIC_HOME',privateJavaTmp:{path:'/PUBLIC_TMP'},sharedJavaOptions:'PUBLIC_JAVA_OPTIONS',javaOptions:'PUBLIC_JAVA_OPTIONS',privateMavenRepository:{PUBLIC_EMPTY:true}};
  let caught,hasCaught=false,result;
- try{result=await fn.gradleEnvironment(policy,'/PUBLIC_LOG',phase,{path:'/PUBLIC_HOST_POLICY',sha256:'c'.repeat(64)})}catch(error){hasCaught=true;caught=error;}
+ try{result=await fn.gradleEnvironment(policy,'/PUBLIC_LOG',phase,{path:'/PUBLIC_HOST_POLICY',sha256:'c'.repeat(64)});}catch(error){hasCaught=true;caught=error;}
  if(mode==='positive'){if(hasCaught)throw caught;assert.equal(hasCaught,false);assert.deepEqual(result.PUBLIC_SYNTHETIC_ROLE,true);const call=args.find(Array.isArray);assert(call);assert.equal(call[0],py);assert.deepEqual(call[1].slice(0,5),flags);assert.equal(call[1][5],'-c');assert.equal(call[1].length,10);assert(call[1][6].includes('absolute_deadline_ns=deadline'));assert.deepEqual(call[2].stdio,['pipe','pipe','inherit',71]);assert(call[2].timeout>0&&call[2].timeout<=60000&&call[2].killSignal==='SIGTERM');assert.deepEqual(events,['startup','open','spawn','go','fd-close','reconcile','startup-close']);}
  else{assert.equal(hasCaught,true);if(mode==='body-falsy')assert.equal(caught,0);if(mode==='startup-falsy'||mode==='cleanup-falsy')assert.equal(caught,false);if(mode==='spawn-error')assert.equal(caught,failure);if(mode==='late-close')assert.match(caught.message,/ANDROID_HOST_ORIGINAL_NATIVE60_END/);if(mode==='overflow'||mode==='lost-clock')assert.match(caught.message,/ANDROID_GRADLE_ADMISSION_REFUSED/);if(mode==='wrong-clock-domain')assert.match(caught.message,/ANDROID_HOST_FIXED_CLOCK_ACK/);if(mode==='duplicate-clock')assert.equal(caught.constructor.name,'SyntaxError');if(mode==='expired-clock')assert.match(caught.message,/ANDROID_HOST_ORIGINAL_NATIVE60_END/);if(mode!=='startup-falsy')assert(events.includes('reconcile')&&events.includes('startup-close'));}
  return{id:mode,passed:true,events,syntheticNoConstructor:true};

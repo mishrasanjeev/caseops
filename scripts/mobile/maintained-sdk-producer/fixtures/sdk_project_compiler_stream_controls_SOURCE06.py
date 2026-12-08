@@ -1,4 +1,4 @@
-import ast,copy,errno,hashlib,io,json,os,stat,sys,tempfile,time,types,weakref,zipfile
+import ast,copy,errno,hashlib,json,os,stat,sys,tempfile,time,types,weakref,zipfile
 q=json.load(sys.stdin);END=q['start']+20
 assert time.monotonic()<END
 for row in q['sources'].values():assert len(row['raw'].encode())==row['sizeBytes'] and hashlib.sha256(row['raw'].encode()).hexdigest()==row['sha256']
@@ -46,6 +46,14 @@ def prepared(p,plan,bodies):
  generated={'generated:'+name:raw for name,raw in bodies.items()};p.prepared_buffers['projectCompiler']=dict(generated);return{'role':'projectCompiler','plan':plan,'generated':generated,'generated_meta':{}}
 def small(path):
  x,p=make_owner(path);bodies={'fixture/':b'','fixture/value.bin':b'public-compiler-fixture'};rows=public_plan(bodies);p.prepared_plan_hashes['projectCompiler']=budget.canonical_sha256(rows);f=x.output_file(0,'projectCompiler.jar');archive.write_archive(f,rows,lambda key:parts(bodies,key),budget,collect_proofs=False);return x,p,f,rows
+def capture(fd=False):
+ stack=ExitStack()
+ def collect(t,e,b):
+  if e is not None:
+   cleanup_errors.append(e)
+   if fd:all_fds_closed[0]=False
+  return True
+ stack.push(collect);return stack
 with tempfile.TemporaryDirectory(prefix='caseops-compiler-stream-public-')as temporary:
  body_error=None
  try:
@@ -164,14 +172,6 @@ with tempfile.TemporaryDirectory(prefix='caseops-compiler-stream-public-')as tem
  finally:
   from contextlib import ExitStack
   cleanup_errors=[]
-  def capture(fd=False):
-   stack=ExitStack()
-   def collect(t,e,b):
-    if e is not None:
-     cleanup_errors.append(e)
-     if fd:all_fds_closed[0]=False
-    return True
-   stack.push(collect);return stack
   ordinary_close_rows=[];all_fds=[];closed_fd_observations=0;all_fds_closed=[True]
   for owner in owners:
    all_fds.extend(owner.files)

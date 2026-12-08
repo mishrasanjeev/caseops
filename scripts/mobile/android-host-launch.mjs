@@ -350,7 +350,7 @@ async function gradleEnvironment(policy, logFile, phase, policyReference) {
   const end = phase.end;
   let startup, data, neutral;
   const program = "import os,sys,json,base64,time\nanchor=time.monotonic_ns()\nprint(json.dumps({'kind':'caseops-platform-probe-clock-v1','domain':'PYTHON_MONOTONIC_NS','pythonAnchorNs':str(anchor)},separators=(',',':')),flush=True)\nline=sys.stdin.buffer.readline(513)\nassert len(line)<=512 and line.endswith(b'\\n') and sys.stdin.buffer.read(1)==b'','ANDROID_PLATFORM_SINGLE_GO'\ngo=json.loads(line)\nassert type(go)is dict and set(go)=={'kind','domain','pythonAnchorNs','absoluteDeadlineNs'} and (json.dumps(go,separators=(',',':'))+'\\n').encode()==line,'ANDROID_PLATFORM_FIXED_GO'\nassert go['kind']=='caseops-platform-probe-go-v1' and go['domain']=='PYTHON_MONOTONIC_NS' and go['pythonAnchorNs']==str(anchor),'ANDROID_PLATFORM_CLOCK_ANCHOR'\nv=go['absoluteDeadlineNs'];assert type(v)is str and v.isascii() and v.isdecimal() and 0<len(v)<=30 and v[0]!='0','ANDROID_PLATFORM_CLOCK_TYPE'\ndeadline=int(v);assert time.monotonic_ns()<deadline<=anchor+60000000000,'ANDROID_PLATFORM_TRANSLATED_DEADLINE'\ns={'__name__':'retained_android_platform','__file__':sys.argv[1]};exec(compile(base64.b64decode(sys.argv[2]),sys.argv[1],'exec'),s)\ncharged=0\ndef record(value):\n global charged\n b=(json.dumps(value,separators=(',',':'))+'\\n').encode();charged+=len(b)\n if charged>1048576:raise RuntimeError('ANDROID_GRADLE_DIAGNOSTIC_BOUND')\n n=0\n while n<len(b):\n  w=os.write(3,b[n:]);assert w>0;n+=w\n os.fsync(3)\nenv=s['scoped_gradle_environment'](json.loads(sys.argv[3]),dict(os.environ),verification_log=record,absolute_deadline_ns=deadline);print(json.dumps(env,separators=(',',':')))\n";
-  let fd, output = Buffer.alloc(0), received = 0, overflow = false, bodyFailed = false, original, hasOriginal = false, closeObserved = false;
+  let fd, output = Buffer.alloc(0), received = 0, overflow = false, original, hasOriginal = false, closeObserved = false;
   try {
     startup = platformProbeConstructor(policy, phase);
     data = readAndroidHostInput(policy.sourceFiles.platform, { end });
@@ -397,7 +397,7 @@ async function gradleEnvironment(policy, logFile, phase, policyReference) {
     }
     const roleEnvironment = { ...bound, [ANDROID_HOST_ENV.file]: policyReference.path, [ANDROID_HOST_ENV.sha256]: policyReference.sha256 };
     return bindAndroidEmptyMavenRepository(roleEnvironment, policy.privateMavenRepository, policyReference.sha256, end);
-  } catch (error) { bodyFailed = true; original = error; hasOriginal = true; throw error; }
+  } catch (error) { original = error; hasOriginal = true; throw error; }
   finally {
     const separate = []; let first, hasFirst = false;
     const remember = (phase, error) => { separate.push({ phase, type: error === null ? 'Null' : error === undefined ? 'Undefined' : error?.constructor?.name ?? typeof error }); if (!hasFirst) { first = error; hasFirst = true; } };

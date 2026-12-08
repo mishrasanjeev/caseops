@@ -44,7 +44,7 @@ def owned_cli_runtime(root,b):
  print('QA_MANIFEST_TEST_RUNTIME '+json.dumps({'sourceUid':first.st_uid,'ownerUid':m.owner(),'sourceNlink':first.st_nlink,'sourceBytes':first.st_size,'copied':copied,'runtimeSha256':pin,'prefix':expected['prefix'],'stdlib':expected['stdlib'],'libdir':expected['libdir'],'ldlibrary':expected['ldlibrary'],'shared':expected['shared'],'modules':expected['modules']},sort_keys=True),file=sys.stderr)
  return runtime,pin
 
-import copy, errno, stat, time
+import copy, errno, time
 from contextlib import contextmanager
 receiver=m.__dict__
 F=m.FIELDS
@@ -196,4 +196,67 @@ class Manifest(unittest.TestCase):
     self.assertEqual(gone.exception.errno,errno.EBADF)
     if dirty:self.assertIn('CACHE_NOT_EMPTY',str(caught.exception));self.assertIn('KeyboardInterrupt',' '.join(caught.exception.__notes__))
     else:self.assertIs(caught.exception,control)
+class ManifestDescriptorHandoffTests(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+  source=P.with_name('android-maintained-sdk-owner.py')
+  spec=importlib.util.spec_from_file_location('manifest_parent_descriptor_control',source)
+  cls.parent=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.parent)
+ def test_registered_descriptors_remain_open_until_parent_close(self):
+  with tempfile.TemporaryDirectory()as d:
+   root=pathlib.Path(d).resolve();parent=self.parent.ManifestAdmission(None,root,time.monotonic_ns()+5_000_000_000);parent.root=root
+   original=root/'ready.json';original.write_bytes(b'public-read')
+   try:
+    self.assertEqual(parent.read(original,64),b'public-read')
+    written=parent.write('request.json',b'public-write')
+    self.assertEqual(written['sha256'],hashlib.sha256(b'public-write').hexdigest())
+    fds=[row['fd']for row in parent.rows.values()]
+    for row in parent.rows.values():self.assertEqual(parent.frame(os.fstat(row['fd'])),row['frame'])
+   finally:parent.close()
+   for fd in fds:
+    with self.assertRaises(OSError)as gone:os.fstat(fd)
+    self.assertEqual(gone.exception.errno,errno.EBADF)
+ def test_failed_row_publication_closes_the_same_descriptor_and_preserves_primary(self):
+  class FalsyError(RuntimeError):
+   def __bool__(self):return False
+  for operation in('write','read'):
+   for close_control in(False,True):
+    for published in(False,True):
+     with self.subTest(operation=operation,close_control=close_control,published=published),tempfile.TemporaryDirectory()as d:
+      root=pathlib.Path(d).resolve();parent=self.parent.ManifestAdmission(None,root,time.monotonic_ns()+5_000_000_000);parent.root=root
+      target=root/'request.json'
+      if operation=='read':target.write_bytes(b'public-read')
+      primary=FalsyError('public registration failure');close_error=KeyboardInterrupt('public close control');opened=[];closed=[];parent_close_attempted=False
+      class RejectedRows(dict):
+       def __setitem__(self,key,row):
+        opened.append(row['fd'])
+        if published:super().__setitem__(key,row)
+        raise primary
+      parent.rows=RejectedRows()
+      def close(fd):
+       os.close(fd);closed.append(fd)
+       if close_control:raise close_error
+      try:
+       with patch(self.parent.__dict__,os=Proxy(os,close=close)):
+        with self.assertRaises(BaseException)as caught:
+         if operation=='write':parent.write('request.json',b'public-write')
+         else:parent.read(target,64)
+        self.assertIs(caught.exception,primary);self.assertEqual(len(opened),1)
+        if published:
+         self.assertEqual(closed,[]);os.fstat(opened[0]);parent_close_attempted=True
+         if close_control:
+          with self.assertRaises(BaseException)as final:parent.close()
+          self.assertIs(final.exception,close_error)
+         else:parent.close()
+        elif close_control:self.assertIn('KeyboardInterrupt',' '.join(primary.__notes__))
+       self.assertEqual(closed,opened)
+       with self.assertRaises(OSError)as gone:os.fstat(opened[0])
+       self.assertEqual(gone.exception.errno,errno.EBADF)
+      finally:
+       if not parent_close_attempted:parent.close()
+       for fd in opened:
+        try:os.fstat(fd)
+        except OSError as error:
+         if error.errno!=errno.EBADF:raise
+        else:os.close(fd)
 if __name__=='__main__':unittest.main()
