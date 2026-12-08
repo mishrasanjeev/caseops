@@ -436,6 +436,16 @@ Recorded from the `fix/bugs-lll-20261202` audit.
   (395 files against 370) took 14.8 min, and one attempt was cancelled 3 s
   past the limit (run 47005505274). Split or shard vitest so the job fits the
   slow class with margin; do not raise the limit.
+  Partial relief on 6 Dec, which does not close this entry: the image build
+  moved to its own job, and the required check of the same name became a gate
+  that needs that job and the web job (now shown as "Web checks (typecheck +
+  vitest + Next build)", still limited to 15 minutes). Over 109 jobs from 1 to
+  6 Dec, 25 ran on the slow class and 5 of those were cancelled at the limit.
+  Without the image build the slow-class job takes 758 s at the median and
+  793 s at worst, 107 s under the limit. Its vitest step grew from 527 s to
+  624 s at the median in those six days, so that margin lasts one to two
+  weeks. A further split joins the gate's `needs`; the required check name
+  does not move.
 
 ## December 2 - mobile source gate red on new tar advisories
 
