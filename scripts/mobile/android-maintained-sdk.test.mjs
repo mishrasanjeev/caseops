@@ -453,6 +453,39 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.equal(init.split('plugin.useModule(').length, 2);
     assert.ok(init.includes("plugin.useModule('com.caseops.compat.kotlin:kotlin-gradle-plugin-caseops-guava33_8-r1:2.4.20')"));
     assert.ok(init.includes("if (dependency.requested.version != '2.4.20') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_VERSION')"));
+    assert.equal(init.split("withModule('com.android.tools.build:gradle')").length, 2);
+    const agpParent = /if \((details\.id\.version == '[^']+')\) details\.allVariants/.exec(init);
+    const agpEdge = /if \((dependency\.group == [^\n]+)\) \{\n      def version/.exec(init);
+    const agpVersion = /if \((version\.requiredVersion != [^\n]+)\) throw new GradleException\('CASEOPS_EXACT_AGP_KOTLIN_EDGE'\)/.exec(init);
+    const dependencyVersion = /if \((dependency\.requested\.version != [^\n]+)\) throw new GradleException\('CASEOPS_EXACT_MAINTAINED_KOTLIN_VERSION'\)/.exec(init);
+    assert.ok(agpParent && agpEdge && agpVersion && dependencyVersion);
+    const isAgpParent = compileFunction('return (' + agpParent[1] + ');', ['details']);
+    const isAgpEdge = compileFunction('return (' + agpEdge[1] + ');', ['dependency']);
+    const rejectsAgpVersion = compileFunction('return Boolean(' + agpVersion[1] + ');', ['version']);
+    const rejectsDependency = compileFunction('return (' + dependencyVersion[1] + ');', ['dependency']);
+    // Both published metadata formats have a requires-only runtime edge. The
+    // exact emitted predicates must not admit another parent or rich selector.
+    for (const format of ['pom-runtime', 'module-runtimeElements']) {
+      const version = { requiredVersion: '2.2.10', strictVersion: '', preferredVersion: '', rejectedVersions: { empty: true }, branch: null };
+      const edge = { group: 'org.jetbrains.kotlin', name: 'kotlin-gradle-plugin' };
+      assert.equal(isAgpParent({ id: { version: '9.2.1' } }), true, format);
+      assert.equal(isAgpEdge(edge), true, format);
+      assert.equal(rejectsAgpVersion(version), false, format);
+      assert.equal(rejectsDependency({ requested: { version: '2.2.10' } }), true, format);
+      assert.equal(rejectsDependency({ requested: { version: '2.4.20' } }), false, format);
+      for (const requiredVersion of [null, '', '2.2.+', '[2.2,2.5)', '2.2.11', '2.4.20'])
+        assert.equal(rejectsAgpVersion({ ...version, requiredVersion }), true, format);
+      for (const extra of [{ strictVersion: '2.2.10' }, { preferredVersion: '2.2.10' }, { rejectedVersions: { empty: false } }, { branch: 'review-unbound' }])
+        assert.equal(rejectsAgpVersion({ ...version, ...extra }), true, format);
+    }
+    for (const version of ['9.2.0', '9.2.2', '9.+', '', null])
+      assert.equal(isAgpParent({ id: { version } }), false);
+    for (const edge of [{ group: 'org.jetbrains.kotlin', name: 'kotlin-compiler-embeddable' }, { group: 'org.jetbrains.kotlin', name: 'unknown-plugin' }, { group: 'other.group', name: 'kotlin-gradle-plugin' }])
+      assert.equal(isAgpEdge(edge), false);
+    assert.ok(init.includes("dependency.version { constraint -> constraint.require '2.4.20' }"));
+    assert.ok(init.indexOf('normalizeAgp(settings.buildscript.dependencies)') < init.indexOf('substituteOwn(settings.buildscript.configurations)'));
+    for (const handler of ['settings.buildscript.dependencies', 'project.buildscript.dependencies', 'project.dependencies'])
+      assert.equal(init.split('normalizeAgp(' + handler + ')').length, 2);
     assert.ok(init.includes("content { includeGroup 'com.caseops.compat.kotlin' }"));
     const portalGuard = /if \(([^\n]+)\) settings\.pluginManagement\.repositories\.gradlePluginPortal\(\)/.exec(init);
     assert.ok(portalGuard);

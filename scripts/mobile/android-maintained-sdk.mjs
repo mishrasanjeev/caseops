@@ -819,6 +819,17 @@ function maintainedInit(repository) {
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 String ownRepository = ${quoted}
 def addOwn = { repositories -> repositories.maven { name = 'caseopsMaintainedSdk'; url = new File(ownRepository).toURI(); content { includeGroup '${own.group}' } } }
+// AGP 9.2.1 publishes this exact runtime edge in both its POM and Gradle metadata.
+// Normalize only that parent's reviewed edge before the strict selector guard below.
+def normalizeAgp = { dependencies -> dependencies.components.withModule('com.android.tools.build:gradle') { details ->
+  if (details.id.version == '9.2.1') details.allVariants { variant -> variant.withDependencies { rows -> rows.each { dependency ->
+    if (dependency.group == 'org.jetbrains.kotlin' && dependency.name == 'kotlin-gradle-plugin') {
+      def version = dependency.versionConstraint
+      if (version.requiredVersion != '2.2.10' || version.strictVersion || version.preferredVersion || !version.rejectedVersions.empty || version.branch) throw new GradleException('CASEOPS_EXACT_AGP_KOTLIN_EDGE')
+      dependency.version { constraint -> constraint.require '${own.kotlinVersion}' }
+    }
+  } } }
+} }
 def substituteOwn = { configurations -> configurations.configureEach { configuration -> configuration.resolutionStrategy.eachDependency { dependency ->
   if (dependency.requested.group == 'org.jetbrains.kotlin' && dependency.requested.name in ['kotlin-gradle-plugin', 'kotlin-compiler-embeddable']) {
     if (dependency.requested.version != '${own.kotlinVersion}') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_VERSION')
@@ -829,7 +840,7 @@ def substituteOwn = { configurations -> configurations.configureEach { configura
 gradle.beforeSettings { settings ->
   // Closed native commands admit only the stock settings names; implicit builds retain Gradle's default portal.
   if (!new File(settings.settingsDir, 'settings.gradle').exists() && !new File(settings.settingsDir, 'settings.gradle.kts').exists() && settings.pluginManagement.repositories.empty) settings.pluginManagement.repositories.gradlePluginPortal()
-  addOwn(settings.pluginManagement.repositories); addOwn(settings.buildscript.repositories); substituteOwn(settings.buildscript.configurations)
+  addOwn(settings.pluginManagement.repositories); addOwn(settings.buildscript.repositories); normalizeAgp(settings.buildscript.dependencies); substituteOwn(settings.buildscript.configurations)
   settings.pluginManagement.resolutionStrategy.eachPlugin { plugin ->
     if (plugin.requested.id.id in ['org.jetbrains.kotlin.jvm', 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.kapt']) {
       if (plugin.requested.version != null && plugin.requested.version != '${own.kotlinVersion}') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_PLUGIN')
@@ -838,7 +849,7 @@ gradle.beforeSettings { settings ->
   }
 }
 gradle.settingsEvaluated { settings -> addOwn(settings.dependencyResolutionManagement.repositories) }
-gradle.beforeProject { project -> addOwn(project.buildscript.repositories); addOwn(project.repositories); substituteOwn(project.buildscript.configurations); substituteOwn(project.configurations) }
+gradle.beforeProject { project -> addOwn(project.buildscript.repositories); addOwn(project.repositories); normalizeAgp(project.buildscript.dependencies); normalizeAgp(project.dependencies); substituteOwn(project.buildscript.configurations); substituteOwn(project.configurations) }
 `);
 }
 /** Fixed read-only APK-purpose metadata; it does not execute a caller-supplied context. */
