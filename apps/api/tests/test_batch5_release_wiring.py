@@ -574,8 +574,8 @@ def test_batch5_release_union_preserves_all176_original_cases_plus_additions(
 
 def test_batch5_workflow_is_serial_correctly_authenticated_and_required_for_certification():
     jobs = yaml.safe_load((ROOT / ".github/workflows/prod-verify.yml").read_text())["jobs"]
-    job = jobs["prod-batch5-tester"]
-    assert job["needs"] == ["resolve-release", "prod-batch4-tester"]
+    job = jobs["prod-test-legal-batches"]
+    assert job["needs"] == ["resolve-release", "prod-test-legal-core"]
     assert job["strategy"]["max-parallel"] == 1
     assert "workflow_dispatch" in job["if"] and "always()" in job["if"]
     steps = {step.get("name"): step for step in job["steps"]}
@@ -585,12 +585,15 @@ def test_batch5_workflow_is_serial_correctly_authenticated_and_required_for_cert
         run["env"]["CASEOPS_RAM_PROD_PASSWORD"] == "${{ secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD }}"
     )
     assert "steps.batch5-prerequisites.outputs.state == 'current'" in run["if"]
-    assert "prod-batch5-tester" in jobs["record-release-evidence"]["needs"]
-    assert "needs.prod-batch5-tester.result == 'success'" in jobs["record-release-evidence"]["if"]
+    assert "prod-test-legal-batches" in jobs["record-release-evidence"]["needs"]
+    assert (
+        "needs.prod-test-legal-batches.result == 'success'"
+        in jobs["record-release-evidence"]["if"]
+    )
     record = {step.get("name"): step for step in jobs["record-release-evidence"]["steps"]}
     assert (
-        record["Retain Batch5 partition evidence"]["with"]["name"]
-        == "prod-playwright-report-batch5"
+        record["Retain test-legal batches partition evidence"]["with"]["name"]
+        == "prod-playwright-report-test-legal-batches"
     )
     validation = record["Require current release-owned Batch5 evidence before certification"]["run"]
     assert "batch5-predates.json" in validation and "exit 1" in validation
@@ -652,7 +655,7 @@ def test_actual_batch5_workflow_guard_never_executes_new_contract_on_old_source(
     jobs = yaml.safe_load((ROOT / ".github/workflows/prod-verify.yml").read_text())["jobs"]
     guard = next(
         step["run"]
-        for step in jobs["prod-batch5-tester"]["steps"]
+        for step in jobs["prod-test-legal-batches"]["steps"]
         if step.get("id") == "batch5-prerequisites"
     )
     script = tmp_path / "guard.sh"

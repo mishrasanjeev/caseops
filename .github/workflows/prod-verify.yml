@@ -98,12 +98,13 @@ jobs:
 
   prod-playwright-shards:
     name: Prod Playwright (${{ matrix.suite }})
-    if: github.event_name == 'workflow_dispatch'
-    needs: resolve-release
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-readonly.result == 'success' || needs.prod-test-legal-readonly.result == 'failure' || needs.prod-test-legal-readonly.result == 'cancelled')
+    needs: [resolve-release, prod-test-legal-readonly]
     runs-on: ubuntu-24.04
     # GitHub-hosted execution is capped at 40 minutes for this repository.
-    # Keep each shard below that boundary and serialize mutation-capable QA
-    # work so persistent test tenants cannot race each other.
+    # The multi-tenant tester shard writes to caseops-qa, caseops-ip-qa, and
+    # test-legal notices, so it runs solo after test-legal-readonly before the
+    # disjoint caseops-qa/caseops-ip-qa and test-legal lanes fork in parallel.
     timeout-minutes: 38
     env:
       CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
@@ -113,12 +114,6 @@ jobs:
       matrix:
         suite:
           - tester
-          - tester-catalog
-          - test-legal-readonly
-          - legacy
-          - supporting
-          - patent-statute
-          - public-pages
     steps: &prod-playwright-steps
       - name: Check out trusted canonical verification control plane
         uses: actions/checkout@v4
@@ -284,7 +279,7 @@ jobs:
           SH
 
       - name: Require release-owned bounded tester partition contract
-        if: matrix.suite == 'tester' || matrix.suite == 'tester-catalog' || matrix.suite == 'tester-index' || matrix.suite == 'test-legal-write-oct13-a' || matrix.suite == 'test-legal-write-oct13-b'
+        if: matrix.suite == 'tester' || matrix.suite == 'tester-catalog' || matrix.suite == 'tester-index' || matrix.suite == 'test-legal-write-oct13-a' || matrix.suite == 'test-legal-write-oct13-b' || matrix.suite == 'test-legal-core'
         run: |
           version=2
           if grep -Fxq 'BATCH5_CONTRACT_VERSION = 1' scripts/prod_playwright_evidence.py; then version=3; fi
@@ -329,7 +324,7 @@ jobs:
         run: bash "$RUNNER_TEMP/caseops-prod-playwright" tester-catalog --config=playwright.prod-ram.config.ts --project=tester-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/tester-catalog
 
       - name: Run retained indexing and Contract AI production regressions
-        if: matrix.suite == 'tester-index'
+        if: matrix.suite == 'tester-index' || matrix.suite == 'test-legal-core'
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
           SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
@@ -364,7 +359,7 @@ jobs:
           bash "$RUNNER_TEMP/caseops-prod-playwright" tester-index --config=playwright.prod-ram.config.ts --project=tester-index-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/tester-index
 
       - name: Run release-owned test-legal portfolio and Calendar regressions
-        if: matrix.suite == 'test-legal-write-oct13-a' || matrix.suite == 'test-legal-write-oct13-b'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'test-legal-write-oct13-a' || matrix.suite == 'test-legal-write-oct13-b' || matrix.suite == 'test-legal-core')
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
           SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
@@ -393,15 +388,27 @@ jobs:
           test -n "$CASEOPS_RAM_PROD_PASSWORD"
           test -f tests/e2e/ram-2026-10-13-ip-portfolio.spec.ts
           case "${{ matrix.suite }}" in
-            test-legal-write-oct13-a)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" test-legal-write-oct13-a --config=playwright.prod-ram.config.ts --project=test-legal-write-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/test-legal-write-oct13-a ;;
-            test-legal-write-oct13-b)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" test-legal-write-oct13-b --config=playwright.prod-ram.config.ts --project=test-legal-write-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/test-legal-write-oct13-b ;;
+            test-legal-write-oct13-a) parts=(test-legal-write-oct13-a) ;;
+            test-legal-write-oct13-b) parts=(test-legal-write-oct13-b) ;;
+            test-legal-core) parts=(test-legal-write-oct13-a test-legal-write-oct13-b) ;;
             *) echo "::error::Unreviewed October13 partition."; exit 1 ;;
           esac
+          failed=()
+          for part in "${parts[@]}"; do
+            case "$part" in
+              test-legal-write-oct13-a)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" test-legal-write-oct13-a --config=playwright.prod-ram.config.ts --project=test-legal-write-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/test-legal-write-oct13-a || failed+=(test-legal-write-oct13-a) ;;
+              test-legal-write-oct13-b)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" test-legal-write-oct13-b --config=playwright.prod-ram.config.ts --project=test-legal-write-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/test-legal-write-oct13-b || failed+=(test-legal-write-oct13-b) ;;
+            esac
+          done
+          if (( ${#failed[@]} )); then
+            printf '::error::October 13 production journeys failed: %s\n' "${failed[*]}"
+            exit 1
+          fi
 
       - name: Run release-owned Batch3 client and retained drafting acceptance
-        if: matrix.suite == 'batch3'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'batch3' || matrix.suite == 'test-legal-core')
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
           SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
@@ -445,7 +452,7 @@ jobs:
 
       - name: Run release-owned Batch4 tester acceptance
         id: batch4-tester
-        if: matrix.suite == 'batch4'
+        if: matrix.suite == 'batch4' || matrix.suite == 'test-legal-batches'
         env:
           CASEOPS_RAM_PROD_SLUG: test-legal
           CASEOPS_RAM_PROD_EMAIL: ram@testfirm.com
@@ -507,7 +514,7 @@ jobs:
 
       - name: Require release-owned Batch5 configuration
         id: batch5-prerequisites
-        if: matrix.suite == 'batch5'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'batch5' || matrix.suite == 'test-legal-batches')
         run: |
           set -euo pipefail
           [[ "${CASEOPS_EXPECTED_RELEASE_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
@@ -538,7 +545,7 @@ jobs:
           fi
 
       - name: Run release-owned Batch5 tester acceptance
-        if: matrix.suite == 'batch5' && steps.batch5-prerequisites.outputs.state == 'current'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'batch5' || matrix.suite == 'test-legal-batches') && steps.batch5-prerequisites.outputs.state == 'current'
         env:
           CASEOPS_RAM_PROD_SLUG: test-legal
           CASEOPS_RAM_PROD_EMAIL: ram@testfirm.com
@@ -563,7 +570,7 @@ jobs:
 
       - name: Require release-owned Uday November 29 configuration
         id: uday-nov29-prerequisites
-        if: matrix.suite == 'uday-nov29'
+        if: matrix.suite == 'uday-nov29' || matrix.suite == 'test-legal-recent'
         run: |
           set -euo pipefail
           [[ "${CASEOPS_EXPECTED_RELEASE_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
@@ -591,7 +598,7 @@ jobs:
           fi
 
       - name: Run release-owned Uday November 29 tester acceptance
-        if: matrix.suite == 'uday-nov29' && steps.uday-nov29-prerequisites.outputs.state == 'current'
+        if: (matrix.suite == 'uday-nov29' || matrix.suite == 'test-legal-recent') && steps.uday-nov29-prerequisites.outputs.state == 'current'
         env:
           CASEOPS_RAM_PROD_SLUG: test-legal
           CASEOPS_RAM_PROD_EMAIL: ram@testfirm.com
@@ -620,7 +627,7 @@ jobs:
 
       - name: Require release-owned Nov27 configuration
         id: nov27-prerequisites
-        if: matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b' || matrix.suite == 'test-legal-batches')
         env:
           NOV27_SUITE: ${{ matrix.suite }}
         run: |
@@ -660,12 +667,18 @@ jobs:
             fi
             test -z "$(git ls-tree --name-only HEAD -- "${specs[@]}")"
             mkdir -p test-results/prod-native-evidence
-            printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_nov27_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > "test-results/prod-native-evidence/$NOV27_SUITE-predates.json"
+            if [[ "$NOV27_SUITE" == test-legal-batches ]]; then
+              for marker_suite in nov27-a nov27-b; do
+                printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_nov27_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > "test-results/prod-native-evidence/$marker_suite-predates.json"
+              done
+            else
+              printf '{"release_sha":"%s","completed":false,"reason":"serving_release_predates_nov27_acceptance"}\n' "$CASEOPS_EXPECTED_RELEASE_SHA" > "test-results/prod-native-evidence/$NOV27_SUITE-predates.json"
+            fi
             echo "state=historical" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run release-owned Nov27 tester acceptance
-        if: (matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b') && steps.nov27-prerequisites.outputs.state == 'current'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b' || matrix.suite == 'test-legal-batches') && steps.nov27-prerequisites.outputs.state == 'current'
         env:
           NOV27_SUITE: ${{ matrix.suite }}
           CASEOPS_RAM_PROD_SLUG: test-legal
@@ -692,24 +705,31 @@ jobs:
           unset value
           # Every journey owns its clock+serial records, so one failure must not
           # hide the other roles' verdicts; the step still fails if any role failed.
-          failed=()
           case "$NOV27_SUITE" in
-            nov27-a)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-tracking --config=playwright.prod-ram.config.ts --project=nov27-tracking-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-tracking || failed+=(nov27-tracking)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-ocr --config=playwright.prod-ram.config.ts --project=nov27-ocr-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-ocr || failed+=(nov27-ocr)
-              ;;
-            nov27-b)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-statutes-desktop --config=playwright.prod-ram.config.ts --project=nov27-statutes-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-statutes-desktop || failed+=(nov27-statutes-desktop)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-statutes-mobile --config=playwright.prod-ram.config.ts --project=nov27-statutes-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-statutes-mobile || failed+=(nov27-statutes-mobile)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-notices --config=playwright.prod-ram.config.ts --project=nov27-notices-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-notices || failed+=(nov27-notices)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-invoice-desktop --config=playwright.prod-ram.config.ts --project=nov27-invoice-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-invoice-desktop || failed+=(nov27-invoice-desktop)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-invoice-mobile --config=playwright.prod-ram.config.ts --project=nov27-invoice-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-invoice-mobile || failed+=(nov27-invoice-mobile)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-matter-desktop --config=playwright.prod-ram.config.ts --project=nov27-matter-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-matter-desktop || failed+=(nov27-matter-desktop)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-matter-mobile --config=playwright.prod-ram.config.ts --project=nov27-matter-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-matter-mobile || failed+=(nov27-matter-mobile)
-              bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-kyc --config=playwright.prod-ram.config.ts --project=nov27-kyc-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-kyc || failed+=(nov27-kyc)
-              ;;
+            nov27-a) partitions=(nov27-a) ;;
+            nov27-b) partitions=(nov27-b) ;;
+            test-legal-batches) partitions=(nov27-a nov27-b) ;;
             *) echo "::error::Unreviewed Nov27 partition."; exit 1 ;;
           esac
+          failed=()
+          for partition in "${partitions[@]}"; do
+            case "$partition" in
+              nov27-a)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-tracking --config=playwright.prod-ram.config.ts --project=nov27-tracking-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-tracking || failed+=(nov27-tracking)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-ocr --config=playwright.prod-ram.config.ts --project=nov27-ocr-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-ocr || failed+=(nov27-ocr)
+                ;;
+              nov27-b)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-statutes-desktop --config=playwright.prod-ram.config.ts --project=nov27-statutes-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-statutes-desktop || failed+=(nov27-statutes-desktop)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-statutes-mobile --config=playwright.prod-ram.config.ts --project=nov27-statutes-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-statutes-mobile || failed+=(nov27-statutes-mobile)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-notices --config=playwright.prod-ram.config.ts --project=nov27-notices-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-notices || failed+=(nov27-notices)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-invoice-desktop --config=playwright.prod-ram.config.ts --project=nov27-invoice-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-invoice-desktop || failed+=(nov27-invoice-desktop)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-invoice-mobile --config=playwright.prod-ram.config.ts --project=nov27-invoice-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-invoice-mobile || failed+=(nov27-invoice-mobile)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-matter-desktop --config=playwright.prod-ram.config.ts --project=nov27-matter-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-matter-desktop || failed+=(nov27-matter-desktop)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-matter-mobile --config=playwright.prod-ram.config.ts --project=nov27-matter-prod-mobile --workers=1 --retries=0 --reporter=list --output=test-results/nov27-matter-mobile || failed+=(nov27-matter-mobile)
+                bash "$RUNNER_TEMP/caseops-prod-playwright" nov27-kyc --config=playwright.prod-ram.config.ts --project=nov27-kyc-prod-chromium --workers=1 --retries=0 --reporter=list --output=test-results/nov27-kyc || failed+=(nov27-kyc)
+                ;;
+            esac
+          done
           if (( ${#failed[@]} )); then
             printf '::error::Nov27 production journeys failed: %s\n' "${failed[*]}"
             exit 1
@@ -717,7 +737,7 @@ jobs:
 
       - name: Require release-owned Ram December 2 configuration
         id: ram-dec02-prerequisites
-        if: matrix.suite == 'ram-dec02'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'ram-dec02' || matrix.suite == 'test-legal-recent')
         run: |
           set -euo pipefail
           [[ "${CASEOPS_EXPECTED_RELEASE_SHA:-}" =~ ^[a-f0-9]{40}$ ]]
@@ -745,7 +765,7 @@ jobs:
           fi
 
       - name: Run release-owned Ram December 2 tester acceptance
-        if: matrix.suite == 'ram-dec02' && steps.ram-dec02-prerequisites.outputs.state == 'current'
+        if: always() && !cancelled() && steps.prod-playwright-prerequisites.outputs.ready == 'true' && (matrix.suite == 'ram-dec02' || matrix.suite == 'test-legal-recent') && steps.ram-dec02-prerequisites.outputs.state == 'current'
         env:
           CASEOPS_RAM_PROD_SLUG: test-legal
           CASEOPS_RAM_PROD_EMAIL: ram@testfirm.com
@@ -1049,7 +1069,7 @@ jobs:
 
       - name: Check release-owned research answer acceptance
         id: research-answer-prerequisites
-        if: always() && !cancelled() && matrix.suite == 'supporting' && steps.prod-playwright-prerequisites.outputs.ready == 'true'
+        if: always() && !cancelled() && matrix.suite == 'test-legal-recent' && steps.prod-playwright-prerequisites.outputs.ready == 'true'
         run: |
           set -euo pipefail
           if [[ -f playwright.research-answer-prod.config.ts && -f tests/e2e/research-answer-2026-11-24.spec.ts ]]; then
@@ -1068,8 +1088,9 @@ jobs:
         # and the model call use the deterministic offline providers.
         # Nov 26: the layout (BUG-001) and focus/timing/guidance (BUG-002..004)
         # journeys run about nine answers at ~65 s each (measured 26 Nov), plus
-        # the caseops-ai-jobs cold start; the whole suite stays far below 38 min.
-        if: always() && !cancelled() && matrix.suite == 'supporting' && steps.prod-playwright-prerequisites.outputs.ready == 'true' && steps.research-answer-prerequisites.outputs.configured == 'true'
+        # the caseops-ai-jobs cold start; moved into the serial test-legal lane
+        # so supporting stays strictly caseops-qa/caseops-ip-qa-only.
+        if: always() && !cancelled() && matrix.suite == 'test-legal-recent' && steps.prod-playwright-prerequisites.outputs.ready == 'true' && steps.research-answer-prerequisites.outputs.configured == 'true'
         timeout-minutes: 20
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
@@ -1211,78 +1232,23 @@ jobs:
           NOVA_DEC03_STATE: ${{ steps.nova-dec03-prerequisites.outputs.state }}
         run: |
           set -euo pipefail
-          if [[ "$SUITE" == uday-nov29 ]]; then
-            case "${UDAY_NOV29_STATE:-}" in
-              historical) test -f test-results/prod-native-evidence/uday-nov29-predates.json; exit 0 ;;
-              current) python scripts/prod_playwright_evidence.py validate --required uday-nov29-desktop uday-nov29-mobile; exit 0 ;;
-              *) echo "::error::Missing Uday November 29 release-owned configuration state."; exit 1 ;;
-            esac
-          fi
-          if [[ "$SUITE" == ram-dec02 ]]; then
-            case "${RAM_DEC02_STATE:-}" in
-              historical) test -f test-results/prod-native-evidence/ram-dec02-predates.json; exit 0 ;;
-              current) python scripts/prod_playwright_evidence.py validate --required ram-dec02-desktop ram-dec02-mobile; exit 0 ;;
-              *) echo "::error::Missing Ram December 2 release-owned configuration state."; exit 1 ;;
-            esac
-          fi
-          if [[ "$SUITE" == nova-dec03 ]]; then
-            case "${NOVA_DEC03_STATE:-}" in
-              historical) test -f test-results/prod-native-evidence/nova-dec03-predates.json; exit 0 ;;
-              current) python scripts/prod_playwright_evidence.py validate --required nova-dec03-desktop nova-dec03-mobile; exit 0 ;;
-              *) echo "::error::Missing Nova December 3 release-owned configuration state."; exit 1 ;;
-            esac
-          fi
-          if [[ "$SUITE" == batch5 ]]; then
-            case "${BATCH5_STATE:-}" in
-              historical) test -f test-results/prod-native-evidence/batch5-predates.json; exit 0 ;;
-              current) python scripts/prod_playwright_evidence.py validate --required batch5-desktop batch5-mobile; exit 0 ;;
-              *) echo "::error::Missing Batch5 release-owned configuration state."; exit 1 ;;
-            esac
-          fi
-          if [[ "$SUITE" == nov27-a || "$SUITE" == nov27-b ]]; then
-            case "${NOV27_STATE:-}:$SUITE" in
-              historical:*) test -f "test-results/prod-native-evidence/$SUITE-predates.json"; exit 0 ;;
-              current:nov27-a) python scripts/prod_playwright_evidence.py validate --required nov27-tracking nov27-ocr; exit 0 ;;
-              current:nov27-b) python scripts/prod_playwright_evidence.py validate --required nov27-statutes-desktop nov27-statutes-mobile nov27-notices nov27-invoice-desktop nov27-invoice-mobile nov27-matter-desktop nov27-matter-mobile nov27-kyc; exit 0 ;;
-              *) echo "::error::Missing Nov27 release-owned configuration state."; exit 1 ;;
-            esac
-          fi
-          case "$SUITE" in
-            tester|tester-catalog|tester-index|test-legal-write-oct13-a|test-legal-write-oct13-b) required=("$SUITE") ;;
-            batch3|batch4) required=() ;;
-            legacy|test-legal-readonly) required=("$SUITE") ;;
-            supporting)
-              required=(notice)
-              if [[ "$HISTORICAL_A0" == true ]]; then required+=(ip-a0); fi
-              if [[ "$RENEWAL_CONFIGURED" == true ]]; then required+=(ip-renewal); fi
-              if [[ "$COST_CONFIGURED" == true ]]; then required+=(ip-cost); fi
-              if [[ "$RESEARCH_ANSWER_CONFIGURED" == true ]]; then required+=(research-answer); fi
-              ;;
-            patent-statute) required=(patent statute-sources) ;;
-            public-pages)
-              required=(public-pages)
-              if [[ "$PLATFORM_REPORT_READY" == true ]]; then required+=(platform-reports); fi
-              ;;
-            *) exit 1 ;;
-          esac
-          if [[ "$SUITE" == batch3 ]]; then
-            required+=(batch3-clients-desktop batch3-clients-mobile batch3-drafts-readonly)
-          fi
-          if [[ "$SUITE" == batch4 && -f tests/e2e/ram-2026-10-31-control-crawl.spec.ts ]]; then
-            if [[ ! -f tests/e2e/ram-2026-10-31-governance-ui.spec.ts ]]; then
-              echo "::error::Newer serving release is missing Batch4 acceptance."
-              exit 1
+          required=()
+          reconcile_batch4() {
+            if [[ -f tests/e2e/ram-2026-10-31-control-crawl.spec.ts ]]; then
+              if [[ ! -f tests/e2e/ram-2026-10-31-governance-ui.spec.ts ]]; then
+                echo "::error::Newer serving release is missing Batch4 acceptance."
+                exit 1
+              fi
+              required+=(batch4-desktop batch4-mobile)
+              # The live state the Batch4 step cross-checked and ran against.
+              case "${BATCH4_GOVERNANCE:-}" in
+                enabled) required+=(batch4-governance-desktop batch4-governance-mobile) ;;
+                disabled) ;;
+                *) echo "::error::Batch4 acceptance recorded no live rule-governance state."; exit 1 ;;
+              esac
+              return 0
             fi
-            required+=(batch4-desktop batch4-mobile)
-            # The live state the Batch4 step cross-checked and ran against.
-            case "${BATCH4_GOVERNANCE:-}" in
-              enabled) required+=(batch4-governance-desktop batch4-governance-mobile) ;;
-              disabled) ;;
-              *) echo "::error::Batch4 acceptance recorded no live rule-governance state."; exit 1 ;;
-            esac
-          fi
-          if [[ ${#required[@]} -eq 0 ]]; then
-            if [[ "$SUITE" != batch4 ]] || [[ -e tests/e2e/ram-2026-10-31-control-crawl.spec.ts || -e tests/e2e/ram-2026-10-31-governance-ui.spec.ts ]]; then
+            if [[ -e tests/e2e/ram-2026-10-31-control-crawl.spec.ts || -e tests/e2e/ram-2026-10-31-governance-ui.spec.ts ]]; then
               echo "::error::Batch4 historical marker requires both acceptance source files absent."
               exit 1
             fi
@@ -1302,9 +1268,85 @@ jobs:
             printf '{"release_sha": "%s", "completed": false, "reason": "serving_release_predates_batch4_acceptance"}\n' \
               "$CASEOPS_EXPECTED_RELEASE_SHA" > test-results/prod-native-evidence/batch4-predates.json
             echo "::notice::Serving source predates Batch4 acceptance; no Batch4 receipts are owed."
-            exit 0
+          }
+          reconcile_batch5() {
+            case "${BATCH5_STATE:-}" in
+              historical) test -f test-results/prod-native-evidence/batch5-predates.json ;;
+              current) required+=(batch5-desktop batch5-mobile) ;;
+              *) echo "::error::Missing Batch5 release-owned configuration state."; exit 1 ;;
+            esac
+          }
+          reconcile_uday() {
+            case "${UDAY_NOV29_STATE:-}" in
+              historical) test -f test-results/prod-native-evidence/uday-nov29-predates.json ;;
+              current) required+=(uday-nov29-desktop uday-nov29-mobile) ;;
+              *) echo "::error::Missing Uday November 29 release-owned configuration state."; exit 1 ;;
+            esac
+          }
+          reconcile_ram() {
+            case "${RAM_DEC02_STATE:-}" in
+              historical) test -f test-results/prod-native-evidence/ram-dec02-predates.json ;;
+              current) required+=(ram-dec02-desktop ram-dec02-mobile) ;;
+              *) echo "::error::Missing Ram December 2 release-owned configuration state."; exit 1 ;;
+            esac
+          }
+          reconcile_nov27() {
+            local part="$1"
+            case "${NOV27_STATE:-}:$part" in
+              historical:test-legal-batches)
+                test -f test-results/prod-native-evidence/nov27-a-predates.json
+                test -f test-results/prod-native-evidence/nov27-b-predates.json
+                ;;
+              historical:nov27-a|historical:nov27-b)
+                test -f "test-results/prod-native-evidence/$part-predates.json" ;;
+              current:nov27-a) required+=(nov27-tracking nov27-ocr) ;;
+              current:nov27-b) required+=(nov27-statutes-desktop nov27-statutes-mobile nov27-notices nov27-invoice-desktop nov27-invoice-mobile nov27-matter-desktop nov27-matter-mobile nov27-kyc) ;;
+              current:test-legal-batches) required+=(nov27-tracking nov27-ocr nov27-statutes-desktop nov27-statutes-mobile nov27-notices nov27-invoice-desktop nov27-invoice-mobile nov27-matter-desktop nov27-matter-mobile nov27-kyc) ;;
+              *) echo "::error::Missing Nov27 release-owned configuration state."; exit 1 ;;
+            esac
+          }
+          case "$SUITE" in
+            tester|tester-catalog|tester-index|test-legal-write-oct13-a|test-legal-write-oct13-b) required=("$SUITE") ;;
+            legacy|test-legal-readonly) required=("$SUITE") ;;
+            batch3) required+=(batch3-clients-desktop batch3-clients-mobile batch3-drafts-readonly) ;;
+            batch4) reconcile_batch4 ;;
+            batch5) reconcile_batch5 ;;
+            uday-nov29) reconcile_uday ;;
+            ram-dec02) reconcile_ram ;;
+            nov27-a|nov27-b) reconcile_nov27 "$SUITE" ;;
+            nova-dec03)
+              case "${NOVA_DEC03_STATE:-}" in
+                historical) test -f test-results/prod-native-evidence/nova-dec03-predates.json ;;
+                current) required+=(nova-dec03-desktop nova-dec03-mobile) ;;
+                *) echo "::error::Missing Nova December 3 release-owned configuration state."; exit 1 ;;
+              esac
+              ;;
+            test-legal-core) required=(tester-index test-legal-write-oct13-a test-legal-write-oct13-b batch3-clients-desktop batch3-clients-mobile batch3-drafts-readonly) ;;
+            test-legal-batches) reconcile_batch4; reconcile_batch5; reconcile_nov27 test-legal-batches ;;
+            test-legal-recent)
+              reconcile_uday; reconcile_ram
+              case "${RESEARCH_ANSWER_CONFIGURED:-}" in
+                true) required+=(research-answer) ;;
+                false) ;;
+                *) echo "::error::Missing research-answer release-owned configuration state."; exit 1 ;;
+              esac
+              ;;
+            supporting)
+              required=(notice)
+              if [[ "$HISTORICAL_A0" == true ]]; then required+=(ip-a0); fi
+              if [[ "$RENEWAL_CONFIGURED" == true ]]; then required+=(ip-renewal); fi
+              if [[ "$COST_CONFIGURED" == true ]]; then required+=(ip-cost); fi
+              ;;
+            patent-statute) required=(patent statute-sources) ;;
+            public-pages)
+              required=(public-pages)
+              if [[ "$PLATFORM_REPORT_READY" == true ]]; then required+=(platform-reports); fi
+              ;;
+            *) exit 1 ;;
+          esac
+          if [[ ${#required[@]} -gt 0 ]]; then
+            python scripts/prod_playwright_evidence.py validate --required "${required[@]}"
           fi
-          python scripts/prod_playwright_evidence.py validate --required "${required[@]}"
 
       - name: Upload native Playwright evidence
         if: always()
@@ -1316,9 +1358,46 @@ jobs:
           if-no-files-found: ${{ steps.prod-playwright-prerequisites.outputs.ready == 'true' && 'error' || 'warn' }}
           retention-days: 14
 
-  prod-tester-index:
+  prod-public-pages:
+    # Read-only public SEO + mocked platform-reports checks: zero QA tenant
+    # writes, so this lane runs concurrently right after resolve-release.
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-playwright-shards.result == 'success' || needs.prod-playwright-shards.result == 'failure')
+    if: github.event_name == 'workflow_dispatch'
+    needs: resolve-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    env:
+      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        suite: [public-pages]
+    steps: *prod-playwright-steps
+
+  prod-test-legal-readonly:
+    # Strictly GET-only reads on four pinned test-legal matters; runs in
+    # parallel with public-pages and completes before any test-legal write.
+    name: Prod Playwright (${{ matrix.suite }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: resolve-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    env:
+      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        suite: [test-legal-readonly]
+    steps: *prod-playwright-steps
+
+  prod-qa-shards:
+    # Disjoint caseops-qa / caseops-ip-qa lane: zero test-legal mutations,
+    # serialized internally (max-parallel: 1) and run concurrently with the
+    # test-legal lane after the multi-tenant tester shard completes.
+    name: Prod Playwright (${{ matrix.suite }})
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-playwright-shards.result == 'success' || needs.prod-playwright-shards.result == 'failure' || needs.prod-playwright-shards.result == 'cancelled')
     needs: [resolve-release, prod-playwright-shards]
     runs-on: ubuntu-24.04
     timeout-minutes: 38
@@ -1328,13 +1407,20 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        suite: [tester-index]
+        suite:
+          - tester-catalog
+          - legacy
+          - supporting
+          - patent-statute
     steps: *prod-playwright-steps
 
-  prod-test-legal-write-oct13-a:
+  prod-test-legal-core:
+    # Consolidated test-legal lane VM #1: runs tester-index, Oct13 A/B, and
+    # Batch3 serially inside one VM to avoid repeated uncached checkout, npm ci,
+    # and Chromium downloads while keeping zero tenant overlap with prod-qa-shards.
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-tester-index.result == 'success' || needs.prod-tester-index.result == 'failure')
-    needs: [resolve-release, prod-tester-index]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-playwright-shards.result == 'success' || needs.prod-playwright-shards.result == 'failure' || needs.prod-playwright-shards.result == 'cancelled')
+    needs: [resolve-release, prod-playwright-shards]
     runs-on: ubuntu-24.04
     timeout-minutes: 38
     env:
@@ -1343,43 +1429,15 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        suite: [test-legal-write-oct13-a]
+        suite: [test-legal-core]
     steps: *prod-playwright-steps
 
-  prod-test-legal-write-oct13-b:
+  prod-test-legal-batches:
+    # Consolidated test-legal lane VM #2: runs Batch4, Batch5, and Nov27 A/B
+    # partitions serially inside one VM after test-legal-core.
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-write-oct13-a.result == 'success' || needs.prod-test-legal-write-oct13-a.result == 'failure' || needs.prod-test-legal-write-oct13-a.result == 'cancelled')
-    needs: [resolve-release, prod-test-legal-write-oct13-a]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 38
-    env:
-      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        suite: [test-legal-write-oct13-b]
-    steps: *prod-playwright-steps
-
-  prod-batch3-tester:
-    name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-write-oct13-b.result == 'success' || needs.prod-test-legal-write-oct13-b.result == 'failure' || needs.prod-test-legal-write-oct13-b.result == 'cancelled')
-    needs: [resolve-release, prod-test-legal-write-oct13-b]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 38
-    env:
-      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        suite: [batch3]
-    steps: *prod-playwright-steps
-
-  prod-batch4-tester:
-    name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-batch3-tester.result == 'success' || needs.prod-batch3-tester.result == 'failure' || needs.prod-batch3-tester.result == 'cancelled')
-    needs: [resolve-release, prod-batch3-tester]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-core.result == 'success' || needs.prod-test-legal-core.result == 'failure' || needs.prod-test-legal-core.result == 'cancelled')
+    needs: [resolve-release, prod-test-legal-core]
     runs-on: ubuntu-24.04
     timeout-minutes: 38
     env:
@@ -1390,13 +1448,16 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        suite: [batch4]
+        suite: [test-legal-batches]
     steps: *prod-playwright-steps
 
-  prod-batch5-tester:
+  prod-test-legal-recent:
+    # Consolidated test-legal lane VM #3: runs Uday Nov29, Ram Dec02, and
+    # Section 138 research-answer acceptance serially inside one VM after
+    # test-legal-batches so every test-legal writer stays strictly serialized.
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-batch4-tester.result == 'success' || needs.prod-batch4-tester.result == 'failure' || needs.prod-batch4-tester.result == 'cancelled')
-    needs: [resolve-release, prod-batch4-tester]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-batches.result == 'success' || needs.prod-test-legal-batches.result == 'failure' || needs.prod-test-legal-batches.result == 'cancelled')
+    needs: [resolve-release, prod-test-legal-batches]
     runs-on: ubuntu-24.04
     timeout-minutes: 38
     env:
@@ -1405,67 +1466,16 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        suite: [batch5]
-    steps: *prod-playwright-steps
-
-  prod-uday-nov29-tester:
-    name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-nov27-tester.result == 'success' || needs.prod-nov27-tester.result == 'failure' || needs.prod-nov27-tester.result == 'cancelled')
-    needs: [resolve-release, prod-nov27-tester]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 38
-    env:
-      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        suite: [uday-nov29]
-    steps: *prod-playwright-steps
-
-  prod-nov27-tester:
-    # November 27 workbook journeys as the test-legal tester. They create and
-    # dispose clock+serial records in the shared tenant, so like every other
-    # tester write cohort they run only on the exact-release dispatch, serially
-    # after Batch5 and one partition at a time.
-    name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-batch5-tester.result == 'success' || needs.prod-batch5-tester.result == 'failure' || needs.prod-batch5-tester.result == 'cancelled')
-    needs: [resolve-release, prod-batch5-tester]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 38
-    env:
-      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        suite: [nov27-a, nov27-b]
-    steps: *prod-playwright-steps
-
-  prod-ram-dec02-tester:
-    # Ram workbook 2 Dec 2026 journeys as the test-legal tester. They write to
-    # the shared tenant, so they run last in the serial tester chain.
-    name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-uday-nov29-tester.result == 'success' || needs.prod-uday-nov29-tester.result == 'failure' || needs.prod-uday-nov29-tester.result == 'cancelled')
-    needs: [resolve-release, prod-uday-nov29-tester]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 38
-    env:
-      CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        suite: [ram-dec02]
+        suite: [test-legal-recent]
     steps: *prod-playwright-steps
 
   prod-nova-dec03-tester:
     # Aishwarya workbook 3 Dec 2026 (reported in nova-legal) journeys as the
     # test-legal tester. They write to the shared tenant, so they run last in
-    # the serial tester chain, after the Ram December 2 journeys.
+    # the serial test-legal lane, after test-legal-recent.
     name: Prod Playwright (${{ matrix.suite }})
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-ram-dec02-tester.result == 'success' || needs.prod-ram-dec02-tester.result == 'failure' || needs.prod-ram-dec02-tester.result == 'cancelled')
-    needs: [resolve-release, prod-ram-dec02-tester]
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && (needs.prod-test-legal-recent.result == 'success' || needs.prod-test-legal-recent.result == 'failure' || needs.prod-test-legal-recent.result == 'cancelled')
+    needs: [resolve-release, prod-test-legal-recent]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -1638,19 +1648,16 @@ jobs:
 
   record-release-evidence:
     name: Record exact-release evidence
-    if: always() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && needs.prod-playwright-shards.result == 'success' && needs.prod-tester-index.result == 'success' && needs.prod-test-legal-write-oct13-a.result == 'success' && needs.prod-test-legal-write-oct13-b.result == 'success' && needs.prod-batch3-tester.result == 'success' && needs.prod-batch4-tester.result == 'success' && needs.prod-batch5-tester.result == 'success' && needs.prod-uday-nov29-tester.result == 'success' && needs.prod-nov27-tester.result == 'success' && needs.prod-ram-dec02-tester.result == 'success' && needs.prod-nova-dec03-tester.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && needs.resolve-release.result == 'success' && needs.prod-public-pages.result == 'success' && needs.prod-test-legal-readonly.result == 'success' && needs.prod-playwright-shards.result == 'success' && needs.prod-qa-shards.result == 'success' && needs.prod-test-legal-core.result == 'success' && needs.prod-test-legal-batches.result == 'success' && needs.prod-test-legal-recent.result == 'success' && needs.prod-nova-dec03-tester.result == 'success'
     needs:
       - resolve-release
+      - prod-public-pages
+      - prod-test-legal-readonly
       - prod-playwright-shards
-      - prod-tester-index
-      - prod-test-legal-write-oct13-a
-      - prod-test-legal-write-oct13-b
-      - prod-batch3-tester
-      - prod-batch4-tester
-      - prod-batch5-tester
-      - prod-uday-nov29-tester
-      - prod-nov27-tester
-      - prod-ram-dec02-tester
+      - prod-qa-shards
+      - prod-test-legal-core
+      - prod-test-legal-batches
+      - prod-test-legal-recent
       - prod-nova-dec03-tester
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1681,58 +1688,22 @@ jobs:
           name: prod-playwright-report-tester
           path: test-results/prod-native-evidence
 
-      - name: Retain indexing partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-tester-index
-          path: test-results/prod-native-evidence
-
       - name: Retain September 05 catalog partition evidence
         uses: actions/download-artifact@v4
         with:
           name: prod-playwright-report-tester-catalog
           path: test-results/prod-native-evidence
 
-      - name: Retain October 13A partition evidence
+      - name: Retain test-legal core partition evidence
         uses: actions/download-artifact@v4
         with:
-          name: prod-playwright-report-test-legal-write-oct13-a
+          name: prod-playwright-report-test-legal-core
           path: test-results/prod-native-evidence
 
-      - name: Retain October 13B partition evidence
+      - name: Retain test-legal batches partition evidence
         uses: actions/download-artifact@v4
         with:
-          name: prod-playwright-report-test-legal-write-oct13-b
-          path: test-results/prod-native-evidence
-
-      - name: Retain Batch3 partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-batch3
-          path: test-results/prod-native-evidence
-
-      - name: Retain Batch4 partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-batch4
-          path: test-results/prod-native-evidence
-
-      - name: Retain Batch5 partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-batch5
-          path: test-results/prod-native-evidence
-
-      - name: Retain Nov27 A partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-nov27-a
-          path: test-results/prod-native-evidence
-
-      - name: Retain Nov27 B partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-nov27-b
+          name: prod-playwright-report-test-legal-batches
           path: test-results/prod-native-evidence
 
       - name: Require current release-owned Nov27 evidence before certification
@@ -1765,10 +1736,10 @@ jobs:
           python scripts/prod_playwright_evidence.py batch5-contract
           python scripts/prod_playwright_evidence.py validate --required batch5-desktop batch5-mobile
 
-      - name: Retain Uday November 29 partition evidence
+      - name: Retain test-legal recent partition evidence
         uses: actions/download-artifact@v4
         with:
-          name: prod-playwright-report-uday-nov29
+          name: prod-playwright-report-test-legal-recent
           path: test-results/prod-native-evidence
 
       - name: Require current release-owned Uday November 29 evidence before certification
@@ -1783,12 +1754,6 @@ jobs:
           fi
           grep -Fq 'UDAY_NOV29_MANDATORY_CASES = {' scripts/prod_playwright_evidence.py
           python scripts/prod_playwright_evidence.py validate --required uday-nov29-desktop uday-nov29-mobile
-
-      - name: Retain Ram December 2 partition evidence
-        uses: actions/download-artifact@v4
-        with:
-          name: prod-playwright-report-ram-dec02
-          path: test-results/prod-native-evidence
 
       - name: Require current release-owned Ram December 2 evidence before certification
         env:
@@ -1889,7 +1854,7 @@ jobs:
       - name: Require complete release-owned Batch3 and Batch4 role evidence
         env:
           CASEOPS_EXPECTED_RELEASE_SHA: ${{ needs.resolve-release.outputs.release_sha }}
-          BATCH4_GOVERNANCE: ${{ needs.prod-batch4-tester.outputs.governance }}
+          BATCH4_GOVERNANCE: ${{ needs.prod-test-legal-batches.outputs.governance }}
         run: |
           set -euo pipefail
           required=(batch3-clients-desktop batch3-clients-mobile batch3-drafts-readonly batch4-desktop batch4-mobile)

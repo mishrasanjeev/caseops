@@ -2047,41 +2047,34 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
     required = {
         "Resolve exact production release",
         "Prod Playwright (tester)",
-        "Prod Playwright (tester-catalog)",
-        "Prod Playwright (tester-index)",
-        "Prod Playwright (test-legal-write-oct13-a)",
-        "Prod Playwright (test-legal-write-oct13-b)",
-        "Prod Playwright (batch3)",
-        "Prod Playwright (batch4)",
-        "Prod Playwright (batch5)",
-        "Prod Playwright (uday-nov29)",
-        "Prod Playwright (nov27-a)",
-        "Prod Playwright (nov27-b)",
-        "Prod Playwright (ram-dec02)",
-        "Prod Playwright (nova-dec03)",
+        "Prod Playwright (public-pages)",
         "Prod Playwright (test-legal-readonly)",
+        "Prod Playwright (tester-catalog)",
         "Prod Playwright (legacy)",
         "Prod Playwright (supporting)",
         "Prod Playwright (patent-statute)",
-        "Prod Playwright (public-pages)",
+        "Prod Playwright (test-legal-core)",
+        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-recent)",
+        "Prod Playwright (nova-dec03)",
         "Record exact-release evidence",
     }
     if not isinstance(jobs, list):
         raise InventoryError("prod-verify job evidence is missing")
     role_by_name = {name: name for name in required}
-    # Admit only these reviewed one-value matrix display shapes. The retired
-    # combined Oct13 job is not a substitute for any current required role.
+    # Admit only these reviewed one-value matrix display shapes. Retired
+    # unsplit or superseded job names are never substitutes for current roles.
     role_by_name.update({
-        "Prod Playwright (tester-index) (tester-index)": "Prod Playwright (tester-index)",
-        "Prod Playwright (test-legal-write-oct13-a) (test-legal-write-oct13-a)":
-        "Prod Playwright (test-legal-write-oct13-a)",
-        "Prod Playwright (test-legal-write-oct13-b) (test-legal-write-oct13-b)":
-        "Prod Playwright (test-legal-write-oct13-b)",
-        "Prod Playwright (batch3) (batch3)": "Prod Playwright (batch3)",
-        "Prod Playwright (batch4) (batch4)": "Prod Playwright (batch4)",
-        "Prod Playwright (batch5) (batch5)": "Prod Playwright (batch5)",
-        "Prod Playwright (uday-nov29) (uday-nov29)": "Prod Playwright (uday-nov29)",
-        "Prod Playwright (ram-dec02) (ram-dec02)": "Prod Playwright (ram-dec02)",
+        "Prod Playwright (tester) (tester)": "Prod Playwright (tester)",
+        "Prod Playwright (public-pages) (public-pages)": "Prod Playwright (public-pages)",
+        "Prod Playwright (test-legal-readonly) (test-legal-readonly)":
+        "Prod Playwright (test-legal-readonly)",
+        "Prod Playwright (test-legal-core) (test-legal-core)":
+        "Prod Playwright (test-legal-core)",
+        "Prod Playwright (test-legal-batches) (test-legal-batches)":
+        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-recent) (test-legal-recent)":
+        "Prod Playwright (test-legal-recent)",
         "Prod Playwright (nova-dec03) (nova-dec03)": "Prod Playwright (nova-dec03)",
     })
     completed: list[datetime] = []

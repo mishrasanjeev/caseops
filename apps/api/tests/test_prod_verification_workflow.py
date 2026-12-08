@@ -62,16 +62,18 @@ def test_oct13_production_mutations_own_test_legal_credentials_and_release_code(
     selected = [
         step
         for job in workflow["jobs"].values()
-        if any(part in job.get("strategy", {}).get("matrix", {}).get("suite", [])
-               for part in ("test-legal-write-oct13-a", "test-legal-write-oct13-b"))
+        if "test-legal-core" in job.get("strategy", {}).get("matrix", {}).get("suite", [])
         for step in job.get("steps", [])
         if step.get("name") == "Run release-owned test-legal portfolio and Calendar regressions"
     ]
-    assert len(selected) == 2 and selected[0] == selected[1]
+    assert len(selected) == 1
     step = selected[0]
     assert step["if"] == (
-        "matrix.suite == 'test-legal-write-oct13-a' || "
-        "matrix.suite == 'test-legal-write-oct13-b'"
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'test-legal-write-oct13-a' || "
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core')"
     )
     assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
     assert "secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD" in step["env"]["CASEOPS_RAM_PROD_PASSWORD"]
@@ -130,8 +132,11 @@ def test_notes22_production_case_uses_its_required_tenant_project() -> None:
     assert step["env"]["CASEOPS_RAM_PROD_EMAIL"] == "ram@testfirm.com"
     assert "secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD" in step["env"]["CASEOPS_RAM_PROD_PASSWORD"]
     assert step["if"] == (
-        "matrix.suite == 'test-legal-write-oct13-a' || "
-        "matrix.suite == 'test-legal-write-oct13-b'"
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'test-legal-write-oct13-a' || "
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core')"
     )
     assert "--project=test-legal-write-prod-chromium --workers=1 --retries=0" in step["run"]
 
@@ -145,7 +150,11 @@ def test_batch3_production_gate_owns_source_credentials_and_all_three_native_rol
     steps = workflow["jobs"]["prod-playwright-shards"]["steps"]
     name = "Run release-owned Batch3 client and retained drafting acceptance"
     step = next(item for item in steps if item.get("name") == name)
-    assert step["if"] == "matrix.suite == 'batch3'"
+    assert step["if"] == (
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'batch3' || matrix.suite == 'test-legal-core')"
+    )
     assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
     assert "secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD" in step["env"]["CASEOPS_RAM_PROD_PASSWORD"]
     assert (
@@ -219,7 +228,7 @@ def test_batch4_production_gate_owns_tester_credentials_and_governance_split() -
     ) + 1
     step = steps[names.index(BATCH4_STEP)]
     assert step["id"] == "batch4-tester"
-    assert step["if"] == "matrix.suite == 'batch4'"
+    assert step["if"] == "matrix.suite == 'batch4' || matrix.suite == 'test-legal-batches'"
     assert step["env"] == {
         "CASEOPS_RAM_PROD_SLUG": "test-legal",
         "CASEOPS_RAM_PROD_EMAIL": "ram@testfirm.com",
@@ -669,7 +678,9 @@ def test_scheduled_prod_verification_is_read_only() -> None:
     dispatch = jobs["prod-playwright-shards"]
     scheduled = jobs["scheduled-statute-verification"]
 
-    assert dispatch["if"] == "github.event_name == 'workflow_dispatch'"
+    assert jobs["prod-public-pages"]["if"] == "github.event_name == 'workflow_dispatch'"
+    assert jobs["prod-test-legal-readonly"]["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "github.event_name == 'workflow_dispatch'" in dispatch["if"]
     assert scheduled["if"] == "github.event_name == 'schedule'"
     scheduled_names = {step.get("name") for step in scheduled["steps"]}
     assert "Verify every release-owned statute source record" in scheduled_names
@@ -809,19 +820,15 @@ def test_exact_release_dispatch_records_only_the_claim_proven_by_the_suite() -> 
 
     assert "needs.prod-playwright-shards.result == 'success'" in job["if"]
     assert job["needs"] == [
-        "resolve-release", "prod-playwright-shards", "prod-tester-index",
-        "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
-        "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "prod-uday-nov29-tester",
-        "prod-nov27-tester",
-        "prod-ram-dec02-tester",
+        "resolve-release", "prod-public-pages", "prod-test-legal-readonly",
+        "prod-playwright-shards", "prod-qa-shards", "prod-test-legal-core",
+        "prod-test-legal-batches", "prod-test-legal-recent",
         "prod-nova-dec03-tester",
     ]
-    assert "needs.prod-tester-index.result == 'success'" in job["if"]
-    for name in ("prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
-                 "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-                 "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-                 "prod-nova-dec03-tester"):
+    for name in ("prod-public-pages", "prod-test-legal-readonly",
+                 "prod-playwright-shards", "prod-qa-shards",
+                 "prod-test-legal-core", "prod-test-legal-batches",
+                 "prod-test-legal-recent", "prod-nova-dec03-tester"):
         assert f"needs.{name}.result == 'success'" in job["if"]
     assert "CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET" in writer["env"]
     assert "needs.resolve-release.outputs.release_sha" in writer["env"]["SERVING_RELEASE_SHA"]
@@ -839,41 +846,37 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
     ))
     jobs = workflow["jobs"]
     original = jobs["prod-playwright-shards"]
-    assert original["strategy"]["matrix"]["suite"] == [
-        "tester", "tester-catalog", "test-legal-readonly", "legacy", "supporting",
-        "patent-statute", "public-pages",
+    assert original["strategy"]["matrix"]["suite"] == ["tester"]
+    assert jobs["prod-public-pages"]["needs"] == "resolve-release"
+    assert jobs["prod-public-pages"]["strategy"]["matrix"]["suite"] == ["public-pages"]
+    assert jobs["prod-test-legal-readonly"]["needs"] == "resolve-release"
+    assert jobs["prod-test-legal-readonly"]["strategy"]["matrix"]["suite"] == [
+        "test-legal-readonly",
+    ]
+    assert jobs["prod-qa-shards"]["needs"] == ["resolve-release", "prod-playwright-shards"]
+    assert jobs["prod-qa-shards"]["strategy"]["matrix"]["suite"] == [
+        "tester-catalog", "legacy", "supporting", "patent-statute",
     ]
     for name, predecessor, suite in (
-        ("prod-tester-index", "prod-playwright-shards", "tester-index"),
-        ("prod-test-legal-write-oct13-a", "prod-tester-index", "test-legal-write-oct13-a"),
-        ("prod-test-legal-write-oct13-b", "prod-test-legal-write-oct13-a",
-         "test-legal-write-oct13-b"),
-        ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
-        ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
-        ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
-        ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
-        ("prod-ram-dec02-tester", "prod-uday-nov29-tester", "ram-dec02"),
-        ("prod-nova-dec03-tester", "prod-ram-dec02-tester", "nova-dec03"),
+        ("prod-playwright-shards", "prod-test-legal-readonly", "tester"),
+        ("prod-test-legal-core", "prod-playwright-shards", "test-legal-core"),
+        ("prod-test-legal-batches", "prod-test-legal-core", "test-legal-batches"),
+        ("prod-test-legal-recent", "prod-test-legal-batches", "test-legal-recent"),
+        ("prod-nova-dec03-tester", "prod-test-legal-recent", "nova-dec03"),
     ):
         job = jobs[name]
         assert job["name"] == "Prod Playwright (${{ matrix.suite }})"
         assert job["needs"] == ["resolve-release", predecessor]
         assert "always()" in job["if"] and "!cancelled()" in job["if"]
         assert f"needs.{predecessor}.result == 'failure'" in job["if"]
-        cancelled = f"needs.{predecessor}.result == 'cancelled'"
-        if name in {"prod-test-legal-write-oct13-b", "prod-batch3-tester",
-                    "prod-batch4-tester", "prod-batch5-tester", "prod-uday-nov29-tester",
-                    "prod-ram-dec02-tester", "prod-nova-dec03-tester"}:
-            assert cancelled in job["if"]
-        else:
-            assert cancelled not in job["if"]
+        assert f"needs.{predecessor}.result == 'cancelled'" in job["if"]
         assert "needs.resolve-release.result == 'success'" in job["if"]
         assert job["strategy"]["matrix"]["suite"] == [suite]
         assert job["steps"] == original["steps"]
-    for name in ("prod-playwright-shards", "prod-tester-index", "prod-test-legal-write-oct13-a",
-                 "prod-test-legal-write-oct13-b", "prod-batch3-tester", "prod-batch4-tester",
-                 "prod-batch5-tester", "prod-uday-nov29-tester", "prod-nov27-tester",
-                 "prod-ram-dec02-tester", "prod-nova-dec03-tester"):
+    for name in ("prod-public-pages", "prod-test-legal-readonly",
+                 "prod-playwright-shards", "prod-qa-shards",
+                 "prod-test-legal-core", "prod-test-legal-batches",
+                 "prod-test-legal-recent", "prod-nova-dec03-tester"):
         job = jobs[name]
         # The Aishwarya 3 Dec suite runs twelve UI-created journeys (three QA
         # matters, a seven-question conversation, uploads) and owns a longer budget.
@@ -900,14 +903,11 @@ def test_tester_capacity_partitions_have_explicit_serial_dependencies_and_union_
         if step.get("uses") == "actions/download-artifact@v4"
     }
     assert downloaded == {
-        "prod-playwright-report-tester", "prod-playwright-report-tester-index",
+        "prod-playwright-report-tester",
         "prod-playwright-report-tester-catalog",
-        "prod-playwright-report-test-legal-write-oct13-a",
-        "prod-playwright-report-test-legal-write-oct13-b",
-        "prod-playwright-report-batch3", "prod-playwright-report-batch4",
-        "prod-playwright-report-batch5", "prod-playwright-report-uday-nov29",
-        "prod-playwright-report-nov27-a", "prod-playwright-report-nov27-b",
-        "prod-playwright-report-ram-dec02",
+        "prod-playwright-report-test-legal-core",
+        "prod-playwright-report-test-legal-batches",
+        "prod-playwright-report-test-legal-recent",
         "prod-playwright-report-nova-dec03",
     }
 
@@ -919,14 +919,16 @@ def test_tester_budget_split_requires_release_owned_contract_before_either_parti
         encoding="utf-8",
     ))
     job = workflow["jobs"]["prod-playwright-shards"]
-    assert job["strategy"]["matrix"]["suite"][:2] == ["tester", "tester-catalog"]
+    assert job["strategy"]["matrix"]["suite"] == ["tester"]
+    assert workflow["jobs"]["prod-qa-shards"]["strategy"]["matrix"]["suite"][0] == "tester-catalog"
     steps = {step.get("name"): step for step in job["steps"]}
     guard = steps["Require release-owned bounded tester partition contract"]
     assert guard["if"] == (
         "matrix.suite == 'tester' || matrix.suite == 'tester-catalog' || "
         "matrix.suite == 'tester-index' || "
         "matrix.suite == 'test-legal-write-oct13-a' || "
-        "matrix.suite == 'test-legal-write-oct13-b'"
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core'"
     )
     assert guard["run"].strip() == TESTER_VERSION_GUARD.strip()
     assert job["steps"].index(guard) < job["steps"].index(
@@ -989,7 +991,7 @@ def test_public_claims_attestation_requires_exact_release_nonmutating_browser_ev
     parsed = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
         encoding="utf-8",
     ))
-    job = parsed["jobs"]["prod-playwright-shards"]
+    job = parsed["jobs"]["prod-public-pages"]
     assert "public-pages" in job["strategy"]["matrix"]["suite"]
     steps = {step.get("name"): step for step in job["steps"]}
     selected = steps["Run exact-release public SEO read-only acceptance"]
@@ -1248,17 +1250,24 @@ def test_exact_release_verification_is_serialized_into_bounded_jobs() -> None:
         (REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(encoding="utf-8")
     )
     shard_job = workflow["jobs"]["prod-playwright-shards"]
-    assert shard_job["timeout-minutes"] < 40
-    assert shard_job["strategy"]["fail-fast"] is False
-    assert shard_job["strategy"]["max-parallel"] == 1
-    assert shard_job["strategy"]["matrix"]["suite"] == [
-        "tester",
-        "tester-catalog",
+    qa_job = workflow["jobs"]["prod-qa-shards"]
+    for bounded_job in (
+        shard_job, qa_job, workflow["jobs"]["prod-public-pages"],
+        workflow["jobs"]["prod-test-legal-readonly"],
+    ):
+        assert bounded_job["timeout-minutes"] < 40
+        assert bounded_job["strategy"]["fail-fast"] is False
+        assert bounded_job["strategy"]["max-parallel"] == 1
+    assert shard_job["strategy"]["matrix"]["suite"] == ["tester"]
+    assert workflow["jobs"]["prod-public-pages"]["strategy"]["matrix"]["suite"] == ["public-pages"]
+    assert workflow["jobs"]["prod-test-legal-readonly"]["strategy"]["matrix"]["suite"] == [
         "test-legal-readonly",
+    ]
+    assert qa_job["strategy"]["matrix"]["suite"] == [
+        "tester-catalog",
         "legacy",
         "supporting",
         "patent-statute",
-        "public-pages",
     ]
 
     by_name = {step.get("name"): step for step in shard_job["steps"]}
@@ -1324,8 +1333,11 @@ def test_reference_journeys_keep_the_existing_serialized_reporting_credentials()
         "${{ secrets.CASEOPS_TEST_LEGAL_PROD_PASSWORD }}"
     )
     assert step["if"] == (
-        "matrix.suite == 'test-legal-write-oct13-a' || "
-        "matrix.suite == 'test-legal-write-oct13-b'"
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'test-legal-write-oct13-a' || "
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core')"
     )
     assert "--workers=1 --retries=0" in step["run"]
     assert not any("CASEOPS_IP_REFERENCE_PROD_" in key for key in step["env"])
@@ -1377,11 +1389,11 @@ def _index_fixture_step() -> dict:
         encoding="utf-8",
     ))
     matches = [
-        step for step in workflow["jobs"]["prod-tester-index"]["steps"]
+        step for step in workflow["jobs"]["prod-test-legal-core"]["steps"]
         if step.get("name") == "Run retained indexing and Contract AI production regressions"
     ]
     assert len(matches) == 1
-    assert matches[0]["if"] == "matrix.suite == 'tester-index'"
+    assert matches[0]["if"] == "matrix.suite == 'tester-index' || matrix.suite == 'test-legal-core'"
     return matches[0]
 
 
@@ -1509,11 +1521,10 @@ def test_parallel_statute_source_audit_authenticates_once_per_worker() -> None:
 BROWSER_WORKFLOW_JOBS = {
     "ci.yml": ("web", "e2e-projects", "web-windows"),
     "prod-verify.yml": (
-        "prod-playwright-shards", "prod-tester-index",
-        "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
-        "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-        "prod-nova-dec03-tester", "scheduled-statute-verification",
+        "prod-playwright-shards", "prod-public-pages", "prod-test-legal-readonly",
+        "prod-qa-shards", "prod-test-legal-core", "prod-test-legal-batches",
+        "prod-test-legal-recent", "prod-nova-dec03-tester",
+        "scheduled-statute-verification",
     ),
     "release-verify.yml": ("release-playwright",),
     "mobile-source.yml": ("source", "browser-handoff"),
@@ -1636,11 +1647,11 @@ def test_browser_runner_inventory_rejects_unreviewed_direct_or_script_callers(co
         _assert_browser_workflow_runners(workflows, scripts)
 
 
-@pytest.mark.parametrize("job", ["prod-tester-index", "prod-test-legal-write-oct13-a",
-                                 "prod-test-legal-write-oct13-b", "prod-batch3-tester",
-                                 "prod-batch4-tester", "prod-batch5-tester",
-                                 "prod-uday-nov29-tester", "prod-nov27-tester",
-                                 "prod-ram-dec02-tester", "prod-nova-dec03-tester"])
+@pytest.mark.parametrize("job", [
+    "prod-public-pages", "prod-test-legal-readonly", "prod-qa-shards",
+    "prod-test-legal-core", "prod-test-legal-batches", "prod-test-legal-recent",
+    "prod-nova-dec03-tester",
+])
 def test_browser_runner_inventory_keeps_both_yaml_anchor_consumers(job: str) -> None:
     workflows, scripts = _browser_workflows()
     del workflows["prod-verify.yml"]["jobs"][job]
@@ -1672,14 +1683,11 @@ def test_browser_runner_inventory_discovers_a_new_workflow_file(tmp_path, monkey
 
 
 SPLIT_QA_JOBS = (
-    ("prod-test-legal-write-oct13-a", "prod-tester-index", "test-legal-write-oct13-a"),
-    ("prod-test-legal-write-oct13-b", "prod-test-legal-write-oct13-a", "test-legal-write-oct13-b"),
-    ("prod-batch3-tester", "prod-test-legal-write-oct13-b", "batch3"),
-    ("prod-batch4-tester", "prod-batch3-tester", "batch4"),
-    ("prod-batch5-tester", "prod-batch4-tester", "batch5"),
-    ("prod-uday-nov29-tester", "prod-nov27-tester", "uday-nov29"),
-    ("prod-ram-dec02-tester", "prod-uday-nov29-tester", "ram-dec02"),
-    ("prod-nova-dec03-tester", "prod-ram-dec02-tester", "nova-dec03"),
+    ("prod-qa-shards", "prod-playwright-shards", "tester-catalog"),
+    ("prod-test-legal-core", "prod-playwright-shards", "test-legal-core"),
+    ("prod-test-legal-batches", "prod-test-legal-core", "test-legal-batches"),
+    ("prod-test-legal-recent", "prod-test-legal-batches", "test-legal-recent"),
+    ("prod-nova-dec03-tester", "prod-test-legal-recent", "nova-dec03"),
 )
 
 
@@ -1696,7 +1704,9 @@ def test_capacity_split_requires_v2_before_all_five_consumers_and_final_union():
     assert guard["if"] == (
         "matrix.suite == 'tester' || matrix.suite == 'tester-catalog' || "
         "matrix.suite == 'tester-index' || "
-        "matrix.suite == 'test-legal-write-oct13-a' || matrix.suite == 'test-legal-write-oct13-b'"
+        "matrix.suite == 'test-legal-write-oct13-a' || "
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core'"
     )
     assert guard["run"] == TESTER_VERSION_GUARD
     names = [step.get("name") for step in steps]
@@ -1719,8 +1729,11 @@ def test_capacity_split_requires_v2_before_all_five_consumers_and_final_union():
 def test_capacity_split_keeps_exact_oct13_commands_and_independent_batch_routes():
     step = _shard_step("Run release-owned test-legal portfolio and Calendar regressions")
     assert step["if"] == (
-        "matrix.suite == 'test-legal-write-oct13-a' || "
-        "matrix.suite == 'test-legal-write-oct13-b'"
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'test-legal-write-oct13-a' || "
+        "matrix.suite == 'test-legal-write-oct13-b' || "
+        "matrix.suite == 'test-legal-core')"
     )
     lines = [line.strip() for line in step["run"].splitlines()
              if line.strip().startswith('bash "$RUNNER_TEMP/caseops-prod-playwright" ')]
@@ -1729,24 +1742,33 @@ def test_capacity_split_keeps_exact_oct13_commands_and_independent_batch_routes(
             'bash "$RUNNER_TEMP/caseops-prod-playwright" '
             + 'test-legal-write-oct13-a --config=playwright.prod-ram.config.ts '
             + '--project=test-legal-write-prod-chromium --workers=1 --retries=0 '
-            + '--reporter=list --output=test-results/test-legal-write-oct13-a ;;'
+            + '--reporter=list --output=test-results/test-legal-write-oct13-a '
+            + '|| failed+=(test-legal-write-oct13-a) ;;'
         ),
         (
             'bash "$RUNNER_TEMP/caseops-prod-playwright" '
             + 'test-legal-write-oct13-b --config=playwright.prod-ram.config.ts '
             + '--project=test-legal-write-prod-chromium --workers=1 --retries=0 '
-            + '--reporter=list --output=test-results/test-legal-write-oct13-b ;;'
+            + '--reporter=list --output=test-results/test-legal-write-oct13-b '
+            + '|| failed+=(test-legal-write-oct13-b) ;;'
         ),
     ]
     assert '*) echo "::error::Unreviewed October13 partition."; exit 1 ;;' in step["run"]
     assert _shard_step(
         "Run release-owned Batch3 client and retained drafting acceptance"
-    )["if"] == "matrix.suite == 'batch3'"
-    assert _shard_step(BATCH4_STEP)["if"] == "matrix.suite == 'batch4'"
+    )["if"] == (
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'batch3' || matrix.suite == 'test-legal-core')"
+    )
+    assert _shard_step(BATCH4_STEP)["if"] == (
+        "matrix.suite == 'batch4' || matrix.suite == 'test-legal-batches'"
+    )
 
 
 @pytest.mark.parametrize("part", [
-    "test-legal-write-oct13-a", "test-legal-write-oct13-b", "test-legal-write-oct13-c",
+    "test-legal-write-oct13-a", "test-legal-write-oct13-b",
+    "test-legal-core", "test-legal-write-oct13-c",
 ])
 def test_oct13_split_shell_dispatch_is_literal_and_has_no_unknown_fallback(tmp_path, part):
     root = _batch4_checkout(tmp_path, specs=True, governance=False)
@@ -1761,6 +1783,16 @@ def test_oct13_split_shell_dispatch_is_literal_and_has_no_unknown_fallback(tmp_p
     if part.endswith("-c"):
         assert result.returncode == 1 and invoked == []
         assert "::error::Unreviewed October13 partition." in result.stdout
+    elif part == "test-legal-core":
+        assert result.returncode == 0
+        assert invoked == [
+            [
+                subpart, "--config=playwright.prod-ram.config.ts",
+                "--project=test-legal-write-prod-chromium",
+                "--workers=1", "--retries=0", "--reporter=list", f"--output=test-results/{subpart}",
+            ]
+            for subpart in ("test-legal-write-oct13-a", "test-legal-write-oct13-b")
+        ]
     else:
         assert result.returncode == 0
         assert invoked == [[
@@ -1774,6 +1806,13 @@ def test_oct13_split_shell_dispatch_is_literal_and_has_no_unknown_fallback(tmp_p
     ("test-legal-write-oct13-a", ["test-legal-write-oct13-a"]),
     ("test-legal-write-oct13-b", ["test-legal-write-oct13-b"]),
     ("batch3", ["batch3-clients-desktop", "batch3-clients-mobile", "batch3-drafts-readonly"]),
+    (
+        "test-legal-core",
+        [
+            "tester-index", "test-legal-write-oct13-a", "test-legal-write-oct13-b",
+            "batch3-clients-desktop", "batch3-clients-mobile", "batch3-drafts-readonly",
+        ],
+    ),
 ])
 def test_each_split_suite_owes_only_its_exact_native_receipts(tmp_path, suite, expected):
     root = _batch4_checkout(tmp_path, specs=True, governance=False)
@@ -1802,8 +1841,10 @@ def test_final_claim_requires_all_owned_batch_roles_and_governance_receipts(
                  if step.get("name") == (
                      "Require complete release-owned Batch3 and Batch4 role evidence"
                  ))
-    assert owned["env"]["BATCH4_GOVERNANCE"] == "${{ needs.prod-batch4-tester.outputs.governance }}"
-    assert jobs["prod-batch4-tester"]["outputs"]["governance"] == (
+    assert owned["env"]["BATCH4_GOVERNANCE"] == (
+        "${{ needs.prod-test-legal-batches.outputs.governance }}"
+    )
+    assert jobs["prod-test-legal-batches"]["outputs"]["governance"] == (
         "${{ steps.batch4-tester.outputs.governance }}"
     )
     root = _batch4_checkout(tmp_path, specs=True, governance=governance == "enabled")
@@ -1833,13 +1874,12 @@ def test_final_claim_has_no_empty_or_unknown_batch4_governance_waiver(tmp_path, 
 
 
 LATE_SPLIT_LINKS = (
-    ("prod-test-legal-write-oct13-b", "prod-test-legal-write-oct13-a"),
-    ("prod-batch3-tester", "prod-test-legal-write-oct13-b"),
-    ("prod-batch4-tester", "prod-batch3-tester"),
-    ("prod-uday-nov29-tester", "prod-nov27-tester"),
-    ("prod-nov27-tester", "prod-batch5-tester"),
-    ("prod-ram-dec02-tester", "prod-uday-nov29-tester"),
-    ("prod-nova-dec03-tester", "prod-ram-dec02-tester"),
+    ("prod-playwright-shards", "prod-test-legal-readonly"),
+    ("prod-qa-shards", "prod-playwright-shards"),
+    ("prod-test-legal-core", "prod-playwright-shards"),
+    ("prod-test-legal-batches", "prod-test-legal-core"),
+    ("prod-test-legal-recent", "prod-test-legal-batches"),
+    ("prod-nova-dec03-tester", "prod-test-legal-recent"),
 )
 HISTORICAL_BATCH4_CLASSIFIER = (
     "Reject historical Batch4 markers before current-release certification"
@@ -2369,7 +2409,7 @@ def test_research_answer_acceptance_runs_as_the_test_legal_tester_after_notice()
     assert names.index("Run prod-Playwright suite (notice module)") < check
     assert names[check + 1] == "Run research answer acceptance (Section 138 benchmark)"
     step = _shard_step("Run research answer acceptance (Section 138 benchmark)")
-    assert "matrix.suite == 'supporting'" in step["if"]
+    assert "matrix.suite == 'test-legal-recent'" in step["if"]
     assert "steps.research-answer-prerequisites.outputs.configured == 'true'" in step["if"]
     assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
     assert step["env"]["CASEOPS_RAM_PROD_EMAIL"] == "ram@testfirm.com"
@@ -2436,19 +2476,34 @@ def test_research_answer_check_owes_the_journey_to_every_release_that_carries_it
     assert message in result.stdout
 
 
-@pytest.mark.parametrize("configured,expected", [
-    ("true", ["notice", "research-answer"]), ("false", ["notice"]), ("", ["notice"]),
+@pytest.mark.parametrize("suite,configured,expected,code", [
+    ("supporting", "true", ["notice"], 0),
+    ("supporting", "false", ["notice"], 0),
+    (
+        "test-legal-recent", "true",
+        ["uday-nov29-desktop", "uday-nov29-mobile",
+         "ram-dec02-desktop", "ram-dec02-mobile", "research-answer"],
+        0,
+    ),
+    (
+        "test-legal-recent", "false",
+        ["uday-nov29-desktop", "uday-nov29-mobile",
+         "ram-dec02-desktop", "ram-dec02-mobile"],
+        0,
+    ),
+    ("test-legal-recent", "", [], 1),
 ])
 def test_supporting_suite_owes_the_research_receipt_exactly_when_it_ran(
-    tmp_path, configured, expected,
+    tmp_path, suite, configured, expected, code,
 ):
     root = _batch4_checkout(tmp_path, specs=True, governance=False)
     result, invoked, required, _ = _run_offline_step(
         tmp_path, _shard_step("Reconcile required native Playwright evidence")["run"], root,
-        {"SUITE": "supporting", "HISTORICAL_A0": "false", "RENEWAL_CONFIGURED": "",
-         "COST_CONFIGURED": "", "RESEARCH_ANSWER_CONFIGURED": configured},
+        {"SUITE": suite, "HISTORICAL_A0": "false", "RENEWAL_CONFIGURED": "",
+         "COST_CONFIGURED": "", "RESEARCH_ANSWER_CONFIGURED": configured,
+         "UDAY_NOV29_STATE": "current", "RAM_DEC02_STATE": "current"},
     )
-    assert result.returncode == 0 and invoked == []
+    assert result.returncode == code and invoked == []
     assert required == expected
 
 
@@ -2468,16 +2523,16 @@ def test_uday_nov29_workflow_is_serial_test_legal_authenticated_and_required_for
     jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
         encoding="utf-8",
     ))["jobs"]
-    job = jobs["prod-uday-nov29-tester"]
-    assert job["needs"] == ["resolve-release", "prod-nov27-tester"]
-    assert job["strategy"]["matrix"]["suite"] == ["uday-nov29"]
+    job = jobs["prod-test-legal-recent"]
+    assert job["needs"] == ["resolve-release", "prod-test-legal-batches"]
+    assert job["strategy"]["matrix"]["suite"] == ["test-legal-recent"]
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     guard = _shard_step("Require release-owned Uday November 29 configuration")
     assert guard["id"] == "uday-nov29-prerequisites"
-    assert guard["if"] == "matrix.suite == 'uday-nov29'"
+    assert guard["if"] == "matrix.suite == 'uday-nov29' || matrix.suite == 'test-legal-recent'"
     step = _shard_step(UDAY_NOV29_RUN_STEP)
     assert step["if"] == (
-        "matrix.suite == 'uday-nov29' && "
+        "(matrix.suite == 'uday-nov29' || matrix.suite == 'test-legal-recent') && "
         "steps.uday-nov29-prerequisites.outputs.state == 'current'"
     )
     assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
@@ -2496,8 +2551,8 @@ def test_uday_nov29_workflow_is_serial_test_legal_authenticated_and_required_for
     claim = jobs["record-release-evidence"]
     names = [row.get("name") for row in claim["steps"]]
     retain = next(row for row in claim["steps"]
-                  if row.get("name") == "Retain Uday November 29 partition evidence")
-    assert retain["with"]["name"] == "prod-playwright-report-uday-nov29"
+                  if row.get("name") == "Retain test-legal recent partition evidence")
+    assert retain["with"]["name"] == "prod-playwright-report-test-legal-recent"
     assert (names.index(retain["name"]) < names.index(UDAY_NOV29_CERTIFY_STEP)
             < names.index("Record exact-release public-claims evidence"))
 
@@ -2562,8 +2617,8 @@ def test_uday_nov29_certification_rejects_historical_markers_and_requires_both_r
     claim = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
         encoding="utf-8",
     ))["jobs"]["record-release-evidence"]
-    assert "prod-uday-nov29-tester" in claim["needs"]
-    assert "needs.prod-uday-nov29-tester.result == 'success'" in claim["if"]
+    assert "prod-test-legal-recent" in claim["needs"]
+    assert "needs.prod-test-legal-recent.result == 'success'" in claim["if"]
     step = next(row for row in claim["steps"] if row.get("name") == UDAY_NOV29_CERTIFY_STEP)
     root = _batch4_checkout(tmp_path, specs=True, governance=False)
     if marker:
@@ -2680,16 +2735,22 @@ def test_ram_dec02_workflow_is_serial_test_legal_authenticated_and_required_for_
     jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
         encoding="utf-8",
     ))["jobs"]
-    job = jobs["prod-ram-dec02-tester"]
-    assert job["needs"] == ["resolve-release", "prod-uday-nov29-tester"]
-    assert job["strategy"]["matrix"]["suite"] == ["ram-dec02"]
+    job = jobs["prod-test-legal-recent"]
+    assert job["needs"] == ["resolve-release", "prod-test-legal-batches"]
+    assert job["strategy"]["matrix"]["suite"] == ["test-legal-recent"]
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     guard = _shard_step(RAM_DEC02_GUARD_STEP)
     assert guard["id"] == "ram-dec02-prerequisites"
-    assert guard["if"] == "matrix.suite == 'ram-dec02'"
+    assert guard["if"] == (
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'ram-dec02' || matrix.suite == 'test-legal-recent')"
+    )
     step = _shard_step(RAM_DEC02_RUN_STEP)
     assert step["if"] == (
-        "matrix.suite == 'ram-dec02' && "
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'ram-dec02' || matrix.suite == 'test-legal-recent') && "
         "steps.ram-dec02-prerequisites.outputs.state == 'current'"
     )
     assert step["env"]["CASEOPS_RAM_PROD_SLUG"] == "test-legal"
@@ -2708,8 +2769,8 @@ def test_ram_dec02_workflow_is_serial_test_legal_authenticated_and_required_for_
     claim = jobs["record-release-evidence"]
     names = [row.get("name") for row in claim["steps"]]
     retain = next(row for row in claim["steps"]
-                  if row.get("name") == "Retain Ram December 2 partition evidence")
-    assert retain["with"]["name"] == "prod-playwright-report-ram-dec02"
+                  if row.get("name") == "Retain test-legal recent partition evidence")
+    assert retain["with"]["name"] == "prod-playwright-report-test-legal-recent"
     assert (names.index(retain["name"]) < names.index(RAM_DEC02_CERTIFY_STEP)
             < names.index("Record exact-release public-claims evidence"))
 
@@ -2774,8 +2835,8 @@ def test_ram_dec02_certification_rejects_historical_markers_and_requires_both_ro
     claim = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
         encoding="utf-8",
     ))["jobs"]["record-release-evidence"]
-    assert "prod-ram-dec02-tester" in claim["needs"]
-    assert "needs.prod-ram-dec02-tester.result == 'success'" in claim["if"]
+    assert "prod-test-legal-recent" in claim["needs"]
+    assert "needs.prod-test-legal-recent.result == 'success'" in claim["if"]
     step = next(row for row in claim["steps"] if row.get("name") == RAM_DEC02_CERTIFY_STEP)
     root = _batch4_checkout(tmp_path, specs=True, governance=False)
     if marker:
@@ -2894,7 +2955,7 @@ def test_nova_dec03_workflow_is_serial_test_legal_authenticated_and_required_for
         encoding="utf-8",
     ))["jobs"]
     job = jobs["prod-nova-dec03-tester"]
-    assert job["needs"] == ["resolve-release", "prod-ram-dec02-tester"]
+    assert job["needs"] == ["resolve-release", "prod-test-legal-recent"]
     assert job["strategy"]["matrix"]["suite"] == ["nova-dec03"]
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     guard = _shard_step(NOVA_DEC03_GUARD_STEP)
@@ -3125,22 +3186,22 @@ def _nov27_command(label: str, project: str) -> str:
 
 def test_nov27_journeys_are_exact_release_serial_test_legal_roles() -> None:
     jobs = _nov27_jobs()
-    job = jobs["prod-nov27-tester"]
+    job = jobs["prod-test-legal-batches"]
     assert job["name"] == "Prod Playwright (${{ matrix.suite }})"
-    assert job["needs"] == ["resolve-release", "prod-batch5-tester"]
+    assert job["needs"] == ["resolve-release", "prod-test-legal-core"]
     assert job["if"] == (
         "always() && !cancelled() && github.event_name == 'workflow_dispatch' && "
         "needs.resolve-release.result == 'success' && "
-        "(needs.prod-batch5-tester.result == 'success' || "
-        "needs.prod-batch5-tester.result == 'failure' || "
-        "needs.prod-batch5-tester.result == 'cancelled')"
+        "(needs.prod-test-legal-core.result == 'success' || "
+        "needs.prod-test-legal-core.result == 'failure' || "
+        "needs.prod-test-legal-core.result == 'cancelled')"
     )
     assert job["runs-on"] == "ubuntu-24.04" and job["timeout-minutes"] == 38
     assert job["env"] == {
         "CASEOPS_EXPECTED_RELEASE_SHA": "${{ needs.resolve-release.outputs.release_sha }}",
     }
     assert job["strategy"] == {
-        "fail-fast": False, "max-parallel": 1, "matrix": {"suite": ["nov27-a", "nov27-b"]},
+        "fail-fast": False, "max-parallel": 1, "matrix": {"suite": ["test-legal-batches"]},
     }
     assert job["steps"] == jobs["prod-playwright-shards"]["steps"]
     # Write journeys never run on the 6-hourly schedule or in any other job.
@@ -3148,7 +3209,7 @@ def test_nov27_journeys_are_exact_release_serial_test_legal_roles() -> None:
     assert "nov27" not in json.dumps(jobs["scheduled-statute-verification"])
     for name, other in jobs.items():
         suites = other.get("strategy", {}).get("matrix", {}).get("suite", [])
-        assert (name == "prod-nov27-tester") is any(str(s).startswith("nov27") for s in suites)
+        assert (name == "prod-test-legal-batches") is ("test-legal-batches" in suites)
 
     steps = job["steps"]
     names = [step.get("name") for step in steps]
@@ -3161,12 +3222,20 @@ def test_nov27_journeys_are_exact_release_serial_test_legal_roles() -> None:
         < names.index(reconcile["name"])
     )
     assert prerequisites["id"] == "nov27-prerequisites"
-    assert prerequisites["if"] == "matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b'"
+    assert prerequisites["if"] == (
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b' || "
+        "matrix.suite == 'test-legal-batches')"
+    )
     assert prerequisites["env"] == {"NOV27_SUITE": "${{ matrix.suite }}"}
     assert f"git merge-base --is-ancestor HEAD {NOV27_ANCHOR}" in prerequisites["run"]
     assert all(f"tests/e2e/{spec}" in prerequisites["run"] for spec in NOV27_SPECS)
     assert run["if"] == (
-        "(matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b') && "
+        "always() && !cancelled() && "
+        "steps.prod-playwright-prerequisites.outputs.ready == 'true' && "
+        "(matrix.suite == 'nov27-a' || matrix.suite == 'nov27-b' || "
+        "matrix.suite == 'test-legal-batches') && "
         "steps.nov27-prerequisites.outputs.state == 'current'"
     )
     assert not run.get("continue-on-error", False)
@@ -3200,22 +3269,22 @@ def test_nov27_receipts_gate_release_certification() -> None:
     jobs = _nov27_jobs()
     record = jobs["record-release-evidence"]
     assert record["needs"][-3:] == [
-        "prod-nov27-tester", "prod-ram-dec02-tester", "prod-nova-dec03-tester",
+        "prod-test-legal-batches", "prod-test-legal-recent", "prod-nova-dec03-tester",
     ]
     assert record["if"].endswith(
-        "&& needs.prod-nov27-tester.result == 'success'"
-        " && needs.prod-ram-dec02-tester.result == 'success'"
+        "&& needs.prod-test-legal-batches.result == 'success'"
+        " && needs.prod-test-legal-recent.result == 'success'"
         " && needs.prod-nova-dec03-tester.result == 'success'"
     )
     names = [step.get("name") for step in record["steps"]]
     by_name = {step.get("name"): step for step in record["steps"]}
-    for suffix, part in (("A", "nov27-a"), ("B", "nov27-b")):
-        download = by_name[f"Retain Nov27 {suffix} partition evidence"]
-        assert download["uses"] == "actions/download-artifact@v4"
-        assert download["with"] == {
-            "name": f"prod-playwright-report-{part}", "path": "test-results/prod-native-evidence",
-        }
-        assert names.index(download["name"]) < names.index(NOV27_CERTIFICATION)
+    download = by_name["Retain test-legal batches partition evidence"]
+    assert download["uses"] == "actions/download-artifact@v4"
+    assert download["with"] == {
+        "name": "prod-playwright-report-test-legal-batches",
+        "path": "test-results/prod-native-evidence",
+    }
+    assert names.index(download["name"]) < names.index(NOV27_CERTIFICATION)
     certification = by_name[NOV27_CERTIFICATION]
     assert certification["env"] == {
         "CASEOPS_EXPECTED_RELEASE_SHA": "${{ needs.resolve-release.outputs.release_sha }}",
@@ -3450,3 +3519,67 @@ def test_nov27_predates_anchor_is_a_main_first_parent_commit_without_nov27_specs
     main = "refs/remotes/origin/main"
     assert _git("rev-parse", "--verify", "--quiet", main).returncode == 0
     assert NOV27_ANCHOR in _git("rev-list", "--first-parent", main).stdout.split()
+
+
+def test_prod_verify_three_lane_parallel_dag_keeps_disjoint_tenant_boundaries() -> None:
+    import yaml
+
+    jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/prod-verify.yml").read_text(
+        encoding="utf-8",
+    ))["jobs"]
+    # Lane 1: read-only public pages and read-only test-legal hearings run concurrently.
+    assert jobs["prod-public-pages"]["needs"] == "resolve-release"
+    assert jobs["prod-test-legal-readonly"]["needs"] == "resolve-release"
+    # Multi-tenant tester waits for test-legal-readonly before mutating test-legal.
+    assert jobs["prod-playwright-shards"]["needs"] == [
+        "resolve-release", "prod-test-legal-readonly",
+    ]
+    # Lane 2 (caseops-qa / caseops-ip-qa) and Lane 3 (test-legal) fork concurrently.
+    assert jobs["prod-qa-shards"]["needs"] == ["resolve-release", "prod-playwright-shards"]
+    assert jobs["prod-test-legal-core"]["needs"] == ["resolve-release", "prod-playwright-shards"]
+    # Lane 3 remains strictly serialized on test-legal across all consolidated VMs.
+    assert jobs["prod-test-legal-batches"]["needs"] == ["resolve-release", "prod-test-legal-core"]
+    assert jobs["prod-test-legal-recent"]["needs"] == [
+        "resolve-release", "prod-test-legal-batches",
+    ]
+    assert jobs["prod-nova-dec03-tester"]["needs"] == ["resolve-release", "prod-test-legal-recent"]
+    # No supporting step runs on test-legal (research-answer moved into test-legal-recent).
+    for step in jobs["prod-playwright-shards"]["steps"]:
+        if "matrix.suite == 'supporting'" in str(step.get("if", "")):
+            env = step.get("env") or {}
+            assert env.get("CASEOPS_RAM_PROD_SLUG") != "test-legal"
+            assert "CASEOPS_TEST_LEGAL_PROD_PASSWORD" not in json.dumps(env)
+
+
+@pytest.mark.parametrize("governance,extra", [
+    ("disabled", []), ("enabled", ["batch4-governance-desktop", "batch4-governance-mobile"]),
+])
+def test_consolidated_test_legal_batches_reconciles_all_three_cohorts(
+    tmp_path, governance, extra,
+) -> None:
+    root = _batch4_checkout(tmp_path, specs=True, governance=governance == "enabled")
+    result, invoked, required, _ = _run_offline_step(
+        tmp_path, _shard_step("Reconcile required native Playwright evidence")["run"], root,
+        {
+            "SUITE": "test-legal-batches",
+            "BATCH4_GOVERNANCE": governance,
+            "BATCH5_STATE": "current",
+            "NOV27_STATE": "current",
+        },
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert invoked == []
+    assert required == [
+        "batch4-desktop", "batch4-mobile", *extra,
+        "batch5-desktop", "batch5-mobile", *NOV27_ALL_ROLES,
+    ]
+
+
+def test_consolidated_nov27_runs_all_ten_roles_serially(tmp_path) -> None:
+    result, calls, validated = _run_nov27_script(
+        tmp_path, _shard_step(NOV27_RUN_STEP)["run"],
+        {**NOV27_TESTER_ENV, "NOV27_SUITE": "test-legal-batches"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert validated == []
+    assert [call[0] for call in calls] == NOV27_ALL_ROLES

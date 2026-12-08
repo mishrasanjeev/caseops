@@ -2,7 +2,7 @@
 import { runLocalPythonFixture } from "./support/local-python-fixture";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { request as playwrightRequest, type APIRequestContext, type APIResponse, type Locator, type Page } from "@playwright/test";
+import { request as playwrightRequest, type APIRequestContext, type APIResponse, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import type { IpCoreRecords, IpDeadlineWorkspace } from "../../apps/web/lib/api/endpoints";
 
 import { expect, test } from "./support/prod-diagnostic-test";
@@ -364,267 +364,457 @@ for (const scenario of ["current", "missing-link", "stale-id-same-caption", "wro
   });
 }
 
+type PreparedIp15 = Awaited<ReturnType<typeof prepare>>;
+type SharedIp15Session = {
+  context: BrowserContext;
+  page: Page;
+  fixture: PreparedIp15;
+  baseURL: string;
+  reviewerCandidateId: string | null;
+  savedHearingId: string;
+  hearingPurpose: string;
+  latestWorkspace: IpDeadlineWorkspace;
+  observedOptions: Awaited<ReturnType<typeof assertCurrentSelectorOptions>>;
+  savedDeadlineId: string | null;
+  activeRuleId: string | null;
+  activeCalendarId: string | null;
+  core: IpCoreRecords;
+};
+
+let sharedSession: SharedIp15Session | null = null;
+
+async function disposeSharedSession() {
+  const active = sharedSession;
+  sharedSession = null;
+  if (!active) return;
+  try {
+    await active.fixture.release();
+  } finally {
+    try {
+      await active.fixture.legal?.dispose();
+    } finally {
+      await active.context.close();
+    }
+  }
+}
+
+test.afterAll(async () => {
+  await disposeSharedSession();
+});
+
+async function assertHearingLabelsVisible(hearingFields: Locator) {
+  for (const label of ["Hearing date", "Time precision", "IANA timezone", "Forum", "Purpose", "Mode",
+    "Location", "Virtual hearing link", "Source", "Reminder offsets"]) {
+    const control = label === "Time precision" || label === "Mode"
+      ? hearingFields.getByRole("combobox", { name: label, exact: true })
+      : hearingFields.getByLabel(label, { exact: true });
+    await expect(control).toBeVisible();
+  }
+}
+
+async function assertGovernanceReviewers(
+  governance: Locator,
+  currentWorkspace: IpDeadlineWorkspace,
+  reviewerCandidateId: string | null,
+  reviewerId: string,
+  captureGeometry: (stage: GeometryStage, scope: Locator, requiredSources?: readonly string[]) => Promise<void>,
+) {
+  // Reviewers are chosen per candidate rule from the server's eligible list
+  // (2026-10-31 BUG-006): every rendered picker offers exactly that list.
+  const activatable = currentWorkspace.rules.filter(row => row.status === "candidate" && row.can_activate);
+  await expect(governance.getByRole("combobox", { name: "Independent fixture reviewer", exact: true }))
+    .toHaveCount(activatable.length);
+  for (const candidate of activatable) {
+    const picker = governance.locator(`#rule-reviewer-${candidate.id}`);
+    await expect(picker.locator("option")).not.toHaveCount(0);
+    const offered = await picker.locator("option").evaluateAll(rows => rows.map(row => (row as HTMLOptionElement).value).filter(Boolean));
+    expect(offered.sort()).toEqual([...candidate.eligible_reviewer_membership_ids].sort());
+  }
+  if (reviewerCandidateId) {
+    expect(activatable.map(row => row.id)).toEqual([reviewerCandidateId]);
+    const reviewer = governance.locator(`#rule-reviewer-${reviewerCandidateId}`);
+    const description = governance.locator(`#rule-reviewer-${reviewerCandidateId}-selected-description`);
+    await reviewer.selectOption(reviewerId);
+    await assertSelectedDescription(reviewer, description, reviewerId, {});
+    await captureGeometry("governance-selected-identity", governance, [reviewerId]);
+    await reviewer.selectOption("");
+    await expect(description).toHaveCount(0);
+    expect(Boolean(await reviewer.getAttribute("aria-describedby")), "Clearing must remove the stale description link.").toBe(false);
+  }
+}
+
+async function assertOppositionControls(
+  page: Page,
+  fixture: PreparedIp15,
+  core: IpCoreRecords,
+  captureGeometry: (stage: GeometryStage, scope: Locator, requiredSources?: readonly string[]) => Promise<void>,
+) {
+  await page.getByRole("tab", { name: "Proceedings", exact: true }).click();
+  const opposition = page.getByTestId("ip-opposition-workspace");
+  await expect(opposition.getByRole("heading", { name: "Trademark opposition", exact: true })).toBeVisible();
+  await expect(opposition.getByRole("button", { name: "Apply stage" })).toBeDisabled();
+  const application = core.applications.find(row => row.id === fixture.applicationId);
+  const proceeding = core.proceedings.find(row => row.id === fixture.proceedingId);
+  expect(application, "The current API response must retain the created application.").toBeDefined();
+  expect(proceeding, "The current API response must retain the created opposition.").toBeDefined();
+  const applicationSelect = opposition.getByRole("combobox", { name: "Trademark application", exact: true });
+  const proceedingSelect = opposition.getByRole("combobox", { name: "Opposition proceeding", exact: true });
+  for (const [select, ids] of [
+    [applicationSelect, core.applications.map(row => row.id)],
+    [proceedingSelect, core.proceedings.filter(row => row.proceeding_kind === "opposition").map(row => row.id)],
+  ] as const) {
+    await expect.poll(() => select.locator("option").evaluateAll(options =>
+      options.map(option => (option as HTMLOptionElement).value).filter(Boolean))).toEqual(ids);
+  }
+  // Native scroll metrics vary by platform; current record captions must always remain readable.
+  const recordDetail = (id: string) => opposition.locator(`[data-selected-option-value=${JSON.stringify(id)}]`);
+  await assertSelectedDescription(applicationSelect, recordDetail(fixture.applicationId), fixture.applicationId, {
+    number: core.identifiers.find(row => row.application_id === fixture.applicationId && row.identifier_kind === "application")?.raw_value
+      ?? "Application number pending", office: application!.office,
+  });
+  await assertSelectedDescription(proceedingSelect, recordDetail(fixture.proceedingId), fixture.proceedingId, {
+    side: proceeding!.side, stage: proceeding!.stage.replaceAll("_", " "), office: proceeding!.office,
+  });
+  await captureGeometry("opposition", opposition, [fixture.applicationId, fixture.proceedingId]);
+}
+
+async function runWorkspaceRetryRead(page: Page, fixture: PreparedIp15): Promise<IpDeadlineWorkspace> {
+  const schedule = `${fixture.web.origin}/app/ip?docket=${fixture.docketId}&view=schedule`;
+  let finishRead: () => void = () => {};
+  const readGate = new Promise<void>(resolve => { finishRead = resolve; });
+  const workspacePath = `**/dockets/${fixture.docketId}/deadline-workspace`;
+  const failedRead = async (route: import("@playwright/test").Route) => {
+    await readGate;
+    await route.fulfill({ status: 503, contentType: "application/json",
+      body: JSON.stringify({ detail: "Synthetic IP15 workspace read unavailable" }) });
+  };
+  await page.route(workspacePath, failedRead);
+  const workspace = page.getByTestId("ip-deadline-workspace");
+  try {
+    await page.goto(schedule);
+    await expect(workspace.getByRole("option", { name: "Loading working calendars…", exact: true })).toHaveCount(1);
+    await expect(workspace.getByRole("combobox", { name: "Active working calendar", exact: true })).toBeDisabled();
+    finishRead();
+    await expect(workspace.getByRole("button", { name: "Retry deadline workspace" })).toBeVisible();
+    await expect(workspace.getByRole("option", { name: "Working calendars unavailable", exact: true })).toHaveCount(1);
+  } finally {
+    finishRead();
+    await page.unroute(workspacePath, failedRead);
+  }
+  const retriedWorkspace = page.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/ip/dockets/${fixture.docketId}/deadline-workspace`
+    && response.request().method() === "GET");
+  await workspace.getByRole("button", { name: "Retry deadline workspace" }).click();
+  const currentWorkspace: IpDeadlineWorkspace = await json(await retriedWorkspace);
+  expect(currentWorkspace.docket_id).toBe(fixture.docketId);
+  await expect(workspace.getByRole("button", { name: "Retry deadline workspace" })).toHaveCount(0);
+  return currentWorkspace;
+}
+
+async function runHearingCreateAndReschedule(
+  page: Page,
+  request: APIRequestContext,
+  fixture: PreparedIp15,
+  purpose: string,
+  captureGeometry: (stage: GeometryStage, scope: Locator, requiredSources?: readonly string[]) => Promise<void>,
+): Promise<string> {
+  const hearing = page.getByTestId("ip-hearing-workflow");
+  await hearing.getByLabel("Hearing date", { exact: true }).fill("2099-12-20");
+  await hearing.getByRole("combobox", { name: "Time precision", exact: true }).selectOption("exact");
+  await hearing.getByLabel("Exact local time").fill("10:30");
+  await hearing.getByLabel("IANA timezone").fill(fixture.timezone);
+  await hearing.getByLabel("Purpose", { exact: true }).fill(purpose);
+  await hearing.getByLabel("Email", { exact: true }).uncheck();
+  await hearing.getByLabel("In app", { exact: true }).check();
+  await hearing.getByRole("button", { name: "Preview recipients and policy" }).click();
+  await expect(hearing.getByTestId("ip-hearing-preview")).toContainText("Exact time 10:30");
+  const hearingResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/ip/hearings"
+    && response.request().method() === "POST");
+  await hearing.getByRole("button", { name: "Confirm hearing and reminders" }).click();
+  const savedHearing = await json(await hearingResponse, 201);
+  expect(savedHearing).toMatchObject({ hearing_on: "2099-12-20", hearing_time: "10:30:00",
+    timezone: fixture.timezone, time_status: "exact", purpose });
+  await page.reload();
+  const persistedHearing = page.getByTestId(`ip-hearing-${savedHearing.id}`);
+  await expect(persistedHearing).toContainText(`2099-12-20 · 10:30:00 · ${fixture.timezone}`);
+  const listed = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
+    headers: fixture.headers,
+  }));
+  expect(listed.hearings.find((row: { id: string }) => row.id === savedHearing.id)).toMatchObject({
+    hearing_on: "2099-12-20", hearing_time: "10:30:00", timezone: fixture.timezone, purpose,
+  });
+  await captureGeometry("hearing-reloaded", hearing);
+  const rescheduleDate = persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true });
+  await expect(rescheduleDate).toHaveValue("2099-12-20");
+  await rescheduleDate.fill("2099-12-21");
+  const rescheduleResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/ip/hearings/${savedHearing.id}` && response.request().method() === "PATCH");
+  await persistedHearing.getByRole("button", { name: "Reschedule", exact: true }).click();
+  expect(await json(await rescheduleResponse)).toMatchObject({ id: savedHearing.id, hearing_on: "2099-12-21",
+    hearing_time: "10:30:00", time_status: "exact", timezone: fixture.timezone, purpose, status: "scheduled" });
+  await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
+  await page.reload();
+  await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
+  await expect(persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true })).toHaveValue("2099-12-21");
+  const rescheduled = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
+    headers: fixture.headers,
+  }));
+  expect(rescheduled.hearings.find((row: { id: string }) => row.id === savedHearing.id)).toMatchObject({
+    hearing_on: "2099-12-21", hearing_time: "10:30:00", time_status: "exact", timezone: fixture.timezone, purpose,
+  });
+  await captureGeometry("hearing-rescheduled-reloaded", hearing);
+  return savedHearing.id as string;
+}
+
+// Reuse one authenticated workspace session across the 16 breakpoint-adjacent
+// widths by resizing the viewport, while running the full interactive 503-retry
+// + hearing create/reload + reschedule/reload flow at both canonical viewports
+// (393px phone and 1280px unscrolled desktop) and verifying every control,
+// selector, keyboard interaction, governance picker, opposition caption, and
+// geometry invariant at all 16 widths.
 for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 1280, 1281, 1535, 1536, 1537]) {
-  test(`IP15 BUG-001..007 governed controls and readable forms at ${width}px`, async ({ page, request, baseURL }, testInfo) => {
-    const fixture = await prepare(page, request, baseURL, width);
+  test(`IP15 BUG-001..007 governed controls and readable forms at ${width}px`, async ({ browser, request, baseURL }, testInfo) => {
+    if (!baseURL) throw new Error("IP15 requires a configured baseURL.");
     const geometry: Array<{ stage: GeometryStage; measurements: Awaited<ReturnType<typeof checkGeometry>> }> = [];
+
+    if (!sharedSession || sharedSession.page.isClosed() || sharedSession.baseURL !== baseURL) {
+      await disposeSharedSession();
+      const context = await browser.newContext({
+        extraHTTPHeaders: localTransportHeaders(baseURL),
+        storageState: { cookies: [], origins: [] },
+      });
+      const page = await context.newPage();
+      let fixture: PreparedIp15 | null = null;
+      const captureGeometry = async (stage: GeometryStage, scope: Locator, requiredSources: readonly string[] = []) => {
+        geometry.push({ stage, measurements: await checkGeometry(page, scope, requiredSources, stage) });
+      };
+      try {
+        fixture = await prepare(page, request, baseURL, width);
+        // A candidate rule proposed by another member, so this viewer gets the
+        // per-candidate fixture reviewer picker (2026-10-31 BUG-006 moved it there).
+        // Its fixture runs on an active working calendar of this tenant (B4-ADJ-08):
+        // version 1 of the calendar the deadline journey below supersedes.
+        const guardCalendar = fixture.legal ? await json(await request.post(`${fixture.api.origin}/api/ip/working-calendars`, { headers: fixture.headers, data: {
+          key: "ip15-calendar", name: "Synthetic reviewed working calendar for independently checked domestic trademark response and renewal operations", jurisdiction: "IN", office: "IP India",
+          timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [], exceptional_working_days: [],
+          source_priority: ["official_gazette"], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64), effective_from: "2026-01-01",
+        } }), 201) as { id: string } : null;
+        if (fixture.legal && guardCalendar) {
+          expect(await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/working-calendars/${guardCalendar.id}/activate`, {
+            data: { reason: "Independent review of the isolated synthetic calendar.", conflict_reviewed: true },
+          }))).toMatchObject({ id: guardCalendar.id, status: "active" });
+        }
+        const reviewerCandidate = fixture.legal ? await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules`, { data: {
+          key: "ip15-reviewer-guard", rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
+          proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-reviewer-guard",
+          source_hash: "c".repeat(64), source_reference: "fixture:ip15-reviewer-guard", effective_from: "2026-01-01",
+          engine_compatibility: "caseops-ip-deadline-v1",
+          definition: { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
+            duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
+            next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 reviewer guard, not legal advice" },
+          fixtures: [{ id: "ip15-reviewer-guard-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
+            evidence_reference: "fixture:ip15-reviewer-guard", calculation: { deadline_kind: "legal_deadline",
+              trigger_kind: "examination_report_received", duration_value: 1, duration_unit: "days", calendar_method: "business_days",
+              direction: "after", include_base_date: false, next_working_day: true, extension_days: 0,
+              rule_citation: "Synthetic IP15 reviewer guard, not legal advice", base_date: "2026-10-15", base_date_certainty: "certain",
+              rule_version_id: "fixture-ip15-reviewer-guard", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
+              calendar: { calendar_version_id: guardCalendar?.id ?? "", timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
+                exceptional_working_days: [], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64) } } }],
+        } }), 201) as { id: string } : null;
+        const currentWorkspace = await runWorkspaceRetryRead(page, fixture);
+        const workspace = page.getByTestId("ip-deadline-workspace");
+        const observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
+        if (fixture.local) {
+          // The only active calendar is the reviewer guard's; no rule is eligible yet.
+          expect(currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)).toEqual([guardCalendar?.id]);
+          await expect(workspace.getByRole("combobox", { name: "Active rule version", exact: true })).toBeDisabled();
+          await expect(workspace.getByRole("button", { name: "Calculate deadline proposal" })).toBeDisabled();
+        }
+        await captureGeometry("deadline-initial", workspace, [...currentWorkspace.eligible_rule_version_ids,
+          ...currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)]);
+        const hearingFields = page.getByTestId("ip-hearing-workflow");
+        await assertHearingLabelsVisible(hearingFields);
+        await captureGeometry("hearing-initial", hearingFields);
+        const governance = page.getByTestId("ip-deadline-governance");
+        await captureGeometry("governance-initial", governance);
+        await assertGovernanceReviewers(governance, currentWorkspace, reviewerCandidate?.id ?? null, fixture.reviewerId, captureGeometry);
+
+        const purpose = `Synthetic IP15 hearing ${fixture.run}`;
+        const savedHearingId = await runHearingCreateAndReschedule(page, request, fixture, purpose, captureGeometry);
+
+        let latestWorkspace = currentWorkspace;
+        let savedDeadlineId: string | null = null;
+        let activeRuleId: string | null = null;
+        let activeCalendarId: string | null = null;
+        if (fixture.local && fixture.legal) {
+          const calendar = await json(await request.post(`${fixture.api.origin}/api/ip/working-calendars`, { headers: fixture.headers, data: {
+            key: "ip15-calendar", name: "Synthetic reviewed working calendar for independently checked domestic trademark response and renewal operations", jurisdiction: "IN", office: "IP India",
+            timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [], exceptional_working_days: [],
+            source_priority: ["official_gazette"], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64), effective_from: "2026-01-01",
+          } }), 201);
+          const activeCalendar = await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/working-calendars/${calendar.id}/activate`, {
+            data: { reason: "Independent review of the isolated synthetic calendar.", conflict_reviewed: true },
+          }));
+          expect(activeCalendar).toMatchObject({ id: calendar.id, status: "active" });
+          const definition = { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
+            duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
+            next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 fixture, not legal advice" };
+          const rule = await json(await request.post(`${fixture.api.origin}/api/ip/deadline-rules`, { headers: fixture.headers, data: {
+            key: `ip15-response-${"reviewed-".repeat(10)}source`, rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
+            proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-source",
+            source_hash: "b".repeat(64), source_reference: "fixture:ip15-rule", effective_from: "2026-01-01",
+            engine_compatibility: "caseops-ip-deadline-v1", definition,
+            fixtures: [{ id: "ip15-one-business-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
+              evidence_reference: "fixture:ip15-source", calculation: { ...definition, base_date: "2026-10-15", base_date_certainty: "certain",
+                rule_version_id: "fixture-ip15-rule", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
+                calendar: { calendar_version_id: calendar.id, timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
+                  exceptional_working_days: [], source_reference: calendar.source_reference, source_hash: calendar.source_hash } } }],
+          } }), 201);
+          const activeRule = await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules/${rule.id}/activate`, {
+            data: { reviewer_membership_id: fixture.reviewerId, select_for_company: true, auto_confirm_eligible: false },
+          }));
+          expect(activeRule).toMatchObject({ id: rule.id, status: "active" });
+          await page.reload();
+          const approved: IpDeadlineWorkspace = await json(await request.get(
+            `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/deadline-workspace`, { headers: fixture.headers },
+          ));
+          expect(approved.docket_id).toBe(fixture.docketId);
+          expect(approved.eligible_rule_version_ids).toEqual([rule.id]);
+          expect(approved.calendars.filter(row => row.status === "active").map(row => row.id)).toEqual([calendar.id]);
+          await assertCurrentSelectorOptions(workspace, approved);
+          const ruleSelect = workspace.getByRole("combobox", { name: "Active rule version", exact: true });
+          const calendarSelect = workspace.getByRole("combobox", { name: "Active working calendar", exact: true });
+          await expect(ruleSelect).toBeEnabled();
+          await ruleSelect.selectOption(rule.id);
+          await calendarSelect.focus();
+          await expect(calendarSelect).toBeFocused();
+          await calendarSelect.press("Home");
+          await calendarSelect.press("Enter");
+          await expect(calendarSelect).toHaveValue(calendar.id);
+          await assertSelectedDescription(calendarSelect, workspace.locator("#ip-active-calendar-detail"), calendar.id,
+            { name: calendar.name, version: `version ${calendar.version}`, jurisdiction: calendar.jurisdiction,
+              office: calendar.office ?? "", timezone: calendar.timezone, status: activeCalendar.status });
+          await workspace.getByLabel("Trigger / base date").fill("2026-10-15");
+          const proposal = page.waitForResponse(response => response.url().endsWith(`/dockets/${fixture!.docketId}/deadlines`) && response.request().method() === "POST");
+          await workspace.getByRole("button", { name: "Calculate deadline proposal" }).click();
+          const saved = await json(await proposal, 201);
+          expect(saved).toMatchObject({ rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate" });
+          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
+          await captureGeometry("deadline-created-long-values", workspace, [rule.id, calendar.id, fixture.actor.membership.id]);
+          await page.reload();
+          const persisted: IpDeadlineWorkspace = await json(await request.get(
+            `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/deadline-workspace`, { headers: fixture.headers },
+          ));
+          expect(persisted.docket_id).toBe(fixture.docketId);
+          expect(persisted.deadlines.find(row => row.id === saved.id)).toMatchObject({
+            rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate",
+          });
+          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
+          latestWorkspace = persisted;
+          savedDeadlineId = saved.id;
+          activeRuleId = rule.id;
+          activeCalendarId = calendar.id;
+        }
+        const core: IpCoreRecords = await json(await request.get(
+          `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/core-records`, { headers: fixture.headers },
+        ));
+        await assertOppositionControls(page, fixture, core, captureGeometry);
+        await fixture.release();
+        sharedSession = {
+          context, page, fixture, baseURL,
+          reviewerCandidateId: reviewerCandidate?.id ?? null,
+          savedHearingId, hearingPurpose: purpose,
+          latestWorkspace, observedOptions,
+          savedDeadlineId, activeRuleId, activeCalendarId, core,
+        };
+        await testInfo.attach("ip15-control-coverage", { contentType: "application/json", body: Buffer.from(JSON.stringify({
+          width, local: fixture.local, source: "API-backed manual trademark", governance_positive: fixture.local,
+          observed_options_after_retry: observedOptions,
+          geometry,
+          production_limitation: fixture.local ? null : "Read-only existing rule/calendar eligibility and keyboard selection; no synthetic production governance publication or deadline calculation.",
+        })) });
+      } catch (error) {
+        try {
+          await fixture?.release();
+        } finally {
+          try {
+            await fixture?.legal?.dispose();
+          } finally {
+            await context.close();
+          }
+        }
+        throw error;
+      }
+      return;
+    }
+
+    const session = sharedSession;
+    const { page, fixture } = session;
     const captureGeometry = async (stage: GeometryStage, scope: Locator, requiredSources: readonly string[] = []) => {
       geometry.push({ stage, measurements: await checkGeometry(page, scope, requiredSources, stage) });
     };
-    try {
-      // A candidate rule proposed by another member, so this viewer gets the
-      // per-candidate fixture reviewer picker (2026-10-31 BUG-006 moved it there).
-      // Its fixture runs on an active working calendar of this tenant (B4-ADJ-08):
-      // version 1 of the calendar the deadline journey below supersedes.
-      const guardCalendar = fixture.legal ? await json(await request.post(`${fixture.api.origin}/api/ip/working-calendars`, { headers: fixture.headers, data: {
-        key: "ip15-calendar", name: "Synthetic reviewed working calendar for independently checked domestic trademark response and renewal operations", jurisdiction: "IN", office: "IP India",
-        timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [], exceptional_working_days: [],
-        source_priority: ["official_gazette"], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64), effective_from: "2026-01-01",
-      } }), 201) as { id: string } : null;
-      if (fixture.legal && guardCalendar) {
-        expect(await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/working-calendars/${guardCalendar.id}/activate`, {
-          data: { reason: "Independent review of the isolated synthetic calendar.", conflict_reviewed: true },
-        }))).toMatchObject({ id: guardCalendar.id, status: "active" });
-      }
-      const reviewerCandidate = fixture.legal ? await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules`, { data: {
-        key: "ip15-reviewer-guard", rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
-        proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-reviewer-guard",
-        source_hash: "c".repeat(64), source_reference: "fixture:ip15-reviewer-guard", effective_from: "2026-01-01",
-        engine_compatibility: "caseops-ip-deadline-v1",
-        definition: { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
-          duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
-          next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 reviewer guard, not legal advice" },
-        fixtures: [{ id: "ip15-reviewer-guard-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
-          evidence_reference: "fixture:ip15-reviewer-guard", calculation: { deadline_kind: "legal_deadline",
-            trigger_kind: "examination_report_received", duration_value: 1, duration_unit: "days", calendar_method: "business_days",
-            direction: "after", include_base_date: false, next_working_day: true, extension_days: 0,
-            rule_citation: "Synthetic IP15 reviewer guard, not legal advice", base_date: "2026-10-15", base_date_certainty: "certain",
-            rule_version_id: "fixture-ip15-reviewer-guard", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
-            calendar: { calendar_version_id: guardCalendar?.id ?? "", timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
-              exceptional_working_days: [], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64) } } }],
-      } }), 201) as { id: string } : null;
-      const schedule = `${fixture.web.origin}/app/ip?docket=${fixture.docketId}&view=schedule`;
-      let finishRead: () => void = () => {};
-      const readGate = new Promise<void>(resolve => { finishRead = resolve; });
-      const workspacePath = `**/dockets/${fixture.docketId}/deadline-workspace`;
-      const failedRead = async (route: import("@playwright/test").Route) => {
-        await readGate;
-        await route.fulfill({ status: 503, contentType: "application/json",
-          body: JSON.stringify({ detail: "Synthetic IP15 workspace read unavailable" }) });
-      };
-      await page.route(workspacePath, failedRead);
-      const workspace = page.getByTestId("ip-deadline-workspace");
-      try {
-        await page.goto(schedule);
-        await expect(workspace.getByRole("option", { name: "Loading working calendars…", exact: true })).toHaveCount(1);
-        await expect(workspace.getByRole("combobox", { name: "Active working calendar", exact: true })).toBeDisabled();
-        finishRead();
-        await expect(workspace.getByRole("button", { name: "Retry deadline workspace" })).toBeVisible();
-        await expect(workspace.getByRole("option", { name: "Working calendars unavailable", exact: true })).toHaveCount(1);
-      } finally {
-        finishRead();
-        await page.unroute(workspacePath, failedRead);
-      }
-      const retriedWorkspace = page.waitForResponse(response =>
-        new URL(response.url()).pathname === `/api/ip/dockets/${fixture.docketId}/deadline-workspace`
-        && response.request().method() === "GET");
-      await workspace.getByRole("button", { name: "Retry deadline workspace" }).click();
-      const currentWorkspace: IpDeadlineWorkspace = await json(await retriedWorkspace);
-      expect(currentWorkspace.docket_id).toBe(fixture.docketId);
-      await expect(workspace.getByRole("button", { name: "Retry deadline workspace" })).toHaveCount(0);
-      const observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
-      if (fixture.local) {
-        // The only active calendar is the reviewer guard's; no rule is eligible yet.
-        expect(currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)).toEqual([guardCalendar?.id]);
-        await expect(workspace.getByRole("combobox", { name: "Active rule version", exact: true })).toBeDisabled();
-        await expect(workspace.getByRole("button", { name: "Calculate deadline proposal" })).toBeDisabled();
-      }
+    await fixture.release();
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    let currentWorkspace = session.latestWorkspace;
+    let observedOptions = session.observedOptions;
+    const workspace = page.getByTestId("ip-deadline-workspace");
+    const hearingFields = page.getByTestId("ip-hearing-workflow");
+    const governance = page.getByTestId("ip-deadline-governance");
+
+    if (width === 1280) {
+      currentWorkspace = await runWorkspaceRetryRead(page, fixture);
+      session.latestWorkspace = currentWorkspace;
+      observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
+      session.observedOptions = observedOptions;
       await captureGeometry("deadline-initial", workspace, [...currentWorkspace.eligible_rule_version_ids,
         ...currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)]);
-      const hearingFields = page.getByTestId("ip-hearing-workflow");
-      for (const label of ["Hearing date", "Time precision", "IANA timezone", "Forum", "Purpose", "Mode",
-        "Location", "Virtual hearing link", "Source", "Reminder offsets"]) {
-        const control = label === "Time precision" || label === "Mode"
-          ? hearingFields.getByRole("combobox", { name: label, exact: true })
-          : hearingFields.getByLabel(label, { exact: true });
-        await expect(control).toBeVisible();
-      }
+      await assertHearingLabelsVisible(hearingFields);
       await captureGeometry("hearing-initial", hearingFields);
-      const governance = page.getByTestId("ip-deadline-governance");
       await captureGeometry("governance-initial", governance);
-      // Reviewers are chosen per candidate rule from the server's eligible list
-      // (2026-10-31 BUG-006): every rendered picker offers exactly that list.
-      const activatable = currentWorkspace.rules.filter(row => row.status === "candidate" && row.can_activate);
-      await expect(governance.getByRole("combobox", { name: "Independent fixture reviewer", exact: true }))
-        .toHaveCount(activatable.length);
-      for (const candidate of activatable) {
-        const picker = governance.locator(`#rule-reviewer-${candidate.id}`);
-        await expect(picker.locator("option")).not.toHaveCount(0);
-        const offered = await picker.locator("option").evaluateAll(rows => rows.map(row => (row as HTMLOptionElement).value).filter(Boolean));
-        expect(offered.sort()).toEqual([...candidate.eligible_reviewer_membership_ids].sort());
+      await assertGovernanceReviewers(governance, currentWorkspace, session.reviewerCandidateId, fixture.reviewerId, captureGeometry);
+      const desktopPurpose = `Synthetic IP15 hearing 1280 ${fixture.run}`;
+      await runHearingCreateAndReschedule(page, request, fixture, desktopPurpose, captureGeometry);
+      if (session.savedDeadlineId && session.activeRuleId && session.activeCalendarId) {
+        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("2026-10-16");
+        await captureGeometry("deadline-created-long-values", workspace,
+          [session.activeRuleId, session.activeCalendarId, fixture.actor.membership.id]);
       }
-      if (reviewerCandidate) {
-        expect(activatable.map(row => row.id)).toEqual([reviewerCandidate.id]);
-        const reviewer = governance.locator(`#rule-reviewer-${reviewerCandidate.id}`);
-        const description = governance.locator(`#rule-reviewer-${reviewerCandidate.id}-selected-description`);
-        await reviewer.selectOption(fixture.reviewerId);
-        await assertSelectedDescription(reviewer, description, fixture.reviewerId, {});
-        await captureGeometry("governance-selected-identity", governance, [fixture.reviewerId]);
-        await reviewer.selectOption("");
-        await expect(description).toHaveCount(0);
-        expect(Boolean(await reviewer.getAttribute("aria-describedby")), "Clearing must remove the stale description link.").toBe(false);
-      }
-
-      const hearing = page.getByTestId("ip-hearing-workflow");
-      const purpose = `Synthetic IP15 hearing ${fixture.run}`;
-      await hearing.getByLabel("Hearing date", { exact: true }).fill("2099-12-20");
-      await hearing.getByRole("combobox", { name: "Time precision", exact: true }).selectOption("exact");
-      await hearing.getByLabel("Exact local time").fill("10:30");
-      await hearing.getByLabel("IANA timezone").fill(fixture.timezone);
-      await hearing.getByLabel("Purpose", { exact: true }).fill(purpose);
-      await hearing.getByLabel("Email", { exact: true }).uncheck();
-      await hearing.getByLabel("In app", { exact: true }).check();
-      await hearing.getByRole("button", { name: "Preview recipients and policy" }).click();
-      await expect(hearing.getByTestId("ip-hearing-preview")).toContainText("Exact time 10:30");
-      const hearingResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/ip/hearings"
-        && response.request().method() === "POST");
-      await hearing.getByRole("button", { name: "Confirm hearing and reminders" }).click();
-      const savedHearing = await json(await hearingResponse, 201);
-      expect(savedHearing).toMatchObject({ hearing_on: "2099-12-20", hearing_time: "10:30:00",
-        timezone: fixture.timezone, time_status: "exact", purpose });
-      await page.reload();
-      const persistedHearing = page.getByTestId(`ip-hearing-${savedHearing.id}`);
-      await expect(persistedHearing).toContainText(`2099-12-20 · 10:30:00 · ${fixture.timezone}`);
-      const listed = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
-        headers: fixture.headers,
-      }));
-      expect(listed.hearings.find((row: { id: string }) => row.id === savedHearing.id)).toMatchObject({
-        hearing_on: "2099-12-20", hearing_time: "10:30:00", timezone: fixture.timezone, purpose,
-      });
-      await captureGeometry("hearing-reloaded", hearing);
-      const rescheduleDate = persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true });
-      await expect(rescheduleDate).toHaveValue("2099-12-20");
-      await rescheduleDate.fill("2099-12-21");
-      const rescheduleResponse = page.waitForResponse(response =>
-        new URL(response.url()).pathname === `/api/ip/hearings/${savedHearing.id}` && response.request().method() === "PATCH");
-      await persistedHearing.getByRole("button", { name: "Reschedule", exact: true }).click();
-      expect(await json(await rescheduleResponse)).toMatchObject({ id: savedHearing.id, hearing_on: "2099-12-21",
-        hearing_time: "10:30:00", time_status: "exact", timezone: fixture.timezone, purpose, status: "scheduled" });
-      await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
-      await page.reload();
-      await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
-      await expect(persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true })).toHaveValue("2099-12-21");
-      const rescheduled = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
-        headers: fixture.headers,
-      }));
-      expect(rescheduled.hearings.find((row: { id: string }) => row.id === savedHearing.id)).toMatchObject({
-        hearing_on: "2099-12-21", hearing_time: "10:30:00", time_status: "exact", timezone: fixture.timezone, purpose,
-      });
-      await captureGeometry("hearing-rescheduled-reloaded", hearing);
-
-      if (fixture.local && fixture.legal) {
-      const calendar = await json(await request.post(`${fixture.api.origin}/api/ip/working-calendars`, { headers: fixture.headers, data: {
-        key: "ip15-calendar", name: "Synthetic reviewed working calendar for independently checked domestic trademark response and renewal operations", jurisdiction: "IN", office: "IP India",
-        timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [], exceptional_working_days: [],
-        source_priority: ["official_gazette"], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64), effective_from: "2026-01-01",
-      } }), 201);
-      const activeCalendar = await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/working-calendars/${calendar.id}/activate`, {
-        data: { reason: "Independent review of the isolated synthetic calendar.", conflict_reviewed: true },
-      }));
-      expect(activeCalendar).toMatchObject({ id: calendar.id, status: "active" });
-      const definition = { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
-        duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
-        next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 fixture, not legal advice" };
-      const rule = await json(await request.post(`${fixture.api.origin}/api/ip/deadline-rules`, { headers: fixture.headers, data: {
-        key: `ip15-response-${"reviewed-".repeat(10)}source`, rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
-        proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-source",
-        source_hash: "b".repeat(64), source_reference: "fixture:ip15-rule", effective_from: "2026-01-01",
-        engine_compatibility: "caseops-ip-deadline-v1", definition,
-        fixtures: [{ id: "ip15-one-business-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
-          evidence_reference: "fixture:ip15-source", calculation: { ...definition, base_date: "2026-10-15", base_date_certainty: "certain",
-            rule_version_id: "fixture-ip15-rule", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
-            calendar: { calendar_version_id: calendar.id, timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
-              exceptional_working_days: [], source_reference: calendar.source_reference, source_hash: calendar.source_hash } } }],
-      } }), 201);
-      const activeRule = await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules/${rule.id}/activate`, {
-        data: { reviewer_membership_id: fixture.reviewerId, select_for_company: true, auto_confirm_eligible: false },
-      }));
-      expect(activeRule).toMatchObject({ id: rule.id, status: "active" });
-      await page.reload();
-      const approved: IpDeadlineWorkspace = await json(await request.get(
-        `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/deadline-workspace`, { headers: fixture.headers },
-      ));
-      expect(approved.docket_id).toBe(fixture.docketId);
-      expect(approved.eligible_rule_version_ids).toEqual([rule.id]);
-      expect(approved.calendars.filter(row => row.status === "active").map(row => row.id)).toEqual([calendar.id]);
-      await assertCurrentSelectorOptions(workspace, approved);
-      const ruleSelect = workspace.getByRole("combobox", { name: "Active rule version", exact: true });
-      const calendarSelect = workspace.getByRole("combobox", { name: "Active working calendar", exact: true });
-      await expect(ruleSelect).toBeEnabled();
-      await ruleSelect.selectOption(rule.id);
-      await calendarSelect.focus();
-      await expect(calendarSelect).toBeFocused();
-      await calendarSelect.press("Home");
-      await calendarSelect.press("Enter");
-      await expect(calendarSelect).toHaveValue(calendar.id);
-      await assertSelectedDescription(calendarSelect, workspace.locator("#ip-active-calendar-detail"), calendar.id,
-        { name: calendar.name, version: `version ${calendar.version}`, jurisdiction: calendar.jurisdiction,
-          office: calendar.office ?? "", timezone: calendar.timezone, status: activeCalendar.status });
-      await workspace.getByLabel("Trigger / base date").fill("2026-10-15");
-      const proposal = page.waitForResponse(response => response.url().endsWith(`/dockets/${fixture.docketId}/deadlines`) && response.request().method() === "POST");
-      await workspace.getByRole("button", { name: "Calculate deadline proposal" }).click();
-      const saved = await json(await proposal, 201);
-      expect(saved).toMatchObject({ rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate" });
-      await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
-      await captureGeometry("deadline-created-long-values", workspace, [rule.id, calendar.id, fixture.actor.membership.id]);
-      await page.reload();
-      const persisted: IpDeadlineWorkspace = await json(await request.get(
-        `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/deadline-workspace`, { headers: fixture.headers },
-      ));
-      expect(persisted.docket_id).toBe(fixture.docketId);
-      expect(persisted.deadlines.find(row => row.id === saved.id)).toMatchObject({
-        rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate",
-      });
-      await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
-      }
-      await page.getByRole("tab", { name: "Proceedings", exact: true }).click();
-      const opposition = page.getByTestId("ip-opposition-workspace");
-      await expect(opposition.getByRole("heading", { name: "Trademark opposition", exact: true })).toBeVisible();
-      await expect(opposition.getByRole("button", { name: "Apply stage" })).toBeDisabled();
-      const core: IpCoreRecords = await json(await request.get(
+      const refreshedCore: IpCoreRecords = await json(await request.get(
         `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/core-records`, { headers: fixture.headers },
       ));
-      const application = core.applications.find(row => row.id === fixture.applicationId);
-      const proceeding = core.proceedings.find(row => row.id === fixture.proceedingId);
-      expect(application, "The current API response must retain the created application.").toBeDefined();
-      expect(proceeding, "The current API response must retain the created opposition.").toBeDefined();
-      const applicationSelect = opposition.getByRole("combobox", { name: "Trademark application", exact: true });
-      const proceedingSelect = opposition.getByRole("combobox", { name: "Opposition proceeding", exact: true });
-      for (const [select, ids] of [
-        [applicationSelect, core.applications.map(row => row.id)],
-        [proceedingSelect, core.proceedings.filter(row => row.proceeding_kind === "opposition").map(row => row.id)],
-      ] as const) {
-        await expect.poll(() => select.locator("option").evaluateAll(options =>
-          options.map(option => (option as HTMLOptionElement).value).filter(Boolean))).toEqual(ids);
+      session.core = refreshedCore;
+      await assertOppositionControls(page, fixture, refreshedCore, captureGeometry);
+    } else {
+      await page.getByRole("tab", { name: "Hearings and deadlines", exact: true }).click();
+      await expect(workspace).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
+      await captureGeometry("deadline-initial", workspace, [...currentWorkspace.eligible_rule_version_ids,
+        ...currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)]);
+      await assertHearingLabelsVisible(hearingFields);
+      await captureGeometry("hearing-initial", hearingFields);
+      const persistedHearing = page.getByTestId(`ip-hearing-${session.savedHearingId}`);
+      await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
+      await expect(persistedHearing.getByLabel(`Reschedule ${session.hearingPurpose}`, { exact: true })).toHaveValue("2099-12-21");
+      await captureGeometry("hearing-rescheduled-reloaded", hearingFields);
+      await captureGeometry("governance-initial", governance);
+      await assertGovernanceReviewers(governance, currentWorkspace, session.reviewerCandidateId, fixture.reviewerId, captureGeometry);
+      if (session.savedDeadlineId && session.activeRuleId && session.activeCalendarId) {
+        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("2026-10-16");
+        await captureGeometry("deadline-created-long-values", workspace,
+          [session.activeRuleId, session.activeCalendarId, fixture.actor.membership.id]);
       }
-      // Native scroll metrics vary by platform; current record captions must always remain readable.
-      const recordDetail = (id: string) => opposition.locator(`[data-selected-option-value=${JSON.stringify(id)}]`);
-      await assertSelectedDescription(applicationSelect, recordDetail(fixture.applicationId), fixture.applicationId, {
-        number: core.identifiers.find(row => row.application_id === fixture.applicationId && row.identifier_kind === "application")?.raw_value
-          ?? "Application number pending", office: application!.office,
-      });
-      await assertSelectedDescription(proceedingSelect, recordDetail(fixture.proceedingId), fixture.proceedingId, {
-        side: proceeding!.side, stage: proceeding!.stage.replaceAll("_", " "), office: proceeding!.office,
-      });
-      await captureGeometry("opposition", opposition, [fixture.applicationId, fixture.proceedingId]);
-      await testInfo.attach("ip15-control-coverage", { contentType: "application/json", body: Buffer.from(JSON.stringify({
-        width, local: fixture.local, source: "API-backed manual trademark", governance_positive: fixture.local,
-        observed_options_after_retry: observedOptions,
-        geometry,
-        production_limitation: fixture.local ? null : "Read-only existing rule/calendar eligibility and keyboard selection; no synthetic production governance publication or deadline calculation.",
-      })) });
-    } finally {
-      try { await fixture.release(); } finally { await fixture.legal?.dispose(); }
+      await assertOppositionControls(page, fixture, session.core, captureGeometry);
     }
+
+    await fixture.release();
+    await testInfo.attach("ip15-control-coverage", { contentType: "application/json", body: Buffer.from(JSON.stringify({
+      width, local: fixture.local, source: "API-backed manual trademark", governance_positive: fixture.local,
+      observed_options_after_retry: observedOptions,
+      geometry,
+      production_limitation: fixture.local ? null : "Read-only existing rule/calendar eligibility and keyboard selection; no synthetic production governance publication or deadline calculation.",
+    })) });
   });
 }

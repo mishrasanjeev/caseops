@@ -3225,11 +3225,10 @@ def test_verified_tester_union_is_fail_closed(verified_tester_union, damage):
 
 def _assert_native_manifest(workflow):
     for job_name in (
-        "prod-playwright-shards", "prod-tester-index",
-        "prod-test-legal-write-oct13-a", "prod-test-legal-write-oct13-b",
-        "prod-batch3-tester", "prod-batch4-tester", "prod-batch5-tester",
-        "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-        "prod-nova-dec03-tester", "scheduled-statute-verification",
+        "prod-playwright-shards", "prod-public-pages", "prod-test-legal-readonly",
+        "prod-qa-shards", "prod-test-legal-core", "prod-test-legal-batches",
+        "prod-test-legal-recent", "prod-nova-dec03-tester",
+        "scheduled-statute-verification",
     ):
         job = workflow["jobs"][job_name]
         steps = {step.get("name"): step for step in job["steps"]}

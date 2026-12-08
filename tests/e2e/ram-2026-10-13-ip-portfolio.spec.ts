@@ -776,7 +776,7 @@ for (const width of [1280, 393]) {
     // the ordinary scheduler and never starts a global/provider delivery job.
     if (local) await deliverLocalImportedReminder(web, api, actor, docketId!, deliverySourceId, deliveryIntent.id);
     await expect.poll(async () => (await currentSourceIntent()).status, {
-      timeout: local ? 15_000 : 420_000, intervals: [1000, 5000, 10_000],
+      timeout: local ? 15_000 : 420_000, intervals: [1000, 2000, 5000],
       message: "the source-renewal-specific in-app intent must actually be delivered",
     }).toBe("delivered");
     expect(await currentSourceIntent()).toMatchObject({ id: deliveryIntent.id, attempts: 1 });

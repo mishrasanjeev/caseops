@@ -3522,23 +3522,21 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 348 commands and
-  // 25 setups; every command still owns all nine trust outputs. The research
-  // answer acceptance adds one command to the shared prod-verify step list;
-  // the uday-nov29 tester job (2026-11-29) and the Nov27 tester job are the
-  // eighth and ninth jobs reusing it (one setup each), and each adds its own
-  // run command to that list, so all nine consumers carry both runners. The
-  // ram-dec02 tester job (2026-12-02) is the tenth consumer (one setup) and
-  // adds one run command, so 10 x 25 shared commands replace 9 x 24. The
-  // nova-dec03 tester job (Aishwarya workbook, 2026-12-03) is the eleventh
-  // consumer (one setup) and adds one run command: 11 x 26 replace 10 x 25. The
-  // mobile installed-regressions job adds one setup and one command.
-  // e2e-projects reuses the web job's built .next artifact instead of running
-  // a redundant `npm run build:web`, removing 1 Node command (348 -> 347).
+  // Two explicitly fenced scheduling proofs supplement the 269 commands and
+  // 22 setups; every command still owns all nine trust outputs. e2e-projects
+  // reuses the web job's built .next artifact instead of running a redundant
+  // `npm run build:web` (-1 Node command, 348 -> 347). Consolidating
+  // prod-verify.yml from 11 shared-step jobs into 8 lane-parallelized /
+  // VM-packed jobs (prod-playwright-shards, prod-public-pages,
+  // prod-test-legal-readonly, prod-qa-shards, prod-test-legal-core,
+  // prod-test-legal-batches, prod-test-legal-recent, prod-nova-dec03-tester)
+  // replaces 11 x 26 shared commands with 8 x 26 (-3 setups, -78 commands,
+  // 347 -> 269) while keeping every single Playwright invocation and trust
+  // output intact.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
-  assert.equal(setupCount, 25);
-  assert.equal(commandCount - nativePhaseCommands.length, 347);
-  assert.equal(commandCount, 349);
+  assert.equal(setupCount, 22);
+  assert.equal(commandCount - nativePhaseCommands.length, 269);
+  assert.equal(commandCount, 271);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');
