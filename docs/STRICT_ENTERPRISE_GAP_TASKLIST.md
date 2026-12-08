@@ -33,6 +33,16 @@ and complete replacement CI remain due; the earlier green head did not prove
 this closure. Deployed journey proof remains due. No broad tests directory, runtime
 image test files, timeout increase or retry was introduced.
 
+On head84d7d3cc, the actual Docker builder and Mobile source gate passed, but
+Linux Web job147151813979/run47969528064 failed: jsdom rewrote this new unit's
+source URL to HTTP, which Node's file reader rejected before its four cases
+were collected. The earlier Node-only component config missed that mismatch.
+The same failure was reproduced locally under a jsdom-default config. This
+filesystem/AST/VM-only unit now declares the existing Node test environment,
+as the communications source-reader already does; no DOM or browser journey
+changes environment. Both source contracts pin that declaration. Replacement
+component/full-CI proof remains due, and the failed whole head stays failed.
+
 ## December 7 - three more lock-wait observers could stop on a torn activity row
 
 **Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,

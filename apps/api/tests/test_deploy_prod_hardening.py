@@ -1508,6 +1508,7 @@ def test_web_communications_ast_read_follows_complete_fixture_closure() -> None:
 
 def test_web_assistant_pagination_ast_read_follows_complete_fixture_closure() -> None:
     unit = _read_repo_text("apps/web/lib/assistant-pagination-fixture.test.ts")
+    assert unit.startswith("// @vitest-environment node\n")
     assert (
         'new URL("../../../tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts", '
         'import.meta.url)' in unit

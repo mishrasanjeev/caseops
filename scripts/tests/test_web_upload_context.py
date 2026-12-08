@@ -406,6 +406,7 @@ class NativeUploadTests(unittest.TestCase):
 
     def test_conversation_pagination_ast_read_has_finite_builder_admission(self):
         unit = (ROOT / "apps/web/lib/assistant-pagination-fixture.test.ts").read_text(encoding="utf-8")
+        self.assertTrue(unit.startswith("// @vitest-environment node\n"))
         self.assertIn(
             'new URL("../../../tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts", import.meta.url)',
             unit,

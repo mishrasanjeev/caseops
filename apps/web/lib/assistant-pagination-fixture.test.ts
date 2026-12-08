@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import vm from "node:vm";
