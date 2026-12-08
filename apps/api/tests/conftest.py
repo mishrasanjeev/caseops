@@ -14,7 +14,12 @@ from caseops_api.core.settings import get_settings
 from caseops_api.db.session import clear_engine_cache
 from caseops_api.main import create_application
 
-pytest_plugins = ["tests.fixtures_postgres_client", "tests.retained_results"]
+pytest_plugins = [
+    "tests.fixtures_postgres_client",
+    "tests.retained_results",
+    # Keeps full garbage collections out of test bodies; see the module.
+    "tests.collector_schedule",
+]
 
 
 @pytest.fixture(autouse=True)

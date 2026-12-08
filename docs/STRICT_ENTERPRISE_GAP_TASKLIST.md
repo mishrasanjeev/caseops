@@ -62,6 +62,51 @@ Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
   contracts that read the changed files pass. On Windows, three that read
   `ci.yml` need UTF-8 mode; they fail the same way on main.
 
+## December 7 - conversation pagination CI render boundary
+
+**Partially implemented** in the isolated Codex test-only candidate. J14/M14,
+US-040..042: PR735 run47783950882, job146616624769, exact merge441ba360,
+retains217 browser identities (212passed/4explicit skips/1failed). The original
+conversation journey clicked Show more again after its final HTTP response but
+before React rendered the31rows and removed that control. Native error context
+retains both15-second wait/click failures; no unchanged rerun qualifies it.
+
+The loop now waits for a larger rendered row count after each successful page,
+following the existing PR739 render-wait approach without taking its UX changes
+or editing its branch. All total/count/delete/download assertions, original
+budgets, zero retries and the200-page guard remain. The source-bound unit
+regression executes that actual loop and its response-only counterfactual.
+Focused proof: four cases passed on Vitest4.1.12/TypeScript6.0.3, with no install,
+and the changed spec plus regression passed a no-emit semantic typecheck using
+the existing pinned tools. The same four-case loop proof also passed against
+PR739's frozen source. Earlier retained4.1.6 tool checks and its missing-jsqr/
+jszip type-resolution failure are not frozen-candidate qualification.
+Complete CI and exact deployed workflow proof remain due; this is not a
+production bug closure or whole-release acceptance.
+
+December 8 review found a separate P1 in PR755: the new source-reading unit
+added a dated browser journey and three transitive helpers to the Web builder
+without admitting them to every finite build-input guard. The candidate now
+uses the existing literal Node URL fixture pattern and declares exactly those
+four builder-only files in Docker COPY, local/cloud upload allowlists, the
+deployment dirty fence, native source fingerprint and CI path filters. Focused
+omission and static dirty-input checks passed in a 101-case focused inventory;
+four fingerprint, three static upload and four actual-loop cases plus semantic
+types passed. Native modified/untracked Git, Docker context, full Mobile source
+and complete replacement CI remain due; the earlier green head did not prove
+this closure. Deployed journey proof remains due. No broad tests directory, runtime
+image test files, timeout increase or retry was introduced.
+
+On head84d7d3cc, the actual Docker builder and Mobile source gate passed, but
+Linux Web job147151813979/run47969528064 failed: jsdom rewrote this new unit's
+source URL to HTTP, which Node's file reader rejected before its four cases
+were collected. The earlier Node-only component config missed that mismatch.
+The same failure was reproduced locally under a jsdom-default config. This
+filesystem/AST/VM-only unit now declares the existing Node test environment,
+as the communications source-reader already does; no DOM or browser journey
+changes environment. Both source contracts pin that declaration. Replacement
+component/full-CI proof remains due, and the failed whole head stays failed.
+
 ## December 7 - three more lock-wait observers could stop on a torn activity row
 
 **Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,
@@ -500,6 +545,16 @@ Recorded from the `fix/bugs-lll-20261202` audit.
   (395 files against 370) took 14.8 min, and one attempt was cancelled 3 s
   past the limit (run 47005505274). Split or shard vitest so the job fits the
   slow class with margin; do not raise the limit.
+  Partial relief on 6 Dec, which does not close this entry: the image build
+  moved to its own job, and the required check of the same name became a gate
+  that needs that job and the web job (now shown as "Web checks (typecheck +
+  vitest + Next build)", still limited to 15 minutes). Over 109 jobs from 1 to
+  6 Dec, 25 ran on the slow class and 5 of those were cancelled at the limit.
+  Without the image build the slow-class job takes 758 s at the median and
+  793 s at worst, 107 s under the limit. Its vitest step grew from 527 s to
+  624 s at the median in those six days, so that margin lasts one to two
+  weeks. A further split joins the gate's `needs`; the required check name
+  does not move.
 
 ## December 2 - mobile source gate red on new tar advisories
 
@@ -7608,5 +7663,111 @@ log row.
   `clients` already carries `uq_clients_id_company`, and the patent-family
   table uses `(client_id, company_id)`; the same constraint on
   `communications` needs a migration, after the audit comes back clean.
+
+Recorded by Sanjeev Kumar.
+
+## EH-TENANT-FK-02 — request ids stored in plain firm foreign keys: audit and fixes (2026-12-05, updated 2026-12-06)
+
+**Partially implemented.** Follow-up to `EH-TENANT-FK-01`. The audit ran
+read-only on commit `b247c470`. Both of its findings are now fixed in code on
+branch `audit/cross-firm-reference-20261205` (draft PR #737), and their tests
+pass on SQLite and on PostgreSQL. Neither fix is deployed, and no query has
+looked for rows already stored across firms.
+
+Method: `caseops_api.db` declares 456 single-column foreign keys to firm-owned
+tables (a table that carries `company_id`, or whose rows hang from one through
+a NOT NULL foreign key). 36 of them also sit under a composite
+`(id, company_id)` key, so the database refuses another firm's row. The other
+420 columns (80 referenced tables; 161 point at `company_memberships`, 65 at
+`matters`) depend on the writer alone. Every write of those columns in
+`services` and `api/routes` was located from source (constructors, attribute
+assignments, generic update loops, `values(...)`) and its value traced back
+through helper calls to where it came from: 712 write sites in 118 files. The
+same scan flags the `EH-TENANT-FK-01` writer when it is run against the pre-fix
+file.
+
+- **Firm-checked or server-set (Implemented in code, not database-enforced):**
+  701 write sites. 454 are set by the server (the session's own membership, a
+  row created in the same request, a value copied from a stored row). 247 take
+  the id from a firm-scoped lookup. The 53 sites whose value starts at a
+  request field were each read by hand, as were about 45 lookups that scope
+  through a parent record instead of `company_id`; the remaining lookups rest
+  on an automatic check that their code filters by firm.
+- **Finding, firm user (Implemented in code, not deployed):**
+  `POST /api/admin/matter-billing/{profile_id}/rates`
+  (`services/matter_billing.py`, `add_billing_rate`) stored `membership_id`
+  from the request as sent. A workspace admin of one firm could save a billing
+  rate that names a member of another firm, and an id that does not exist
+  raised an unhandled foreign-key error, so the two answers showed whether a
+  membership id exists in any firm. The writer now resolves the id through a
+  company-scoped select (`_rate_membership_id`) before the insert; a member of
+  another firm and an unknown id (a uuid, an empty string, a malformed value,
+  an id holding a NUL character) all answer 404 "Company membership not
+  found." and nothing is stored. Any member of the firm may be named; the web
+  form never sends the field.
+- **Finding, platform operator (Implemented in code, not deployed):** five
+  finance writers stored the firm and the record ids from the request without
+  checking that the records belong to that firm: refunds (`subscription_id`,
+  `payment_order_id`) and chargebacks (`payment_order_id`), credit notes
+  (`subscription_id`, `payment_order_id`, `refund_record_id`) and TDS rows
+  (`subscription_id`, `invoice_id`, `credit_note_id`) in
+  `services/production_safety.py`, and manual invoices (`subscription_id`) in
+  `services/saas_billing.py`. Only a platform operator can call them, so this
+  was a record consistency gap, not a way for one firm to reach another. Every
+  writer now passes its ids through one resolver,
+  `resolve_finance_references` (`services/production_safety.py`):
+  - a record of another firm, an unknown id (an empty string and an id holding
+    a NUL character included) and a record that belongs to no firm get the same
+    404 for that kind of record ("Subscription not found.", "Payment order not
+    found.", "Refund record not found.", "Invoice not found.", "Credit note not
+    found."), and nothing is written, no platform audit event either;
+  - a firm that does not exist gets 404 "Company not found.";
+  - a row that names no firm takes the firm of its records (a payment order
+    first) and is refused when its records belong to two firms;
+  - a payment order named by provider reference is held to the firm like one
+    named by id. The provider columns are not unique across firms: the named
+    firm's own matching order wins, another firm's order is refused, a
+    reference two firms share is refused with 409 when no firm is named, and a
+    reference that matches nothing is stored unmatched as before.
+
+  Changes an operator can see: TDS rows that name records now store their
+  firm instead of none (refunds and chargebacks already took the order's
+  firm); an empty `company_id`, `subscription_id` or `payment_order_id` on a
+  refund is now a 404 where it used to fall back to the order's values; and a
+  refund stored without a firm (no firm named, no order matched) cannot be
+  named by a credit note, and no writer can give it a firm later. No web screen
+  calls these routes.
+- **Tests:** `apps/api/tests/test_cross_firm_reference_audit_20261205.py`
+  (SQLite) and `apps/api/tests/test_tenant_finance_references_20261206_postgres.py`,
+  which collects the same 36 tests over HTTP against an isolated PostgreSQL
+  clone of the migrated template. With the fixes: SQLite 36 passed; PostgreSQL
+  36 passed, 0 skipped, identities equal to the SQLite collection. Against the
+  pre-fix finance writers (`9feb2265`) the same 21 finance findings fail on
+  SQLite and on PostgreSQL and the other 15 tests pass; the billing-rate
+  finding and its source audit failed on the unfixed writer (`b247c470`). Each tightened or added
+  finding fails there with the other firm's id stored or an unhandled
+  foreign-key error; the controls pass on both. Two source audits pin every
+  constructor of `MatterBillingRate` and of the five finance models to the
+  resolved ids; the finance audit also rejects `insert`/`update` statements,
+  `setattr`, attribute writes of those columns and constructors outside a
+  function, and caught each of ten seeded regressions. The suites that import
+  or read the changed modules ran in one SQLite process, 42 files:
+  872 passed, 0 failed, 406 skipped (every skip a PostgreSQL-only test with no
+  database URL).
+- **Existing rows (Missing):** no production query has been run for billing
+  rates or finance records that cross firms.
+- **Database backstop (Missing):** the 420 columns have no firm-scoped foreign
+  key, so the writer is the only check for each of them.
+- **Not covered:** the resolvers do not lock the rows they find, so a record
+  deleted between the check and the insert still raises a foreign-key error;
+  a NUL character in other text fields still raises a database error on
+  PostgreSQL across the API; the finance source audit cannot see raw SQL or an
+  assignment in a function that never names the model, and does not read
+  `scripts/`. From the audit: columns that hold ids without a foreign key
+  (JSON lists, plain strings); `scripts/`; raw SQL; whether the 36
+  composite-protected columns answer another firm's id the same way as an
+  unknown one; read paths that take an id without storing it. 16 of the 420
+  columns have no writer in `services` or `api/routes`, and 69 are written only
+  through attribute assignments that the scan matched by column name.
 
 Recorded by Sanjeev Kumar.

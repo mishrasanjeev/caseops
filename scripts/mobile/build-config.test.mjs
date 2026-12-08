@@ -318,6 +318,7 @@ const rootWebMobileSourceTriggers = [
   'tests/fixtures/node-local-tls-certificates.cjs',
   'tests/e2e/ram-2026-10-22-drafting.prod.spec.ts',
   'tests/e2e/drafting-formats20261115.spec.ts',
+  'tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts',
   'tests/fixtures/statutes/structured-schedule-api.json',
   'tests/fixtures/contract-preview-probe.ts',
 ];
