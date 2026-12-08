@@ -18,6 +18,8 @@
 // URL via the `?url` suffix.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import "react-pdf/dist/Page/AnnotationLayer.css";
+import "react-pdf/dist/Page/TextLayer.css";
 
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";

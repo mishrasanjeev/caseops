@@ -219,3 +219,23 @@ Current matcher825c8fd9 and npm rebundled2c67621 require fresh complete native
 licence, deterministic-source, dependency, alert, Docker and deployed proof.
 See dependency-release-followup-2026-11-18.md; prior green analysis jobs with
 open high alert879 are retained as a rejected release, not an exception.
+## December 8: dead nodemailer removal and upstream manifest naming
+
+`nodemailer@10.2.1` and `@types/nodemailer` had zero runtime imports in
+`apps/web` after `c0f9775f` moved public demo submissions to the API service.
+Both packages are removed from `apps/web/package.json` and `package-lock.json`,
+reducing the active managed-SaaS exception registry from 19 to 18 packages
+(three Fontsource OFL-1.1 packages, fourteen `@img/sharp-*` LGPL packages
+required by `next@16.4.6` optional image-optimization dependencies, and
+`pako@1.0.11`) and the public `/third-party-notices` inventory from 24
+components / 30 notices to 23 components / 29 notices. The retained
+`nodemailer@10.2.1` attribution manifest is archived under
+`license-policy/history/nodemailer_10.2.1/upstream-package.json`, outside the
+Cloud Build and Docker upload inventories.
+
+Following `9fa4f783`, every remaining retained upstream attribution manifest
+under `license-policy/` is renamed from `package.json` to
+`upstream-package.json` with unmodified upstream bytes and SHA-256 digests so
+GitHub Dependency Graph does not classify historical attribution metadata as
+live npm manifests. No global allowlist term, managed-SaaS-only scope, or
+redistribution condition was relaxed.
