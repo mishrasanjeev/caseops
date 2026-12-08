@@ -30,47 +30,55 @@ milliseconds and keep running inside tests.
 from __future__ import annotations
 
 import gc
+from typing import NamedTuple
 
 import pytest
 
 IN_TEST_FACTOR = 20
 
-# The interpreter's own number of middle-generation collections before a full
-# one, read when collection finishes. ``None`` until the schedule is installed.
-_due: int | None = None
-_thresholds_before: tuple[int, int, int] | None = None
-_owner: pytest.Config | None = None
+
+class _Schedule(NamedTuple):
+    owner: pytest.Config
+    # The interpreter's thresholds as this session found them.
+    thresholds: tuple[int, int, int]
+    # Middle-generation collections before a full one runs between tests, or
+    # ``None`` where the interpreter has no such number.
+    due: int | None
+
+
+_installed: _Schedule | None = None
 
 
 def full_collection_due() -> int | None:
     """Middle-generation collections after which a full one runs between
     tests, or ``None`` when the schedule is not installed."""
 
-    return _due
+    return None if _installed is None else _installed.due
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_finish(session: pytest.Session) -> None:
-    global _due, _thresholds_before, _owner
-    if _owner is not None:
+    global _installed
+    if _installed is not None:
         return
-    _owner = session.config
     gc.collect()
     gc.freeze()
-    young, middle, old = gc.get_threshold()
+    thresholds = gc.get_threshold()
+    young, middle, old = thresholds
     if old <= 0:
         # Python 3.14.0 to 3.14.4 collect the old generation in increments and
         # report no such number. There is no schedule to move.
+        _installed = _Schedule(session.config, thresholds, None)
         return
-    _thresholds_before = (young, middle, old)
-    _due = old
     gc.set_threshold(young, middle, old * IN_TEST_FACTOR)
+    _installed = _Schedule(session.config, thresholds, old)
 
 
 def collect_between_tests() -> bool:
     """Run a full collection if one is due. Returns whether it ran."""
 
-    if _due is None or gc.get_count()[2] < _due:
+    due = full_collection_due()
+    if due is None or gc.get_count()[2] < due:
         return False
     gc.collect()
     return True
@@ -81,13 +89,10 @@ def pytest_runtest_logfinish() -> None:
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    global _due, _thresholds_before, _owner
-    if config is not _owner:
+    global _installed
+    if _installed is None or config is not _installed.owner:
         return
-    if _thresholds_before is not None:
-        gc.set_threshold(*_thresholds_before)
     # The freeze stays. The process is about to exit, and pytest's own final
     # collections would otherwise walk the whole heap five times.
-    _due = None
-    _thresholds_before = None
-    _owner = None
+    gc.set_threshold(*_installed.thresholds)
+    _installed = None

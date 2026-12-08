@@ -62,9 +62,9 @@ def test_no_full_collection_starts_inside_a_test_on_ordinary_work() -> None:
     for _ in range(due + 2):
         gc.collect(1)
     assert gc.get_count()[2] > due
-    churn = [[index] for index in range(min(max(50_000, known_old), 1_000_000))]
+    size = min(max(50_000, known_old), 1_000_000)
+    assert len([[index] for index in range(size)]) == size
     assert gc.get_stats()[2]["collections"] == full_before
-    del churn
 
 
 def test_a_full_collection_runs_between_tests_once_the_usual_work_has_built_up() -> None:
