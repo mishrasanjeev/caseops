@@ -642,6 +642,14 @@ def _auth_mail_ready(settings, *, automated: bool) -> bool:
     )
 
 
+def auth_mail_delivery_enabled(*, automated: bool = False) -> bool:
+    """Whether production SendGrid auth mail delivery is active for this request."""
+    return _auth_mail_ready(
+        get_settings(),
+        automated=automated or paid_providers_blocked_for_request(),
+    )
+
+
 def _test_mail_ready(settings, adapter: str) -> bool:
     try:
         destination = urlsplit(adapter)

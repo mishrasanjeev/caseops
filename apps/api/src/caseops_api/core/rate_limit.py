@@ -65,27 +65,28 @@ def tenant_aware_key(request: Request) -> str:
     so every tenant/browser user would otherwise share one bucket.
 
     Precedence mirrors ``api.dependencies.get_current_context``:
-    1. ``caseops_session`` cookie (browser sessions)
-    2. ``Authorization: Bearer <token>`` (SDKs, native clients, automation)
+    1. ``Authorization: Bearer <token>`` (SDKs, native clients, automation;
+       never falls back to ``caseops_session`` when present)
+    2. ``caseops_session`` cookie (browser sessions)
     3. Fallback to peer IP for unauthenticated or invalid-token requests.
 
     We hash the verified identity so limiter storage never holds raw
     credentials or tenant/user IDs.
     """
-    cookie_token = request.cookies.get(SESSION_COOKIE)
-    if cookie_token:
-        key = _verified_token_bucket_key(cookie_token)
-        if key is not None:
-            return key
-        return "ip:" + proxy_aware_remote_address(request)
-
     auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
+    if auth.lower().startswith("bearer "):
         token = auth[len("Bearer "):].strip()
         if token:
             key = _verified_token_bucket_key(token)
             if key is not None:
                 return key
+        return "ip:" + proxy_aware_remote_address(request)
+
+    cookie_token = request.cookies.get(SESSION_COOKIE)
+    if cookie_token:
+        key = _verified_token_bucket_key(cookie_token)
+        if key is not None:
+            return key
     return "ip:" + proxy_aware_remote_address(request)
 
 

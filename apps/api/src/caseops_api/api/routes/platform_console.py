@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import secrets
+import time
+
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
@@ -188,6 +191,27 @@ def complete_invitation(
     )
 
 
+_CONSOLE_MAIL_TIMING_FLOOR_SECONDS = 0.35
+_CONSOLE_MAIL_TIMING_JITTER_MS = 100
+
+
+def _pace_console_mail_response(started_monotonic: float, *, automated: bool) -> None:
+    """Keep public reset/resend endpoints non-enumerating by response timing.
+
+    Only applies when production SendGrid delivery is configured and active;
+    local/CI/automated runs return with zero added delay.
+    """
+    if not console.auth_mail_delivery_enabled(automated=automated):
+        return
+    target_elapsed = (
+        _CONSOLE_MAIL_TIMING_FLOOR_SECONDS
+        + secrets.randbelow(_CONSOLE_MAIL_TIMING_JITTER_MS) / 1000.0
+    )
+    remaining = target_elapsed - (time.monotonic() - started_monotonic)
+    if remaining > 0:
+        time.sleep(remaining)
+
+
 @router.post("/auth/password-reset/start", response_model=ConsoleAcceptedResponse)
 @limiter.limit(login_rate_limit)
 def start_reset(
@@ -195,13 +219,16 @@ def start_reset(
     payload: ConsoleResetStartRequest,
     session: DbSession,
 ):
+    started = time.monotonic()
+    automated = _automated(request)
     claim = console.start_password_reset(
-        session, email=str(payload.email), automated=_automated(request)
+        session, email=str(payload.email), automated=automated
     )
     if claim:
         # Execute bounded email delivery before returning the response so Cloud
         # Run ``--cpu-throttling`` cannot throttle or drop post-response tasks.
         console.send_password_reset_claim(claim)
+    _pace_console_mail_response(started, automated=automated)
     return ConsoleAcceptedResponse()
 
 
@@ -212,11 +239,14 @@ def resend_invitation(
     payload: ConsoleResetStartRequest,
     session: DbSession,
 ):
+    started = time.monotonic()
+    automated = _automated(request)
     claim = console.start_invitation_resend(
-        session, email=str(payload.email), automated=_automated(request)
+        session, email=str(payload.email), automated=automated
     )
     if claim:
         console.send_password_reset_claim(claim)
+    _pace_console_mail_response(started, automated=automated)
     return ConsoleAcceptedResponse()
 
 

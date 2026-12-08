@@ -152,9 +152,22 @@ def test_tenant_aware_key_handles_native_tokens_and_rejects_forged_cookies(
         headers={"Authorization": "Bearer not-a-valid-jwt"},
         client_ip="192.0.2.99",
     )
+    # Invalid Bearer alongside a valid cookie MUST NOT fall back to cookie bucket.
+    valid_cookie = create_access_token(
+        user_id="user-v",
+        company_id="company-v",
+        membership_id="mem-v",
+        role=MembershipRole.MEMBER,
+    )
+    forged_bearer_with_valid_cookie = _make_request(
+        cookies={SESSION_COOKIE: valid_cookie},
+        headers={"Authorization": "Bearer not-a-valid-jwt"},
+        client_ip="192.0.2.99",
+    )
     anon_req = _make_request(client_ip="192.0.2.99")
     assert tenant_aware_key(forged_cookie_req) == "ip:192.0.2.99"
     assert tenant_aware_key(forged_bearer_req) == "ip:192.0.2.99"
+    assert tenant_aware_key(forged_bearer_with_valid_cookie) == "ip:192.0.2.99"
     assert tenant_aware_key(anon_req) == "ip:192.0.2.99"
 
 
@@ -174,6 +187,28 @@ def test_auth_and_platform_console_routes_do_not_use_background_tasks() -> None:
         assert "background_tasks" not in sig.parameters
         source = inspect.getsource(fn)
         assert "add_task(" not in source
+
+
+def test_console_mail_timing_floor_pads_only_when_auth_mail_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(platform_console_routes.time, "sleep", slept.append)
+    monkeypatch.setattr(platform_console_routes.time, "monotonic", lambda: 100.01)
+    monkeypatch.setattr(platform_console_routes.secrets, "randbelow", lambda _n: 50)
+
+    monkeypatch.setattr(
+        platform_console_routes.console, "auth_mail_delivery_enabled", lambda *, automated: False
+    )
+    platform_console_routes._pace_console_mail_response(100.0, automated=False)
+    assert slept == []
+
+    monkeypatch.setattr(
+        platform_console_routes.console, "auth_mail_delivery_enabled", lambda *, automated: True
+    )
+    platform_console_routes._pace_console_mail_response(100.0, automated=False)
+    assert len(slept) == 1
+    assert slept[0] == pytest.approx(0.39, abs=1e-6)
 
 
 # ---------------------------------------------------------------------------
@@ -430,8 +465,6 @@ def test_poll_tracked_cases_releases_company_lock_before_fixture_http(
         original_lock(session, company_id)
 
     monkeypatch.setattr(case_tracking, "_lock_provider_company", tracked_lock)
-
-    provider = FixtureProvider()
 
     class _ObservingProvider(FixtureProvider):
         def search_cases(self, *, query: CaseSearchQuery):

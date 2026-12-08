@@ -67,12 +67,17 @@ def get_current_context(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: DbSession,
 ) -> SessionContext:
-    # EG-001 (2026-04-23): cookie-first auth. ``Authorization: Bearer
-    # ...`` is still accepted as a fallback so SDKs, automation, the
-    # E2E suite, and any in-flight web bundle from the previous deploy
-    # keep working. The cookie wins when both are present so a refresh
-    # immediately pivots an existing session to the new flow.
+    # Strict Bearer-first auth: when an explicit ``Authorization: Bearer ...``
+    # header is present, authenticate strictly from that Bearer token and NEVER
+    # fall back to ``caseops_session``. This keeps ``CSRFMiddleware`` (which
+    # exempts Bearer requests) airtight — a forged cross-site request carrying a
+    # live ``caseops_session`` cookie plus a dummy ``Authorization: Bearer fake``
+    # fails closed with 401 instead of authenticating via the cookie, while SDKs,
+    # automation, and Playwright/TestClient callers with a live cookie jar keep
+    # working seamlessly with explicit Bearer tokens.
     cookie_token = request.cookies.get(SESSION_COOKIE)
+    auth_header = request.headers.get("authorization", "")
+    has_bearer_header = auth_header.lower().startswith("bearer ")
     native_token = credentials is not None and credentials.credentials.startswith(
         NATIVE_ACCESS_PREFIX
     )
@@ -123,10 +128,15 @@ def get_current_context(
             membership_id=context.membership.id,
         )
         return context
-    if cookie_token:
-        token = cookie_token
-    elif credentials is not None:
+    if credentials is not None:
         token = credentials.credentials
+    elif has_bearer_header:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid bearer token.",
+        )
+    elif cookie_token:
+        token = cookie_token
     else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

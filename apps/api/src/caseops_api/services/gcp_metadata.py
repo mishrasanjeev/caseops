@@ -17,14 +17,13 @@ MAX_METADATA_RESPONSE_BYTES = 16_384
 MAX_METADATA_TOKEN_LENGTH = 4096
 
 _TOKEN_CACHE_LOCK = Lock()
-_CACHED_TOKEN: tuple[str, float] | None = None
+_TOKEN_CACHE: dict[str, tuple[str, float] | None] = {"entry": None}
 
 
 def clear_gcp_metadata_token_cache() -> None:
     """Clear the cached GCP metadata access token (for tests and credential rotation)."""
-    global _CACHED_TOKEN
     with _TOKEN_CACHE_LOCK:
-        _CACHED_TOKEN = None
+        _TOKEN_CACHE["entry"] = None
 
 
 def _is_valid_token(token: object) -> bool:
@@ -46,11 +45,11 @@ async def fetch_gcp_metadata_access_token(
     Uses the caller-provided bounded ``transport`` so callers keep control over
     request deadlines, redirect refusal, proxy suppression, and test doubles.
     """
-    global _CACHED_TOKEN
     now = time.monotonic()
     with _TOKEN_CACHE_LOCK:
-        if _CACHED_TOKEN is not None and _CACHED_TOKEN[1] > now:
-            return _CACHED_TOKEN[0]
+        cached = _TOKEN_CACHE["entry"]
+        if cached is not None and cached[1] > now:
+            return cached[0]
 
     headers = {"Metadata-Flavor": "Google"}
     if extra_headers:
@@ -79,7 +78,7 @@ async def fetch_gcp_metadata_access_token(
 
     if effective_ttl > 0:
         with _TOKEN_CACHE_LOCK:
-            _CACHED_TOKEN = (token, time.monotonic() + effective_ttl)
+            _TOKEN_CACHE["entry"] = (token, time.monotonic() + effective_ttl)
     return token
 
 

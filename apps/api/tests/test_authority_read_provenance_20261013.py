@@ -120,8 +120,10 @@ def test_vector_prefilter_is_structured_and_preserves_pre_join_topk():
         recorder, query_vector=[0.123456789, -0.00000049], forum_level="high_court",
         court_name="Fixture%_Court", document_type="judgment", limit=48,
     ) == []
-    assert len(recorder.statements) == 1
-    statement = recorder.statements[0]
+    assert len(recorder.statements) == 2
+    ef_search_stmt, statement = recorder.statements
+    assert str(ef_search_stmt) == "SET LOCAL hnsw.ef_search = 200"
+    assert _proven_read_statement(ef_search_stmt)
     assert _proven_read_statement(statement)
     compiled = statement.compile(
         dialect=postgresql.dialect(), compile_kwargs={"render_postcompile": True},
@@ -154,8 +156,10 @@ def test_vector_prefilter_keeps_every_nullable_filter_combination(
         recorder, query_vector=[1.0, 0.0], forum_level=forum_level,
         court_name=court_name, document_type=document_type, limit=1,
     ) == []
-    assert len(recorder.statements) == 1
-    statement = recorder.statements[0]
+    assert len(recorder.statements) == 2
+    ef_search_stmt, statement = recorder.statements
+    assert str(ef_search_stmt) == "SET LOCAL hnsw.ef_search = 200"
+    assert _proven_read_statement(ef_search_stmt)
     assert _proven_read_statement(statement)
     compiled = statement.compile(
         dialect=postgresql.dialect(), compile_kwargs={"render_postcompile": True},
@@ -665,7 +669,10 @@ def test_native_vector_query_retains_hnsw_index_eligibility(http_pg_engine):
         recorder, query_vector=vector, forum_level=None, court_name=None,
         document_type=None, limit=6,
     )
-    statement = recorder.statements[0]
+    assert len(recorder.statements) == 2
+    ef_search_stmt, statement = recorder.statements
+    assert str(ef_search_stmt) == "SET LOCAL hnsw.ef_search = 200"
+    assert _proven_read_statement(ef_search_stmt)
     sql = str(statement.compile(
         dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True},
     ))
