@@ -346,7 +346,17 @@ test('SDK lease explicit maintained selection never falls back to the official w
     const canonical = value => JSON.stringify(value, (_key, row) => row && typeof row === 'object' && !Array.isArray(row)
       ? Object.fromEntries(Object.keys(row).sort().map(key => [key, row[key]])) : row);
     assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), '434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951');
-    assert.equal(catalogue.runtimeReproduction, 'ORIGINAL_ABSOLUTE_BINDINGS_RETAINED_REQUIRES_REVIEWED_NEW_PATH_REQUEST_AND_CALLER_REBIND');
+    assert.equal(catalogue.runtimeReproduction, 'Exact reviewed source-only runtime scripts retained; absolute constructor bindings remain stage06-qualified. Postgate metadata/test-only changes do not rerun or relabel producer qualification. Current 18-source cleanup10 replay is separately pending H.');
+    assert.equal(catalogue.sourceOnly, true); assert.equal(catalogue.registryActivated, false);
+    assert.equal(catalogue.postgateG2.stage03And06AndG1Unchanged, true);
+    assert.equal(catalogue.postgateG2.priorSourceCatalogue.sha256, '109a539668c3bc7d93f7aab528dc252a110eb6d5183fcc8fe97a8d31625f32d2');
+    assert.equal(catalogue.postgateG2.executedRuntimeBodyChangesAfterActual06, false);
+    assert.equal(catalogue.postgateG2.postgateTestsQualified, false);
+    assert.equal(catalogue.acknowledgedClockDerivative.qualifiedActualSourceStage, 'stage06');
+    assert.equal(catalogue.acknowledgedClockDerivative.testedRuntimeBodiesUnchangedInPostgate, true);
+    assert.equal(catalogue.acknowledgedClockDerivative.noGradle57OrAPKOrNative83OrActivationAcceptance, true);
+    assert.equal(catalogue.postgateG2.rootSDK06Qualification.sha256, 'c85bc378656723877525e8fb310e27be5dce82051467b2f311ec3f3a94763bde');
+    assert.deepEqual(catalogue.postgateG2.rootSDK06Qualification, catalogue.acknowledgedClockDerivative.rootAcceptance);
     const notices = JSON.parse(sourceBytes('source-notice-inventory.json'));
     assert.equal(notices.original54BytesUnchanged, true); assert.equal(notices.original72StageImmutable, true);
     for (const row of notices.fullTexts) {

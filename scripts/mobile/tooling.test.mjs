@@ -6393,8 +6393,24 @@ test('IOS-ARCHIVE-04 the separately executed actual CLI fixture retains every lo
 
 function restoreAndroidMaintainedSdkRepository(source) {
   const helper = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url));
-  assert.equal(helper.length, 3659, 'EXACT_MAINTAINED_HELPER_EXTENT');
-  assert.equal(createHash('sha256').update(helper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  assert.equal(helper.length, 6159, 'EXACT_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(helper).digest('hex'), '808dfb4d284b4e3c434ed1c83289203fd82a573d2aab121308eb8957e7d42440', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  const registry = fs.readFileSync(new URL('./android-maintained-sdk-generations.json', import.meta.url));
+  assert.equal(registry.length, 1957, 'EXACT_MAINTAINED_REGISTRY_EXTENT');
+  const registrySha = createHash('sha256').update(registry).digest('hex');
+  assert.equal(registrySha, 'b34463920090ea051c9b3a2711d8170a06d5a9905c0f03449c306ca23d43efc4', 'EXACT_REVIEWED_MAINTAINED_REGISTRY');
+  const projected = /private static final String SOURCE_BASE64 = '([A-Za-z0-9+/=]+)'/.exec(helper.toString('utf8'));
+  assert.ok(projected); assert.ok(Buffer.from(projected[1], 'base64').equals(registry), 'EXACT_MAINTAINED_REGISTRY_PROJECTION');
+  const shaLiteral = "SOURCE_SHA256 = '" + registrySha + "'", base64Literal = "SOURCE_BASE64 = '" + projected[1] + "'";
+  const historicalRegistry = Buffer.from('{"generations":{},"kind":"caseops-maintained-sdk-generations-v1","schemaVersion":1}\n');
+  const historicalSha = createHash('sha256').update(historicalRegistry).digest('hex');
+  assert.equal(historicalSha, '598f50773883dbfe7140d16c5bfec620c4a49990f6aa6756007718731d6294e7');
+  assert.equal(helper.toString('utf8').split(shaLiteral).length - 1, 1);
+  assert.equal(helper.toString('utf8').split(base64Literal).length - 1, 1);
+  const historicalHelper = helper.toString('utf8').replace(shaLiteral, "SOURCE_SHA256 = '" + historicalSha + "'")
+    .replace(base64Literal, "SOURCE_BASE64 = '" + historicalRegistry.toString('base64') + "'");
+  assert.equal(Buffer.byteLength(historicalHelper), 3659, 'EXACT_HISTORICAL_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(historicalHelper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EVERY_NON_REGISTRY_MAINTAINED_HELPER_BYTE_PRESERVED');
   const loader = "apply from:new File(gradleHome,'caseops-sdk.gradle')\nfinal File sdk=gradle.ext.caseopsSdk\n";
   const branch = "!(sdk != null && local == sdk) && ";
   assert.equal(source.split(loader).length - 1, 1, 'EXACT_MAINTAINED_HELPER_APPLICATION');
@@ -6775,8 +6791,12 @@ test('Android Maven fallback rejects operator home, inherited aliases and forged
 test('Android Maven fallback retains namespace identity and feeds both actual Gradle entry points', () => {
   const helper = fs.readFileSync(new URL('./android-host-launch.mjs', import.meta.url), 'utf8'), marker = fs.readFileSync(new URL('./android-no-paid.gradle', import.meta.url), 'utf8');
   assert.ok(helper.includes('return bindAndroidEmptyMavenRepository(roleEnvironment, policy.privateMavenRepository, policyReference.sha256, end)'));
-  assert.ok(helper.includes('gradle-verification.jsonl\'), end, policyReference)'));
-  assert.ok(helper.includes('gradleEnvironment(policy, logFile, end, policyReference)'));
+  const preparation = helper.slice(helper.indexOf('export async function prepareAndroidGradleEnvironment('), helper.indexOf('export async function prepareAndroidGradleDispatch('));
+  const dispatch = helper.slice(helper.indexOf('export async function prepareAndroidGradleDispatch('), helper.indexOf('export async function runAndroidGradle('));
+  assert.ok(preparation.includes('phase = platformProbePhase(ownerEnds)'));
+  assert.ok(preparation.includes("gradleEnvironment(policy, path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), phase, policyReference)"));
+  assert.ok(dispatch.includes('const phase = platformProbePhase(ownerEnds), end = phase.end'));
+  assert.ok(dispatch.includes('gradleEnvironment(policy, logFile, phase, policyReference)'));
   assert.ok(marker.includes("final List<File> localRoots = [new File(sourceRoot, 'apps/mobile/node_modules').canonicalFile, gradleHome]"));
   assert.ok(marker.includes('!CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())'));
   assert.ok(marker.includes("['javax.net.ssl.trustStore', 'javax.net.ssl.trustStoreType', 'javax.net.ssl.trustStorePassword', 'java.io.tmpdir', 'user.home']"));
