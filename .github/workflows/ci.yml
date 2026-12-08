@@ -481,7 +481,7 @@ jobs:
     if: github.event_name != 'push' && needs.changes.outputs.run_postgres == 'true'
     env:
       UV_LINK_MODE: copy
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 8

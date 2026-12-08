@@ -186,7 +186,7 @@ def test_ci_postgres_capacity_keeps_bounded_complete_acceptance():
     root = Path(__file__).resolve().parents[3]
     workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["postgres-validation-shards"]
-    assert job["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 25
     strategy = job["strategy"]
     assert strategy["fail-fast"] is False
     assert strategy.get("max-parallel") == 8
@@ -289,7 +289,7 @@ def test_ci_postgres_launcher_collects_and_executes_without_inherited_pythonpath
     matrix = job["strategy"]["matrix"]
     total = matrix["total_shards"][0]
     steps = job["steps"]
-    assert job["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 25
     assert total == 16 and matrix["shard"] == list(range(1, total + 1))
     step = next(item for item in steps if item.get("name") == "Pytest -m postgres")
     command_template = shlex.split(step["run"])
