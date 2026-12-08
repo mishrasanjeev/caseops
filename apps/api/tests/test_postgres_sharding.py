@@ -620,6 +620,279 @@ MEASURED_CASES = {
 }
 
 
+# Independent literal evidence, not imported from the selector: child, median setup, call
+# and teardown seconds, node identity. The runs are
+# CI47467423743, 47594263582, 47639806623, 47661765247, 47686530158 and 47704115148
+# (one 4,337-case collection); setup is left out for the first forty cases of a job.
+MEASURED_HEAVY_CASES = (
+    (1, 105.4, (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[hearing_packs]"
+    )),
+    (2, 102.4, (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendations]"
+    )),
+    (3, 101.1, (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendation_options]"
+    )),
+    (4, 100.5, (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendation_decisions]"
+    )),
+    (5, 98.7, (
+        "tests/test_matter_task_queue_migration_20261028.py::"
+        "test_seeded_0005_to_named_0006_old_writes_and_retained_downgrade_refusal[postgres]"
+    )),
+    (6, 95.9, (
+        "tests/test_ip_renewal_tracker_postgres_20261015.py::"
+        "test_dense_retained_history_bounds_actual_current_reads_and_catchup"
+    )),
+    (7, 84.9, (
+        "tests/test_matter_readthrough_page_migration_20261028.py::"
+        "test_named_0007_to_0008_backfill_old_column_crud_and_restart_preserve_every_"
+        "source[postgres]"
+    )),
+    (8, 82.0, (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[hearing_pack_items]"
+    )),
+    (8, 20.4, (
+        "tests/test_ip_patent_party_postgres.py::"
+        "test_patent_party_migration_recovers_interrupted_owner_index_without_changing_parties"
+    )),
+    (9, 80.3, (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_retained_width_date_category_projection_keeps_existing_work_bounds[fresh]"
+    )),
+    (9, 20.8, (
+        "tests/test_version_identity_contract_20261112.py::"
+        "test_postgres_health_rejects_missing_and_same_name_wrong_identity_indexes"
+    )),
+    (10, 78.8, (
+        "tests/test_ip_tracker_retained_scale_postgres_20261017.py::"
+        "test_retained_width_tracker_bounds_source_fact_work_and_visible_latency"
+    )),
+    (10, 21.1, (
+        "tests/test_statute_catalogue_postgres.py::"
+        "test_constitution_articles_attach_on_postgres"
+    )),
+    (11, 77.6, (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_retained_width_date_category_projection_keeps_existing_work_bounds[analyzed]"
+    )),
+    (11, 21.3, (
+        "tests/test_matter_readthrough_indexes_20261028.py::"
+        "test_actual_current_head_has_five_read_indexes_and_complete_global_index_health[postgres]"
+    )),
+    (12, 72.4, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_retained_grants_bound_authorization_work"
+    )),
+    (12, 22.0, (
+        "tests/test_ip_materialization_proof_index_20261029.py::"
+        "test_actual_current_head_source_proof_index_and_complete_index_health[postgres]"
+    )),
+    (13, 62.2, (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[hidden_next_page-unrefreshed_"
+        "bulk]"
+    )),
+    (13, 23.6, (
+        "tests/test_ip_patent_prosecution_postgres.py::"
+        "test_patent_work_fresh_migration_roundtrip_and_retained_downgrade"
+    )),
+    (14, 61.2, (
+        "tests/test_matter_readthrough_page_migration_20261028.py::"
+        "test_actual_current_head_restore_refusal_preserves_rows_classifications_catalog_and_"
+        "revision[postgres]"
+    )),
+    (14, 23.7, (
+        "tests/test_ip_portfolio_jit_off_postgres_20261106.py::"
+        "test_portfolio_reads_do_not_jit_compile_under_forced_server_jit"
+    )),
+    (15, 61.1, (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[balanced-analyzed]"
+    )),
+    (15, 25.8, (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_after_"
+        "cohort-default]"
+    )),
+    (16, 60.9, (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[hidden_next_"
+        "page-unrefreshed_bulk]"
+    )),
+    (16, 26.6, (
+        "tests/test_teams_work_bound_20261114_postgres.py::"
+        "test_negative_dependency_exists_uses_real_indexes_amid_other_team_history"
+    )),
+    (17, 59.0, (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[balanced-analyzed]"
+    )),
+    (17, 27.0, (
+        "tests/test_statute_catalogue_postgres.py::"
+        "test_complete_release_inventory_and_idempotence_on_postgres"
+    )),
+    (18, 57.6, (
+        "tests/test_patent_disclosure_seek_negatives_20261112.py::"
+        "test_missing_current_disclosure_bounds_all_composite_successor_plans_on_postgres"
+    )),
+    (18, 27.3, (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[after-analyze]"
+    )),
+    (19, 57.0, (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[hidden_next_"
+        "page-analyzed]"
+    )),
+    (19, 27.9, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[stale_unique]"
+    )),
+    (20, 55.9, (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[balanced-unrefreshed_bulk]"
+    )),
+    (20, 28.5, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_10000_rows_has_bounded_queries_and_acl_on_postgres"
+    )),
+    (21, 53.7, (
+        "tests/test_ip_import_review_gaps_20261013.py::"
+        "test_thousand_same_mark_distinct_applicants_commit_has_linear_materialization"
+    )),
+    (21, 28.8, (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_before_"
+        "cohort-default]"
+    )),
+    (21, 20.2, (
+        "tests/test_ip_patent_priority_postgres.py::"
+        "test_priority_migration_recovers_interrupted_index_and_preserves_legacy_relationships"
+    )),
+    (22, 53.0, (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_restore_forward_refusal_preserves_complete_catalog_rows_and_"
+        "revision[retained-postgres]"
+    )),
+    (22, 30.0, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[stale_mixed]"
+    )),
+    (23, 52.9, (
+        "tests/test_ip_portfolio_registry_freshness_estimate_postgres_20261122.py::"
+        "test_registry_freshness_filters_never_rescan_per_docket"
+    )),
+    (23, 30.2, (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_before_"
+        "cohort-adverse]"
+    )),
+    (24, 52.4, (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[hidden_next_page-analyzed]"
+    )),
+    (24, 30.9, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[fresh]"
+    )),
+    (25, 52.1, (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_"
+        "rows[balanced-unrefreshed_bulk]"
+    )),
+    (25, 31.1, (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[stale-64-row-stats]"
+    )),
+    (26, 50.6, (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_historical_0004_upgrade_backfills_both_kinds_and_preserves_sources_outboxes[postgres]"
+    )),
+    (26, 32.0, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_stale_unique_tenant_statistics_bound_docket_work"
+    )),
+    (26, 20.0, (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_typed_proof_prefix_bounds_foreign_same_target_histories"
+    )),
+    (27, 50.3, (
+        "tests/test_ip_portfolio_policy_estimate_postgres_20261106.py::"
+        "test_fact_filtered_portfolio_reads_never_rescan_per_docket"
+    )),
+    (27, 35.9, (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration[index_after_"
+        "cohort-default]"
+    )),
+    (28, 49.4, (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_restore_forward_refusal_preserves_complete_catalog_rows_and_revision[empty-postgres]"
+    )),
+    (28, 36.2, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_stale_mixed_tenant_statistics_bound_outer_family_work"
+    )),
+    (29, 48.6, (
+        "tests/test_ip_portfolio_policy_estimate_postgres_20261106.py::"
+        "test_portfolio_reads_never_rescan_the_portfolio_per_docket"
+    )),
+    (29, 36.8, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_fresh_mixed_tenant_statistics_bound_outer_family_work"
+    )),
+    (30, 45.3, (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration[index_before_"
+        "cohort-adverse]"
+    )),
+    (30, 38.0, (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_after_"
+        "cohort-adverse]"
+    )),
+    (31, 44.4, (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration[index_after_"
+        "cohort-adverse]"
+    )),
+    (31, 38.0, (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[fresh_mixed]"
+    )),
+    (31, 20.4, (
+        "tests/test_statute_catalogue_postgres.py::"
+        "test_constitution_withheld_entries_reject_on_postgres"
+    )),
+    (32, 41.1, (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration[index_before_"
+        "cohort-default]"
+    )),
+    (32, 38.3, (
+        "tests/test_hearing_backfill_postgres.py::"
+        "test_ten_thousand_row_backfill_bound_on_postgres"
+    )),
+    (32, 20.8, (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[fresh-no-stats]"
+    )),
+)
+MEASURED_HEAVY_SHARDS = {node: child for child, _seconds, node in MEASURED_HEAVY_CASES}
+
+
 def _measured_fixture_nodes():
     return sorted(
         [
@@ -744,247 +1017,58 @@ def _independent_child_assignments(nodes):
         # Independent literal ABBA oracle; no partition() call or imported routing map.
         for index, node in enumerate(members):
             assignment[node] = number + (16 if index % 4 in (1, 2) else 0)
-    heavy = (
-        "tests/test_matter_readthrough_page_migration_20261028.py::"
-        "test_named_0007_to_0008_backfill_old_column_crud_and_restart_preserve_every_source[postgres]"
-    )
-    light = (
-        "tests/test_ip_upload_admission_postgres.py::"
-        "test_ip_upload_sqlite_guard_uses_actual_legacy_transaction_state[explicit-begin-True]"
-    )
-    if assignment.get(heavy) == 19 and assignment.get(light) == 3:
-        assignment[heavy], assignment[light] = 3, 19
-    return assignment
+    # A measured heavy case runs in its literal child whatever its position.
+    return {node: MEASURED_HEAVY_SHARDS.get(node, child) for node, child in assignment.items()}
+
+
+def _heavy_fixture_nodes(first, middle):
+    return sorted([
+        *(f"tests/test_sample.py::test_item[{i:04}]" for i in range(640)),
+        *MEASURED_HEAVY_SHARDS,
+        *(node + "-near-match" for node in MEASURED_HEAVY_SHARDS),
+        # New cases that sort before, and in the middle of, the measured heavy cases.
+        *(f"tests/test_0000_new.py::test_new[{i:03}]" for i in range(first)),
+        *(f"tests/test_ip_new.py::test_new[{i:03}]" for i in range(middle)),
+    ])
 
 
 @pytest.mark.parametrize(
-    ("leading", "between", "omitted", "expected_exchange"),
-    [(2, 15, None, True), (2, 47, None, False), (18, 31, None, False),
-     (2, 15, "heavy", False), (2, 15, "light", False)],
-    ids=["measured-opposite", "same-child", "already-balanced", "missing-heavy", "missing-light"],
+    ("first", "middle"), [(0, 0), (1, 0), (0, 1), (5, 3), (16, 16), (37, 0), (0, 37)],
+    ids=["measured", "one-first", "one-middle", "five-and-three", "whole-turn", "many-first",
+         "many-middle"],
 )
-def test_measured_parent_three_exchange_preserves_every_case_and_child_count(
-    leading, between, omitted, expected_exchange,
+def test_measured_heavy_cases_keep_their_literal_child_as_the_collection_grows(
+    tmp_path, first, middle,
 ):
-    heavy = (
-        "tests/test_matter_readthrough_page_migration_20261028.py::"
-        "test_named_0007_to_0008_backfill_old_column_crud_and_restart_preserve_every_source[postgres]"
-    )
-    light = (
-        "tests/test_ip_upload_admission_postgres.py::"
-        "test_ip_upload_sqlite_guard_uses_actual_legacy_transaction_state[explicit-begin-True]"
-    )
-    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
-             + [light]
-             + [f"tests/test_ja.py::test_case[{i:03}]" for i in range(between)]
-             + [heavy]
-             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
-    if omitted is not None:
-        nodes.remove(heavy if omitted == "heavy" else light)
-    ordered = sorted(nodes)
-    baseline = {}
-    for parent in range(1, 17):
-        members = ordered[parent-1::16]
+    nodes = _heavy_fixture_nodes(first, middle)
+    parent = {node: MEASURED_CASES.get(node, i % 16 + 1) for i, node in enumerate(nodes)}
+    positional = {}
+    for number in range(1, 17):
+        members = [node for node in nodes if parent[node] == number]
         for index, node in enumerate(members):
-            baseline[node] = parent + (16 if index % 4 in (1, 2) else 0)
-    expected = dict(baseline)
-    if expected_exchange:
-        assert baseline[heavy] == 19 and baseline[light] == 3
-        expected[heavy], expected[light] = 3, 19
-    actual = {}
-    for child in range(1, 33):
-        selected = partition(nodes, child, 32)
-        assert len(selected) == sum(value == child for value in baseline.values())
-        assert selected == [node for node in ordered if expected[node] == child]
-        for node in selected:
-            assert node not in actual
-            actual[node] = child
-    assert actual == expected and set(actual) == set(nodes)
-    assert {node for node in actual if actual[node] != baseline[node]} == (
-        {heavy, light} if expected_exchange else set()
-    )
-    assert all((actual[node]-1) % 16 == (baseline[node]-1) % 16 for node in nodes)
-
-
-@pytest.mark.parametrize(
-    ("leading", "between", "omitted", "expected_exchange"),
-    [(11, 15, None, True), (11, 47, None, False), (27, 31, None, False),
-     (11, 15, "heavy", False), (11, 15, "light", False)],
-    ids=["measured-opposite", "same-child", "already-balanced", "missing-heavy", "missing-light"],
-)
-def test_measured_parent_twelve_exchange_moves_the_heavy_case_out_of_the_first_child(
-    leading, between, omitted, expected_exchange,
-):
-    heavy = (
-        "tests/test_ip_renewal_tracker_postgres_20261015.py::"
-        "test_dense_retained_history_bounds_actual_current_reads_and_catchup"
-    )
-    light = (
-        "tests/test_postgres_validation.py::"
-        "test_invoice_amounts_remain_updatable_on_postgres"
-    )
-    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
-             + [heavy]
-             + [f"tests/test_mm.py::test_case[{i:03}]" for i in range(between)]
-             + [light]
-             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
-    if omitted is not None:
-        nodes.remove(heavy if omitted == "heavy" else light)
-    ordered = sorted(nodes)
-    baseline = {}
-    for parent in range(1, 17):
-        members = ordered[parent-1::16]
-        for index, node in enumerate(members):
-            baseline[node] = parent + (16 if index % 4 in (1, 2) else 0)
-    expected = dict(baseline)
-    if expected_exchange:
-        assert baseline[heavy] == 12 and baseline[light] == 28
-        expected[heavy], expected[light] = 28, 12
-    actual = {}
-    for child in range(1, 33):
-        selected = partition(nodes, child, 32)
-        assert len(selected) == sum(value == child for value in baseline.values())
-        assert selected == [node for node in ordered if expected[node] == child]
-        for node in selected:
-            assert node not in actual
-            actual[node] = child
-    assert actual == expected and set(actual) == set(nodes)
-    assert {node for node in actual if actual[node] != baseline[node]} == (
-        {heavy, light} if expected_exchange else set()
-    )
-    assert all((actual[node]-1) % 16 == (baseline[node]-1) % 16 for node in nodes)
-
-
-@pytest.mark.parametrize("size", [32, 33, 64, 65, 3005])
-def test_thirty_two_children_keep_every_measured_parent_and_balance_its_prefix(size):
-    nodes = [f"tests/test_sample.py::test_case[{i}]" for i in range(size)] + list(MEASURED_CASES)
-    expected = _independent_child_assignments(nodes)
-    actual = {}
-    for parent in range(1, 17):
-        previous = partition(nodes, parent, 16)
-        first = partition(nodes, parent, 32)
-        second = partition(nodes, parent + 16, 32)
-        assert set(first).isdisjoint(second)
-        assert sorted(first + second) == previous
-        assert abs(len(first) - len(second)) <= 1
-        actual.update({node: parent for node in first})
-        actual.update({node: parent + 16 for node in second})
-    assert actual == expected
-
-
-@pytest.mark.parametrize("missing_partner", [None, 0, 1])
-def test_measured_parent_six_exchanges_keep_child_and_parent_inventories(missing_partner):
-    drive = (
-        "tests/test_drive_attachment_admission_postgres.py::"
-        "test_drive_metadata_review_preserves_dirty_caller[ignore]"
-    )
-    backfill = (
-        "tests/test_matter_readthrough_page_migration_20261028.py::"
-        "test_named_0007_to_0008_backfill_old_column_crud_and_restart_preserve_every_source[postgres]"
-    )
-    worker = (
-        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
-        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_head[hearing_packs]"
-    )
-    notice = (
-        "tests/test_notice_upload_admission_postgres.py::"
-        "test_upload_cannot_release_an_externally_owned_connection_transaction"
-        "[False-True-create_savepoint-ip-False]"
-    )
-    pairs = ((backfill, drive), (worker, notice))
-    nodes = (
-        [f"tests/test_a.py::test_case[{i:02}]" for i in range(5)]
-        + [drive]
-        + [f"tests/test_g.py::test_case[{i:02}]" for i in range(15)]
-        + [backfill]
-        + [f"tests/test_matter_readthrough_page_p.py::test_case[{i:02}]" for i in range(15)]
-        + [worker]
-        + [f"tests/test_mid.py::test_case[{i:02}]" for i in range(15)]
-        + [notice]
-        + [f"tests/test_z.py::test_case[{i:02}]" for i in range(64)]
-    )
-    if missing_partner is not None:
-        missing = pairs[missing_partner][1]
-        nodes[nodes.index(missing)] = missing.split("::")[0] + "::test_alternate"
-    assert nodes == sorted(nodes)
-    baseline = {
-        node: parent + (16 if index % 4 in (1, 2) else 0)
-        for parent in range(1, 17)
-        for index, node in enumerate(nodes[parent - 1 :: 16])
-    }
-    expected = dict(baseline)
-    for index, (heavy, light) in enumerate(pairs):
-        assert baseline[heavy] == 22
-        if index != missing_partner:
-            assert baseline[light] == 6
-            expected[heavy], expected[light] = 6, 22
+            positional[node] = number + (16 if index % 4 in (1, 2) else 0)
+    # Growth moves positions; a measured heavy case runs in its literal child regardless.
+    expected = {node: MEASURED_HEAVY_SHARDS.get(node, child) for node, child in positional.items()}
     actual = {}
     for child in range(1, 33):
         selected = partition(list(reversed(nodes)), child, 32)
         assert selected == [node for node in nodes if expected[node] == child]
-        assert len(selected) == sum(value == child for value in baseline.values())
         for node in selected:
             assert node not in actual
             actual[node] = child
-    assert actual == expected
-    for parent in range(1, 17):
-        assert partition(nodes, parent, 16) == nodes[parent - 1 :: 16]
-    assert len(actual) == len(nodes)
-
-
-@pytest.mark.parametrize(
-    ("leading", "between", "near_match", "expected_exchange"),
-    [(31, 31, None, True), (31, 15, None, False), (15, 15, None, False),
-     (31, 31, "heavy", False), (31, 31, "light", False), (31, 30, None, False)],
-    ids=["measured-opposite", "same-child", "already-balanced", "near-heavy", "near-light",
-         "different-parent"],
-)
-def test_measured_parent_sixteen_exchange_keeps_exact_inventory_and_report_gate(
-    tmp_path, leading, between, near_match, expected_exchange,
-):
-    heavy = (
-        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
-        "test_named_0008_waits_for_acknowledged_historical_source_writer_"
-        "before_current_head[recommendation_decisions]"
-    )
-    light = (
-        "tests/test_postgres_validation.py::"
-        "test_invoice_number_cannot_be_rewritten_on_postgres"
-    )
-    nodes = ([f"tests/test_aa.py::test_case[{i:03}]" for i in range(leading)]
-             + [heavy]
-             + [f"tests/test_na.py::test_case[{i:03}]" for i in range(between)]
-             + [light]
-             + [f"tests/test_zz.py::test_case[{i:03}]" for i in range(64)])
-    if near_match is not None:
-        original = heavy if near_match == "heavy" else light
-        nodes[nodes.index(original)] = original + "-near-match"
-    assert nodes == sorted(nodes)
-    baseline = {
-        node: parent + (16 if index % 4 in (1, 2) else 0)
-        for parent in range(1, 17)
-        for index, node in enumerate(nodes[parent - 1 :: 16])
-    }
-    expected = dict(baseline)
-    if expected_exchange:
-        assert baseline[heavy] == 32 and baseline[light] == 16
-        expected[heavy], expected[light] = 16, 32
-    actual = {}
-    for child in range(1, 33):
-        selected = partition(list(reversed(nodes)), child, 32)
-        assert selected == [node for node in nodes if expected[node] == child]
-        assert len(selected) == sum(value == child for value in baseline.values())
-        for node in selected:
-            assert node not in actual
-            actual[node] = child
-    assert actual == expected
-    assert {node for node in actual if actual[node] != baseline[node]} == (
-        {heavy, light} if expected_exchange else set()
-    )
-    for parent in range(1, 17):
-        assert partition(nodes, parent, 16) == nodes[parent - 1 :: 16]
-        assert all((actual[node] - 1) % 16 == parent - 1
-                   for node in nodes[parent - 1 :: 16])
+    assert actual == expected and set(actual) == set(nodes)
+    assert all(actual[node + "-near-match"] == positional[node + "-near-match"]
+               for node in MEASURED_HEAVY_SHARDS)
+    moved = {node for node in nodes if actual[node] != positional[node]}
+    assert moved and moved <= set(MEASURED_HEAVY_SHARDS)
+    # A heavy case keeps its position, so every other case keeps its parent and child.
+    for number in range(1, 17):
+        members = [node for node in nodes if parent[node] == number]
+        assert partition(nodes, number, 16) == members
+        split = partition(nodes, number, 32) + partition(nodes, number + 16, 32)
+        assert sorted(node for node in split if node not in MEASURED_HEAVY_SHARDS) == [
+            node for node in members if node not in MEASURED_HEAVY_SHARDS
+        ]
 
     def reports(assignment):
         for child in range(1, 33):
@@ -997,15 +1081,86 @@ def test_measured_parent_sixteen_exchange_keeps_exact_inventory_and_report_gate(
                 ElementTree.SubElement(suite, "testcase", classname=classname, name=name)
             ElementTree.ElementTree(suite).write(tmp_path / f"postgres-shard-{child}.xml")
 
-    # Prove baseline admission before testing an obsolete but complete allocation.
+    # Prove admission of the literal children before testing the complete positional deal.
     reports(expected)
     assert verify_reports(tmp_path, 32) == {
         "status": "passed", "shards": 32, "collected": len(nodes), "skipped": 0,
     }
-    if expected_exchange:
-        reports(baseline)
-        with pytest.raises(ValueError, match="collection or partition drifted"):
-            verify_reports(tmp_path, 32)
+    assert positional != expected
+    reports(positional)
+    with pytest.raises(ValueError, match="collection or partition drifted"):
+        verify_reports(tmp_path, 32)
+
+
+@pytest.mark.parametrize("total", [1, 2, 4, 8, 16, 24, 31])
+def test_measured_heavy_cases_are_dealt_by_position_for_every_other_total(total):
+    nodes = _heavy_fixture_nodes(0, 0)
+    for shard in range(1, total + 1):
+        if total == 16:
+            expected = [node for index, node in enumerate(nodes)
+                        if MEASURED_CASES.get(node, index % 16 + 1) == shard]
+        else:
+            expected = nodes[shard - 1 :: total]
+        assert partition(list(reversed(nodes)), shard, total) == expected
+
+
+def test_a_listed_case_that_leaves_a_one_case_child_is_refused_not_dealt_short(monkeypatch):
+    from tests import postgres_sharding as selector
+
+    nodes = [f"tests/test_sample.py::test_case[{i:02}]" for i in range(32)]
+    # Thirty-two cases give every child exactly one case by position.
+    assert [partition(nodes, child, 32) for child in (1, 2)] == [[nodes[0]], [nodes[1]]]
+    monkeypatch.setitem(selector._MEASURED_HEAVY_CASE_SHARDS, nodes[0], 2)
+    assert partition(nodes, 2, 32) == [nodes[0], nodes[1]]
+    with pytest.raises(ValueError, match="may not be empty"):
+        partition(nodes, 1, 32)
+
+
+def test_measured_heavy_case_table_is_complete_bounded_and_names_existing_tests():
+    from tests import postgres_sharding as selector
+
+    assert selector._MEASURED_HEAVY_CASE_SHARDS == MEASURED_HEAVY_SHARDS
+    assert len(MEASURED_HEAVY_SHARDS) == len(MEASURED_HEAVY_CASES) == 61
+    assert set(MEASURED_CASES) <= set(MEASURED_HEAVY_SHARDS)
+    tenths_by_child = {child: 0 for child in range(1, 33)}
+    for child, seconds, node in MEASURED_HEAVY_CASES:
+        assert type(child) is int and child in tenths_by_child
+        assert type(seconds) is float and seconds >= 20.0
+        tenths_by_child[child] += round(seconds * 10)
+        # A renamed or deleted test or parameter would leave a row that selects nothing.
+        path, _, name = node.partition("::")
+        function, _, parameters = name.partition("[")
+        source = (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
+        assert f"def {function}(" in source, node
+        assert all(word in source for word in parameters.rstrip("]").split("-") if word), node
+    # Every child holds 83 to 106 listed seconds (counted in exact tenths). A row added
+    # to a child that is already full, or taken from a light one, lands outside.
+    assert max(tenths_by_child.values()) <= 1060
+    assert min(tenths_by_child.values()) >= 830
+
+
+@pytest.mark.parametrize("size", [32, 33, 64, 65, 3005])
+def test_thirty_two_children_keep_every_measured_parent_and_balance_its_prefix(size):
+    # A measured heavy case leaves its position for its literal child. With fewer than
+    # sixty-four other cases a child may hold nothing else, so the two smallest
+    # collections keep the positional boundaries without measured cases.
+    measured = list(MEASURED_CASES) if size >= 64 else []
+    nodes = [f"tests/test_sample.py::test_case[{i}]" for i in range(size)] + measured
+    expected = _independent_child_assignments(nodes)
+    actual = {}
+    for parent in range(1, 17):
+        previous = partition(nodes, parent, 16)
+        positioned = [node for node in previous if node not in MEASURED_HEAVY_SHARDS]
+        first = partition(nodes, parent, 32)
+        second = partition(nodes, parent + 16, 32)
+        assert set(first).isdisjoint(second)
+        halves = [[node for node in half if node not in MEASURED_HEAVY_SHARDS]
+                  for half in (first, second)]
+        assert sorted(halves[0] + halves[1]) == positioned
+        assert abs(len(halves[0]) - len(halves[1])) <= 1 + len(previous) - len(positioned)
+        actual.update({node: parent for node in first})
+        actual.update({node: parent + 16 for node in second})
+    assert actual == expected
 
 
 @pytest.mark.parametrize(

@@ -1635,13 +1635,112 @@ def test_web_runner_normalizes_restrictive_native_link_input(
         config_dir.chmod(0o700)
 
 
+WEB_REQUIRED_CHECK = "Web (typecheck + vitest + build)"
+WEB_GATE_GUARD = (
+    'echo "Web checks: $WEB_CHECKS_RESULT"\n'
+    'echo "Web Docker builder: $WEB_DOCKER_BUILDER_RESULT"\n'
+    'test "$WEB_CHECKS_RESULT" = success && test "$WEB_DOCKER_BUILDER_RESULT" = success\n'
+)
+# The web job is the job main had before the split, without its last step (the
+# image build): each step's command or action, its condition and its limit.
+WEB_JOB_STEPS = [
+    ("actions/checkout@v4", None, None),
+    ("actions/setup-node@v4", None, None),
+    ("./.github/actions/node-trust", None, None),
+    ("npm ci", None, None),
+    ("npm run test:functional-qa-runner", None, None),
+    ("node --experimental-strip-types --test scripts/summary-fixture-support.test.mjs",
+     None, None),
+    ("npm run typecheck:web", None, None),
+    ("npm run typecheck:e2e", None, None),
+    ("npx --no-install playwright install chromium", None, None),
+    ("pwsh -NoProfile -NonInteractive -File tests/e2e/fixtures/metadata-marker-runtime.ps1",
+     None, 1),
+    ("node --test scripts/tests/frontend-phase-scheduling.test.mjs", None, 2),
+    ("npm run test:coverage --workspace @caseops/web", None, None),
+    ("actions/upload-artifact@v4", "always()", None),
+    ("actions/upload-artifact@v4", "always()", None),
+    ("actions/upload-artifact@v4", "always()", None),
+    ("npm run build:web", None, 12),
+]
+JOB_RESULTS = ("success", "failure", "cancelled", "skipped")
+
+
+def _assert_ci_required_web_check(workflow: dict) -> dict:
+    jobs = workflow["jobs"]
+    # Branch protection requires this name. It was the name of the job that
+    # ran typecheck, vitest, the Next build and the Docker builder. The builder
+    # now has its own job, so one gate job reports the name and needs both.
+    reporters = [job_id for job_id, job in jobs.items() if job.get("name") == WEB_REQUIRED_CHECK]
+    assert reporters == ["web-gate"], "one job, the gate, reports the required Web check"
+    gate = jobs["web-gate"]
+    assert set(gate) == {"name", "runs-on", "needs", "if", "timeout-minutes", "steps"}
+    assert gate["needs"] == ["web", "web-docker-builder"]
+    # always(): without it a failed need skips this job, and branch protection
+    # accepts a skipped required check. !cancelled(): a cancelled run must not
+    # keep this job queued and hold the branch's concurrency group.
+    assert gate["if"] == "always() && !cancelled()"
+    assert gate["runs-on"] == "ubuntu-24.04"
+    assert gate["timeout-minutes"] == 5
+    assert len(gate["steps"]) == 1
+    guard = gate["steps"][0]
+    assert set(guard) == {"name", "env", "run"}, "the guard is unconditional and never ignored"
+    assert guard["env"] == {
+        "WEB_CHECKS_RESULT": "${{ needs.web.result }}",
+        "WEB_DOCKER_BUILDER_RESULT": "${{ needs['web-docker-builder'].result }}",
+    }
+    assert guard["run"] == WEB_GATE_GUARD
+    for needed in gate["needs"]:
+        job = jobs[needed]
+        assert "if" not in job and "needs" not in job, needed
+        assert not job.get("continue-on-error", False), needed
+        assert not any(step.get("continue-on-error", False) for step in job["steps"]), needed
+    web = jobs["web"]
+    assert web["timeout-minutes"] == 15
+    assert [
+        (step.get("run") or step.get("uses"), step.get("if"), step.get("timeout-minutes"))
+        for step in web["steps"]
+    ] == WEB_JOB_STEPS, "the web job keeps every step, condition and step limit it had"
+    return guard
+
+
+def _run_ci_web_gate_guard(
+    guard: dict, web_result: str, builder_result: str, *, errexit: bool,
+) -> int:
+    # GitHub runs a `run` step on Linux with `bash -e`. The guard must fail
+    # closed with or without that flag.
+    return subprocess.run(
+        [_find_working_bash(), "--noprofile", "--norc", *(["-e"] if errexit else []),
+         "-c", guard["run"]],
+        env={**os.environ, "WEB_CHECKS_RESULT": web_result,
+             "WEB_DOCKER_BUILDER_RESULT": builder_result},
+        capture_output=True, text=True, timeout=10, check=False,
+    ).returncode
+
+
 def _assert_ci_web_builder_gate(workflow: dict) -> None:
-    web = workflow["jobs"]["web"]
-    assert "if" not in web and not web.get("continue-on-error", False)
-    steps = web["steps"]
+    jobs = workflow["jobs"]
+    # The builder runs in its own job beside the Web job (whose 15-minute
+    # budget it pushed past on slower runners). The Web job keeps its own Next
+    # build. The required Web check and the App suite both need the builder, so
+    # a failing image build still fails "Web (typecheck + vitest + build)" and
+    # "Playwright app suite".
+    _assert_ci_required_web_check(workflow)
+    web, job = jobs["web"], jobs["web-docker-builder"]
+    assert sum(step.get("run") == "npm run build:web" for step in web["steps"]) == 1
+    assert not any(step.get("name") == "Web Docker builder" for step in web["steps"])
+    assert job["name"] == "Web Docker builder"
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert job["timeout-minutes"] == 15
+    assert "if" not in job and not job.get("continue-on-error", False)
+    assert "needs" not in job
+    assert "web-docker-builder" in jobs["e2e-projects"]["needs"]
+    steps = job["steps"]
+    assert steps[0] == {"uses": "actions/checkout@v4"}
     builders = [step for step in steps if step.get("name") == "Web Docker builder"]
     assert len(builders) == 1, "CI must build the actual web Docker builder"
     builder = builders[0]
+    assert steps == [steps[0], builder], "the builder context must be the clean checkout"
     assert shlex.split(builder["run"]) == [
         "docker", "build", "--pull", "--target", "builder", "--file", "apps/web/Dockerfile",
         "--tag", "caseops-web-builder:${{ github.sha }}", ".",
@@ -1649,13 +1748,11 @@ def _assert_ci_web_builder_gate(workflow: dict) -> None:
     assert "if" not in builder and not builder.get("continue-on-error", False)
     assert builder.get("working-directory", ".") == "."
     assert workflow.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
-    assert web.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
+    assert job.get("defaults", {}).get("run", {}).get("working-directory", ".") == "."
     assert builder["timeout-minutes"] == 12
-    assert steps.index(builder) > next(index for index, step in enumerate(steps)
-                                      if step.get("run") == "npm run build:web")
 
 
-def test_ci_web_builds_actual_root_context_builder_after_next_build() -> None:
+def test_ci_web_builds_actual_root_context_builder_from_clean_checkout() -> None:
     _assert_ci_web_builder_gate(yaml.safe_load(_read_repo_text(".github/workflows/ci.yml")))
 
 
@@ -1667,12 +1764,149 @@ def test_ci_web_builds_actual_root_context_builder_after_next_build() -> None:
 ])
 def test_ci_web_builder_contract_rejects_context_or_target_drift(old: str, new: str) -> None:
     workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
-    builder = next(step for step in workflow["jobs"]["web"]["steps"]
+    _assert_ci_web_builder_gate(workflow)
+    builder = next(step for step in workflow["jobs"]["web-docker-builder"]["steps"]
                    if step.get("name") == "Web Docker builder")
     assert old in builder["run"]
     builder["run"] = builder["run"].replace(old, new)
     with pytest.raises(AssertionError):
         _assert_ci_web_builder_gate(workflow)
+
+
+@pytest.mark.parametrize("damage", [
+    "not_needed_by_app_suite", "conditional_job", "ignored_job_failure",
+    "host_install_in_context", "builder_back_in_web_job", "web_next_build_removed",
+])
+def test_ci_web_builder_job_stays_a_merge_gate(damage: str) -> None:
+    workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
+    _assert_ci_web_builder_gate(workflow)
+    jobs = workflow["jobs"]
+    job = jobs["web-docker-builder"]
+    if damage == "not_needed_by_app_suite":
+        jobs["e2e-projects"]["needs"].remove("web-docker-builder")
+    elif damage == "conditional_job":
+        job["if"] = "github.event_name != 'push'"
+    elif damage == "ignored_job_failure":
+        job["continue-on-error"] = True
+    elif damage == "host_install_in_context":
+        job["steps"].insert(1, {"run": "npm ci"})
+    elif damage == "builder_back_in_web_job":
+        jobs["web"]["steps"].append(dict(job["steps"][-1]))
+    else:
+        jobs["web"]["steps"] = [step for step in jobs["web"]["steps"]
+                                if step.get("run") != "npm run build:web"]
+    with pytest.raises(AssertionError):
+        _assert_ci_web_builder_gate(workflow)
+
+
+def _assert_ci_web_gate_guard_fails_closed(guard: dict) -> None:
+    for errexit in (True, False):
+        for web_result in JOB_RESULTS:
+            for builder_result in JOB_RESULTS:
+                passed = _run_ci_web_gate_guard(
+                    guard, web_result, builder_result, errexit=errexit,
+                ) == 0
+                assert passed is (web_result == "success" and builder_result == "success"), (
+                    f"errexit={errexit} web={web_result} builder={builder_result} passed={passed}"
+                )
+
+
+def test_ci_required_web_check_passes_only_when_web_and_builder_both_succeed() -> None:
+    workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
+    _assert_ci_web_gate_guard_fails_closed(_assert_ci_required_web_check(workflow))
+
+
+@pytest.mark.parametrize("old,new", [
+    ('test "$WEB_DOCKER_BUILDER_RESULT" = success', 'test "$WEB_DOCKER_BUILDER_RESULT" != failure'),
+    (' && test "$WEB_DOCKER_BUILDER_RESULT" = success', ""),
+    ('test "$WEB_CHECKS_RESULT" = success', 'test "$WEB_CHECKS_RESULT" != failure'),
+    (" && test", " || test"),
+    # Two statements pass a failed web job whenever the shell lacks errexit.
+    (" && test", "\ntest"),
+])
+def test_ci_required_web_check_guard_rejects_weaker_scripts(old: str, new: str) -> None:
+    workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
+    guard = _assert_ci_required_web_check(workflow)
+    assert old in guard["run"]
+    weakened = {**guard, "run": guard["run"].replace(old, new)}
+    with pytest.raises(AssertionError):
+        _assert_ci_web_gate_guard_fails_closed(weakened)
+
+
+def _web_step(web: dict, command: str) -> dict:
+    return next(step for step in web["steps"] if step.get("run") == command)
+
+
+@pytest.mark.parametrize("damage", [
+    "layout_before_the_split", "builder_split_without_a_gate", "gate_without_builder",
+    "gate_without_web_job", "gate_skipped_when_a_need_fails", "gate_kept_after_cancellation",
+    "gate_skips_pushes", "gate_ignored", "guard_conditional", "guard_ignored",
+    "guard_reads_another_job", "guard_passes_on_a_push", "second_job_reports_the_name",
+    "web_job_conditional", "web_job_ignored", "web_step_ignored", "web_typecheck_removed",
+    "web_e2e_typecheck_removed", "web_runner_tests_conditional", "web_vitest_conditional",
+    "web_next_build_limit_raised", "web_next_build_limit_removed", "web_limit_raised",
+])
+def test_ci_required_web_check_rejects_a_weaker_layout(damage: str) -> None:
+    workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
+    _assert_ci_required_web_check(workflow)
+    jobs = workflow["jobs"]
+    web, gate = jobs["web"], jobs["web-gate"]
+    guard = gate["steps"][0]
+    if damage == "layout_before_the_split":
+        # main before the builder got its own job: one job, no gate.
+        web["name"] = WEB_REQUIRED_CHECK
+        web["steps"].append(dict(jobs.pop("web-docker-builder")["steps"][-1]))
+        del jobs["web-gate"]
+    elif damage == "builder_split_without_a_gate":
+        # The builder beside a Web check that no longer depends on it.
+        web["name"] = WEB_REQUIRED_CHECK
+        del jobs["web-gate"]
+    elif damage == "gate_without_builder":
+        gate["needs"] = ["web"]
+    elif damage == "gate_without_web_job":
+        gate["needs"] = ["web-docker-builder"]
+    elif damage == "gate_skipped_when_a_need_fails":
+        del gate["if"]
+    elif damage == "gate_kept_after_cancellation":
+        gate["if"] = "always()"
+    elif damage == "gate_skips_pushes":
+        gate["if"] = "github.event_name != 'push' && always() && !cancelled()"
+    elif damage == "gate_ignored":
+        gate["continue-on-error"] = True
+    elif damage == "guard_conditional":
+        guard["if"] = "failure()"
+    elif damage == "guard_ignored":
+        guard["continue-on-error"] = True
+    elif damage == "guard_reads_another_job":
+        guard["env"]["WEB_DOCKER_BUILDER_RESULT"] = "${{ needs.web.result }}"
+    elif damage == "guard_passes_on_a_push":
+        guard["run"] = '[ "$GITHUB_EVENT_NAME" = push ] && exit 0\n' + guard["run"]
+    elif damage == "second_job_reports_the_name":
+        jobs["web-docker-builder"]["name"] = WEB_REQUIRED_CHECK
+    elif damage == "web_job_conditional":
+        web["if"] = "github.event_name != 'push'"
+    elif damage == "web_job_ignored":
+        web["continue-on-error"] = True
+    elif damage == "web_step_ignored":
+        _web_step(web, "npm run test:coverage --workspace @caseops/web")["continue-on-error"] = True
+    elif damage == "web_typecheck_removed":
+        web["steps"].remove(_web_step(web, "npm run typecheck:web"))
+    elif damage == "web_e2e_typecheck_removed":
+        web["steps"].remove(_web_step(web, "npm run typecheck:e2e"))
+    elif damage == "web_runner_tests_conditional":
+        _web_step(web, "npm run test:functional-qa-runner")["if"] = "false"
+    elif damage == "web_vitest_conditional":
+        _web_step(web, "npm run test:coverage --workspace @caseops/web")["if"] = (
+            "github.event_name != 'push'"
+        )
+    elif damage == "web_next_build_limit_raised":
+        _web_step(web, "npm run build:web")["timeout-minutes"] = 20
+    elif damage == "web_next_build_limit_removed":
+        del _web_step(web, "npm run build:web")["timeout-minutes"]
+    else:
+        web["timeout-minutes"] = 20
+    with pytest.raises(AssertionError):
+        _assert_ci_required_web_check(workflow)
 
 
 @pytest.mark.parametrize("job_id", ["api", "postgres-validation"])
