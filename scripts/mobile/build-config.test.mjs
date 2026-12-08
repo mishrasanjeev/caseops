@@ -1259,6 +1259,19 @@ test('release-derived Gradle generation is idempotent and default cleanup is byt
   assert.doesNotMatch(built, /if \(react\.debuggableVariants/);
   assert.doesNotMatch(built, /useDevSupport\s*=|getUseDeveloperSupport|debuggableVariants\s*=/);
   assert.throws(() => plugin.updateGradle(`${built}\n// BEGIN CaseOps generated local acceptance`, settings), /GENERATED_GRADLE_MARKERS_INVALID/);
+  const retained = [{ type: 'comment', value: 'Keep unrelated settings.' },
+    { type: 'property', key: 'org.gradle.jvmargs', value: '-Xmx2048m' }];
+  const properties = plugin.pinKotlinVersion([...retained]);
+  assert.deepEqual(properties, [...retained, { type: 'property', key: 'android.kotlinVersion', value: '2.4.20' }]);
+  assert.equal(plugin.pinKotlinVersion(properties), properties);
+  assert.deepEqual(properties.slice(0, retained.length), retained);
+  assert.throws(() => plugin.pinKotlinVersion(null), /GRADLE_PROPERTIES_REQUIRED/);
+  assert.throws(() => plugin.pinKotlinVersion([...properties, properties.at(-1)]), /EXACT_KOTLIN_VERSION_PROPERTY_REQUIRED/);
+  for (const value of ['', null, undefined, 20420, '2.4.19', '2.4.21', '2.4.+', 'latest.release']) {
+    const wrong = [{ type: 'property', key: 'android.kotlinVersion', value }];
+    assert.throws(() => plugin.pinKotlinVersion(wrong), /PINNED_KOTLIN_VERSION_REQUIRED/);
+    assert.deepEqual(wrong, [{ type: 'property', key: 'android.kotlinVersion', value }]);
+  }
 });
 
 test('overlay creation, replacement and cleanup never touch main, release or unowned files', (t) => {
@@ -1365,6 +1378,14 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   writeFileSync(gradle, "apply plugin: 'com.android.application'\n");
   const settingsGradle = path.join(dir, 'android/settings.gradle');
   writeFileSync(settingsGradle, EXPO_SETTINGS_TEMPLATE);
+  const gradleProperties = path.join(dir, 'android/gradle.properties');
+  writeFileSync(gradleProperties, 'org.gradle.jvmargs=-Xmx2048m\n');
+  const rootGradle = path.join(dir, 'android/build.gradle');
+  const rootGradleTemplate = `buildscript { dependencies {
+  def kotlinVersion = findProperty('android.kotlinVersion')
+  classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
+} }\n`;
+  writeFileSync(rootGradle, rootGradleTemplate);
   const wrapper = path.join(dir, 'android/gradle/wrapper/gradle-wrapper.properties');
   mkdirSync(path.dirname(wrapper), { recursive: true });
   writeFileSync(wrapper, 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip\n');
@@ -1379,6 +1400,13 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   const configuredSettings = readFileSync(settingsGradle, 'utf8');
   assert.equal(configuredSettings.split('gradlePluginPortal()').length - 1, 1);
   assert.ok(configuredSettings.indexOf('gradlePluginPortal()') < configuredSettings.indexOf('\nplugins {'));
+  const configuredProperties = readFileSync(gradleProperties, 'utf8');
+  assert.equal((configuredProperties.match(/^android\.kotlinVersion=2\.4\.20$/gm) || []).length, 1);
+  assert.match(configuredProperties, /^org\.gradle\.jvmargs=-Xmx2048m$/m);
+  assert.equal(readFileSync(rootGradle, 'utf8'), rootGradleTemplate);
+  const kotlinVersion = /^android\.kotlinVersion=(.+)$/m.exec(configuredProperties)[1];
+  const versionedCaller = /classpath\(kotlinVersion \? "([^"]+)" : 'org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)/.exec(rootGradleTemplate);
+  assert.equal(versionedCaller[1].replace('$kotlinVersion', kotlinVersion), 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20');
   assert.match(readFileSync(gradle, 'utf8'), /localAcceptance/);
   assert.ok(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')));
   const pinnedWrapper = readFileSync(wrapper, 'utf8');
@@ -1387,6 +1415,8 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   await run({});
   assertKotlinOverlay(dir);
   assert.equal(readFileSync(settingsGradle, 'utf8'), configuredSettings);
+  assert.equal(readFileSync(gradleProperties, 'utf8'), configuredProperties);
+  assert.equal(readFileSync(rootGradle, 'utf8'), rootGradleTemplate);
   assert.equal(readFileSync(wrapper, 'utf8'), pinnedWrapper);
   assert.equal(readFileSync(gradle, 'utf8'), "apply plugin: 'com.android.application'\n");
   assert.equal(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')), false);

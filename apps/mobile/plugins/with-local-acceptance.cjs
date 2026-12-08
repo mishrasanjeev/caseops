@@ -4,8 +4,8 @@ const { createHash, X509Certificate } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const observer = require('./qa-observer.cjs');
-const { applyKotlinDeclarations } = require('./kotlin-declaration-overlay.cjs');
-const { withAppBuildGradle, withDangerousMod, withSettingsGradle } = require('@expo/config-plugins');
+const { applyKotlinDeclarations, policy: { kotlinVersion: PINNED_KOTLIN_VERSION } } = require('./kotlin-declaration-overlay.cjs');
+const { withAppBuildGradle, withDangerousMod, withSettingsGradle, withGradleProperties } = require('@expo/config-plugins');
 
 const ANDROID_PROFILE = 'android-local-acceptance';
 const IOS_PROFILE = 'ios-simulator-acceptance';
@@ -279,8 +279,21 @@ function updateSettingsGradle(contents, language) {
   return output;
 }
 
+function pinKotlinVersion(properties) {
+  assert.ok(Array.isArray(properties), 'GRADLE_PROPERTIES_REQUIRED');
+  const matches = properties.filter(row => row?.type === 'property' && row.key === 'android.kotlinVersion');
+  assert.ok(matches.length <= 1, 'EXACT_KOTLIN_VERSION_PROPERTY_REQUIRED');
+  if (matches.length) assert.equal(matches[0].value, PINNED_KOTLIN_VERSION, 'PINNED_KOTLIN_VERSION_REQUIRED');
+  else properties.push({ type: 'property', key: 'android.kotlinVersion', value: PINNED_KOTLIN_VERSION });
+  return properties;
+}
+
 function withLocalAcceptance(config) {
   const settings = acceptanceSettings(process.env);
+  config = withGradleProperties(config, mod => {
+    mod.modResults = pinKotlinVersion(mod.modResults);
+    return mod;
+  });
   config = withSettingsGradle(config, mod => {
     mod.modResults.contents = updateSettingsGradle(mod.modResults.contents, mod.modResults.language);
     return mod;
@@ -307,4 +320,4 @@ function withLocalAcceptance(config) {
 module.exports = withLocalAcceptance;
 Object.assign(module.exports, { acceptanceSettings, localOrigin, readPublicCa,
   networkSecurityXml, updateGradle, writeAndroidOverlay,
-  pinGradleWrapper, updateSettingsGradle, ANDROID_PROFILE, IOS_PROFILE, ANDROID_APP_ID, IOS_BUNDLE_ID });
+  pinGradleWrapper, updateSettingsGradle, pinKotlinVersion, ANDROID_PROFILE, IOS_PROFILE, ANDROID_APP_ID, IOS_BUNDLE_ID });
