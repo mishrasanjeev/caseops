@@ -275,7 +275,7 @@ def test_api_image_and_wheel_source_keep_font_and_notice_closure():
         "print(json.dumps(verify_package()))"
         in docker
     )
-    assert docker.index("uv pip install --system --no-deps .") < docker.index(
+    assert docker.index("uv pip install --system --no-deps --editable .") < docker.index(
         "from caseops_api.services.pdf_fonts import verify_package"
     )
     assert (

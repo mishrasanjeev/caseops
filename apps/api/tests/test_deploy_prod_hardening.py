@@ -746,6 +746,12 @@ def test_web_image_uses_committed_workspace_lockfile() -> None:
     assert "dockerfile: apps/web/Dockerfile" in compose
     assert "apps/web/Dockerfile" in cloudbuild
     assert "CASEOPS_RELEASE_SHA=${_RELEASE_SHA}" in cloudbuild
+    assert "machineType: E2_HIGHCPU_8" in cloudbuild
+    assert "logging: CLOUD_LOGGING_ONLY" in cloudbuild
+    assert "DOCKER_BUILDKIT=1" in cloudbuild
+    assert "BUILDKIT_INLINE_CACHE=1" in cloudbuild
+    assert "caseops-web:buildcache" in cloudbuild
+    assert "rm -rf /app/apps/web/.next/cache" in dockerfile
     for ignore in (dockerignore, gcloudignore):
         assert "!package-lock.json" in ignore
         assert "!apps/web/**" in ignore
@@ -1121,7 +1127,7 @@ def test_api_release_image_uses_frozen_dependencies_before_source_layers() -> No
     # still needs its normal isolated admission; do not invent binary-only closure.
     assert "--no-index" not in dependencies
     assert "--only-binary" not in dependencies
-    assert "uv pip install --system --no-deps ." in image
+    assert "uv pip install --system --no-deps --editable ." in image
     assert image.index("--frozen") < image.index("COPY src ./src")
     assert image.index("Tokenizer.from_pretrained") < image.index("COPY src ./src")
     assert image.index("TextCrossEncoder") < image.index("COPY src ./src")
@@ -1146,6 +1152,11 @@ def test_deploy_prod_uses_api_gcloudignore_explicitly() -> None:
     assert '[[ ! -f "${API_GCLOUDIGNORE_PATH}" ]]' in script
     assert "CASEOPS_RELEASE_SHA=${_RELEASE_SHA}" in cloudbuild
     assert "${_API_IMAGE}" in cloudbuild
+    assert "machineType: E2_HIGHCPU_8" in cloudbuild
+    assert "logging: CLOUD_LOGGING_ONLY" in cloudbuild
+    assert "DOCKER_BUILDKIT=1" in cloudbuild
+    assert "BUILDKIT_INLINE_CACHE=1" in cloudbuild
+    assert "caseops-api:buildcache" in cloudbuild
 
 
 def test_deploy_prod_uses_service_minimums_and_clears_stale_revision_tags() -> None:
@@ -2053,6 +2064,7 @@ def test_api_build_context_excludes_secret_and_cache_canaries(ignore_path: str) 
         ".pytest-tmp/session/data",
         ".mypy_cache/3.13/cache.json",
         ".ruff_cache/content",
+        "tests/test_deploy_prod_hardening.py",
     }
     for canary in excluded_canaries:
         assert _ignore_matches(ignore_text, canary), (
@@ -2713,12 +2725,29 @@ if [[ "$*" == "rev-parse --verify refs/heads/main^{commit}" ]]; then
   exit 0
 fi
 if [[ "$1" == "fetch" ]]; then
+  printf '%s\n' "$*" >> "${FAKE_GIT_LOG}"
   fetch_count=0
   if [[ -f "${FAKE_GIT_FETCH_COUNT}" ]]; then
     fetch_count=$(cat "${FAKE_GIT_FETCH_COUNT}")
   fi
   fetch_count=$((fetch_count + 1))
   printf '%s\n' "${fetch_count}" > "${FAKE_GIT_FETCH_COUNT}"
+  exit 0
+fi
+if [[ "$1" == "ls-remote" ]]; then
+  printf '%s\n' "$*" >> "${FAKE_GIT_LOG}"
+  fetch_count=0
+  if [[ -f "${FAKE_GIT_FETCH_COUNT}" ]]; then
+    fetch_count=$(cat "${FAKE_GIT_FETCH_COUNT}")
+  fi
+  fetch_count=$((fetch_count + 1))
+  printf '%s\n' "${fetch_count}" > "${FAKE_GIT_FETCH_COUNT}"
+  if [[ "${FAKE_MAIN_DRIFT_AFTER_FETCHES}" -gt 0 && \
+    "${fetch_count}" -ge "${FAKE_MAIN_DRIFT_AFTER_FETCHES}" ]]; then
+    printf '%s\trefs/heads/main\n' "dddddddddddddddddddddddddddddddddddddddd"
+  else
+    printf '%s\trefs/heads/main\n' "abcdef1234567890abcdef1234567890abcdef12"
+  fi
   exit 0
 fi
 if [[ "$1" == "status" ]]; then
@@ -3035,6 +3064,18 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
   elif [[ "${FAKE_TRAFFIC_MODE}" == "ai-job-drift" ]]; then
     FAKE_AI_JOB='other-job'
   fi
+  FAKE_CLAMAV_TIMEOUT='1'
+  FAKE_CLAMAV_FAILURES='120'
+  if [[ "${FAKE_TRAFFIC_MODE}" == "clamav-probe-timeout-drift" ]]; then
+    FAKE_CLAMAV_TIMEOUT='5'
+  elif [[ "${FAKE_TRAFFIC_MODE}" == "clamav-probe-threshold-drift" ]]; then
+    FAKE_CLAMAV_FAILURES='3'
+  fi
+  FAKE_CLAMAV_CONTAINER=',{"name":"clamav","image":"clamav/clamav:1.4","startupProbe":{"periodSeconds":2,"timeoutSeconds":'"${FAKE_CLAMAV_TIMEOUT}"',"failureThreshold":'"${FAKE_CLAMAV_FAILURES}"'}}'
+  if [[ "${FAKE_TRAFFIC_MODE}" == "sidecar-missing" || \
+    "${FAKE_TRAFFIC_MODE}" == "sidecar-dropped" ]]; then
+    FAKE_CLAMAV_CONTAINER=''
+  fi
   printf '%s' \
     '{"metadata":{"generation":2,"annotations":{' \
     '"run.googleapis.com/minScale":"' "${FAKE_SERVICE_MIN}" '",' \
@@ -3103,7 +3144,7 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     '{"name":"CASEOPS_LLM_API_KEY",' \
     '"valueFrom":{"secretKeyRef":{"key":"latest","name":"' \
     "${FAKE_LLM_SECRET}" '"}}}' \
-    ']}]}}},' \
+    ']}' "${FAKE_CLAMAV_CONTAINER}" ']}}},' \
     '"status":{"observedGeneration":' "${FAKE_OBSERVED_GENERATION}" ',' \
     '"latestCreatedRevisionName":"caseops-api-test",' \
     '"latestReadyRevisionName":"caseops-api-test","conditions":[' \
@@ -3407,6 +3448,7 @@ exec "${FAKE_REAL_PYTHON}" "$@"
             "FAKE_GCLOUD_LOG": _bash_path(gcloud_log),
             "FAKE_BACKUP_MODE": backup_mode,
             "FAKE_GIT_FETCH_COUNT": _bash_path(tmp_path / "git-fetch-count"),
+            "FAKE_GIT_LOG": _bash_path(tmp_path / "git.log"),
             "FAKE_GIT_STATUS": git_status,
             "FAKE_MAIN_DRIFT_AFTER_FETCHES": str(main_drift_after_fetches or 0),
             "FAKE_LOCAL_BRANCH": local_branch or "",
@@ -4078,32 +4120,33 @@ def test_document_worker_bridge_precedes_migration_and_activation_follows_exact_
     def index(value: str) -> int:
         return next(offset for offset, call in enumerate(calls) if value in call)
 
-    assert index("document_worker_release.py prepare") < index("scheduler_inventory.py quiesce")
+    assert index("document_worker_release.py prepare --workers document,court,ai") < index(
+        "scheduler_inventory.py quiesce"
+    )
     assert index("document_worker_release.py preflight") < index("builds submit")
-    assert index("document_worker_release.py prepare --worker court") < index(
+    assert index("document_worker_release.py prepare --workers document,court,ai") < index(
         "run jobs execute caseops-migrate-job"
     )
-    assert index("document_worker_release.py prepare") < index(
-        "run jobs execute caseops-migrate-job"
+    assert index("run deploy caseops-api") < index(
+        "document_worker_release.py activate --workers document,court,ai"
     )
-    assert index("run deploy caseops-api") < index("document_worker_release.py activate")
-    assert index("document_worker_release.py activate") < index("scheduler_inventory.py resume")
-    assert index("document_worker_release.py activate") < index("workflow run prod-verify.yml")
-    assert index("document_worker_release.py activate --worker court") < index(
+    assert index("document_worker_release.py activate --workers document,court,ai") < index(
         "scheduler_inventory.py resume"
     )
-    assert index("document_worker_release.py prepare --worker ai") < index(
+    assert index("document_worker_release.py activate --workers document,court,ai") < index(
+        "workflow run prod-verify.yml"
+    )
+    assert index("document_worker_release.py prepare --workers document,court,ai") < index(
         "scheduler_inventory.py quiesce --scheduler caseops-ai-jobs-cadence"
     )
     assert index("scheduler_inventory.py quiesce --scheduler caseops-ai-jobs-cadence") < index(
         "run jobs execute caseops-migrate-job"
     )
-    assert index("run deploy caseops-api") < index(
-        "document_worker_release.py activate --worker ai"
-    )
-    assert index("document_worker_release.py activate --worker ai") < index(
+    assert index("document_worker_release.py activate --workers document,court,ai") < index(
         "scheduler_inventory.py resume --scheduler caseops-ai-jobs-cadence"
     )
+    assert sum("document_worker_release.py prepare" in call for call in calls) == 1
+    assert sum("document_worker_release.py activate" in call for call in calls) == 1
 
 
 def test_qa_queue_quiescence_precedes_bootstrap_rebuild_and_dispatch(tmp_path: Path) -> None:
@@ -4533,9 +4576,45 @@ def test_deploy_prod_certifies_both_services_without_a_default_gcloud_project(
     )
     assert any(
         call.startswith("run services describe caseops-api ")
-        and "containers[1].startupProbe.failureThreshold" in call for call in calls
+        and "--project perfect-period-305406" in call
+        and "--format=json" in call
+        for call in calls
     )
+    assert not any("startupProbe.failureThreshold" in call for call in calls)
     assert any(call.startswith("gh workflow run prod-verify.yml ") for call in calls)
+
+
+def test_deploy_prod_uses_regional_cloud_build_single_git_fetch_and_cached_api_describe(
+    tmp_path: Path,
+) -> None:
+    result = _run_deploy_with_fakes(tmp_path, "abcdef1")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    calls = (tmp_path / "gcloud.log").read_text(encoding="utf-8").splitlines()
+    git_calls = (tmp_path / "git.log").read_text(encoding="utf-8").splitlines()
+
+    total_fences = sum(
+        1
+        for line in _read_repo_text("scripts/deploy-prod.sh").splitlines()
+        if line.startswith("assert_current_main ")
+    )
+    assert sum(line.startswith("fetch ") for line in git_calls) == 1
+    assert sum(line.startswith("ls-remote ") for line in git_calls) == total_fences - 1
+
+    build_calls = [call for call in calls if call.startswith("builds submit ")]
+    assert len(build_calls) == 2
+    for call in build_calls:
+        assert "--region asia-south1" in call
+        assert "--default-buckets-behavior=regional-user-owned-bucket" in call
+
+    # EG-003 ClamAV checks read from LIVE_API_SERVICE_JSON instead of spawning
+    # five consecutive `gcloud run services describe caseops-api` calls.
+    assert not any("containers[].name" in call for call in calls)
+    assert not any("containers[1].startupProbe" in call for call in calls)
+    assert sum(
+        call.startswith("run services describe caseops-api ") and "--format=json" in call
+        for call in calls
+    ) == 1
 
 
 def test_deploy_prod_fails_before_routing_on_database_index_health_failure(

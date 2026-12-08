@@ -36,10 +36,12 @@ def test_api_image_bakes_hash_checked_bytecode_for_both_runtime_import_paths() -
         "/usr/local/lib/python3.13/site-packages"
     )
     source_copy = dockerfile.index("COPY src ./src")
+    editable_install = dockerfile.index("uv pip install --system --no-deps --editable .")
     source_compile = dockerfile.index(
-        "/app/src /usr/local/lib/python3.13/site-packages/caseops_api"
+        "python -m compileall -q --invalidation-mode checked-hash /app/src"
     )
-    assert dependency_compile < source_copy < source_compile
+    assert dependency_compile < source_copy < editable_install < source_compile
+    assert "/usr/local/lib/python3.13/site-packages/caseops_api" not in dockerfile
     assert dockerfile.count("--invalidation-mode checked-hash") == 2
     assert "PYTHONDONTWRITEBYTECODE=1" in dockerfile
 
