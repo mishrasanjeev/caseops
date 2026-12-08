@@ -71,6 +71,7 @@ from caseops_api.services.assignment_memberships import (
     require_locked_membership_capability,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.client_access import get_client_model
 from caseops_api.services.communication_email_preview import (
     issue_preview_token,
     require_preview_token,
@@ -131,6 +132,21 @@ def _load_matter(
         )
     assert_access(session, context=context, matter=matter)
     return matter
+
+
+def _named_client_id(
+    session: Session, *, context: SessionContext, client_id: str | None,
+) -> str | None:
+    """The optional client a communication names, resolved for this caller.
+
+    ``Communication.client_id`` is a plain foreign key to ``clients.id``, so
+    the id is never stored as sent. The shared loader answers a client of
+    another firm exactly like one that does not exist. Any client it returns
+    may be named, whether or not it is linked to the Matter.
+    """
+    if client_id is None:
+        return None
+    return get_client_model(session, context=context, client_id=client_id).id
 
 
 def list_matter_communications(
@@ -543,11 +559,12 @@ def create_matter_communication(
         matter=matter,
         operation="log a communication",
     )
+    client_id = _named_client_id(session, context=context, client_id=payload.client_id)
     occurred = payload.occurred_at or datetime.now(UTC)
     row = Communication(
         company_id=context.company.id,
         matter_id=matter.id,
-        client_id=payload.client_id,
+        client_id=client_id,
         direction=payload.direction,
         channel=payload.channel,
         subject=payload.subject,
@@ -1056,6 +1073,8 @@ def preview_matter_email(
     matter = require_operational_matter(
         session, matter=matter, operation="preview an email", lock_for_write=False,
     )
+    # No approval is issued for a client the send would refuse.
+    _named_client_id(session, context=context, client_id=payload.client_id)
     rendered, template = _render_matter_email(
         session, context=context, matter=matter, payload=payload,
     )
@@ -1086,6 +1105,9 @@ def send_matter_email(
         matter=matter,
         operation="send an email",
     )
+    # Resolved again here, before the transport: the preview's approval does
+    # not prove the client is still this caller's to name.
+    client_id = _named_client_id(session, context=context, client_id=payload.client_id)
 
     rendered, template = _render_matter_email(
         session, context=context, matter=matter, payload=payload, lock_template=True,
@@ -1157,7 +1179,7 @@ def send_matter_email(
     row = Communication(
         company_id=context.company.id,
         matter_id=matter.id,
-        client_id=payload.client_id,
+        client_id=client_id,
         direction=CommunicationDirection.OUTBOUND,
         channel=CommunicationChannel.EMAIL,
         subject=rendered.subject,

@@ -18,7 +18,13 @@ from fpdf import FPDF
 
 from caseops_api.services import billing_document_verification, pdf_layout
 from caseops_api.services.pdf_layout import write_wrapped_pairs, write_wrapped_table
-from tests.pdf_legibility import assert_legible, compact, illegible_runs, render
+from tests.pdf_legibility import (
+    assert_legible,
+    compact,
+    illegible_runs,
+    render,
+    without_verification_token,
+)
 from tests.test_auth_company import auth_headers
 from tests.test_gba_law_office_prd import _bootstrap, _create_matter
 
@@ -116,7 +122,7 @@ def test_bug016_issued_gst_invoice_is_legible_complete_and_one_page(client: Test
     text = compact(rendered.text)
     assert compact("Page 1 of 1") in text
     assert compact("Tax Invoice") in text
-    assert "DRAFT" not in rendered.text
+    assert "DRAFT" not in without_verification_token(rendered.text)
     assert compact("Mehta Legal Chambers LLP") in text
     for line in invoice["line_items"]:
         assert compact(line["description"]) in text, line["description"]
@@ -222,6 +228,27 @@ def test_bug016_punctuation_oracle_rejects_a_damaged_pdf_description(
     with pytest.raises(AssertionError) as rejected:
         _assert_descriptions_printed_as_typed([typed], rendered.text)
     assert typed in str(rejected.value)
+
+
+def test_bug016_token_scoping_still_catches_typed_double_hyphen() -> None:
+    # without_verification_token scopes whole-page absence checks (the "DRAFT"
+    # checks here) away from the random token printed under the QR code.
+    # A low-entropy stand-in shaped like a real token: 43 base64url characters.
+    link = "Verification link: http://testserver/verify/" + "a" * 20 + "--" + "b" * 21
+    footer = "INV-0001 | Page 1 of 1"
+    correct = without_verification_token(f"Drafting brief — bail\r\n{link}\r\n{footer}")
+    assert "--" not in correct
+    assert "Verification link: http://testserver/verify/<verification token>" in correct
+    # Text outside the token is untouched, so a printed "--" still shows.
+    defect = without_verification_token(f"Drafting brief -- bail\r\n{link}\r\n{footer}")
+    assert defect.count("--") == 1 and "Drafting brief -- bail" in defect
+    # A missing, reworded or second link fails instead of scoping nothing.
+    with pytest.raises(AssertionError, match="found 0"):
+        without_verification_token("Drafting brief -- bail\r\n" + footer)
+    with pytest.raises(AssertionError, match="found 0"):
+        without_verification_token(f"Drafting brief\r\n{link}b")
+    with pytest.raises(AssertionError, match="found 2"):
+        without_verification_token(f"{link}\r\n{link}")
 
 
 def test_bug016_draft_without_legal_name_is_marked_draft_and_names_the_firm(
@@ -698,7 +725,7 @@ def test_bug016_issue_draft_is_audited_final_and_prints_as_the_invoice(
 
     pdf = client.get(f"{url}/download", headers=auth_headers(token))
     rendered = assert_legible(pdf.content)
-    assert "DRAFT" not in rendered.text
+    assert "DRAFT" not in without_verification_token(rendered.text)
     assert compact("Status: Issued") in compact(rendered.text)
     assert compact("Settling the written statement") in compact(rendered.text)
 
