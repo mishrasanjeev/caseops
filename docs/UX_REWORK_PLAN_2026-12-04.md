@@ -1676,6 +1676,12 @@ head, and failed one spec in two cases:
   this one, because the code is not written there. Every other case in the
   four app projects passed on that head.
 
+On the next head, with `main` merged in, the same project failed one case of
+the follow-ups branch's own: an accessibility scan taken while the New matter
+form's submit button was still brightening (section 15 has the proof and the
+wait that cures it). This branch's closing spec scans the same way, so its
+scan waits too.
+
 ### Where the work is now
 
 This replaces the table in section 14. The stack was rebased onto `main`
