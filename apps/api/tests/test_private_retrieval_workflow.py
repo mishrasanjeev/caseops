@@ -111,8 +111,8 @@ def test_rebuild_removes_committed_batches_when_security_epoch_changes(
     bootstrap = bootstrap_company(client)
     token = str(bootstrap["access_token"])
     company_id = str(bootstrap["company"]["id"])
-    for index in range(MAX_PRIVATE_WRITE_BATCH + 1):
-        _matter(client, token, f"IPLF-066B-STALE-BATCH-{index:02d}")
+    template = _matter(client, token, "IPLF-066B-STALE-BATCH-TEMPLATE")
+    _clone_matter(company_id, str(template["id"]), MAX_PRIVATE_WRITE_BATCH)
 
     real_insert_batch = private_retrieval_jobs.insert_private_projection_batch
     batch_count = 0
@@ -974,6 +974,7 @@ def test_private_rebuild_capacity_covers_observed_production_scale_but_stays_bou
 
     assert MAX_PRIVATE_REBUILD_PROJECTIONS >= observed_production_projection_count * 2
     assert MAX_PRIVATE_REBUILD_PROJECTIONS == 50_000
+    assert MAX_PRIVATE_WRITE_BATCH >= 500
 
 
 def _clone_matter(company_id: str, template_id: str, count: int) -> None:

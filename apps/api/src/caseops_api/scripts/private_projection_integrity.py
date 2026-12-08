@@ -144,11 +144,19 @@ def _maintain(
                 purge = purge_retained_private_payloads(session, company_id=company_id)
                 retained_payload_purged = purge.purged_count
                 retained_payload_drained = purge.drained
-                after = inspect_private_index_integrity(
-                    session,
-                    company_id=company_id,
-                    event_lag_slo_seconds=event_lag_slo_seconds,
-                )
+                if (
+                    applied
+                    or retained_payload_purged > 0
+                    or before.pending_event_count > 0
+                    or getattr(before, "retained_payload_count", 0) > 0
+                ):
+                    after = inspect_private_index_integrity(
+                        session,
+                        company_id=company_id,
+                        event_lag_slo_seconds=event_lag_slo_seconds,
+                    )
+                else:
+                    after = before
                 repair_deferred = False
                 repair_deferred_reason: str | None = None
                 recovered_stale_shadow_count = 0
@@ -239,21 +247,17 @@ def _maintain(
                         )
                         applied = tuple(dict.fromkeys((*applied, *retry_applied)))
                         session.commit()
-                        after = inspect_private_index_integrity(
-                            session,
-                            company_id=company_id,
-                            event_lag_slo_seconds=event_lag_slo_seconds,
-                        )
-                        if not repair_blockers(after):
-                            break
-                        if not repair_blockers(after) <= repairable_blockers:
-                            break
+                        if retry_applied:
+                            after = inspect_private_index_integrity(
+                                session,
+                                company_id=company_id,
+                                event_lag_slo_seconds=event_lag_slo_seconds,
+                            )
+                            if not repair_blockers(after):
+                                break
+                            if not repair_blockers(after) <= repairable_blockers:
+                                break
                         continue
-                    after = inspect_private_index_integrity(
-                        session,
-                        company_id=company_id,
-                        event_lag_slo_seconds=event_lag_slo_seconds,
-                    )
                 oldest_repair_lag_seconds = getattr(
                     after,
                     "oldest_repair_lag_seconds",

@@ -334,7 +334,10 @@ def test_waited_same_parent_finalizer_includes_committed_peer(isolated_postgres_
         # Represent the commit-stage gate only AFTER this writer's source/FKs.
         # The second commit must wait, then rebuild from a fresh statement
         # snapshot that includes the first committed source row.
-        writer.execute(text("SELECT pg_advisory_xact_lock(1145393713,0)"))
+        writer.execute(
+            text("SELECT pg_advisory_xact_lock(1145393713, hashtext(:company_id))"),
+            {"company_id": case["auth"]["company"]["id"]},
+        )
         future = pool.submit(worker_insert, OutsideCounselSpendRecord, second, identity, entered)
         try:
             entered_or_exception(entered, future)
@@ -789,7 +792,10 @@ def test_waited_user_finalizer_expands_new_parent_after_source_commits(
             identities["source"] = begin(connection)
             connection.execute(insert(MatterOutsideCounselAssignment.__table__), row)
             # Fixture owns only the actual commit-stage gate AFTER source/FKs.
-            connection.execute(text("SELECT pg_advisory_xact_lock(1145393713,0)"))
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(1145393713, hashtext(:company_id))"),
+                {"company_id": case["auth"]["company"]["id"]},
+            )
             source_ready.set()
             assert release.wait(3)
             connection.commit()

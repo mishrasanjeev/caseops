@@ -363,11 +363,15 @@ def test_commit_gate_wait_refreshes_current_snapshot_or_keeps_standard_serializa
         first.execute(text("SET LOCAL statement_timeout='5s'"))
         first.execute(text("SET LOCAL lock_timeout='5s'"))
         holder_pid = first.scalar(text("SELECT pg_backend_pid()"))
-        first.get(MatterTask, one["id"]).title = "A source snapshot"
+        first_task = first.get(MatterTask, one["id"])
+        first_task.title = "A source snapshot"
         first.flush()
         # All source/FK/audit writes in this transaction are finished. Holding
         # the exact real finalizer gate here creates a directed native wait.
-        first.execute(text("SELECT pg_advisory_xact_lock(1145393713,0)"))
+        first.execute(
+            text("SELECT pg_advisory_xact_lock(1145393713, hashtext(:company_id))"),
+            {"company_id": first_task.company_id},
+        )
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(second_writer)
             try:

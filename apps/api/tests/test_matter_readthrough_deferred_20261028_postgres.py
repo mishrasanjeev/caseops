@@ -265,7 +265,7 @@ def test_three_finalizers_preserve_both_opposite_order_commits_after_real_der1_w
 
     with get_engine().connect() as gate, ThreadPoolExecutor(max_workers=2) as pool:
         holder = begin(gate)
-        gate.execute(text(GATE))
+        gate.execute(text(GATE), {"company_id": case["auth"]["company"]["id"]})
         futures = [pool.submit(writer, index) for index in (0, 1)]
         try:
             for index in (0, 1):
