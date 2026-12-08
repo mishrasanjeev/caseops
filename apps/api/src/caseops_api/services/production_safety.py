@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from urllib.parse import urlparse
 
@@ -17,14 +18,17 @@ from caseops_api.db.models import (
     AIGovernanceApproval,
     BillingChargebackDispute,
     BillingCreditNote,
+    BillingManualInvoice,
     BillingPaymentOrder,
     BillingProviderFeeReconciliation,
     BillingReconciliationException,
     BillingRefundRecord,
     BillingSettlementImport,
     BillingSettlementRow,
+    BillingSubscription,
     BillingTDSReconciliationRow,
     CaseTrackingSupportMatrix,
+    Company,
     ConnectorSecretRotationEvidence,
     PineLabsProductionActivationDecision,
     PineLabsUATRun,
@@ -1379,6 +1383,153 @@ def _row_dict(row: object) -> dict[str, object]:
     return values
 
 
+@dataclass(frozen=True)
+class FinanceReferences:
+    """The firm of a platform finance record and the records it names.
+
+    Every id here was found in the database and belongs to ``company_id``.
+    """
+
+    company_id: str | None
+    subscription_id: str | None = None
+    payment_order_id: str | None = None
+    refund_record_id: str | None = None
+    invoice_id: str | None = None
+    credit_note_id: str | None = None
+
+
+# The order matters when no firm is named: the first record found decides the
+# firm, and a payment order, the provider's own evidence, decides it first.
+_FINANCE_REFERENCES = (
+    ("payment_order_id", BillingPaymentOrder, "Payment order not found."),
+    ("subscription_id", BillingSubscription, "Subscription not found."),
+    ("invoice_id", BillingManualInvoice, "Invoice not found."),
+    ("credit_note_id", BillingCreditNote, "Credit note not found."),
+    ("refund_record_id", BillingRefundRecord, "Refund record not found."),
+)
+
+
+def _lookup_id(value: str) -> bool:
+    """Whether an id can name a row at all.
+
+    An empty id names nothing. PostgreSQL rejects a NUL character in a text
+    parameter with an error rather than finding no row, so such an id is
+    answered here as not found, the same as on SQLite.
+    """
+    return bool(value) and "\x00" not in value
+
+
+def resolve_finance_references(
+    session: Session,
+    *,
+    company_id: str | None,
+    subscription_id: str | None = None,
+    payment_order_id: str | None = None,
+    refund_record_id: str | None = None,
+    invoice_id: str | None = None,
+    credit_note_id: str | None = None,
+) -> FinanceReferences:
+    """Resolve the ids a platform finance record will store, within one firm.
+
+    The finance records name their records through plain foreign keys, so the
+    database accepts a record of any firm. Each id is looked up here instead
+    and must belong to the firm the new row names. When the request names no
+    firm, the first record found (in ``_FINANCE_REFERENCES`` order) decides
+    it, and every other record must share it.
+
+    A record of another firm, an id that does not exist (an empty string
+    included) and a record that belongs to no firm all get the same 404 for
+    that kind of record, and nothing is stored. A firm that does not exist is
+    a 404 too.
+    """
+    firm: str | None = None
+    if company_id is not None:
+        if _lookup_id(company_id):
+            firm = session.scalar(select(Company.id).where(Company.id == company_id))
+        if firm is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Company not found."
+            )
+    requested = {
+        "payment_order_id": payment_order_id,
+        "subscription_id": subscription_id,
+        "invoice_id": invoice_id,
+        "credit_note_id": credit_note_id,
+        "refund_record_id": refund_record_id,
+    }
+    resolved: dict[str, str | None] = {}
+    for field, model, refusal in _FINANCE_REFERENCES:
+        record_id = requested[field]
+        if record_id is None:
+            resolved[field] = None
+            continue
+        found = (
+            session.execute(
+                select(model.id, model.company_id).where(model.id == record_id)
+            ).one_or_none()
+            if _lookup_id(record_id)
+            else None
+        )
+        if found is None or found.company_id is None or (
+            firm is not None and found.company_id != firm
+        ):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=refusal)
+        firm = found.company_id
+        resolved[field] = found.id
+    return FinanceReferences(company_id=firm, **resolved)
+
+
+def _provider_payment_order(
+    session: Session, payload: FinanceRecordRequest
+) -> BillingPaymentOrder | None:
+    """The payment order a refund or chargeback names, by id or by provider reference.
+
+    This only finds the order; the writer passes its id through
+    ``resolve_finance_references``, so an order found either way is held to the
+    firm like any other record. When an id is given (even an empty one) the
+    provider reference is not consulted.
+
+    The provider columns are not unique across firms. When a firm is named, its
+    own matching order wins; an order of another firm is refused with "Payment
+    order not found." When no firm is named and the reference matches orders of
+    more than one firm, the firm cannot be told and the record is refused. A
+    reference that matches no order is kept on an unmatched record, as before.
+    """
+    if payload.payment_order_id is not None:
+        if not _lookup_id(payload.payment_order_id):
+            return None
+        return session.get(BillingPaymentOrder, payload.payment_order_id)
+    if not payload.provider_order_id:
+        return None
+    matches = or_(
+        BillingPaymentOrder.provider_order_id == payload.provider_order_id,
+        BillingPaymentOrder.provider_payment_id == payload.provider_order_id,
+        BillingPaymentOrder.merchant_reference == payload.provider_order_id,
+    )
+    oldest = (BillingPaymentOrder.created_at, BillingPaymentOrder.id)
+    if payload.company_id is not None and _lookup_id(payload.company_id):
+        own = session.scalar(
+            select(BillingPaymentOrder)
+            .where(matches, BillingPaymentOrder.company_id == payload.company_id)
+            .order_by(*oldest)
+            .limit(1)
+        )
+        if own is not None:
+            return own
+    firms = session.scalars(
+        select(BillingPaymentOrder.company_id).where(matches).distinct().limit(2)
+    ).all()
+    if payload.company_id is None and len(firms) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The provider reference matches payment orders of more than one firm. "
+                "Name the firm or the payment order."
+            ),
+        )
+    return session.scalar(select(BillingPaymentOrder).where(matches).order_by(*oldest).limit(1))
+
+
 def create_refund_record(
     session: Session,
     *,
@@ -1386,18 +1537,24 @@ def create_refund_record(
     platform_admin: PlatformAdminMembership,
     payload: FinanceRecordRequest,
 ) -> dict[str, object]:
-    order = _load_payment_order(
+    order = _provider_payment_order(session, payload)
+    references = resolve_finance_references(
         session,
-        provider_order_id=payload.provider_order_id,
-        payment_order_id=payload.payment_order_id,
+        company_id=payload.company_id,
+        payment_order_id=order.id if order else payload.payment_order_id,
+        subscription_id=(
+            payload.subscription_id
+            if payload.subscription_id is not None
+            else (order.subscription_id if order else None)
+        ),
     )
     row = BillingRefundRecord(
         provider=payload.provider,
         provider_refund_id=payload.provider_reference_id,
         provider_order_id=payload.provider_order_id,
-        payment_order_id=order.id if order else payload.payment_order_id,
-        company_id=payload.company_id or (order.company_id if order else None),
-        subscription_id=payload.subscription_id or (order.subscription_id if order else None),
+        payment_order_id=references.payment_order_id,
+        company_id=references.company_id,
+        subscription_id=references.subscription_id,
         status=payload.status,
         reason=payload.reason,
         amount_minor=payload.amount_minor,
@@ -1429,17 +1586,18 @@ def create_chargeback_record(
     platform_admin: PlatformAdminMembership,
     payload: FinanceRecordRequest,
 ) -> dict[str, object]:
-    order = _load_payment_order(
+    order = _provider_payment_order(session, payload)
+    references = resolve_finance_references(
         session,
-        provider_order_id=payload.provider_order_id,
-        payment_order_id=payload.payment_order_id,
+        company_id=payload.company_id,
+        payment_order_id=order.id if order else payload.payment_order_id,
     )
     row = BillingChargebackDispute(
         provider=payload.provider,
         provider_dispute_id=payload.provider_reference_id,
         provider_order_id=payload.provider_order_id,
-        payment_order_id=order.id if order else payload.payment_order_id,
-        company_id=payload.company_id or (order.company_id if order else None),
+        payment_order_id=references.payment_order_id,
+        company_id=references.company_id,
         status=payload.status,
         reason=payload.reason,
         amount_minor=payload.amount_minor,
@@ -1470,11 +1628,18 @@ def create_credit_note(
     platform_admin: PlatformAdminMembership,
     payload: CreditNoteCreateRequest,
 ) -> dict[str, object]:
-    row = BillingCreditNote(
+    references = resolve_finance_references(
+        session,
         company_id=payload.company_id,
         subscription_id=payload.subscription_id,
         payment_order_id=payload.payment_order_id,
         refund_record_id=payload.refund_record_id,
+    )
+    row = BillingCreditNote(
+        company_id=references.company_id,
+        subscription_id=references.subscription_id,
+        payment_order_id=references.payment_order_id,
+        refund_record_id=references.refund_record_id,
         credit_note_number=payload.credit_note_number,
         status=payload.status,
         reason=payload.reason,
@@ -1507,11 +1672,18 @@ def create_tds_row(
     platform_admin: PlatformAdminMembership,
     payload: TDSReconciliationCreateRequest,
 ) -> dict[str, object]:
-    row = BillingTDSReconciliationRow(
+    references = resolve_finance_references(
+        session,
         company_id=payload.company_id,
         subscription_id=payload.subscription_id,
         invoice_id=payload.invoice_id,
         credit_note_id=payload.credit_note_id,
+    )
+    row = BillingTDSReconciliationRow(
+        company_id=references.company_id,
+        subscription_id=references.subscription_id,
+        invoice_id=references.invoice_id,
+        credit_note_id=references.credit_note_id,
         payer_name=payload.payer_name,
         payer_pan=payload.payer_pan,
         certificate_number=payload.certificate_number,
