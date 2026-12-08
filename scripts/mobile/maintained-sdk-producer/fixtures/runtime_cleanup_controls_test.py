@@ -1,19 +1,21 @@
 """Public, offline control-flow matrix for the durable runtime cleanup derivative."""
 import ast,errno,hashlib,io,json,os,pathlib,stat,sys,tempfile,time,types,unittest
-from contextlib import ExitStack
+from contextlib import ExitStack,contextmanager
 FIELDS=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
 def frame(s):return tuple(getattr(s,k)for k in FIELDS)
 def need(ok,code):
  if not ok:raise RuntimeError(code)
+@contextmanager
 def registered_fd(path,flags,mode,files):
- fd=os.open(path,flags,mode)
- try:files.append(fd)
+ fd=None
+ try:
+  fd=os.open(path,flags,mode)
+  yield fd
  except BaseException as primary:
-  if fd not in files:
+  if fd is not None and fd not in files:
    try:os.close(fd)
    except BaseException as separate:primary.add_note('Separate descriptor registration cleanup: '+type(separate).__name__)
   raise
- return fd
 def cleanup_capture(errors):
  stack=ExitStack();stack.push(lambda t,e,b:e is None or(errors.append(e),True)[1]);return stack
 class FalsyError(Exception):
@@ -35,7 +37,7 @@ def choose_body(body,fn):
 def select(text,names,scope):
  tree=ast.parse(text);nodes=[n for n in ast.walk(tree)if type(n)is ast.FunctionDef and n.name in names]
  if names==('close',):nodes=[m for n in ast.walk(tree)if type(n)is ast.ClassDef and n.name=='OwnedIO'for m in n.body if type(m)is ast.FunctionDef and m.name=='close']
- need(len(nodes)==len(names)and {n.name for n in nodes}==set(names)and all(not n.decorator_list for n in nodes),'EXACT_COMPLETE_METHOD_SELECTION')
+ need(len(nodes)==len(names)and {n.name for n in nodes}==set(names)and all(not n.decorator_list or names==('registered_fd',)and len(n.decorator_list)==1 and type(n.decorator_list[0])is ast.Name and n.decorator_list[0].id=='contextmanager'for n in nodes),'EXACT_COMPLETE_METHOD_SELECTION')
  exec(compile(ast.Module(body=nodes,type_ignores=[]),'held-durable-sdk-source','exec'),scope);return scope
 class OSProxy:
  def __init__(self,first=None):self.first=first;self.closed=[]
@@ -50,7 +52,9 @@ class CleanupControls(unittest.TestCase):
   base=self.root/label;base.mkdir(mode=0o700);rows=[];files=[]
   try:
    for i in range(3):
-    p=base/('PUBLIC_'+str(i));fd=registered_fd(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files);os.write(fd,b'PUBLIC');rows.append((fd,p,frame(os.fstat(fd))))
+    p=base/('PUBLIC_'+str(i))
+    with registered_fd(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files)as fd:
+     files.append(fd);os.write(fd,b'PUBLIC');rows.append((fd,p,frame(os.fstat(fd))))
    return rows
   except BaseException as primary:
    for fd in files:
@@ -138,6 +142,17 @@ class CleanupControls(unittest.TestCase):
   for kind in VECTORS:
    with self.subTest(vector=kind):
     error=problem(kind);rows=self.descriptors('namespace-'+kind);proxy=OSProxy(error);scope={'os':proxy,'sys':sys,'need':need};select(TEXTS['namespace'],('done',),scope);body=FalsyError('PUBLIC_BODY');caught,_=observed(lambda:choose_body(body,lambda:scope['done']([r[0]for r in rows])));self.assertIs(caught,body);self.closed(rows);self.assertEqual(proxy.closed,[r[0]for r in rows]);self.assertEqual(scope['done'].errors,[]if error is None else[error])
+  modules=[]
+  for key in('old_io','producer_io'):
+   module=types.ModuleType('public_namespace_'+key);exec(compile(TEXTS[key],key,'exec'),vars(module));modules.append(module)
+  ledger={'observations':0,'readBytes':0}
+  def charge(n=0,obs=0):
+   ledger['observations']+=obs;ledger['readBytes']+=n;need(ledger['observations']<=20000 and ledger['readBytes']<=8388608 and time.monotonic()<self.body_end,'ORIGINAL_NAMESPACE_MATRIX_RESERVATION')
+  scope={'NAMESPACE_CONTROL':{'charge':charge,'snapshot':lambda:dict(ledger)},'OUT':self.root,'END':self.body_end,'counts':dict(ledger),'frame':frame,'need':need,'os':os,'stat':stat,'time':time,'OLD':modules[0]};select(TEXTS['namespace'],('fixture',),scope)
+  old=scope['fixture'](modules[0],'actual-old-handoff',True);self.assertIsNone(old['error']);self.assertTrue(old['proof']['complete'])
+  new=scope['fixture'](modules[1],'actual-new-handoff',True);self.assertIs(type(new['error']),modules[1].IoRefusal);self.assertEqual(new['errorCode'],'GLOBAL_FINAL_EVERY_OUTPUT_DIRECTORY9')
+  positive=scope['fixture'](modules[1],'actual-positive-handoff',False);self.assertIsNone(positive['error']);self.assertEqual(positive['proof'],{'complete':True,'uniqueFiles':2,'uniqueDirectories':3,'bothNamespaceAndFinalMetadataObservationsPassed':True})
+  late=scope['fixture'](modules[1],'actual-late-handoff',False,True);self.assertTrue(late['lateRefused'])
  def fixture_final(self,key,body,error,label):
   rows=self.descriptors(label);events=[]
   class Owner:
@@ -165,7 +180,7 @@ class CleanupControls(unittest.TestCase):
   for key,text in TEXTS.items():compile(text,key,'exec')
   self.assertEqual(ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['producer_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]),ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['old_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]))
   namespace=ast.parse(TEXTS['namespace']);self.assertEqual(len([n for n in ast.walk(namespace)if type(n)is ast.FunctionDef and n.name=='owner_attempt']),0);self.assertIn("'owner_attempt'),g)",TEXTS['namespace']);self.assertIn("ExitStack=__import__('contextlib').ExitStack,_OWNER_ERRORS=[]",TEXTS['namespace'])
-  scope={'os':os};select(TEXTS['old_io'],('registered_fd',),scope)
+  scope={'os':os,'contextmanager':contextmanager};select(TEXTS['old_io'],('registered_fd',),scope)
   for name,opener in(('fixture',registered_fd),('old-io',scope['registered_fd'])):
    for retained in(False,True):
     for kind in VECTORS:
@@ -177,7 +192,11 @@ class CleanupControls(unittest.TestCase):
         if retained:super().append(fd)
         if error is not None:raise error
         if not retained:super().append(fd)
-      files=Files();caught,fd=observed(lambda:opener(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files));self.assertIs(caught,error);self.assertEqual(len(seen),1)
+      files=Files()
+      def register():
+       with opener(path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,files)as fd:
+        files.append(fd);return fd
+      caught,fd=observed(register);self.assertIs(caught,error);self.assertEqual(len(seen),1);self.assertEqual(stat.S_IMODE(path.lstat().st_mode),0o600)
       if error is None or retained:
        self.assertEqual(files,[seen[0]]);self.assertTrue(stat.S_ISREG(os.fstat(seen[0]).st_mode));os.close(files.pop())
       else:self.assertEqual(files,[])
@@ -200,13 +219,18 @@ class CleanupControls(unittest.TestCase):
 NATIVE_IDS=('test_owner_close_preserves_rows_and_all_closes','test_owner_terminal_attempts_preserve_pending_object','test_runtime_input_finalizer_controls','test_fixture_input_finalizer_controls','test_guard_restores_objects_and_closes_after_control','test_old_io_close_preserves_ordinary_contract_and_controls','test_namespace_fd_cleanup_preserves_pending_body','test_distribution_fixture_primary_and_cleanup_selection','test_project_fixture_primary_and_cleanup_selection','test_complete_sources_compile_and_selected_contracts')
 def run_preflight(config,body_end):
  global TEXTS
- TEXTS={};held=[];files=[];read=0;observations=0;result=None
+ TEXTS={};held=[];files=[];read=0;observations=0;result=None;prior_body_end=getattr(CleanupControls,'body_end',None);CleanupControls.body_end=body_end
  try:
   for key,ref in config['sources'].items():
-   need(time.monotonic()<body_end,'ORIGINAL20_DEADLINE');fd=registered_fd(ref['path'],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,0o777,files);held.append((fd,ref,None));a=os.fstat(fd);need(stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size==ref['sizeBytes']<=32768 and frame(a)==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_OWNED_DESCRIPTOR');raw=os.pread(fd,a.st_size,0);read+=len(raw);observations+=3;need(len(raw)==a.st_size and hashlib.sha256(raw).hexdigest()==ref['sha256']and frame(a)==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_SAME_FD_SHA9');held[-1]=(fd,ref,frame(a));TEXTS[key]=raw.decode('utf-8','strict');compile(TEXTS[key],ref['path'],'exec')
+   need(time.monotonic()<body_end,'ORIGINAL20_DEADLINE')
+   with registered_fd(ref['path'],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,0o400,files)as fd:
+    files.append(fd);held.append((fd,ref,None));a=os.fstat(fd);need(stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size==ref['sizeBytes']<=32768 and frame(a)==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_OWNED_DESCRIPTOR');raw=os.pread(fd,a.st_size,0);read+=len(raw);observations+=3;need(len(raw)==a.st_size and hashlib.sha256(raw).hexdigest()==ref['sha256']and frame(a)==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'SOURCE_SAME_FD_SHA9');held[-1]=(fd,ref,frame(a));TEXTS[key]=raw.decode('utf-8','strict');compile(TEXTS[key],ref['path'],'exec')
   suite=unittest.TestSuite(CleanupControls(name)for name in NATIVE_IDS);log=io.StringIO();runner=unittest.TextTestRunner(stream=log,verbosity=2);result=runner.run(suite);need(result.testsRun==len(NATIVE_IDS)and not result.skipped,'EXACT10_NATIVE_CASES');failed={getattr(test,'test_case',test)._testMethodName for test,detail in result.failures+result.errors};checks=[{'id':name,'passed':name not in failed}for name in NATIVE_IDS];return {'passed':result.wasSuccessful(),'checks':checks,'testsRun':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),'nativeLog':log.getvalue(),'vectors':list(VECTORS),'newMatrixOnly':True,'producer54Requalified':False,'native83Credit':False,'uniqueSelectedSourceCount':len(TEXTS),'uniqueCompiledSourceCount':len(TEXTS),'heldSourceDescriptors':len(held),'readBytes':read,'metadataObservations':observations+2*len(held),'originalBodySeconds':20}
  finally:
   primary=sys.exception();errors=[]
+  with cleanup_capture(errors):
+   if prior_body_end is None:del CleanupControls.body_end
+   else:CleanupControls.body_end=prior_body_end
   for fd,ref,before in held:
    with cleanup_capture(errors):need(before is not None and before==frame(os.fstat(fd))==frame(pathlib.Path(ref['path']).lstat()),'GLOBAL_FINAL_EVERY_HELD_SOURCE9')
   for fd in files:

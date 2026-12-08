@@ -105,7 +105,7 @@ def deadline_seconds(ns):
 
 
 @contextmanager
-def manifest_descriptor_handoff(rows, key, path, flags, mode=0o777):
+def manifest_descriptor_handoff(rows, key, path, flags, mode=0o400):
     """Retain a descriptor only after its caller registers final-close ownership."""
     fd, row = None, None
     try:

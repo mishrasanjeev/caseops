@@ -260,15 +260,15 @@
     {
       "name": "fixtures/runtime_cleanup_controls_test.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/runtime_cleanup_controls_test.py",
-      "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
-      "sizeBytes": 20025,
-      "gitBlobSha": "0def17abab8fffbc7e040e02f9b7c3c423116f50",
+      "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
+      "sizeBytes": 22065,
+      "gitBlobSha": "71d3cebcfc724d9df1434039035ed2270b051e82",
       "gitMode": "100644",
       "role": "publicCleanupRegressionMatrix",
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
-        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
-        "sizeBytes": 20025
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
+        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
+        "sizeBytes": 22065
       },
       "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
@@ -284,7 +284,18 @@
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
         "sha256": "c5671bc2ecb7cd1674b4adac1c6baede48534117f8d27ff104642a54dddf6a78",
         "sizeBytes": 19774
-      }
+      },
+      "prior4faSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
+        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+        "sizeBytes": 20025
+      },
+      "priorFollowupCoverageSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test.py",
+        "sha256": "67c92c276743631fa11ddadc318f07bc94aa108bfdc29303a86d5126df7b238b",
+        "sizeBytes": 20451
+      },
+      "prior4faGitBlobSha": "0def17abab8fffbc7e040e02f9b7c3c423116f50"
     },
     {
       "name": "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
@@ -308,21 +319,27 @@
     {
       "name": "fixtures/sdk_namespace_global_controls_SOURCE11.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk_namespace_global_controls_SOURCE11.py",
-      "sha256": "c2e1615866f534784eed6d5bcd4a61f48586edccccad65a5c40c81702d6932eb",
-      "sizeBytes": 32760,
-      "gitBlobSha": "ca0f212fe55ee42b1506b5ce053ef280c7e309f6",
+      "sha256": "168ba64c1feba0440cba83fbea3438cfd98b34997962307656f8a4454b2f567c",
+      "sizeBytes": 32758,
+      "gitBlobSha": "2304537b566cd254a27e7d0cdb3dce5b633de934",
       "gitMode": "100644",
       "role": "public13Dependency",
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk_namespace_global_controls_SOURCE11.py",
-        "sha256": "c2e1615866f534784eed6d5bcd4a61f48586edccccad65a5c40c81702d6932eb",
-        "sizeBytes": 32760
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "168ba64c1feba0440cba83fbea3438cfd98b34997962307656f8a4454b2f567c",
+        "sizeBytes": 32758
       },
       "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk_namespace_global_controls_SOURCE11.py",
         "sha256": "367754065173bf3fe9e8036032144ed0ecc6acc7f8284491572f8f036ca7bad6",
         "sizeBytes": 32761
-      }
+      },
+      "prior4faSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk_namespace_global_controls_SOURCE11.py",
+        "sha256": "c2e1615866f534784eed6d5bcd4a61f48586edccccad65a5c40c81702d6932eb",
+        "sizeBytes": 32760
+      },
+      "prior4faGitBlobSha": "ca0f212fe55ee42b1506b5ce053ef280c7e309f6"
     },
     {
       "name": "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
@@ -346,15 +363,15 @@
     {
       "name": "fixtures/sdk300_owned_io_SdkOrigins10.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/sdk300_owned_io_SdkOrigins10.py",
-      "sha256": "483547c514056e1c6a4582e3a13c7dd283fbcef3fe7daeea497438fba4e07045",
-      "sizeBytes": 18470,
-      "gitBlobSha": "e8a636f75688bc40e471e5c325d0fedc13b81312",
+      "sha256": "3b3883ab8f327e644845dd03e2d73135505534d63ba150ab0cde94667c7237d6",
+      "sizeBytes": 18639,
+      "gitBlobSha": "b5bd2a4ab3a0373446cca77f5518a52a8154262f",
       "gitMode": "100644",
       "role": "public13Dependency",
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk300_owned_io_SdkOrigins10-SOURCE02.py",
-        "sha256": "483547c514056e1c6a4582e3a13c7dd283fbcef3fe7daeea497438fba4e07045",
-        "sizeBytes": 18470
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/sdk300_owned_io_SdkOrigins10.py",
+        "sha256": "3b3883ab8f327e644845dd03e2d73135505534d63ba150ab0cde94667c7237d6",
+        "sizeBytes": 18639
       },
       "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/sdk300_owned_io_SdkOrigins10.py",
@@ -365,7 +382,13 @@
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk300_owned_io_SdkOrigins10.py",
         "sha256": "607b9d3ab703f6cef49b6bdf012f4dc96c23154680b61d01f89c9e10ff3b6fb5",
         "sizeBytes": 18446
-      }
+      },
+      "prior4faSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/sdk300_owned_io_SdkOrigins10-SOURCE02.py",
+        "sha256": "483547c514056e1c6a4582e3a13c7dd283fbcef3fe7daeea497438fba4e07045",
+        "sizeBytes": 18470
+      },
+      "prior4faGitBlobSha": "e8a636f75688bc40e471e5c325d0fedc13b81312"
     },
     {
       "name": "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
@@ -1587,9 +1610,9 @@
     "cleanupMatrixNativeCases": 10,
     "currentFixture": {
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
-        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
-        "sizeBytes": 20025
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
+        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
+        "sizeBytes": 22065
       },
       "selectedPythonSourceCount": 18,
       "selectedPythonSources": {
@@ -1625,11 +1648,21 @@
         "test_complete_sources_compile_and_selected_contracts"
       ],
       "qualification": null,
-      "status": "PENDING_SCANNER_REPAIR_CLEANUP10_REPLAY",
+      "status": "PENDING_FD_HANDOFF_NATIVE_REPLAY",
       "priorPostgateSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
         "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
         "sizeBytes": 17332
+      },
+      "prior4faSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
+        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+        "sizeBytes": 20025
+      },
+      "priorFollowupCoverageSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test.py",
+        "sha256": "67c92c276743631fa11ddadc318f07bc94aa108bfdc29303a86d5126df7b238b",
+        "sizeBytes": 20451
       }
     },
     "cleanupMatrixActual": null,
@@ -1895,12 +1928,30 @@
     "allPortable54BodiesUnchanged": true,
     "producerFingerprintUnchanged": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
     "allOriginalNativeCaseIdsAndCapsUnchanged": true,
-    "namespaceSourceBytes": 32760,
+    "namespaceSourceBytes": 32758,
     "sourcePerFileMaximumBytes": 32768,
     "sourceRepairNativeQualification": false,
     "CodeQLDatabaseScanExecuted": false,
     "noGradle57ApkNative83OrStoreAcceptance": true,
     "pendingFailureRegression": "Actual expired preflight preserves each ordinary/falsy/KeyboardInterrupt/SystemExit/custom BaseException object through independent final-budget refusal, inside existing nativecase10.",
-    "registrationOwnershipRegression": "Both registered_fd helpers leave an inserted-then-raised descriptor open in its actual owning registry; existingcase10 proves refused/retained handoff, exact primary and owner-close EBADF across all six vectors."
+    "registrationOwnershipRegression": "Both registered_fd helpers leave an inserted-then-raised descriptor open in its actual owning registry; existingcase10 proves refused/retained handoff, exact primary and owner-close EBADF across all six vectors.",
+    "followupAnnotations": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/PR761-CodeQL-4fa-native-annotations-20261208-01.json",
+      "sha256": "565f4163294289b08bbb3456fc60223eccfcf96890c2d21dd098772b76f9cec5",
+      "sizeBytes": 3560
+    },
+    "prior4faCatalogue": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/source-catalogue-before.json",
+      "sha256": "01aa5d661d1f392b74ee237668e4e90d99cebcdc56b2168402b913d73adcfc51",
+      "sizeBytes": 103271
+    },
+    "followupChangedNames": [
+      "fixtures/runtime_cleanup_controls_test.py",
+      "fixtures/sdk300_owned_io_SdkOrigins10.py",
+      "fixtures/sdk_namespace_global_controls_SOURCE11.py"
+    ],
+    "followupOwnership": "Contextmanager handoff yields only inside a protected acquisition scope; callers register before use. Failed unregistered handoffs close; retained-then-raised handoffs stay open until original owner closes. Namespace uses the same handoff and owns only actual descriptors.",
+    "followupPermissions": "Readonly descriptor modes explicitly0o400; manifest handoff default0o400. Creation modes remain0o400/0o600 with exclusive/no-follow flags. Existingcase10 proves physical0o600 creation across all registration vectors.",
+    "fullNamespaceHandoffReplay": "Existing cleanupcase7 now executes the complete actual fixture function with original body_end: old late-insert red, new refusal, complete positive, and late-after-guard refusal. No namespace guard or original public13 ID changes; no Java or full public13 qualification claim."
   }
 }
