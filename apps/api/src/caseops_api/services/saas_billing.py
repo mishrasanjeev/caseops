@@ -108,6 +108,7 @@ from caseops_api.services.pine_labs import (
     redact_provider_payload,
 )
 from caseops_api.services.platform_audit import record_platform_audit
+from caseops_api.services.production_safety import resolve_finance_references
 from caseops_api.services.provider_costs import (
     case_refresh_guardrail_warnings,
     effective_cost_minor,
@@ -2739,9 +2740,14 @@ def platform_create_manual_invoice(
     platform_admin: PlatformAdminMembership,
     context: SessionContext,
 ) -> dict[str, Any]:
-    row = BillingManualInvoice(
+    references = resolve_finance_references(
+        session,
         company_id=payload.company_id,
         subscription_id=payload.subscription_id,
+    )
+    row = BillingManualInvoice(
+        company_id=references.company_id,
+        subscription_id=references.subscription_id,
         invoice_number=payload.invoice_number,
         po_number=payload.po_number,
         amount_minor=payload.amount_minor,

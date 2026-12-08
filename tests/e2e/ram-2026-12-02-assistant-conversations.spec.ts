@@ -104,13 +104,15 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   await expect(recent).toBeVisible();
   const total = await sessionTotal(request, rt);
   const more = recent.getByRole("button", { name: "Show more conversations" });
+  const rows = recent.locator("li button");
   for (let guard = 0; guard < 200 && await more.isVisible(); guard += 1) {
+    const before = await rows.count();
     const loaded = page.waitForResponse(r => new URL(r.url()).pathname === "/api/workspace-assistant/sessions");
     await more.click();
     expect((await loaded).status()).toBe(200);
+    await expect.poll(() => rows.count(), { message: "Show more conversations adds rendered rows" }).toBeGreaterThan(before);
   }
   await expect(more).toHaveCount(0);
-  const rows = recent.locator("li button");
   await expect(rows).toHaveCount(total);
   await expect(recent.getByTestId("assistant-conversation-count")).toHaveText(`(${total})`);
   if (rt.local) expect(total).toBeGreaterThan(25);

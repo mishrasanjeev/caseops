@@ -85,6 +85,10 @@ COPY tests/e2e/support/ip18-owned-view-cleanup.ts /app/tests/e2e/support/ip18-ow
 # Retain that source and its exact transitive imports in the builder only.
 COPY tests/e2e/ram-2026-11-11-bugs.spec.ts /app/tests/e2e/ram-2026-11-11-bugs.spec.ts
 COPY tests/e2e/drafting-formats20261115.spec.ts /app/tests/e2e/drafting-formats20261115.spec.ts
+COPY tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts /app/tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts
+COPY tests/e2e/support/billing-pdf-proof.ts /app/tests/e2e/support/billing-pdf-proof.ts
+COPY tests/e2e/support/external-journey-loaders.ts /app/tests/e2e/support/external-journey-loaders.ts
+COPY tests/e2e/support/ram-2026-12-02.ts /app/tests/e2e/support/ram-2026-12-02.ts
 COPY tests/e2e/support/env.ts /app/tests/e2e/support/env.ts
 COPY tests/e2e/support/ram-bugs4.ts /app/tests/e2e/support/ram-bugs4.ts
 COPY tests/e2e/support/canonical-api-validators.ts /app/tests/e2e/support/canonical-api-validators.ts
