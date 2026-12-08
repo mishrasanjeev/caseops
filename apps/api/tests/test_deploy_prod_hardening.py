@@ -998,7 +998,7 @@ def test_postgres_ci_requires_complete_disjoint_shard_results_before_browser_acc
         "Postgres + pgvector shard ${{ matrix.shard }}/${{ matrix.total_shards }}"
     )
     assert shards["strategy"]["fail-fast"] is False
-    assert shards["timeout-minutes"] == 15
+    assert shards["timeout-minutes"] == 25
     step = next(item for item in shards["steps"] if item.get("name") == "Pytest -m postgres")
     assert "-p tests.postgres_sharding" in step["env"]["PYTEST_ADDOPTS"]
     assert "--postgres-shards=${{ matrix.total_shards }}" in step["env"]["PYTEST_ADDOPTS"]
