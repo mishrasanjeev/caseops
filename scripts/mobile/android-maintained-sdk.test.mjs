@@ -454,6 +454,31 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.ok(init.includes("plugin.useModule('com.caseops.compat.kotlin:kotlin-gradle-plugin-caseops-guava33_8-r1:2.4.20')"));
     assert.ok(init.includes("if (dependency.requested.version != '2.4.20') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_VERSION')"));
     assert.ok(init.includes("content { includeGroup 'com.caseops.compat.kotlin' }"));
+    const portalGuard = /if \(([^\n]+)\) settings\.pluginManagement\.repositories\.gradlePluginPortal\(\)/.exec(init);
+    assert.ok(portalGuard);
+    assert.equal(init.split('gradlePluginPortal()').length, 2);
+    assert.ok(init.indexOf(portalGuard[0]) < init.indexOf('addOwn(settings.pluginManagement.repositories)'));
+    const needsImplicitPortal = compileFunction('return (' + portalGuard[1] + ');', ['settings', 'File']);
+    const settingsRoots = fs.mkdtempSync(path.join(os.tmpdir(), 'caseops-implicit-plugin-repositories-'));
+    try {
+      class SettingsFile {
+        constructor(directory, name) {
+          assert.ok(['settings.gradle', 'settings.gradle.kts'].includes(name));
+          this.file = path.join(directory, name);
+        }
+        exists() { return fs.existsSync(this.file); }
+      }
+      for (const groovy of [false, true]) for (const kotlin of [false, true]) for (const configured of [false, true]) {
+        const directory = path.join(settingsRoots, [groovy, kotlin, configured].map(Number).join('-'));
+        fs.mkdirSync(directory);
+        if (groovy) fs.writeFileSync(path.join(directory, 'settings.gradle'), '// Explicit settings policy.\n');
+        if (kotlin) fs.writeFileSync(path.join(directory, 'settings.gradle.kts'), '// Explicit settings policy.\n');
+        const repositories = { empty: !configured };
+        assert.equal(needsImplicitPortal({ settingsDir: directory, pluginManagement: { repositories } }, SettingsFile),
+          !groovy && !kotlin && !configured);
+        assert.deepEqual(repositories, { empty: !configured });
+      }
+    } finally { fs.rmSync(settingsRoots, { recursive: true, force: true }); }
     const snapshot = fs.readFileSync(new URL('./source-snapshot.mjs', import.meta.url), 'utf8');
     const copies = fs.readFileSync(new URL('./build-android-local-acceptance.test.mjs', import.meta.url), 'utf8');
     for (const name of ['android-maintained-sdk.mjs', 'android-maintained-sdk.test.mjs', 'android-maintained-sdk-generations.json', 'android-maintained-sdk-owner.py', 'android-maintained-sdk.gradle', 'android-maintained-sdk-supervisor.mjs', 'verify-maintained-sdk-cleanup.py', 'maintained-sdk-producer']) {

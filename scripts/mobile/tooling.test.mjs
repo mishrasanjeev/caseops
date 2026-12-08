@@ -3534,10 +3534,13 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
   // consumer (one setup) and adds one run command: 11 x 26 replace 10 x 25. The
   // mobile installed-regressions job adds one setup and one command.
   // The maintained SDK cleanup gate adds one command using the existing setup.
+  // e2e-projects reuses the web job's built .next artifact instead of running
+  // a redundant `npm run build:web`, removing one command; the two changes
+  // retain 348 Node commands plus the two native frontend phase proofs.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
   assert.equal(setupCount, 25);
-  assert.equal(commandCount - nativePhaseCommands.length, 349);
-  assert.equal(commandCount, 351);
+  assert.equal(commandCount - nativePhaseCommands.length, 348);
+  assert.equal(commandCount, 350);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');

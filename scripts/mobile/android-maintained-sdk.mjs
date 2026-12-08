@@ -827,6 +827,8 @@ def substituteOwn = { configurations -> configurations.configureEach { configura
   }
 } } }
 gradle.beforeSettings { settings ->
+  // Closed native commands admit only the stock settings names; implicit builds retain Gradle's default portal.
+  if (!new File(settings.settingsDir, 'settings.gradle').exists() && !new File(settings.settingsDir, 'settings.gradle.kts').exists() && settings.pluginManagement.repositories.empty) settings.pluginManagement.repositories.gradlePluginPortal()
   addOwn(settings.pluginManagement.repositories); addOwn(settings.buildscript.repositories); substituteOwn(settings.buildscript.configurations)
   settings.pluginManagement.resolutionStrategy.eachPlugin { plugin ->
     if (plugin.requested.id.id in ['org.jetbrains.kotlin.jvm', 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.kapt']) {
