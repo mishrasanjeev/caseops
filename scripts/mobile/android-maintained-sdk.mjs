@@ -417,6 +417,130 @@ export async function withAndroidMaintainedSdkObservation(root, manifest, body, 
 // A separate reviewed local-supervisor role is required. It remains disabled
 // while the cache-free Python prefix and its actual caller closure are pending.
 const SUPERVISOR_ROLE = ANDROID_SDK_SUPERVISOR_ROLE;
+const storeHosts = new WeakMap();
+const STORE_NODE_KEYS = ['NODE_OPTIONS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CASEOPS_HOST_NODE_TRUST_POLICY_FILE', 'CASEOPS_HOST_NODE_TRUST_POLICY_SHA256',
+  'NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_GLOBALCONFIG', 'NPM_CONFIG_STRICT_SSL', 'NPM_CONFIG_REGISTRY'];
+const STORE_PARTIAL_KEYS = ['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', 'CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', 'CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN'];
+/** Fixed store host admission; this token contains no callable command or SDK path. */
+export async function admitAndroidMaintainedStoreHost(config, { source, python, deadline }) {
+  exact(config, ['kind', 'generationId', 'hostPolicy', 'npmUserConfig', 'npmGlobalConfig']);
+  assert.equal(config.kind, 'caseops-android-maintained-store-v1', 'ANDROID_STORE_FIXED_PURPOSE');
+  generation(config.generationId);
+  assert.ok(Number.isFinite(deadline) && deadline > Date.now(), 'ANDROID_STORE_ORIGINAL_DEADLINE');
+  assert.ok(!Object.keys(process.env).some(key => STORE_PARTIAL_KEYS.some(name => name.toUpperCase() === key.toUpperCase())), 'ANDROID_STORE_PARTIAL_LEASE_ENV');
+  const startNs = process.hrtime.bigint(), admissionEnd = performance.now() + 20000;
+  const remaining = Math.min(1800000, deadline - Date.now() - 30000);
+  assert.ok(remaining > 0, 'ANDROID_STORE_ORIGINAL_DEADLINE');
+  const workEndNs = startNs + BigInt(Math.floor(remaining)) * 1000000n, hardEndNs = workEndNs + 30000000000n;
+  const host = await import('./android-host-launch.mjs'), policy = host.readAndroidHostPolicy(config.hostPolicy);
+  assert.equal(policy.source.sourceSha, source.sourceSha, 'ANDROID_STORE_SOURCE');
+  assert.equal(policy.source.sourceFingerprint, source.sourceFingerprint, 'ANDROID_STORE_SOURCE');
+  assert.deepEqual(python, SUPERVISOR_ROLE.python, 'ANDROID_STORE_PYTHON18');
+  const nodeEnvironment = { ...policy.nodeEnvironment };
+  for (const [role, key] of [['npmUserConfig', 'NPM_CONFIG_USERCONFIG'], ['npmGlobalConfig', 'NPM_CONFIG_GLOBALCONFIG']]) {
+    const ref = config[role]; exact(ref, ['path', 'sha256', 'sizeBytes']);
+    const bytes = host.readAndroidHostInput(ref, { end: admissionEnd, limit: 16384 });
+    try { assert.equal(bytes.toString('utf8'), '; CaseOps isolated public npm configuration.\n', 'ANDROID_STORE_NEUTRAL_NPM_CONFIG'); }
+    finally { bytes.fill(0); }
+    nodeEnvironment[key] = ref.path;
+  }
+  nodeEnvironment.NPM_CONFIG_STRICT_SSL = 'true'; nodeEnvironment.NPM_CONFIG_REGISTRY = 'https://registry.npmjs.org/';
+  assert.ok(performance.now() < admissionEnd && process.hrtime.bigint() < workEndNs, 'ANDROID_STORE_ADMISSION_END');
+  const supervisor = supervisorStartupRole(SUPERVISOR_ROLE);
+  const startup = await supervisor.verifyStartup.call(supervisor.role, { workEndNs, hardEndNs });
+  const token = Object.freeze({ kind: 'caseops-admitted-maintained-store-host-v1', executionAuthority: false });
+  storeHosts.set(token, { config: structuredClone(config), source: structuredClone(source), policy, supervisor, startup,
+    nodeEnvironment: Object.freeze(nodeEnvironment), workEndNs, hardEndNs, closed: false });
+  return token;
+}
+function storeHost(token) {
+  const value = storeHosts.get(token);
+  assert.ok(value && !value.closed && process.hrtime.bigint() < value.workEndNs, 'ANDROID_STORE_LIVE_HOST_REQUIRED');
+  return value;
+}
+export function composeAndroidMaintainedStoreCommand(token, command, environment) {
+  const value = storeHost(token), output = { ...environment };
+  for (const key of Object.keys(output)) for (const wanted of STORE_NODE_KEYS) if (key.toUpperCase() === wanted.toUpperCase()) {
+    assert.ok(key === wanted && output[key] === value.nodeEnvironment[wanted], 'ANDROID_STORE_NODE_ENV_OVERRIDE'); delete output[key];
+  }
+  assert.ok(!Object.keys(output).some(key => /^(?:NODE_EXTRA_CA_CERTS|NODE_USE_SYSTEM_CA|NODE_USE_ENV_PROXY|NODE_TLS_REJECT_UNAUTHORIZED|OPENSSL_CONF|OPENSSL_CONF_INCLUDE|PYTHONHOME|PYTHONPATH|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY)$/i.test(key)), 'ANDROID_STORE_CROSS_ROLE_OVERRIDE');
+  const flags = [...value.supervisor.flags];
+  const startup = JSON.stringify(flags);
+  for (const key of Object.keys(output)) if (key.toUpperCase() === 'CASEOPS_STORE_PYTHON_STARTUP')
+    assert.ok(key === 'CASEOPS_STORE_PYTHON_STARTUP' && output[key] === startup, 'ANDROID_STORE_PYTHON_OVERRIDE');
+  output.CASEOPS_STORE_PYTHON_STARTUP = startup;
+  let args = [...command.args];
+  if (command.tool === 'node') Object.assign(output, value.nodeEnvironment);
+  if (command.tool === 'python') {
+    assert.equal(args[0], '-c', 'ANDROID_STORE_FIXED_PYTHON_COMMAND'); args = [...flags, ...args];
+  }
+  return { environment: output, args, pythonFlags: flags,
+    ownerEnds: { workEndNs: value.workEndNs, hardEndNs: value.hardEndNs } };
+}
+export async function closeAndroidMaintainedStoreHost(token) {
+  const value = storeHosts.get(token); assert.ok(value && !value.closed, 'ANDROID_STORE_LIVE_HOST_REQUIRED');
+  value.closed = true; let primary, failed = false;
+  try { await value.startup.reconcile(); } catch (error) { primary = error; failed = true; }
+  try { await value.startup.close(); } catch (error) { if (!failed) { primary = error; failed = true; } }
+  storeHosts.delete(token); if (failed) throw primary;
+  return value.startup.report;
+}
+/** Only the canonical store executor can issue this one-use bundle capability. */
+export async function runAndroidMaintainedStoreBundle(capability) {
+  const { consumeAndroidMaintainedStoreBundle } = await import('./store-packaging-execution.mjs');
+  const invocation = consumeAndroidMaintainedStoreBundle(capability), admitted = storeHost(invocation.host);
+  assert.ok(['android-store', 'android-qualification'].includes(invocation.purpose), 'ANDROID_STORE_FIXED_PURPOSE');
+  assert.equal(invocation.sourceSha, admitted.source.sourceSha, 'ANDROID_STORE_SOURCE');
+  const definition = generation(admitted.config.generationId), start = performance.now();
+  const finalEnd = start + Number(admitted.hardEndNs - process.hrtime.bigint()) / 1000000;
+  const m = leaseMeter({ admissionEnd: Math.min(start + 20000, finalEnd - 30000), finalEnd });
+  let leaseEntered = false, hasPrimary = false;
+  try {
+  const manifest = jsonReference(definition.installationManifest, m, 1048576);
+  assert.equal(manifest.generationId, admitted.config.generationId);
+  for (const role of REQUIRED_EVIDENCE) {
+    const row = readFile(definition.evidence[role], m, 8388608, role === 'terminal');
+    if (role === 'terminal') try {
+      const t = JSON.parse(row.bytes); assert.ok(t.passed === true && t.failure === null && t.terminalRssError === null && t.descriptorCloseFailures?.length === 0, 'ANDROID_SDK_PRODUCER_NOT_COMPLETE');
+    } finally { row.bytes.fill(0); }
+  }
+  const context = { m, finalEnd, handoff: { kind: 'caseops-maintained-store-bundle-v1', purpose: invocation.purpose,
+    sourceRoot: SOURCE_ROOT, sourceSha: invocation.sourceSha, requestSha256: invocation.requestSha256,
+    workEndNs: String(admitted.workEndNs), hardEndNs: String(admitted.hardEndNs) }, receiptLedger: [] };
+  leaseEntered = true;
+  return await withLease(definition.installationRoot, manifest, context, async scope => {
+    const host = await import('./android-host-launch.mjs');
+    assert.deepEqual(invocation.args, host.androidStoreGradleArguments(invocation.binding), 'ANDROID_STORE_CANONICAL_GRADLE_ARGV');
+    const dispatch = await host.prepareAndroidStoreGradleDispatch(admitted.config.hostPolicy, invocation.args, invocation.binding,
+      { workEndNs: admitted.workEndNs, hardEndNs: admitted.hardEndNs });
+    const repository = path.join(definition.installationRoot, 'maven');
+    for (const [key, expected] of [['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', admitted.config.generationId],
+      ['CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', JSON.stringify(scope.lock.reference)], ['CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN', repository]]) {
+      for (const actual of Object.keys(dispatch.env)) if (actual.toUpperCase() === key.toUpperCase()) {
+        assert.ok(actual === key && dispatch.env[actual] === expected, 'ANDROID_STORE_SDK_ENV_OVERRIDE');
+      }
+    }
+    dispatch.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION = admitted.config.generationId;
+    dispatch.env.CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF = JSON.stringify(scope.lock.reference);
+    dispatch.env.CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN = repository;
+    const init = maintainedInit(repository);
+    try { host.writeAndroidHostOutput(path.join(dispatch.env.GRADLE_USER_HOME, 'init.d/caseops-maintained-sdk.gradle'), init, dispatch.end); }
+    finally { init.fill(0); }
+    const executable = path.join(definition.installationRoot, ANDROID_MAINTAINED_SDK.distribution, 'bin/gradle');
+    const expected = scope.tree.expected.get(ANDROID_MAINTAINED_SDK.distribution + '/bin/gradle');
+    assert.ok(expected && expected.kind === 'regular', 'ANDROID_STORE_FIXED_SDK_EXECUTABLE');
+    scope.beforeDispatch(); activeLeases.get(scope.token).targetCreated = true;
+    try { return await invocation.execute({ ...dispatch, executable, executableSha256: expected.sha256 }); }
+    finally { const cleanup = invocation.cleanup(); scope.acknowledgeCleanup(cleanup?.complete === true); context.processReceipt = cleanup; }
+  }, 'execution');
+  } catch (error) { hasPrimary = true; throw error; }
+  finally {
+    if (!leaseEntered) {
+      m.finalPhase(); const separate = [], closed = closeLease(m, null, false, separate);
+      if (closed.failed && !hasPrimary) throw closed.error;
+    }
+  }
+}
 export async function runAndroidMaintainedSdkCompile(generationId, compilePlanReference, options = {}) {
   const definition = generation(generationId);
   assert.ok(SUPERVISOR_ROLE, 'ANDROID_SDK_SUPERVISOR_ROLE_NOT_ADMITTED');

@@ -89,6 +89,62 @@ class StoreHostControls(unittest.TestCase):
         target.write_bytes(body or Path(M.__file__).with_name("store_process_owner.py").read_bytes())
         return directory, target
 
+    def test_sdk_python_startup_is_exact_and_private_cache_is_not_an_ambient_exemption(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o500)
+        flags = ["-I", "-B", "-S", "-X", "pycache_prefix=" + str(cache)]
+        accepted = SimpleNamespace(version_info=(3, 13, 18), flags=SimpleNamespace(isolated=1, no_site=1),
+                                   dont_write_bytecode=True, pycache_prefix=str(cache), orig_argv=["python", *flags, "-c", "pass"])
+        with patch.dict(M.os.environ, {"CASEOPS_STORE_PYTHON_STARTUP": json.dumps(flags)}), patch.object(M, "sys", accepted):
+            self.assertEqual(M.python_startup_flags(), flags)
+            for key, changed in (("version_info", (3, 13, 17)), ("dont_write_bytecode", False),
+                                 ("pycache_prefix", str(self.root)), ("orig_argv", ["python", "-c", "pass"])):
+                with self.subTest(field=key), patch.object(accepted, key, changed):
+                    with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_STARTUP_IDENTITY"):
+                        M.python_startup_flags()
+            cache.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_PRIVATE_CACHE"):
+                M.python_startup_flags()
+            cache.chmod(0o500)
+        for bad in ([], ["-I", "-B", "-S"], ["-I", "-B", "-S", "-X", "arbitrary=/foreign"]):
+            with patch.dict(M.os.environ, {"CASEOPS_STORE_PYTHON_STARTUP": json.dumps(bad)}):
+                with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_STARTUP_FLAGS"):
+                    M.python_startup_flags()
+
+    def test_sdk_original_work_and_cleanup_deadlines_reach_the_existing_owner_without_reset(self):
+        original = time.monotonic_ns() + 2000000000
+        observed = []
+        class Group(ProtocolOnlyGroup):
+            def __init__(inner, proc, argv, cwd, **kwargs):
+                observed.append((list(argv), kwargs["deadline"]))
+                super().__init__(proc, argv, cwd, **kwargs)
+            def sample(inner, deadline):
+                observed.append(deadline)
+                return super().sample(deadline)
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o500)
+        flags = ["-I", "-B", "-S", "-X", "pycache_prefix=" + str(cache)]
+        with patch.object(M, "python_startup_flags", return_value=flags), patch.dict(M.__dict__, {"__caseops_store_work_end_ns__": original}):
+            result = M.run(self.q(timeoutSeconds=10), {"OwnedGroup": Group})
+        self.assertEqual(result["exitCode"], 0)
+        self.assertTrue(result["cleanup"]["complete"])
+        self.assertEqual(result["originalWorkEndNs"], str(original))
+        self.assertEqual(observed[0][0][1:6], flags)
+        self.assertLessEqual(observed[0][1], (original + 30000000000) / 1000000000)
+        self.assertTrue(all(deadline <= original / 1000000000 for deadline in observed[1:]))
+        for value in (None, True, time.monotonic_ns() - 1, time.monotonic_ns() + 1801000000000):
+            with self.subTest(value=value), patch.object(M, "python_startup_flags", return_value=flags), \
+                    patch.dict(M.__dict__, {"__caseops_store_work_end_ns__": value}), patch.object(M.subprocess, "Popen") as dispatch:
+                with self.assertRaisesRegex(ValueError, "PACKAGING_ORIGINAL_WORK_END_REQUIRED"):
+                    M.run(self.q(), {"OwnedGroup": Group})
+                dispatch.assert_not_called()
+        for value in (1, 999, 1000, 800000000000000):
+            converted = M.deadline_seconds(value)
+            numerator, denominator = converted.as_integer_ratio()
+            self.assertLessEqual(numerator * 1000000000, value * denominator)
+        with self.assertRaisesRegex(ValueError, "PACKAGING_DEADLINE_ROUNDING"):
+            M.deadline_seconds(999999999999999999999999999999)
+
     def test_anonymous_source_is_seekable_same_owned_fd_and_closes(self):
         source = b"class PublicSyntheticSource {}\n"
         held = M.source_descriptor(source, str(self.root))
@@ -724,11 +780,12 @@ class CleanupControlFlowTests(unittest.TestCase):
                         def source(name, raw):
                             return {'ref': {'path': str(Path(root)/'scripts/mobile'/name), 'sha256': hashlib.sha256(raw).hexdigest(), 'sizeBytes': len(raw)},
                                     'base64': base64.b64encode(raw).decode('ascii')}
-                        config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                        config = {'kind':'caseops-maintained-owner-config-v1','clockDomain':'NODE_HRTIME_NS','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
                                   'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
                                   'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
-                                  'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
-                        inputs = [config, {'kind':'clock'}, {'kind':'go','generationId':'public-generation'}]
+                                  'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'},'observer':None}
+                        clock = {'kind':'clock','domain':'NODE_HRTIME_NS','nodeBeforeNs':str(end-1_000_000_000)}
+                        inputs = [config, clock, {'kind':'go','generationId':'public-generation'}]
                         process = SimpleNamespace(pid=424242, poll=lambda:0)
                         class Group:
                             def __init__(self, actual, argv, cwd, **_kwargs):
@@ -745,7 +802,13 @@ class CleanupControlFlowTests(unittest.TestCase):
                                 return {'complete':True,'rootReaped':True}
                         def receive(deadline):
                             deadlines.append(deadline)
-                            if inputs:return inputs.pop(0)
+                            if inputs:
+                                value = inputs.pop(0)
+                                if value.get('kind') == 'go':
+                                    self.assertEqual(messages[-1]['kind'],'caseops-maintained-owner-clock-v1')
+                                    value.update(domain='PYTHON_MONOTONIC_NS',nodeBeforeNs=clock['nodeBeforeNs'],
+                                                 pythonAnchorNs=messages[-1]['pythonAnchorNs'],workEndNs=str(end),hardEndNs=str(end+30_000_000_000))
+                                return value
                             events.append('ack')
                             self.assertEqual(messages[-1]['kind'],'caseops-maintained-owner-result-v1')
                             if ack == 'missing':raise ack_error
@@ -793,12 +856,13 @@ class CleanupControlFlowTests(unittest.TestCase):
                 events, messages, deadlines = [], [], []
                 primary = cleanup_error = None
                 end = time.monotonic_ns()+1_000_000_000
-                config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                config = {'kind':'caseops-maintained-owner-config-v1','clockDomain':'NODE_HRTIME_NS','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
                           'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
                           'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
-                          'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
+                          'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'},'observer':None}
                 release = {'kind':'release','passed':False}
-                inputs = [config, release] if cancellation == 'clock' else [config, {'kind':'clock'}, release]
+                clock = {'kind':'clock','domain':'NODE_HRTIME_NS','nodeBeforeNs':str(end-1_000_000_000)}
+                inputs = [config, release] if cancellation == 'clock' else [config, clock, release]
                 with patch.dict(owner.__dict__, {**bindings, 'SOURCE_ROOT':root}):
                     with self.assertRaises(owner.OwnerRefusal) as caught:
                         owner.main()
@@ -810,7 +874,7 @@ class CleanupControlFlowTests(unittest.TestCase):
                 self.assertEqual(events, expected_kinds)
                 self.assertEqual(inputs, [])
                 self.assertEqual(len(deadlines), 2 if cancellation == 'clock' else 3)
-                self.assertEqual(deadlines[-1], end)
+                self.assertEqual(deadlines[-1], deadlines[0]+15_000_000_000)
                 self.assertIsNone(messages[-1]['targetPid'])
                 self.assertIsNone(messages[-1]['targetPgid'])
                 self.assertIsNone(messages[-1]['body'])

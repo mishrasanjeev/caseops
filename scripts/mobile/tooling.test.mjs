@@ -4233,6 +4233,26 @@ test('iOS build source staging keeps the canonical request bounds and source-roo
   assert.match(source.toString(), /cd "\$repo\/apps\/mobile"/);
 });
 
+test('iOS complete source-pin closure matches every current host transport and rejects stale bytes', () => {
+  const helper = fs.readFileSync(new URL('./ios-host-launch.mjs', import.meta.url), 'utf8');
+  const start = helper.indexOf('const SOURCE_PINS = Object.freeze('), stop = helper.indexOf('\nconst sha = ', start);
+  assert.ok(start >= 0 && stop > start && helper.indexOf('const SOURCE_PINS = Object.freeze(', start + 1) < 0);
+  const pins = runInNewContext(helper.slice(start, stop) + '\nSOURCE_PINS;', { IOS_PODS_SOURCE_SHA256 });
+  const names = ['ios-host-pods.rb', 'ios-simulator-build.sh', 'ios-node-build-env.json', 'ios-git-readonly.py',
+    'ios-local-qa-host.py', 'store-packaging-host.py', 'store_process_owner.py'];
+  assert.deepEqual(Object.keys(pins).sort(), [...names].sort());
+  for (const name of names) {
+    const file = fileURLToPath(new URL('./' + name, import.meta.url)), bytes = fs.readFileSync(file);
+    assert.equal(pins[name], createHash('sha256').update(bytes).digest('hex'), name);
+    if (typeof process.getuid === 'function') {
+      const ref = { path: file, sha256: pins[name], sizeBytes: bytes.length };
+      const checked = readIosHostInput(ref, { maxBytes: 32768 });
+      try { assert.deepEqual(checked.bytes, bytes); } finally { checked.bytes.fill(0); }
+      assert.throws(() => readIosHostInput({ ...ref, sha256: '0'.repeat(64) }, { maxBytes: 32768 }), /IOS_HOST_HASH_CHANGED/);
+    }
+  }
+});
+
 test('iOS actual anonymous source descriptor leaves every source-root metadata field and name unchanged',
   { skip: process.platform === 'win32' }, t => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caseops-ios-source-staging-')));

@@ -16,7 +16,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-HOST_SHA256 = "4d6214b7b7e29d6e7b722be13837a3083c9ab5de307ca703eb665e11761f6e8f"
+HOST_SHA256 = "8f212c5f03c8584bec4d5749a4f7eaf37b380e24d4301bce6857e1ee6f7199c3"
 FIELDS = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
 
 

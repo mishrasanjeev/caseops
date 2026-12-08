@@ -7217,6 +7217,16 @@ production acceptance remain pending. Existing Android version 3 went live Novem
 entries describe earlier dates. See [contract, evidence and remaining gates](mobile/NATIVE_LOGIN_SIMPLIFICATION_2026-11-22.md).
 
 
+2026-12-08 Android store-toolchain follow-up: J20/M22, US-MOB-01/02/08 remain
+**Partially implemented; Inconclusive; release NO-GO**. An isolated candidate
+adds the exact offline release bundle purpose to the existing maintained SDK
+lease and canonical protected store transport. It preserves all release gates,
+signing admission, source/signer/version bindings, nine Node trust outputs and
+the original work/cleanup ends. Complete component checks cover 72 Node and
+42 protected-host Python cases; they do not establish an actual SDK build,
+signed AAB, complete native acceptance or store submission. See
+[scope, retained failures and remaining acceptance](mobile/ANDROID_STORE_PURPOSE_2026-12-08.md).
+
 ## November 23 - Matter Documents OCR & Translate (EH-OCRT-01..04)
 
 New paid-provider surface. Statuses are separate for what is in code and what is

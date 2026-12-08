@@ -148,6 +148,18 @@ export function androidGradleArguments(java21 = JAVA21, java17 = JAVA17) {
   assert.equal(java21, JAVA21, 'ANDROID_HOST_JAVA21'); assert.equal(java17, JAVA17, 'ANDROID_HOST_JAVA17');
   return ['./gradlew', ':app:assembleLocalAcceptance', '-PreactNativeArchitectures=arm64-v8a', '-Pandroid.compileSdkVersion=37', '-Pandroid.buildToolsVersion=37.0.0', '-Pandroid.ndkVersion=27.1.12297006', '-Pandroid.cmakeVersion=3.30.5', '-Pandroid.builder.sdkDownload=false', `-Dorg.gradle.java.installations.paths=${java17},${java21}`, '-Dorg.gradle.java.installations.auto-download=false', '--no-daemon', '--max-workers=2', '--console=plain'];
 }
+/** One release task; the QA argument contract above remains independent. */
+export function androidStoreGradleArguments({ javaHome, java17Home, output, architectures }) {
+  assert.equal(javaHome, JAVA21, 'ANDROID_STORE_JAVA21'); assert.equal(java17Home, JAVA17, 'ANDROID_STORE_JAVA17');
+  assert.ok(absolute(output) && output !== ROOT && !output.startsWith(ROOT + path.sep), 'ANDROID_STORE_EXTERNAL_OUTPUT');
+  assert.ok(Array.isArray(architectures) && architectures.includes('arm64-v8a')
+    && architectures.every(value => ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'].includes(value))
+    && new Set(architectures).size === architectures.length, 'ANDROID_STORE_ARCHITECTURES');
+  return ['./gradlew', ':app:bundleRelease', '--offline', '--no-daemon', '--max-workers=2', '--console=plain', '-I',
+    path.join(output, 'store-signing.init.gradle'), '-Pandroid.builder.sdkDownload=false',
+    '-Dorg.gradle.java.installations.auto-download=false', '-Dorg.gradle.java.installations.paths=' + java17Home + ',' + javaHome,
+    '-PreactNativeArchitectures=' + architectures.join(',')];
+}
 /** Pure source-owned projection; actual role admission must precede dispatch. */
 export function androidGradleExecutionArguments(args, policy, environment, end = performance.now() + 5000) {
   assert.equal(environment.JAVA_HOME, JAVA21, 'PINNED_JDK21_REQUIRED');
@@ -418,6 +430,23 @@ export async function prepareAndroidGradleDispatch(policyReference, args, ownerE
   try { writeAndroidHostOutput(path.join(env.GRADLE_USER_HOME, 'caseops-sdk.gradle'), maintainedSdk, end); } finally { maintainedSdk.fill(0); }
   const marker = readAndroidHostInput(policy.sourceFiles.marker, { end, limit: 32768 }); try { writeAndroidHostOutput(path.join(initDirectory, 'caseops-no-paid.gradle'), marker, end); } finally { marker.fill(0); }
   return { policy, cwd, env, executionArgs, end };
+}
+/** Store executor supplies its private one-use capability before this projection. */
+export async function prepareAndroidStoreGradleDispatch(policyReference, args, binding, ownerEnds) {
+  assert.deepEqual(args, androidStoreGradleArguments(binding), 'ANDROID_STORE_CANONICAL_GRADLE_ARGV');
+  const policy = readAndroidHostPolicy(policyReference), cwd = path.join(ROOT, 'apps/mobile/android');
+  assert.equal(fs.realpathSync(cwd), cwd, 'ANDROID_HOST_GENERATED_PROJECT_REQUIRED');
+  const phase = platformProbePhase(ownerEnds), end = phase.end;
+  const env = await gradleEnvironment(policy, path.join(binding.output, 'store-gradle-verification.jsonl'), phase, policyReference);
+  platformProbeCheck(phase); env.CASEOPS_ANDROID_MARKED_SOURCE_ROOT = ROOT;
+  const initDirectory = path.join(env.GRADLE_USER_HOME, 'init.d'); privateDirectory(env.GRADLE_USER_HOME, end);
+  fs.mkdirSync(initDirectory, { mode: 0o700 });
+  for (const [ref, file] of [[policy.sourceFiles.maintainedSdk, path.join(env.GRADLE_USER_HOME, 'caseops-sdk.gradle')],
+    [policy.sourceFiles.marker, path.join(initDirectory, 'caseops-no-paid.gradle')]]) {
+    const bytes = readAndroidHostInput(ref, { end, limit: 32768 });
+    try { writeAndroidHostOutput(file, bytes, end); } finally { bytes.fill(0); }
+  }
+  return { policy, cwd, env, executionArgs: [...args, '-Pkotlin.daemon.jvmargs=' + policy.javaOptions], end };
 }
 export async function runAndroidGradle(policyReference, args) {
   if (['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', 'CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', 'CASEOPS_ANDROID_MAINTAINED_SDK_MAVEN'].some(key => Object.hasOwn(process.env, key))) {

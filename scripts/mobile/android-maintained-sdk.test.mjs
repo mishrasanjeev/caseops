@@ -9,9 +9,55 @@ import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { admitAndroidMaintainedSdk, androidMaintainedSdkExecution,
-  inspectAndroidMaintainedSdkTree } from './android-maintained-sdk.mjs';
+  inspectAndroidMaintainedSdkTree, admitAndroidMaintainedStoreHost, runAndroidMaintainedStoreBundle } from './android-maintained-sdk.mjs';
+import { androidStoreGradleArguments, prepareAndroidStoreGradleDispatch } from './android-host-launch.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+test('store bundle purpose admits only the fixed offline release task and source-owned signing file', async () => {
+  const binding = { javaHome: '/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/official-temurin-jdk-refresh-20261123-01/installed/jdk-21.0.13.1+2/Contents/Home',
+    java17Home: '/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/official-temurin-jdk-refresh-20261123-01/installed/jdk-17.0.21.1+2/Contents/Home',
+    output: '/reviewed-owned-store-output', architectures: ['arm64-v8a'] };
+  const args = androidStoreGradleArguments(binding);
+  assert.deepEqual(args.slice(0, 8), ['./gradlew', ':app:bundleRelease', '--offline', '--no-daemon', '--max-workers=2', '--console=plain', '-I', '/reviewed-owned-store-output/store-signing.init.gradle']);
+  assert.ok(args.includes('-Pandroid.builder.sdkDownload=false') && args.includes('-Dorg.gradle.java.installations.auto-download=false'));
+  assert.equal(args.at(-1), '-PreactNativeArchitectures=arm64-v8a');
+  for (const change of [a => { a[1] = ':app:assembleLocalAcceptance'; }, a => { a.splice(2, 1); }, a => a.push('arbitraryTask'),
+    a => { a[7] = '/foreign-signing.init.gradle'; }, a => { a[8] = '-Pandroid.builder.sdkDownload=true'; }]) {
+    const bad = [...args]; change(bad);
+    await assert.rejects(prepareAndroidStoreGradleDispatch(null, bad, binding, null), /ANDROID_STORE_CANONICAL_GRADLE_ARGV/);
+  }
+  assert.throws(() => androidStoreGradleArguments({ ...binding, architectures: ['arm64-v8a', 'arm64-v8a'] }), /ANDROID_STORE_ARCHITECTURES/);
+  assert.throws(() => androidStoreGradleArguments({ ...binding, javaHome: '/foreign-jdk' }), /ANDROID_STORE_JAVA21/);
+});
+test('store SDK host rejects wrong purposes and partial inherited leases before public runtime admission', async () => {
+  const ref = { path: '/public-not-opened.json', sha256: 'a'.repeat(64), sizeBytes: 1 };
+  const config = { kind: 'caseops-android-maintained-store-v1', generationId: 'sdk16-434edefae20da6e1', hostPolicy: ref, npmUserConfig: ref, npmGlobalConfig: ref };
+  await assert.rejects(admitAndroidMaintainedStoreHost({ ...config, kind: 'arbitrary-purpose' }, {}), /ANDROID_STORE_FIXED_PURPOSE/);
+  for (const key of ['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', 'CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', 'caseops_android_maintained_sdk_maven']) {
+    const before = process.env[key]; process.env[key] = 'PUBLIC_UNADMITTED';
+    try { await assert.rejects(admitAndroidMaintainedStoreHost(config, { source: {}, python: {}, deadline: Date.now() + 60000 }), /ANDROID_STORE_PARTIAL_LEASE_ENV/); }
+    finally { if (before === undefined) delete process.env[key]; else process.env[key] = before; }
+  }
+  await assert.rejects(runAndroidMaintainedStoreBundle({ purpose: 'android-store', executionAuthority: true }), /STORE_PRIVATE_ANDROID_BUNDLE_CAPABILITY/);
+});
+test('store command composition retains all nine Node outputs and rejects aliases or trust substitutions', () => {
+  const source = fs.readFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), 'utf8');
+  const begin = source.indexOf('export function composeAndroidMaintainedStoreCommand('), end = source.indexOf('export async function closeAndroidMaintainedStoreHost(', begin);
+  assert.ok(begin > 0 && end > begin);
+  const names = ['NODE_OPTIONS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CASEOPS_HOST_NODE_TRUST_POLICY_FILE', 'CASEOPS_HOST_NODE_TRUST_POLICY_SHA256', 'NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_GLOBALCONFIG', 'NPM_CONFIG_STRICT_SSL', 'NPM_CONFIG_REGISTRY'];
+  const nodeEnvironment = Object.fromEntries(names.map((name, i) => [name, 'PUBLIC_REVIEWED_' + i]));
+  const flags = ['-I', '-B', '-S', '-X', 'pycache_prefix=/public-owned-cache'];
+  const compose = compileFunction(source.slice(begin, end).replace('export ', '') + '\nreturn composeAndroidMaintainedStoreCommand;',
+    ['assert', 'STORE_NODE_KEYS', 'storeHost'])(assert, names, () => ({ nodeEnvironment, supervisor: { flags }, workEndNs: 40000000000n, hardEndNs: 70000000000n }));
+  const node = compose({}, { tool: 'node', args: ['public-entry.mjs'] }, { HOME: '/public' });
+  for (const name of names) assert.equal(node.environment[name], nodeEnvironment[name]);
+  assert.deepEqual(node.ownerEnds, { workEndNs: 40000000000n, hardEndNs: 70000000000n });
+  assert.deepEqual(compose({}, { tool: 'python', args: ['-c', 'pass'] }, {}).args, [...flags, '-c', 'pass']);
+  const neutral = compose({}, { tool: 'java', args: ['-version'] }, nodeEnvironment);
+  assert.ok(names.every(name => !Object.hasOwn(neutral.environment, name)));
+  for (const environment of [{ NODE_OPTIONS: 'foreign' }, { node_options: nodeEnvironment.NODE_OPTIONS }, { NPM_CONFIG_USERCONFIG: '/foreign' }, { NODE_EXTRA_CA_CERTS: '/foreign' }, { CASEOPS_STORE_PYTHON_STARTUP: '[]' }, { caseops_store_python_startup: JSON.stringify(flags) }])
+    assert.throws(() => compose({}, { tool: 'node', args: [] }, environment), /ANDROID_STORE_(?:NODE_ENV_OVERRIDE|CROSS_ROLE_OVERRIDE|PYTHON_OVERRIDE)/);
+});
 function fixture(body) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'caseops-sdk-consumer-'));
   fs.chmodSync(base, 0o700); const root = path.join(base, 'sdk');
