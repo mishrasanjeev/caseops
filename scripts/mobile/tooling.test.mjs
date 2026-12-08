@@ -3532,11 +3532,12 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
   // adds one run command, so 10 x 25 shared commands replace 9 x 24. The
   // nova-dec03 tester job (Aishwarya workbook, 2026-12-03) is the eleventh
   // consumer (one setup) and adds one run command: 11 x 26 replace 10 x 25. The
-  // mobile installed-regressions job adds one setup and one command.
+  // mobile installed-regressions job adds one setup and one command. The Windows
+  // web job's report-only cold App metadata timing step (#729 D7) adds one command.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
   assert.equal(setupCount, 25);
-  assert.equal(commandCount - nativePhaseCommands.length, 348);
-  assert.equal(commandCount, 350);
+  assert.equal(commandCount - nativePhaseCommands.length, 349);
+  assert.equal(commandCount, 351);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');
