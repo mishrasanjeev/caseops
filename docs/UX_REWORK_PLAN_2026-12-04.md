@@ -1509,6 +1509,19 @@ pull request stacked on it.
   button to have focus, which it now does. That shows the hazard and its
   cure, not what happened in CI.
 
+- **A scan taken while a button was still brightening.** The accessibility
+  case in `ux-rework-2026-12-05-first-run.spec.ts` scans the New matter form
+  as soon as the forum default appears. The form's submit button is disabled,
+  and dimmed, until then, and takes a moment to brighten once it is enabled. A
+  scan inside that moment reads the dimmed colours on an enabled button and
+  reports a contrast failure. It failed once in CI, on the closing branch, on
+  that button, and passed 8 of 8 locally. With the button held dim for 1.2
+  seconds after it is enabled, the case failed 3 of 3 with that same report,
+  and passed 3 of 3 once the scan waited for animations that end to end,
+  which this branch's two scans now do. The page is unchanged: a disabled
+  control's dimmed look is outside the contrast rule, and the brightening
+  lasts a fraction of a second.
+
 Not settled by reading, so still open until a run on the deployed build:
 
 - `smoke/prod.spec.ts` runs the accessibility rules and the 360 px overflow
