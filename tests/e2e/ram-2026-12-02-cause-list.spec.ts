@@ -118,12 +118,13 @@ async function previewForDay(page: Page, rt: TesterRuntime, day: string, include
   await filters.getByLabel("To", { exact: true }).fill(day);
   if (includeDisposed) await filters.getByRole("checkbox", { name: "Include disposed" }).check();
   // The page asks for tomorrow's list by itself on arrival, so wait for the
-  // answer to this day's request, not for the first preview that comes back.
+  // answer to this day's request with this choice of disposed matters, not for
+  // the first preview that comes back.
   const previewed = page.waitForResponse(r => {
     if (new URL(r.url()).pathname !== "/api/cause-lists/preview" || r.request().method() !== "POST") return false;
     const asked = r.request().postDataJSON() as
       { date_from?: string; date_to?: string; include_disposed?: boolean } | null;
-    return asked?.date_from === day && asked?.date_to === day && asked?.include_disposed === includeDisposed;
+    return asked?.date_from === day && asked?.date_to === day && Boolean(asked?.include_disposed) === includeDisposed;
   });
   await page.getByRole("button", { name: /Preview/ }).click();
   return (await json<{ rows: CauseRow[] }>(await previewed, "Preview the cause list")).rows;
