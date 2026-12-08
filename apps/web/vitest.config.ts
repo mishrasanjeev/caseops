@@ -19,7 +19,9 @@ export default defineConfig({
     setupFiles: ["./vitest.setup.ts"],
     css: false,
     // Bound coverage fan-out without extending child collection or UI deadlines.
-    maxWorkers: 2,
+    // Linux runners have 4 vCPUs and do not incur Windows PowerShell host-trust
+    // ACL overhead; keep Windows at 2 workers to preserve launch headroom.
+    maxWorkers: process.platform === "win32" ? 2 : 4,
     // Reuse the two workers across files instead of one new fork per file.
     // On Windows every fork re-proves host trust with about ten PowerShell
     // ACL queries under a fixed five-second bound; ~334 forks meant ~3,000

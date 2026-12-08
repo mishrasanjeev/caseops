@@ -59,7 +59,11 @@ def test_affected_ci_jobs_use_the_official_uv_archive_before_work():
         ("ci", "postgres-validation-shards"): {
             "name": "Install uv", "timeout-minutes": 5, "uses": UV_ACTION,
         },
-        ("ci", "postgres-validation"): {"name": "Install uv", "uses": UV_ACTION},
+        ("ci", "postgres-validation"): {
+            "if": "needs.changes.outputs.run_postgres == 'true'",
+            "name": "Install uv",
+            "uses": UV_ACTION,
+        },
         ("security", "pip-audit"): {"name": "Install uv", "uses": UV_ACTION},
     }
     for workflow, job, install in using_action:
@@ -182,11 +186,11 @@ def test_ci_postgres_capacity_keeps_bounded_complete_acceptance():
     root = Path(__file__).resolve().parents[3]
     workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     job = workflow["jobs"]["postgres-validation-shards"]
-    assert job["timeout-minutes"] == 12
+    assert job["timeout-minutes"] == 15
     strategy = job["strategy"]
     assert strategy["fail-fast"] is False
-    assert strategy.get("max-parallel") == 4
-    assert strategy["matrix"] == {"total_shards": [32], "shard": list(range(1, 33))}
+    assert strategy.get("max-parallel") == 8
+    assert strategy["matrix"] == {"total_shards": [16], "shard": list(range(1, 17))}
     total = strategy["matrix"]["total_shards"][0]
     assert job["name"] == "Postgres + pgvector shard ${{ matrix.shard }}/${{ matrix.total_shards }}"
     step = next(item for item in job["steps"] if item.get("name") == "Pytest -m postgres")
@@ -231,12 +235,17 @@ def test_ci_postgres_capacity_keeps_bounded_complete_acceptance():
         "apps/api/postgres-shard-${{ matrix.shard }}-native/ip-preflight-plans/**/*.jsonl",
     ]
     aggregate = workflow["jobs"]["postgres-validation"]
-    assert aggregate["needs"] == ["postgres-validation-shards"]
+    assert aggregate["needs"] == ["changes", "postgres-validation-shards"]
     assert aggregate["if"] == "github.event_name != 'push' && always() && !cancelled()"
     guard = next(item for item in aggregate["steps"]
                  if item.get("name") == "Require every PostgreSQL shard")
-    assert guard["if"] == "needs.postgres-validation-shards.result != 'success'"
-    assert guard["run"] == "exit 1"
+    assert guard["env"] == {
+        "CHANGES_RESULT": "${{ needs.changes.result }}",
+        "RUN_POSTGRES": "${{ needs.changes.outputs.run_postgres }}",
+        "PG_SHARDS_RESULT": "${{ needs['postgres-validation-shards'].result }}",
+    }
+    assert 'test "$PG_SHARDS_RESULT" = success || exit 1' in guard["run"]
+    assert 'test "$CHANGES_RESULT" = success || exit 1' in guard["run"]
     reconcile = next(item for item in aggregate["steps"]
                      if item.get("name") == "Reconcile complete PostgreSQL acceptance")
     assert shlex.split(reconcile["run"]) == [
@@ -280,8 +289,8 @@ def test_ci_postgres_launcher_collects_and_executes_without_inherited_pythonpath
     matrix = job["strategy"]["matrix"]
     total = matrix["total_shards"][0]
     steps = job["steps"]
-    assert job["timeout-minutes"] == 12
-    assert total == 32 and matrix["shard"] == list(range(1, total + 1))
+    assert job["timeout-minutes"] == 15
+    assert total == 16 and matrix["shard"] == list(range(1, total + 1))
     step = next(item for item in steps if item.get("name") == "Pytest -m postgres")
     command_template = shlex.split(step["run"])
     assert command_template[:4] == [
@@ -893,6 +902,21 @@ MEASURED_HEAVY_CASES = (
 MEASURED_HEAVY_SHARDS = {node: child for child, _seconds, node in MEASURED_HEAVY_CASES}
 
 
+def _independent_sixteen_heavy_shards() -> dict[str, int]:
+    """Pack the 61 measured >=20 s cases into 16 shards independently of the selector."""
+    ordered = sorted(MEASURED_HEAVY_CASES, key=lambda row: (-round(row[1] * 10), row[2]))
+    loads = {shard: 0 for shard in range(1, 17)}
+    result: dict[str, int] = {}
+    for _child, seconds, node in ordered:
+        target = min(range(1, 17), key=lambda shard: (loads[shard], shard))
+        loads[target] += round(seconds * 10)
+        result[node] = target
+    return result
+
+
+MEASURED_SIXTEEN_HEAVY_SHARDS = _independent_sixteen_heavy_shards()
+
+
 def _measured_fixture_nodes():
     return sorted(
         [
@@ -903,7 +927,10 @@ def _measured_fixture_nodes():
     )
 
 
-@pytest.mark.parametrize("node,target", list(MEASURED_CASES.items()))
+@pytest.mark.parametrize(
+    "node,target",
+    [(node, MEASURED_SIXTEEN_HEAVY_SHARDS[node]) for node in MEASURED_CASES],
+)
 def test_measured_cases_use_only_the_reviewed_literal_target(node, target):
     nodes = _measured_fixture_nodes()
     locations = [shard for shard in range(1, 17) if node in partition(nodes, shard, 16)]
@@ -921,11 +948,10 @@ def test_measured_routing_keeps_the_complete_union_and_every_other_assignment(to
     for index, node in enumerate(nodes):
         if total == 32:
             expected = _independent_child_assignments(nodes)[node]
+        elif total == 16:
+            expected = MEASURED_SIXTEEN_HEAVY_SHARDS.get(node, index % 16 + 1)
         else:
-            expected = (
-                MEASURED_CASES[node] if total == 16 and node in MEASURED_CASES
-                else index % total + 1
-            )
+            expected = index % total + 1
         assert actual[node] == expected
     assert result == [
         partition(list(reversed(nodes)), shard, total) for shard in range(1, total + 1)
@@ -938,7 +964,9 @@ def test_measured_routing_keeps_the_complete_union_and_every_other_assignment(to
 def test_measured_routing_report_gate_rejects_old_or_incomplete_allocation(tmp_path, fault):
     nodes = _measured_fixture_nodes()
     ordinal = {node: index % 16 + 1 for index, node in enumerate(nodes)}
-    expected = {node: MEASURED_CASES.get(node, ordinal[node]) for node in nodes}
+    expected = {
+        node: MEASURED_SIXTEEN_HEAVY_SHARDS.get(node, ordinal[node]) for node in nodes
+    }
     chosen = next(iter(MEASURED_CASES))
     for shard in range(1, 17):
         # Build expected artifacts independently of partition() under test.
@@ -971,9 +999,13 @@ def test_measured_routing_report_gate_rejects_old_or_incomplete_allocation(tmp_p
 def test_measured_collection_hook_keeps_selected_items_in_declaration_order(tmp_path):
     original = list(reversed(_measured_fixture_nodes()))
     ordered = sorted(original)
-    destinations = {node: MEASURED_CASES.get(node, i % 16 + 1) for i, node in enumerate(ordered)}
+    destinations = {
+        node: MEASURED_SIXTEEN_HEAVY_SHARDS.get(node, i % 16 + 1)
+        for i, node in enumerate(ordered)
+    }
+    target_shards = sorted({MEASURED_SIXTEEN_HEAVY_SHARDS[node] for node in MEASURED_CASES})
     observed_targets = []
-    for shard in (3, 6, 10, 16):
+    for shard in target_shards:
         inventory = tmp_path / f"postgres-shard-{shard}.json"
         options = {
             "--postgres-shard": shard,
@@ -1005,7 +1037,7 @@ def test_measured_collection_hook_keeps_selected_items_in_declaration_order(tmp_
             node for node in ordered if destinations[node] == shard
         ]
         observed_targets.append(shard)
-    assert observed_targets == [3, 6, 10, 16]
+    assert observed_targets == target_shards
 
 
 def _independent_child_assignments(nodes):
@@ -1064,11 +1096,24 @@ def test_measured_heavy_cases_keep_their_literal_child_as_the_collection_grows(
     # A heavy case keeps its position, so every other case keeps its parent and child.
     for number in range(1, 17):
         members = [node for node in nodes if parent[node] == number]
-        assert partition(nodes, number, 16) == members
         split = partition(nodes, number, 32) + partition(nodes, number + 16, 32)
         assert sorted(node for node in split if node not in MEASURED_HEAVY_SHARDS) == [
             node for node in members if node not in MEASURED_HEAVY_SHARDS
         ]
+    # Sixteen-shard heavy-case routing also keeps every heavy case pinned across growth.
+    sixteen_actual = {}
+    for shard in range(1, 17):
+        selected = partition(list(reversed(nodes)), shard, 16)
+        expected_sixteen = [
+            node
+            for index, node in enumerate(nodes)
+            if MEASURED_SIXTEEN_HEAVY_SHARDS.get(node, index % 16 + 1) == shard
+        ]
+        assert selected == expected_sixteen
+        for node in selected:
+            assert node not in sixteen_actual
+            sixteen_actual[node] = shard
+    assert set(sixteen_actual) == set(nodes)
 
     def reports(assignment):
         for child in range(1, 33):
@@ -1092,15 +1137,11 @@ def test_measured_heavy_cases_keep_their_literal_child_as_the_collection_grows(
         verify_reports(tmp_path, 32)
 
 
-@pytest.mark.parametrize("total", [1, 2, 4, 8, 16, 24, 31])
+@pytest.mark.parametrize("total", [1, 2, 4, 8, 24, 31])
 def test_measured_heavy_cases_are_dealt_by_position_for_every_other_total(total):
     nodes = _heavy_fixture_nodes(0, 0)
     for shard in range(1, total + 1):
-        if total == 16:
-            expected = [node for index, node in enumerate(nodes)
-                        if MEASURED_CASES.get(node, index % 16 + 1) == shard]
-        else:
-            expected = nodes[shard - 1 :: total]
+        expected = nodes[shard - 1 :: total]
         assert partition(list(reversed(nodes)), shard, total) == expected
 
 
@@ -1120,23 +1161,63 @@ def test_measured_heavy_case_table_is_complete_bounded_and_names_existing_tests(
     from tests import postgres_sharding as selector
 
     assert selector._MEASURED_HEAVY_CASE_SHARDS == MEASURED_HEAVY_SHARDS
+    assert selector._MEASURED_SIXTEEN_HEAVY_CASE_SHARDS == MEASURED_SIXTEEN_HEAVY_SHARDS
     assert len(MEASURED_HEAVY_SHARDS) == len(MEASURED_HEAVY_CASES) == 61
     assert set(MEASURED_CASES) <= set(MEASURED_HEAVY_SHARDS)
     tenths_by_child = {child: 0 for child in range(1, 33)}
+    tenths_by_sixteen = {shard: 0 for shard in range(1, 17)}
     for child, seconds, node in MEASURED_HEAVY_CASES:
         assert type(child) is int and child in tenths_by_child
         assert type(seconds) is float and seconds >= 20.0
         tenths_by_child[child] += round(seconds * 10)
+        sixteen_shard = MEASURED_SIXTEEN_HEAVY_SHARDS[node]
+        assert type(sixteen_shard) is int and sixteen_shard in tenths_by_sixteen
+        tenths_by_sixteen[sixteen_shard] += round(seconds * 10)
         # A renamed or deleted test or parameter would leave a row that selects nothing.
         path, _, name = node.partition("::")
         function, _, parameters = name.partition("[")
         source = (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
         assert f"def {function}(" in source, node
         assert all(word in source for word in parameters.rstrip("]").split("-") if word), node
-    # Every child holds 83 to 106 listed seconds (counted in exact tenths). A row added
-    # to a child that is already full, or taken from a light one, lands outside.
+    # Every 32-way child holds 83 to 106 listed seconds, and every 16-way shard
+    # holds 175.4 to 195.2 listed seconds (counted in exact tenths).
     assert max(tenths_by_child.values()) <= 1060
     assert min(tenths_by_child.values()) >= 830
+    assert max(tenths_by_sixteen.values()) <= 1960
+    assert min(tenths_by_sixteen.values()) >= 1750
+
+
+def test_discover_postgres_candidate_files_covers_direct_and_imported_markers(tmp_path):
+    from tests.postgres_sharding import discover_postgres_candidate_files
+
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "conftest.py").write_text("# shared fixtures\n", encoding="utf-8")
+    (tests_dir / "helper_kinds.py").write_text(
+        "import pytest\nKINDS = [pytest.param('postgres', marks=pytest.mark.postgres)]\n",
+        encoding="utf-8",
+    )
+    (tests_dir / "test_direct.py").write_text(
+        "import pytest\n@pytest.mark.postgres\ndef test_a(): pass\n",
+        encoding="utf-8",
+    )
+    (tests_dir / "test_via_import.py").write_text(
+        "import pytest\nfrom tests.helper_kinds import KINDS\n"
+        "@pytest.mark.parametrize('k', KINDS)\ndef test_b(k): pass\n",
+        encoding="utf-8",
+    )
+    (tests_dir / "test_sqlite_only.py").write_text(
+        "def test_pure_unit(): assert 1 + 1 == 2\n",
+        encoding="utf-8",
+    )
+
+    candidates = discover_postgres_candidate_files(tests_dir)
+    names = {path.name for path in candidates}
+    assert "conftest.py" in names
+    assert "helper_kinds.py" in names
+    assert "test_direct.py" in names
+    assert "test_via_import.py" in names
+    assert "test_sqlite_only.py" not in names
 
 
 @pytest.mark.parametrize("size", [32, 33, 64, 65, 3005])
@@ -1149,7 +1230,11 @@ def test_thirty_two_children_keep_every_measured_parent_and_balance_its_prefix(s
     expected = _independent_child_assignments(nodes)
     actual = {}
     for parent in range(1, 17):
-        previous = partition(nodes, parent, 16)
+        previous = [
+            node
+            for index, node in enumerate(sorted(nodes))
+            if MEASURED_CASES.get(node, index % 16 + 1) == parent
+        ]
         positioned = [node for node in previous if node not in MEASURED_HEAVY_SHARDS]
         first = partition(nodes, parent, 32)
         second = partition(nodes, parent + 16, 32)

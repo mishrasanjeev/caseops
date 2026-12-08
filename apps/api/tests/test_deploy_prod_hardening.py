@@ -991,14 +991,14 @@ def test_complete_postgres_selector_rejects_narrowed_or_nonexecuting_gates(
 def test_postgres_ci_requires_complete_disjoint_shard_results_before_browser_acceptance() -> None:
     workflow = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))
     shards = workflow["jobs"]["postgres-validation-shards"]
-    assert shards["strategy"]["matrix"] == {"total_shards": [32], "shard": list(range(1, 33))}
+    assert shards["strategy"]["matrix"] == {"total_shards": [16], "shard": list(range(1, 17))}
     total = shards["strategy"]["matrix"]["total_shards"][0]
-    assert shards["strategy"]["max-parallel"] == 4
+    assert shards["strategy"]["max-parallel"] == 8
     assert shards["name"] == (
         "Postgres + pgvector shard ${{ matrix.shard }}/${{ matrix.total_shards }}"
     )
     assert shards["strategy"]["fail-fast"] is False
-    assert shards["timeout-minutes"] == 12
+    assert shards["timeout-minutes"] == 15
     step = next(item for item in shards["steps"] if item.get("name") == "Pytest -m postgres")
     assert "-p tests.postgres_sharding" in step["env"]["PYTEST_ADDOPTS"]
     assert "--postgres-shards=${{ matrix.total_shards }}" in step["env"]["PYTEST_ADDOPTS"]
@@ -1010,7 +1010,7 @@ def test_postgres_ci_requires_complete_disjoint_shard_results_before_browser_acc
     assert "postgres-shard-${{ matrix.shard }}.jsonl" in upload["with"]["path"]
     assert upload["if"] == "always()"
     aggregate = workflow["jobs"]["postgres-validation"]
-    assert aggregate["needs"] == ["postgres-validation-shards"]
+    assert aggregate["needs"] == ["changes", "postgres-validation-shards"]
     assert any(f"tests.postgres_sharding postgres-evidence --total {total}" in item.get("run", "")
                for item in aggregate["steps"])
     assert "postgres-validation" in workflow["jobs"]["e2e"]["needs"]
@@ -1676,12 +1676,20 @@ def test_web_runner_normalizes_restrictive_native_link_input(
 
 WEB_REQUIRED_CHECK = "Web (typecheck + vitest + build)"
 WEB_GATE_GUARD = (
+    'echo "Changes classifier: $CHANGES_RESULT (run_web=$RUN_WEB)"\n'
     'echo "Web checks: $WEB_CHECKS_RESULT"\n'
     'echo "Web Docker builder: $WEB_DOCKER_BUILDER_RESULT"\n'
-    'test "$WEB_CHECKS_RESULT" = success && test "$WEB_DOCKER_BUILDER_RESULT" = success\n'
+    'test "$CHANGES_RESULT" = success || exit 1\n'
+    'if [ "$RUN_WEB" = true ]; then\n'
+    '  test "$WEB_CHECKS_RESULT" = success && test "$WEB_DOCKER_BUILDER_RESULT" = success\n'
+    'elif [ "$RUN_WEB" = false ]; then\n'
+    '  test "$WEB_CHECKS_RESULT" = skipped && test "$WEB_DOCKER_BUILDER_RESULT" = skipped\n'
+    'else\n'
+    '  exit 1\n'
+    'fi\n'
 )
-# The web job is the job main had before the split, without its last step (the
-# image build): each step's command or action, its condition and its limit.
+# The web job is the job main had before the split, without its image build,
+# plus Chromium browser cache and shared e2e .next artifact upload.
 WEB_JOB_STEPS = [
     ("actions/checkout@v4", None, None),
     ("actions/setup-node@v4", None, None),
@@ -1692,6 +1700,7 @@ WEB_JOB_STEPS = [
      None, None),
     ("npm run typecheck:web", None, None),
     ("npm run typecheck:e2e", None, None),
+    ("actions/cache@v4", None, None),
     ("npx --no-install playwright install chromium", None, None),
     ("pwsh -NoProfile -NonInteractive -File tests/e2e/fixtures/metadata-marker-runtime.ps1",
      None, 1),
@@ -1701,6 +1710,10 @@ WEB_JOB_STEPS = [
     ("actions/upload-artifact@v4", "always()", None),
     ("actions/upload-artifact@v4", "always()", None),
     ("npm run build:web", None, 12),
+    ("tar -cf apps/web/e2e-next-build.tar --exclude='.next/cache' -C apps/web .next",
+     "github.event_name != 'push' && needs.changes.outputs.run_e2e == 'true'", None),
+    ("actions/upload-artifact@v4",
+     "github.event_name != 'push' && needs.changes.outputs.run_e2e == 'true'", None),
 ]
 JOB_RESULTS = ("success", "failure", "cancelled", "skipped")
 
@@ -1714,7 +1727,7 @@ def _assert_ci_required_web_check(workflow: dict) -> dict:
     assert reporters == ["web-gate"], "one job, the gate, reports the required Web check"
     gate = jobs["web-gate"]
     assert set(gate) == {"name", "runs-on", "needs", "if", "timeout-minutes", "steps"}
-    assert gate["needs"] == ["web", "web-docker-builder"]
+    assert gate["needs"] == ["changes", "web", "web-docker-builder"]
     # always(): without it a failed need skips this job, and branch protection
     # accepts a skipped required check. !cancelled(): a cancelled run must not
     # keep this job queued and hold the branch's concurrency group.
@@ -1725,13 +1738,16 @@ def _assert_ci_required_web_check(workflow: dict) -> dict:
     guard = gate["steps"][0]
     assert set(guard) == {"name", "env", "run"}, "the guard is unconditional and never ignored"
     assert guard["env"] == {
+        "CHANGES_RESULT": "${{ needs.changes.result }}",
+        "RUN_WEB": "${{ needs.changes.outputs.run_web }}",
         "WEB_CHECKS_RESULT": "${{ needs.web.result }}",
         "WEB_DOCKER_BUILDER_RESULT": "${{ needs['web-docker-builder'].result }}",
     }
     assert guard["run"] == WEB_GATE_GUARD
-    for needed in gate["needs"]:
+    for needed in ("web", "web-docker-builder"):
         job = jobs[needed]
-        assert "if" not in job and "needs" not in job, needed
+        assert job["needs"] == ["changes"], needed
+        assert job["if"] == "needs.changes.outputs.run_web == 'true'", needed
         assert not job.get("continue-on-error", False), needed
         assert not any(step.get("continue-on-error", False) for step in job["steps"]), needed
     web = jobs["web"]
@@ -1744,15 +1760,26 @@ def _assert_ci_required_web_check(workflow: dict) -> dict:
 
 
 def _run_ci_web_gate_guard(
-    guard: dict, web_result: str, builder_result: str, *, errexit: bool,
+    guard: dict,
+    web_result: str,
+    builder_result: str,
+    *,
+    errexit: bool,
+    changes_result: str = "success",
+    run_web: str = "true",
 ) -> int:
     # GitHub runs a `run` step on Linux with `bash -e`. The guard must fail
     # closed with or without that flag.
     return subprocess.run(
         [_find_working_bash(), "--noprofile", "--norc", *(["-e"] if errexit else []),
          "-c", guard["run"]],
-        env={**os.environ, "WEB_CHECKS_RESULT": web_result,
-             "WEB_DOCKER_BUILDER_RESULT": builder_result},
+        env={
+            **os.environ,
+            "CHANGES_RESULT": changes_result,
+            "RUN_WEB": run_web,
+            "WEB_CHECKS_RESULT": web_result,
+            "WEB_DOCKER_BUILDER_RESULT": builder_result,
+        },
         capture_output=True, text=True, timeout=10, check=False,
     ).returncode
 
@@ -1771,8 +1798,9 @@ def _assert_ci_web_builder_gate(workflow: dict) -> None:
     assert job["name"] == "Web Docker builder"
     assert job["runs-on"] == "ubuntu-24.04"
     assert job["timeout-minutes"] == 15
-    assert "if" not in job and not job.get("continue-on-error", False)
-    assert "needs" not in job
+    assert job["if"] == "needs.changes.outputs.run_web == 'true'"
+    assert not job.get("continue-on-error", False)
+    assert job["needs"] == ["changes"]
     assert "web-docker-builder" in jobs["e2e-projects"]["needs"]
     steps = job["steps"]
     assert steps[0] == {"uses": "actions/checkout@v4"}
@@ -1843,11 +1871,30 @@ def _assert_ci_web_gate_guard_fails_closed(guard: dict) -> None:
         for web_result in JOB_RESULTS:
             for builder_result in JOB_RESULTS:
                 passed = _run_ci_web_gate_guard(
-                    guard, web_result, builder_result, errexit=errexit,
+                    guard, web_result, builder_result, errexit=errexit, run_web="true",
                 ) == 0
                 assert passed is (web_result == "success" and builder_result == "success"), (
-                    f"errexit={errexit} web={web_result} builder={builder_result} passed={passed}"
+                    f"errexit={errexit} run_web=true web={web_result} "
+                    f"builder={builder_result} passed={passed}"
                 )
+                skipped_passed = _run_ci_web_gate_guard(
+                    guard, web_result, builder_result, errexit=errexit, run_web="false",
+                ) == 0
+                assert skipped_passed is (
+                    web_result == "skipped" and builder_result == "skipped"
+                ), (
+                    f"errexit={errexit} run_web=false web={web_result} "
+                    f"builder={builder_result} passed={skipped_passed}"
+                )
+        # Failing or missing changes classifier must fail closed.
+        assert _run_ci_web_gate_guard(
+            guard, "skipped", "skipped", errexit=errexit,
+            changes_result="failure", run_web="false",
+        ) != 0
+        assert _run_ci_web_gate_guard(
+            guard, "success", "success", errexit=errexit,
+            changes_result="success", run_web="",
+        ) != 0
 
 
 def test_ci_required_web_check_passes_only_when_web_and_builder_both_succeed() -> None:
@@ -1953,15 +2000,16 @@ def test_ci_aggregate_fails_closed_without_retaining_cancelled_runs(job_id: str)
     aggregate = yaml.safe_load(_read_repo_text(".github/workflows/ci.yml"))["jobs"][job_id]
     assert aggregate["if"] == "github.event_name != 'push' && always() && !cancelled()"
     expected_needs = (
-        ["api-ruff", "api-test-shards", "statute-evidence"]
+        ["changes", "api-ruff", "api-test-shards", "statute-evidence"]
         if job_id == "api"
-        else ["postgres-validation-shards"]
+        else ["changes", "postgres-validation-shards"]
     )
     assert aggregate["needs"] == expected_needs
     failure_guard = aggregate["steps"][0]
+    env_values = " ".join(str(v) for v in failure_guard.get("env", {}).values())
     for prerequisite in expected_needs:
-        assert prerequisite in failure_guard["if"]
-    assert "!= 'success'" in failure_guard["if"]
+        assert prerequisite in env_values
+    assert "= success || exit 1" in failure_guard["run"]
     assert "exit 1" in failure_guard["run"]
 
 
