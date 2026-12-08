@@ -33,18 +33,31 @@ function writeGenerated(file,raw,root){knownGenerated(file,raw,root);if(existsNa
 function removeGenerated(file,raw,root){existingParents(file,root);if(!existsNamed(file))return;withHeld(file,1048576,({raw:actual,fd,first,named,namespace:ns})=>{assert.ok(actual.equals(raw),'QA_OBSERVER_UNOWNED_GENERATED_TARGET');assert.ok(fdEqual(named,fs.lstatSync(file,{bigint:true}))&&fdEqual(first,fs.fstatSync(fd,{bigint:true})),'QA_OBSERVER_OUTPUT_CHANGED');assert.deepEqual(parents(file),ns,'QA_OBSERVER_OUTPUT_NAMESPACE');fs.unlinkSync(file);assert.equal(existsNamed(file),false,'QA_OBSERVER_OUTPUT_ABSENCE');assert.deepEqual(parents(file),ns,'QA_OBSERVER_OUTPUT_NAMESPACE');});}
 function transformOwned(file,original,replacement,root){existingParents(file,root);withHeld(file,1048576,({raw,fd,first,named,namespace:ns})=>{assert.ok(raw.equals(original),'QA_OBSERVER_SOURCE_CHANGED');if(raw.equals(replacement))return;assert.ok(fdEqual(first,fs.fstatSync(fd,{bigint:true}))&&fdEqual(named,fs.lstatSync(file,{bigint:true})),'QA_OBSERVER_SOURCE_CHANGED');assert.deepEqual(parents(file),ns,'QA_OBSERVER_NAMESPACE_CHANGED');let offset=0;while(offset<replacement.length){const n=fs.writeSync(fd,replacement,offset,replacement.length-offset,offset);assert.ok(n>0,'QA_OBSERVER_OUTPUT_WRITE');offset+=n;}fs.ftruncateSync(fd,replacement.length);fs.fsyncSync(fd);const last=fs.fstatSync(fd,{bigint:true}),afterNamed=fs.lstatSync(file,{bigint:true});assert.ok(sameIdentity(first,last)&&sameIdentity(named,afterNamed)&&last.size===BigInt(replacement.length)&&fdEqual(last,fs.fstatSync(fd,{bigint:true}))&&namedMatchesFd(afterNamed,last),'QA_OBSERVER_OUTPUT_CHANGED');assert.deepEqual(parents(file),ns,'QA_OBSERVER_NAMESPACE_CHANGED');},{writable:true});}
 
+function manifestStartupRequest(reference, python, pythonSha256, runtimeBytes) {
+ const raw=held(reference.path,16384);assert.ok(raw.length===reference.sizeBytes&&createHash('sha256').update(raw).digest('hex')===reference.sha256,'QA_OBSERVER_OWNER_REQUEST_PIN');
+ const value=JSON.parse(raw),startup=value.startup;
+ assert.ok(value.kind==='caseops-qa-manifest-owner-request-v1'&&startup&&startup.kind==='caseops-qa-manifest-python31318-startup-v1'&&startup.purpose==='QA_MERGED_MANIFEST','QA_OBSERVER_MANIFEST_STARTUP_PURPOSE');
+ assert.deepEqual(value.python,{path:python,sha256:pythonSha256,sizeBytes:runtimeBytes},'QA_OBSERVER_MANIFEST_STARTUP_PYTHON');
+ assert.ok(startup.cache&&path.isAbsolute(startup.cache.path)&&path.resolve(startup.cache.path)===startup.cache.path&&Array.isArray(startup.cache.frame9)&&startup.cache.frame9.length===9&&startup.cache.frame9.every(v=>typeof v==='string'&&/^[0-9]+$/.test(v)),'QA_OBSERVER_MANIFEST_STARTUP_CACHE');
+ assert.deepEqual(startup.flags,['-I','-B','-S','-X','pycache_prefix='+startup.cache.path],'QA_OBSERVER_MANIFEST_STARTUP_FLAGS');
+ assert.equal(startup.bootstrapSha256,createHash('sha256').update(BOOT).digest('hex'),'QA_OBSERVER_MANIFEST_BOOTSTRAP_PIN');
+ const receipt=startup.parentDataReceipt;assert.ok(receipt&&Object.keys(receipt).sort().join(',')==='path,sha256,sizeBytes'&&receipt.path===path.join(path.dirname(startup.cache.path),'parent-data-admission.json')&&/^[a-f0-9]{64}$/.test(receipt.sha256)&&Number.isSafeInteger(receipt.sizeBytes)&&receipt.sizeBytes>0&&receipt.sizeBytes<=1048576,'QA_OBSERVER_MANIFEST_PARENT_DATA');
+ return Object.freeze([...startup.flags]);
+}
 function settings(env, profile) {
   const selected = env.CASEOPS_MOBILE_ANDROID_PRIVACY_OBSERVER;
   const configured = env.CASEOPS_ANDROID_OBSERVER_PYTHON || env.CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256 || env.CASEOPS_ANDROID_OBSERVER_ADMISSION;
   if (selected === undefined) { assert.ok(!configured, 'QA_OBSERVER_RUNTIME_REQUIRES_EXPLICIT_MODE'); return null; }
   assert.equal(selected,'1','QA_OBSERVER_EXPLICIT_MODE_REQUIRED'); assert.equal(profile,'android-local-acceptance','QA_OBSERVER_ANDROID_QA_ONLY');
   assert.match(env.CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256 || '', /^[a-f0-9]{64}$/, 'QA_OBSERVER_PINNED_PYTHON_REQUIRED');
+  let admission;
   if (env.CASEOPS_ANDROID_OBSERVER_ADMISSION !== undefined) {
-    assert.ok(Buffer.byteLength(env.CASEOPS_ANDROID_OBSERVER_ADMISSION)<=4096,'QA_OBSERVER_OWNER_ENVELOPE_BOUND');const admission=JSON.parse(env.CASEOPS_ANDROID_OBSERVER_ADMISSION);
+    assert.ok(Buffer.byteLength(env.CASEOPS_ANDROID_OBSERVER_ADMISSION)<=4096,'QA_OBSERVER_OWNER_ENVELOPE_BOUND');admission=JSON.parse(env.CASEOPS_ANDROID_OBSERVER_ADMISSION);
     assert.deepEqual(Object.keys(admission).sort(),['path','sha256','sizeBytes']);assert.ok(path.isAbsolute(admission.path)&&path.resolve(admission.path)===admission.path&&!admission.path.includes('\0'),'QA_OBSERVER_OWNER_REQUEST_PATH');assert.match(admission.sha256,/^[a-f0-9]{64}$/);assert.ok(Number.isSafeInteger(admission.sizeBytes)&&admission.sizeBytes>0&&admission.sizeBytes<=16384,'QA_OBSERVER_OWNER_REQUEST_EXTENT');
   }
   const python = env.CASEOPS_ANDROID_OBSERVER_PYTHON; const bytes = held(python,33554432); assert.equal(createHash('sha256').update(bytes).digest('hex'),env.CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256,'QA_OBSERVER_PYTHON_HASH');
-  return { python, pythonSha256: env.CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256 };
+  const pythonSha256=env.CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256;
+  return { python, pythonSha256, pythonFlags:admission?manifestStartupRequest(admission,python,pythonSha256,bytes.length):Object.freeze(['-I','-B','-S']), admissionEnvelope:env.CASEOPS_ANDROID_OBSERVER_ADMISSION??null };
 }
 function updateMainApplication(source, enabled) {
   const block = `${START}\nopen class MainApplication : Application(), ReactApplication {\n${END}`;
@@ -77,7 +90,8 @@ finally:os.close(fd)
 sys.argv=[str(p)]+args
 exec(compile(raw,str(p),'exec'),{'__name__':'__main__','__file__':str(p),'_CASEOPS_OBSERVER_STARTED_MONOTONIC':started,'_CASEOPS_OBSERVER_HELPER_SHA256':expected})`;
 function gradle(settings, sourceRoot, sourceSha, helperSha256) {
-  const q = v => JSON.stringify(v);
+  const q = v => JSON.stringify(v), flags=settings.pythonFlags??['-I','-B','-S'];
+  assert.ok(Array.isArray(flags)&&(JSON.stringify(flags)===JSON.stringify(['-I','-B','-S'])||flags.length===5&&JSON.stringify(flags.slice(0,4))===JSON.stringify(['-I','-B','-S','-X'])&&typeof flags[4]==='string'&&flags[4].startsWith('pycache_prefix=')&&path.isAbsolute(flags[4].slice(15))&&!/[\0\r\n]/.test(flags[4])),'QA_OBSERVER_EXACT_PYTHON_FLAGS');
   const generated = `app/build/generated/caseops-qa-observer/${sourceSha}/localAcceptance`;
   return `
 abstract class CaseOpsQaObserverManifest extends org.gradle.api.DefaultTask {
@@ -89,7 +103,8 @@ abstract class CaseOpsQaObserverManifest extends org.gradle.api.DefaultTask {
  @org.gradle.api.tasks.OutputDirectory abstract org.gradle.api.file.DirectoryProperty getOutputJava()
  @org.gradle.api.tasks.TaskAction void transformManifest() {
   if (System.getenv('CASEOPS_ANDROID_OBSERVER_PYTHON') != ${q(settings.python)} || System.getenv('CASEOPS_ANDROID_OBSERVER_PYTHON_SHA256') != ${q(settings.pythonSha256)}) throw new GradleException('QA_OBSERVER_RUNTIME_CHANGED')
-  execOperations.exec { workingDir project.rootProject.projectDir; commandLine ${q(settings.python)}, '-I', '-B', '-c', ${q(BOOT)}, ${q(path.join(sourceRoot,'scripts/mobile/android-observer-manifest.py'))}, ${q(helperSha256)}, '--input', inputManifest.get().asFile.absolutePath, '--output-root', project.rootProject.file(${q(generated)}).absolutePath, '--manifest-output', outputManifest.get().asFile.absolutePath, '--android-root', project.rootProject.projectDir.absolutePath, '--source', ${q(sourceSha)}, '--target', ${q(APP)}, '--python-sha256', ${q(settings.pythonSha256)}; if(System.getenv('CASEOPS_ANDROID_OBSERVER_ADMISSION')!=null) environment 'CASEOPS_ANDROID_OBSERVER_ADMISSION', System.getenv('CASEOPS_ANDROID_OBSERVER_ADMISSION') }
+  if (${q(settings.admissionEnvelope??null)}!=null && System.getenv('CASEOPS_ANDROID_OBSERVER_ADMISSION') != ${q(settings.admissionEnvelope??null)}) throw new GradleException('QA_OBSERVER_ADMISSION_CHANGED')
+  execOperations.exec { workingDir project.rootProject.projectDir; commandLine ${q(settings.python)}, ${flags.map(q).join(', ')}, '-c', ${q(BOOT)}, ${q(path.join(sourceRoot,'scripts/mobile/android-observer-manifest.py'))}, ${q(helperSha256)}, '--input', inputManifest.get().asFile.absolutePath, '--output-root', project.rootProject.file(${q(generated)}).absolutePath, '--manifest-output', outputManifest.get().asFile.absolutePath, '--android-root', project.rootProject.projectDir.absolutePath, '--source', ${q(sourceSha)}, '--target', ${q(APP)}, '--python-sha256', ${q(settings.pythonSha256)}; if(System.getenv('CASEOPS_ANDROID_OBSERVER_ADMISSION')!=null) environment 'CASEOPS_ANDROID_OBSERVER_ADMISSION', System.getenv('CASEOPS_ANDROID_OBSERVER_ADMISSION') }
  }
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType('localAcceptance')) { variant ->

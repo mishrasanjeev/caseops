@@ -40,9 +40,37 @@ def owned_cli_runtime(root,b):
   # The same literal identity function distinguishes exact file origins from
   # actual interpreter built-ins in both the parent and copied executable.
   code="import argparse,hashlib,json,pathlib,sys,sysconfig,xml.etree.ElementTree as ET,_hashlib\n"+identity_source+"\nprint(json.dumps({'prefix':sys.prefix,'basePrefix':sys.base_prefix,'stdlib':sysconfig.get_path('stdlib'),'libdir':sysconfig.get_config_var('LIBDIR'),'ldlibrary':sysconfig.get_config_var('LDLIBRARY'),'shared':sysconfig.get_config_var('Py_ENABLE_SHARED'),'modules':{x.__name__:module_identity(x)for x in(argparse,hashlib,json,ET,_hashlib)}}))"
-  remaining=b.end-time.monotonic();m.need(remaining>0,'TEST_RUNTIME_SHARED_DEADLINE');probe=subprocess.run([str(runtime),'-I','-B','-c',code],capture_output=True,timeout=remaining);m.need(probe.returncode==0 and probe.stderr==b''and len(probe.stdout)<=16384,'TEST_RUNTIME_STDLIB_PROBE');b.charge(len(probe.stdout));m.need(json.loads(probe.stdout)==expected,'TEST_RUNTIME_STDLIB_LIBRARY_EQUIVALENCE')
+  remaining=b.end-time.monotonic();m.need(remaining>0,'TEST_RUNTIME_SHARED_DEADLINE');flags=['-I','-B','-S']+(['-X','pycache_prefix='+sys.pycache_prefix]if sys.pycache_prefix is not None else[]);probe=subprocess.run([str(runtime),*flags,'-c',code],capture_output=True,timeout=remaining);m.need(probe.args==[str(runtime),*flags,'-c',code],'TEST_RUNTIME_EXACT_PROBE_ARGV');m.need(probe.returncode==0 and probe.stderr==b''and len(probe.stdout)<=16384,'TEST_RUNTIME_STDLIB_PROBE');b.charge(len(probe.stdout));m.need(json.loads(probe.stdout)==expected,'TEST_RUNTIME_STDLIB_LIBRARY_EQUIVALENCE')
  print('QA_MANIFEST_TEST_RUNTIME '+json.dumps({'sourceUid':first.st_uid,'ownerUid':m.owner(),'sourceNlink':first.st_nlink,'sourceBytes':first.st_size,'copied':copied,'runtimeSha256':pin,'prefix':expected['prefix'],'stdlib':expected['stdlib'],'libdir':expected['libdir'],'ldlibrary':expected['ldlibrary'],'shared':expected['shared'],'modules':expected['modules']},sort_keys=True),file=sys.stderr)
  return runtime,pin
+
+import copy, errno, stat, time
+from contextlib import contextmanager
+receiver=m.__dict__
+F=m.FIELDS
+frame=lambda s:[getattr(s,k)for k in F]
+class Proxy:
+ def __init__(self,base,**patch):self.base=base;self.__dict__.update(patch)
+ def __getattr__(self,key):return getattr(self.base,key)
+@contextmanager
+def patch(scope,**items):
+ old={k:scope[k]for k in items};scope.update(items)
+ try:yield
+ finally:scope.update(old)
+@contextmanager
+def public_startup():
+ with tempfile.TemporaryDirectory()as d:
+  root=pathlib.Path(d).resolve();lease=root/'lease';lease.mkdir(mode=0o700);cache=lease/'cache';cache.mkdir(mode=0o500)
+  python={'path':str(root/'python/bin/python3.13'),'sha256':'a'*64,'sizeBytes':17}
+  flags=['-I','-B','-S','-X','pycache_prefix='+str(cache)];boot='public nonexecuted bootstrap'
+  receipt={'kind':'OFFLINE_STDLIB_PARENT_RUNTIME_DATA_ADMISSION','passed':True,'heldThroughConstructorAndFinal':True,'parentFinalQualificationRequired':True,'wholePrefixBeforeReconciled':True,'wholePrefixFinalReconciliationRequired':True,'completePrefixEntries':1846,'runtimePrefix':str(root/'python'),'runtimeFiles':[python]+[{'path':'public synthetic row'}]*634}
+  raw=json.dumps(receipt,separators=(',',':')).encode();file=lease/'parent-data-admission.json';file.write_bytes(raw);file.chmod(0o600)
+  startup={'kind':'caseops-qa-manifest-python31318-startup-v1','purpose':'QA_MERGED_MANIFEST','flags':flags,'cache':{'path':str(cache),'frame9':[str(x)for x in frame(cache.lstat())]},'bootstrapSha256':hashlib.sha256(boot.encode()).hexdigest(),'parentDataReceipt':{'path':str(file),'sha256':hashlib.sha256(raw).hexdigest(),'sizeBytes':len(raw)},'leaseOwnerPid':os.getpid(),'ownerEndNs':str(time.monotonic_ns()+5_000_000_000),'ownerDeadlineDomain':'PYTHON_MONOTONIC_NS'}
+  value={'startup':startup,'python':python,'helper':{'path':str(root/'helper.py')}}
+  fakeSys=Proxy(sys,version_info=(3,13,18),flags=types.SimpleNamespace(isolated=1,no_site=1),dont_write_bytecode=True,executable=python['path'],pycache_prefix=str(cache),_xoptions={'pycache_prefix':str(cache)},orig_argv=[python['path'],*flags,'-c',boot,value['helper']['path']])
+  try:yield root,value,fakeSys
+  finally:cache.chmod(0o700)
+
 
 class Manifest(unittest.TestCase):
  def transform(self,raw=RAW):return m.transform(raw,m.APP,'a'*40)
@@ -81,7 +109,7 @@ class Manifest(unittest.TestCase):
   with tempfile.TemporaryDirectory()as d:
    android=pathlib.Path(d).resolve()/'android';inp=android/'app/build/intermediates/merged_manifest/localAcceptance/AndroidManifest.xml';inp.parent.mkdir(parents=True);inp.write_bytes(RAW);out=android/('app/build/generated/caseops-qa-observer/'+'a'*40+'/localAcceptance');manifest=android/'app/build/intermediates/caseopsQaObserverManifest/AndroidManifest.xml';(out/'java/ai/caseops/mobile/qa').mkdir(parents=True);manifest.parent.mkdir(parents=True);budget=m.Budget();runtime,pin=owned_cli_runtime(pathlib.Path(d).resolve(),budget)
    remaining=budget.end-__import__('time').monotonic();self.assertGreater(remaining,0)
-   result=subprocess.run([str(runtime),'-I','-B',str(P),'--input',str(inp),'--output-root',str(out),'--manifest-output',str(manifest),'--android-root',str(android),'--source','a'*40,'--target',m.APP,'--python-sha256',pin],capture_output=True,timeout=remaining)
+   flags=['-I','-B','-S']+(['-X','pycache_prefix='+sys.pycache_prefix]if sys.pycache_prefix is not None else[]);result=subprocess.run([str(runtime),*flags,str(P),'--input',str(inp),'--output-root',str(out),'--manifest-output',str(manifest),'--android-root',str(android),'--source','a'*40,'--target',m.APP,'--python-sha256',pin],capture_output=True,timeout=remaining)
    self.assertLess(__import__('time').monotonic(),budget.end);self.assertEqual(result.returncode,0,result.stderr.decode());self.assertEqual(result.stdout,b'');receipt=json.loads((out/'receipt.json').read_bytes());self.assertEqual(receipt['runtimeSha256'],pin);self.assertEqual(receipt['inputSha256'],hashlib.sha256(RAW).hexdigest());self.assertEqual(receipt['outputSha256'],hashlib.sha256(manifest.read_bytes()).hexdigest());self.assertTrue((out/'java/ai/caseops/mobile/qa/QaObserverFactory.java').is_file());self.assertFalse(receipt['productionTransform'])
  def test_windows_device_exception_preserves_all_other_identity_fields(self):
   a=types.SimpleNamespace(**{k:1 for k in m.FIELDS});b=types.SimpleNamespace(**vars(a));b.st_dev=0;self.assertTrue(m.named_matches_fd(b,a,'nt'));self.assertFalse(m.named_matches_fd(b,a,'posix'));self.assertFalse(m.same(a,b));b.st_ino=2;self.assertFalse(m.named_matches_fd(b,a,'nt'))
@@ -140,4 +168,32 @@ class Manifest(unittest.TestCase):
    try:raw,metadata=m.held(p,m.Budget(),64,capture=True)
    finally:m.os.close=original
    self.assertEqual(raw,b'owned-public');self.assertEqual(metadata[1],before);self.assertNotEqual(metadata[1],p.stat().st_ino)
+ def test_actual_receiver_flags_parent_receipt_and_original_reduction(self):
+  with public_startup()as(root,value,fake):
+   with patch(receiver,sys=fake):
+    budget=receiver['Budget']();before=budget.end
+    digest=receiver['manifest_startup'](value,None,budget)
+    self.assertEqual(digest,hashlib.sha256(json.dumps(value['startup'],separators=(',',':')).encode()).hexdigest())
+    self.assertLessEqual(budget.end,before);self.assertLessEqual(budget.end,int(value['startup']['ownerEndNs'])/1e9)
+    self.assertGreater(budget.bytes,0)
+    for code,mutate in [('STARTUP_PURPOSE',lambda v:v['startup'].update(purpose='APK_CONTENTS_INSPECTION')),('STARTUP_FLAGS',lambda v:v['startup']['flags'].append('-E')),('STARTUP_ARGV',lambda v:v['startup'].update(bootstrapSha256='0'*64)),('CACHE9',lambda v:v['startup']['cache']['frame9'].__setitem__(1,'1')),('PARENT_DATA_PIN',lambda v:v['startup']['parentDataReceipt'].update(sha256='0'*64)),('OWNER_END',lambda v:v['startup'].update(ownerEndNs=True))]:
+     changed=copy.deepcopy(value);mutate(changed)
+     with self.assertRaisesRegex(RuntimeError,code):receiver['manifest_startup'](changed,None,receiver['Budget']())
+    with patch(receiver,sys=Proxy(fake,flags=types.SimpleNamespace(isolated=1,no_site=0))):
+     with self.assertRaisesRegex(RuntimeError,'PYTHON18_FLAGS'):receiver['manifest_startup'](value,None,receiver['Budget']())
+ def test_receiver_cache_body_first_and_control_only_close_identity(self):
+  for dirty in(False,True):
+   with public_startup()as(root,value,fake):
+    cache=pathlib.Path(value['startup']['cache']['path'])
+    if dirty:
+     cache.chmod(0o700);(cache/'late').write_bytes(b'public');cache.chmod(0o500);value['startup']['cache']['frame9']=[str(x)for x in frame(cache.lstat())]
+    control=KeyboardInterrupt('public cache close control');closed=[]
+    def close(fd):os.close(fd);closed.append(fd);raise control
+    with patch(receiver,sys=fake,os=Proxy(os,close=close)):
+     with self.assertRaises(BaseException)as caught:receiver['manifest_startup'](value,None,receiver['Budget']())
+    self.assertEqual(len(closed),1)
+    with self.assertRaises(OSError)as gone:os.fstat(closed[0])
+    self.assertEqual(gone.exception.errno,errno.EBADF)
+    if dirty:self.assertIn('CACHE_NOT_EMPTY',str(caught.exception));self.assertIn('KeyboardInterrupt',' '.join(caught.exception.__notes__))
+    else:self.assertIs(caught.exception,control)
 if __name__=='__main__':unittest.main()

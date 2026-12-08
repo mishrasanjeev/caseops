@@ -8,6 +8,7 @@ import path from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { compileFunction } from 'node:vm';
 import { androidGradleArguments, androidGradleExecutionArguments, androidSharedJavaOptions, assertAndroidNodePath, bindAndroidJavaHome, neutralAndroidGradleEnvironment, prepareAndroidGradleEnvironment, renderAndroidNodeShim, readAndroidHostInput, writeAndroidHostOutput } from './android-host-launch.mjs';
 import { prepareHostNodeTrust } from './host-node-trust.mjs';
 
@@ -79,7 +80,9 @@ function fixture(t, extra = {}) {
     writeFileSync(p, data); if (executable) chmodSync(p, 0o700); return p; };
   const files = ['scripts/mobile/android-host-launch.mjs', 'scripts/mobile/android-no-paid.gradle', 'scripts/mobile/android-maintained-sdk.gradle',
     'scripts/mobile/android-maintained-sdk.mjs', 'scripts/mobile/android-maintained-sdk.test.mjs', 'scripts/mobile/android-maintained-sdk-generations.json', 'scripts/mobile/android-maintained-sdk-owner.py',
-    'scripts/mobile/store_process_owner.py',
+    'scripts/mobile/android-maintained-sdk-supervisor.mjs', 'scripts/mobile/verify-maintained-sdk-cleanup.py',
+    'scripts/mobile/android-apk-inspection.mjs', 'scripts/mobile/inspect-android-local-apk.py',
+    'scripts/mobile/store_process_owner.py', 'scripts/mobile/android-observer-manifest.py',
     'scripts/mobile/host-platform-trust.py', 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java',
     'scripts/mobile/host-node-trust.mjs', 'scripts/mobile/host-node-trust-start.mjs',
     'scripts/mobile/build-android-local-acceptance.sh', 'scripts/mobile/build-acceptance.mjs', 'scripts/mobile/android-sdk-xml.mjs', 'scripts/mobile/source-snapshot.mjs',
@@ -91,6 +94,29 @@ function fixture(t, extra = {}) {
     'apps/mobile/package.json', 'apps/mobile/app.config.ts', 'apps/mobile/plugins/with-local-acceptance.cjs', 'apps/mobile/plugins/kotlin-declaration-overlay.cjs', 'apps/mobile/plugins/store-build.cjs',
     'apps/mobile/plugins/privacy-policy.cjs', 'apps/mobile/plugins/with-privacy-policy.cjs', 'apps/mobile/plugins/qa-observer.cjs', 'apps/mobile/e2e/support.mjs'];
   for (const name of files) { const destination = path.join(checkout, name); mkdirSync(path.dirname(destination), { recursive: true }); copyFileSync(path.join(repo, name), destination); }
+  // The producer source directory is part of the exact captured build input.
+  // Keep each descriptor-verified buffer through its exclusive fixture write.
+  const producer = 'scripts/mobile/maintained-sdk-producer', pendingProducer = [''];
+  while (pendingProducer.length) {
+    const relative = pendingProducer.pop(), source = path.join(repo, producer, relative);
+    const value = fs.lstatSync(source, { bigint: true });
+    assert.equal(value.uid, BigInt(process.getuid())); assert.equal(value.isSymbolicLink(), false);
+    if (value.isDirectory()) {
+      mkdirSync(path.join(checkout, producer, relative), { recursive: true });
+      for (const name of readdirSync(source)) pendingProducer.push(relative ? relative + '/' + name : name);
+    } else {
+      assert.equal(value.isFile(), true); assert.equal(value.nlink, 1n); assert.ok(value.size <= 2097152n);
+      const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        const before = fs.fstatSync(fd, { bigint: true }), keys = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+        assert.ok(keys.every(key => before[key] === value[key]));
+        const bytes = fs.readFileSync(fd), after = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(source, { bigint: true });
+        assert.ok(keys.every(key => before[key] === after[key] && before[key] === named[key]));
+        writeFileSync(path.join(checkout, producer, relative), bytes, { flag: 'wx' });
+      } finally { fs.closeSync(fd); }
+    }
+  }
+
   // Trace actual source capture in the temporary contract fixture, so an order
   // assertion cannot pass merely because the wrapper contains command strings.
   const snapshot = path.join(checkout, 'scripts/mobile/source-snapshot.mjs');
@@ -462,11 +488,67 @@ test('actual Android Node shim rejects conflicting Node Java CMake and extra CA 
     const result = spawnSync(f.shim, ['--eval', `require('node:fs').writeFileSync(${JSON.stringify(sentinel)},'unexpected')`], { env: { ...f.environment, ...extra }, timeout: 5000, encoding: 'utf8', maxBuffer: 8192 }); assert.equal(result.status, 37); assert.equal(existsSync(sentinel), false);
   }
 });
+function runApkHandoffPublicControls(sdkSource) {
+  const begin = sdkSource.indexOf('export function readAndroidApkInspectionHandoff('), finish = sdkSource.indexOf('async function dispatchMaintainedGradleChild(', begin);
+  assert.ok(begin >= 0 && finish > begin, 'PUBLIC_COMPLETE_APK_READER');
+  const selected = sdkSource.slice(begin, finish).replace(/^export /, '');
+  const supportBegin = sdkSource.indexOf('function owned('), supportEnd = sdkSource.indexOf('function parents(', supportBegin);
+  const support = sdkSource.slice(supportBegin, supportEnd);
+  assert.ok(supportBegin >= 0 && supportEnd > supportBegin);
+  const base = path.resolve('PUBLIC_APK_HANDOFF_NO_PRIVATE_IO'), root = path.join(base, 'source'), installed = path.join(base, 'installed');
+  const frames = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'], hash = b => createHash('sha256').update(b).digest('hex');
+  const exact = (value, fields) => assert.ok(value && typeof value === 'object' && !Array.isArray(value) && JSON.stringify(Object.keys(value).sort()) === JSON.stringify([...fields].sort()), 'ANDROID_SDK_EXACT_SCHEMA');
+  const same = (a,b) => frames.every(k => a[k] === b[k]);
+  const canonical = v => typeof v === 'string' && path.isAbsolute(v) && path.resolve(v) === v && !/[\0\r\n]/.test(v);
+  const ids = [];
+  const scenarios = [
+    ['positive',null],['wrong-policy','ANDROID_APK_FIXED_POLICY'],['unknown-generation','PUBLIC_UNKNOWN_GENERATION'],
+    ['wrong-lease-path','ANDROID_APK_FIXED_LEASE_PATH'],['wrong-lease-hash','ANDROID_APK_HANDOFF_HASH'],
+    ['nonprivate-mode','ANDROID_SDK_MEMBER_OWNERSHIP'],['hard-link','ANDROID_SDK_MEMBER_OWNERSHIP'],['symlink','ANDROID_SDK_MEMBER_OWNERSHIP'],
+    ['wrong-source-root','ANDROID_APK_SOURCE_BOUND_HANDOFF'],['wrong-manifest','ANDROID_APK_SOURCE_BOUND_HANDOFF'],
+    ['expired','ANDROID_APK_ORIGINAL_OWNER_WINDOW'],['extended-hard','ANDROID_APK_ORIGINAL_OWNER_WINDOW'],
+    ['wrong-purpose','ANDROID_APK_EXACT_PURPOSE'],['foreign-source-path','ANDROID_APK_FIXED_PURPOSE_SOURCE'],
+    ['extra-handoff-field','ANDROID_SDK_EXACT_SCHEMA'],['wrong-parent-pid','ANDROID_APK_PARENT_LEASE_REQUIRED'],
+    ['growth','ANDROID_APK_HANDOFF_GROWTH'],['changed-final-frame','ANDROID_APK_HANDOFF_CHANGED']
+  ];
+  for (const [mode, expected] of scenarios) {
+    const policy = {path:path.join(base,'policy.json'),sha256:'a'.repeat(64),sizeBytes:1};
+    const fixedRef = name => ({path:path.join(root,'scripts/mobile',name),sha256:'b'.repeat(64),sizeBytes:1});
+    const value = {kind:'caseops-sdk-exclusive-use-v1',generationId:'public-fixed',ownerPid:12345,handoff:{sourceRoot:root,hostPolicySha256:policy.sha256,manifestSha256:'c'.repeat(64),qualifiedParentPython:{kind:'caseops-maintained-parent-python31318-v1',leaseOwnerPid:12345,parentRuntimeFinalRequired:true},apkInspection:{kind:'caseops-apk-contents-inspection-v1',purpose:'APK_CONTENTS_INSPECTION',source:fixedRef('inspect-android-local-apk.py'),entry:fixedRef('android-apk-inspection.mjs'),wrapper:fixedRef('build-android-local-acceptance.sh'),buildRoot:path.join(base,'builds')},workEndNs:'2000000000',hardEndNs:'32000000000'}};
+    if(mode==='wrong-source-root')value.handoff.sourceRoot=base;
+    if(mode==='wrong-manifest')value.handoff.manifestSha256='d'.repeat(64);
+    if(mode==='expired'){value.handoff.workEndNs='1000000000';value.handoff.hardEndNs='31000000000';}
+    if(mode==='extended-hard')value.handoff.hardEndNs='33000000000';
+    if(mode==='wrong-purpose')value.handoff.apkInspection.purpose='QA_MERGED_MANIFEST';
+    if(mode==='foreign-source-path')value.handoff.apkInspection.source.path=path.join(base,'foreign.py');
+    if(mode==='extra-handoff-field')value.handoff.extra=true;
+    if(mode==='wrong-parent-pid')value.handoff.qualifiedParentPython.leaseOwnerPid=54321;
+    const raw=Buffer.from(JSON.stringify(value)+'\n'),reference={path:installed+'.use',sha256:hash(raw),sizeBytes:raw.length};
+    if(mode==='wrong-lease-path')reference.path=path.join(base,'foreign.use');
+    if(mode==='wrong-lease-hash')reference.sha256='0'.repeat(64);
+    const env={CASEOPS_ANDROID_HOST_POLICY_FILE:policy.path,CASEOPS_ANDROID_HOST_POLICY_SHA256:policy.sha256,CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION:mode==='unknown-generation'?'unknown':'public-fixed',CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF:JSON.stringify(reference)};
+    if(mode==='wrong-policy')env.CASEOPS_ANDROID_HOST_POLICY_SHA256='e'.repeat(64);
+    const native={dev:1n,ino:2n,mode:mode==='nonprivate-mode'?0o100422n:0o100400n,uid:1234n,gid:1234n,nlink:mode==='hard-link'?2n:1n,size:BigInt(raw.length),mtimeNs:1n,ctimeNs:1n,isFile:()=>true,isDirectory:()=>false,isSymbolicLink:()=>mode==='symlink'};
+    let observations=0,reads=0;
+    const fakeFs={fstatSync(fd){assert.equal(fd,3);observations++;return mode==='changed-final-frame'&&observations>1?{...native,ctimeNs:2n}:native;},lstatSync(file){assert.equal(file,reference.path);return native;},readSync(fd,b,off,length,position){assert.equal(fd,3);reads++;if(position===raw.length){if(mode==='growth'){b[off]=89;return 1;}return 0;}const n=Math.min(length,raw.length-position);raw.copy(b,off,position,position+n);return n;}};
+    const proc={env,getuid:()=>1234,hrtime:{bigint:()=>1000000000n}};
+    const generation=id=>{assert.equal(id,'public-fixed','PUBLIC_UNKNOWN_GENERATION');return{installationRoot:installed,installationManifest:{path:path.join(base,'manifest.json'),sha256:'c'.repeat(64),sizeBytes:1}};};
+    const reader=compileFunction(support+'\n'+selected+'\nreturn readAndroidApkInspectionHandoff;', ['fs','assert','path','createHash','generation','canonical','HASH','SOURCE_ROOT','same','exact','FRAME','ANDROID_SDK_LEASE_SCOPE','process','TextDecoder','Buffer'])(fakeFs,assert,path,createHash,generation,canonical,/^[a-f0-9]{64}$/,root,same,exact,frames,{lockBytes:16384},proc,TextDecoder,Buffer);
+    if(expected)assert.throws(()=>reader(policy),e=>String(e.message).includes(expected),mode);
+    else {const out=reader(policy);assert.equal(out.handoff.apkInspection.purpose,'APK_CONTENTS_INSPECTION');assert.equal(out.leaseFrame9.length,9);assert.equal(out.definition.installationRoot,installed);assert.equal(observations,2);assert.ok(reads>=2);}
+    ids.push(mode);
+  }
+  return {passed:true,ids,completeSelectedCallable:true,explicitPublicRegistryFSAndClockDoubles:true,nativeConstructors:0,privateSDKAccess:false};
+}
+
 test('Android role helper and marked init inputs are in the actual wrapper source and fixture-copy closure', () => {
   const source = readFileSync(new URL('./source-snapshot.mjs', import.meta.url), 'utf8'), wrapper = readFileSync(new URL('./build-android-local-acceptance.sh', import.meta.url), 'utf8');
-  for (const file of ['android-host-launch.mjs', 'android-no-paid.gradle', 'host-platform-trust.py', 'fixtures/host-platform-trust/HostPlatformTrust.java']) assert.ok(source.includes('scripts/mobile/' + file));
+  for (const file of ['android-host-launch.mjs', 'android-no-paid.gradle', 'host-platform-trust.py', 'fixtures/host-platform-trust/HostPlatformTrust.java', 'android-maintained-sdk-supervisor.mjs', 'verify-maintained-sdk-cleanup.py', 'maintained-sdk-producer', 'android-apk-inspection.mjs', 'inspect-android-local-apk.py']) assert.ok(source.includes('scripts/mobile/' + file));
   assert.match(wrapper, /node "\$repo\/scripts\/mobile\/android-host-launch\.mjs" gradle -- "\$\{gradle_command\[@\]\}"/);
   assert.doesNotMatch(wrapper, /gradlew\.original|sed .*gradlew|mv .*gradlew/);
+  const guards = runApkHandoffPublicControls(readFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), 'utf8'));
+  assert.equal(guards.ids.length, 18); assert.equal(new Set(guards.ids).size, 18);
+  assert.equal(guards.nativeConstructors, 0); assert.equal(guards.privateSDKAccess, false);
 });
 
 
@@ -538,11 +620,62 @@ test('Android Java home binding refuses foreign HOME aliases cross-role fields a
   for (const extra of [{ SSL_CERT_FILE: '/foreign/roots' }, { NODE_OPTIONS: '--use-bundled-ca' }, { JAVA_OPTS: '-Dforeign=true' }, { java_tool_options: f.binding.sharedJavaOptions }]) assert.throws(() => bindAndroidJavaHome({ ...f.environment, ...extra }, f.binding), /ANDROID_HOST_CROSS_ROLE_OVERRIDE/);
   assert.throws(() => bindAndroidJavaHome({ ...f.environment, CASEOPS_HOST_PLATFORM_TRUST_POLICY_SHA256: 'b'.repeat(64) }, f.binding), /ANDROID_GRADLE_POLICY_RECIPE/);
 });
+// Exact selected host functions run only against these public role/clock/FS/child doubles.
+async function platformProbeClockPublicControls() {
+  const file = new URL('./android-host-launch.mjs', import.meta.url), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  const first = fs.fstatSync(fd, { bigint: true }), fields = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+  const namedSame = value => value.isFile() && !value.isSymbolicLink() && fields.every(key => key === 'dev' && process.platform === 'win32' && value.dev === 0n || value[key] === first[key]);
+  assert.ok(first.isFile() && first.nlink === 1n && first.size <= 131072n);
+  const fixtureUid = typeof process.getuid === 'function' ? process.getuid() : Number(first.uid);
+  try {
+    assert.ok(first.uid === BigInt(fixtureUid) && namedSame(fs.lstatSync(file, { bigint: true })));
+    const source = fs.readFileSync(fd).toString(), selected = source.slice(source.indexOf('function platformProbePhase('), source.indexOf('/** Fresh shared-JDK admission only.'));
+    assert.ok(selected.startsWith('function platformProbePhase(') && selected.includes('async function gradleEnvironment('));
+async function vector(mode){
+ const events=[],args=[],base=139516779510083n,clock={ns:base,ms:0},py='/PUBLIC_SYNTHETIC_PYTHON_NEVER_EXECUTED',flags=Object.freeze(['-I','-B','-S','-X','pycache_prefix=/PUBLIC_SYNTHETIC_CACHE']),recipe=Object.freeze({kind:'caseops-python31318-platform-probe-v1',python:{path:py,sha256:'a'.repeat(64),sizeBytes:1},flagsPrefix:Object.freeze(['-I','-B','-S','-X']),cache:'EXCLUSIVE_OWNED_0500_SOURCE_ROLE_ONCE'}),fixture={PUBLIC_SYNTHETIC_ROLE:true},failure=new Error('PUBLIC_BODY_FAILURE'),cleanup=new Error('PUBLIC_CLOSE_FAILURE');
+ let fileOpen=false;
+ const lease={reconcile(){events.push('reconcile');if(mode==='cleanup-falsy'||mode==='body-falsy')throw false;},close(){events.push('startup-close');if(mode==='cleanup-falsy'||mode==='body-falsy')throw cleanup;}};
+ const role={python:recipe.python,flags,verifyStartup(ends){assert.equal(this,role);events.push('startup');args.push(ends);if(mode==='startup-falsy')throw false;if(mode==='post-startup-expired')clock.ns=base+60000000000n;return lease;}};
+ const stat=()=>({dev:1n,ino:2n,mode:0o100600n,uid:BigInt(fixtureUid),gid:20n,nlink:1n,size:fileOpen?1n:0n,mtimeNs:1n,ctimeNs:1n,isFile:()=>true});
+ const fakeFs={constants:fs.constants,openSync(){events.push('open');fileOpen=false;return 71},fstatSync(){return stat()},lstatSync(){return stat()},fsyncSync(){fileOpen=true},closeSync(){events.push('fd-close')}};
+ const proc={hrtime:{bigint:()=>clock.ns},env:{},getuid:()=>fixtureUid};
+ const keys=(v,ks)=>assert.deepEqual(Object.keys(v).sort(),[...ks].sort());
+ const same=(a,b)=>['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'].every(k=>a[k]===b[k]);
+ const pythonAnchor=base-8703154000000n;
+ const spawn=(...v)=>{events.push('spawn');args.push(v);const listeners=new Map(),data=new Map();let ended=false;
+ const close=(code,signal=null)=>queueMicrotask(()=>listeners.get('close')?.(code,signal));
+ const child={stdout:{on(k,fn){data.set(k,fn);return this}},stdin:{on(){return this},end(raw){if(ended)return;ended=true;if(raw===undefined){close(1);return;}
+ const go=JSON.parse(raw);args.push(go);events.push('go');assert.equal(go.domain,'PYTHON_MONOTONIC_NS');assert.equal(go.pythonAnchorNs,String(pythonAnchor));
+ assert.equal(BigInt(go.absoluteDeadlineNs),pythonAnchor+60000000000n-20000000n);
+ queueMicrotask(()=>{if(mode==='late-close')clock.ns=base+60000000000n;
+ if(mode==='duplicate-clock')data.get('data')?.(Buffer.from(JSON.stringify({kind:'caseops-platform-probe-clock-v1',domain:'PYTHON_MONOTONIC_NS',pythonAnchorNs:String(pythonAnchor)})+'\n'));
+ data.get('data')?.(mode==='overflow'?Buffer.alloc(65537):Buffer.from(JSON.stringify(fixture)+'\n'));close(0);});}},on(k,fn){listeners.set(k,fn);return this}};
+ queueMicrotask(()=>{if(mode==='spawn-error'){listeners.get('error')?.(failure);close(1);return;}if(mode==='lost-clock'){close(0);return;}
+ clock.ns=mode==='expired-clock'?base+60000000000n:base+20000000n;
+ data.get('data')?.(Buffer.from(JSON.stringify({kind:'caseops-platform-probe-clock-v1',domain:mode==='wrong-clock-domain'?'NODE_HRTIME_NS':'PYTHON_MONOTONIC_NS',pythonAnchorNs:String(pythonAnchor)})+'\n'));});return child;};
+ const fn=compileFunction(selected+'\nreturn {platformProbePhase,platformProbeConstructor,platformProbeClock,gradleEnvironment};',['fs','assert','path','performance','process','Buffer','PYTHON','PYTHON_RECIPE','ANDROID_PLATFORM_PROBE_PYTHON_ROLE','ANDROID_HOST_ENV','keys','check','same','readAndroidHostInput','neutralAndroidGradleEnvironment','namespace','bindAndroidJavaHome','bindAndroidEmptyMavenRepository','spawn'])(fakeFs,assert,path,{now:()=>clock.ms},proc,Buffer,py,recipe,role,{file:'PUBLIC_HOST_FILE',sha256:'PUBLIC_HOST_SHA'},keys,end=>assert(clock.ms<end,'PUBLIC_CLOCK'),same,()=>{if(mode==='body-falsy')throw 0;return Buffer.from('PUBLIC_SOURCE_NEVER_EXECUTED')},()=>({PUBLIC_SYNTHETIC_ENVIRONMENT:'1'}),()=>['PUBLIC_PARENT'],env=>{assert.deepEqual(env,fixture);return env},env=>env,spawn);
+ const original={workEndNs:base+1800000000000n,hardEndNs:base+1830000000000n},phase=fn.platformProbePhase(original);assert.equal(phase.phaseEndNs,base+60000000000n);assert.equal(phase.ownerEnds,original);
+ for(const bad of[{workEndNs:true,hardEndNs:1n},{workEndNs:base,hardEndNs:base+30000000000n},{workEndNs:base+1n,hardEndNs:base+2n}])assert.throws(()=>fn.platformProbePhase(bad));
+ const shorter={workEndNs:base+5000000000n,hardEndNs:base+35000000000n};assert.equal(fn.platformProbePhase(shorter).phaseEndNs,shorter.workEndNs);
+ const policy={pythonRecipe:recipe,pythonExecutable:py,sourceFiles:{platform:{path:'/PUBLIC_PLATFORM_SOURCE.py'}},nodeEnvironment:{},gradlePolicyReference:{path:'/PUBLIC_POLICY',sha256:'b'.repeat(64)},privateJavaHome:'/PUBLIC_HOME',privateJavaTmp:{path:'/PUBLIC_TMP'},sharedJavaOptions:'PUBLIC_JAVA_OPTIONS',javaOptions:'PUBLIC_JAVA_OPTIONS',privateMavenRepository:{PUBLIC_EMPTY:true}};
+ let caught,hasCaught=false,result;
+ try{result=await fn.gradleEnvironment(policy,'/PUBLIC_LOG',phase,{path:'/PUBLIC_HOST_POLICY',sha256:'c'.repeat(64)})}catch(error){hasCaught=true;caught=error;}
+ if(mode==='positive'){if(hasCaught)throw caught;assert.equal(hasCaught,false);assert.deepEqual(result.PUBLIC_SYNTHETIC_ROLE,true);const call=args.find(Array.isArray);assert(call);assert.equal(call[0],py);assert.deepEqual(call[1].slice(0,5),flags);assert.equal(call[1][5],'-c');assert.equal(call[1].length,10);assert(call[1][6].includes('absolute_deadline_ns=deadline'));assert.deepEqual(call[2].stdio,['pipe','pipe','inherit',71]);assert(call[2].timeout>0&&call[2].timeout<=60000&&call[2].killSignal==='SIGTERM');assert.deepEqual(events,['startup','open','spawn','go','fd-close','reconcile','startup-close']);}
+ else{assert.equal(hasCaught,true);if(mode==='body-falsy')assert.equal(caught,0);if(mode==='startup-falsy'||mode==='cleanup-falsy')assert.equal(caught,false);if(mode==='spawn-error')assert.equal(caught,failure);if(mode==='late-close')assert.match(caught.message,/ANDROID_HOST_ORIGINAL_NATIVE60_END/);if(mode==='overflow'||mode==='lost-clock')assert.match(caught.message,/ANDROID_GRADLE_ADMISSION_REFUSED/);if(mode==='wrong-clock-domain')assert.match(caught.message,/ANDROID_HOST_FIXED_CLOCK_ACK/);if(mode==='duplicate-clock')assert.equal(caught.constructor.name,'SyntaxError');if(mode==='expired-clock')assert.match(caught.message,/ANDROID_HOST_ORIGINAL_NATIVE60_END/);if(mode!=='startup-falsy')assert(events.includes('reconcile')&&events.includes('startup-close'));}
+ return{id:mode,passed:true,events,syntheticNoConstructor:true};
+}
+    for (const mode of ['positive','body-falsy','startup-falsy','cleanup-falsy','spawn-error','late-close','overflow','post-startup-expired','wrong-clock-domain','duplicate-clock','lost-clock','expired-clock']) await vector(mode);
+  } finally {
+    try { const final = fs.fstatSync(fd, { bigint: true }); assert.ok(fields.every(key => first[key] === final[key]) && namedSame(fs.lstatSync(file, { bigint: true }))); }
+    finally { fs.closeSync(fd); }
+  }
+}
 test('Android prepare-only Gradle composition applies the strict policy reader before any output or JVM work', async t => {
   const f = androidRoleInput(t), open = fs.openSync, opened = []; fs.openSync = (...args) => { opened.push(args[0]); return open(...args); };
   try { await assert.rejects(prepareAndroidGradleEnvironment(f.ref)); }
   finally { fs.openSync = open; }
   assert.ok(opened.length <= 1 && opened.every(file => file === f.file)); assert.deepEqual(readdirSync(f.root), ['public-input']);
+  await platformProbeClockPublicControls();
 });
 const sharedGradleDeclaration = () => ({ schemaVersion: 1, kind: 'caseops-host-gradle-jdks-trust-v1', runtimeScope: 'gradle-java21-java17', qaOnly: false, type: 'PKCS12', aliases: Object.fromEntries(Array.from({ length: 117 }, (_, i) => ['synthetic-root-' + i, i.toString(16).padStart(64, '0')])), store: { path: path.resolve(os.tmpdir(), 'owned-shared117.truststore'), sha256: 'a'.repeat(64), sizeBytes: 1000 } });
 test('Android shared policy projection accepts the real DTO alias-map shape without claiming runtime admission', () => {

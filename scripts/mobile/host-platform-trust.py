@@ -1384,17 +1384,33 @@ def _read_gradle_policy(reference, qa_fixture_reference=None, *, deadline):
 
 
 def scoped_gradle_environment(
-    policy_reference, base, *, verification_log, qa_fixture_reference=None
+    policy_reference, base, *, verification_log, qa_fixture_reference=None,
+    absolute_deadline_ns=None,
 ):
-    """Fresh dual-JDK admission; retain every Java diagnostic through the caller."""
+    """Fresh dual-JDK admission with an optional reduction-only native deadline."""
     end = time.monotonic() + SECONDS
+    if absolute_deadline_ns is not None:
+        now_ns = time.monotonic_ns()
+        need(
+            type(absolute_deadline_ns) is int
+            and now_ns < absolute_deadline_ns <= now_ns + SECONDS * 1_000_000_000,
+            "GRADLE_ABSOLUTE_DEADLINE_NS",
+        )
+        end = min(end, absolute_deadline_ns / 1_000_000_000)
+    def deadline_check():
+        need(time.monotonic() < end, "GRADLE_HELPER_DEADLINE")
+        if absolute_deadline_ns is not None:
+            need(time.monotonic_ns() < absolute_deadline_ns, "GRADLE_ABSOLUTE_DEADLINE_NS")
+    deadline_check()
     env = checked_environment(base)
     need(callable(verification_log), "GRADLE_VERIFICATION_LOG_REQUIRED")
     policy, retained, fixture_der = _read_gradle_policy(
         policy_reference, qa_fixture_reference, deadline=end
     )
+    deadline_check()
     inputs = _gradle_input_checks(policy["platformPolicy"], env, end, verification_log)
     need(inputs == policy["inputVerification"], "GRADLE_CURRENT_INPUTS_CHANGED")
+    deadline_check()
     observed = _gradle_checks(
         retained,
         policy["store"],
@@ -1408,6 +1424,7 @@ def scoped_gradle_environment(
         observed == policy["runtimeVerification"], "GRADLE_CURRENT_SHARED_STORE_CHANGED"
     )
     need(time.monotonic() < end, "GRADLE_HELPER_DEADLINE")
+    deadline_check()
     env = _gradle_java_environment(env, policy["store"])
     env[POLICY_FILE], env[POLICY_SHA] = (
         policy_reference["path"],

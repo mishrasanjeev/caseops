@@ -9,13 +9,15 @@ import { userInfo } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assertHostNodeTrust } from './host-node-trust.mjs';
 import { sourceSnapshot } from './source-snapshot.mjs';
+import { ANDROID_PLATFORM_PROBE_PYTHON_ROLE } from './android-maintained-sdk-supervisor.mjs';
 
 export const ANDROID_HOST_ENV = Object.freeze({ file: 'CASEOPS_ANDROID_HOST_POLICY_FILE', sha256: 'CASEOPS_ANDROID_HOST_POLICY_SHA256' });
 export const ANDROID_MARKER = Object.freeze({ name: 'X-CaseOps-Automated-Test', value: 'no-paid-providers' });
 export const ANDROID_EMPTY_MAVEN_ENV = 'CASEOPS_ANDROID_EMPTY_MAVEN_REPOSITORY';
 const ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const NODE = '/Users/sanjeevkumar/.cache/caseops-mobile/release-tooling/node-security-20261122/node-v24.22.3-darwin-arm64/bin/node';
-const PYTHON = '/Users/sanjeevkumar/.cache/caseops-mobile/release-tooling/python/cpython-3.13.17-macos-aarch64-none/bin/python3.13';
+const PYTHON = ANDROID_PLATFORM_PROBE_PYTHON_ROLE.python.path;
+const PYTHON_RECIPE = Object.freeze({ kind: 'caseops-python31318-platform-probe-v1', python: ANDROID_PLATFORM_PROBE_PYTHON_ROLE.python, flagsPrefix: Object.freeze(['-I', '-B', '-S', '-X']), cache: 'EXCLUSIVE_OWNED_0500_SOURCE_ROLE_ONCE' });
 const JAVA21 = '/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/official-temurin-jdk-refresh-20261123-01/installed/jdk-21.0.13.1+2/Contents/Home';
 const JAVA17 = '/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/official-temurin-jdk-refresh-20261123-01/installed/jdk-17.0.21.1+2/Contents/Home';
 const FRAME = ['dev', 'ino', 'mode', 'uid', 'gid', 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
@@ -248,7 +250,7 @@ export function prepareAndroidHostLauncher({ directory, nodePolicyReference, gra
   const nodePolicy = readJson(nodePolicyReference, { end, limit: 32768 });
   sourceEnvironment(environment, end); const source = cleanSource(), sourceFiles = {};
   const privateMavenRepository = captureAndroidEmptyMavenRepository(environment.HOME, environment, end);
-  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) sourceFiles[name] = reference(path.join(ROOT, relative), end);
+  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java', pythonRuntime: 'scripts/mobile/android-maintained-sdk-supervisor.mjs', qaManifest: 'scripts/mobile/android-observer-manifest.py', qaObserverPlugin: 'apps/mobile/plugins/qa-observer.cjs' })) sourceFiles[name] = reference(path.join(ROOT, relative), end);
   assert.equal(nodePolicy.runtimeSource.helper.path, path.join(ROOT, 'scripts/mobile/host-node-trust.mjs'), 'ANDROID_HOST_NODE_SOURCE_ROOT');
   assert.equal(nodePolicy.runtimeSource.bootstrap.path, path.join(ROOT, 'scripts/mobile/host-node-trust-start.mjs'), 'ANDROID_HOST_NODE_SOURCE_ROOT');
   const bootstrap = readAndroidHostInput(nodePolicy.runtimeSource.bootstrap, { end, limit: 16384 });
@@ -264,7 +266,7 @@ export function prepareAndroidHostLauncher({ directory, nodePolicyReference, gra
   // Validate the public binding before staging either executable or policy.
   bindAndroidJavaHome({ HOME: privateJavaHome, TMPDIR: privateJavaTmp.path, JAVA_TOOL_OPTIONS: sharedJavaOptions, CASEOPS_HOST_PLATFORM_TRUST_POLICY_FILE: gradlePolicyReference.path, CASEOPS_HOST_PLATFORM_TRUST_POLICY_SHA256: gradlePolicyReference.sha256 }, { privateJavaHome, privateJavaTmp, sharedJavaOptions, javaOptions, gradlePolicyReference }, end);
   const nodeShim = writeAndroidHostOutput(path.join(directory, 'node'), renderAndroidNodeShim(process.execPath, nodeEnvironment, gradlePolicyReference, javaOptions), end, 0o500);
-  const value = { schemaVersion: 1, kind: 'caseops-android-host-role-v1', sourceRoot: ROOT, source, sourceFiles, sourcePath: environment.PATH, nodeExecutable: process.execPath, pythonExecutable: PYTHON, nodePolicyReference, gradlePolicyReference, nodeEnvironment, privateJavaHome, privateJavaTmp, privateMavenRepository, sharedJavaOptions, javaOptions, nodeShim, limits: { compileSeconds: 1800, cleanupSeconds: 30, pipeBytes: 67108864 } };
+  const value = { schemaVersion: 1, kind: 'caseops-android-host-role-v1', sourceRoot: ROOT, source, sourceFiles, sourcePath: environment.PATH, nodeExecutable: process.execPath, pythonExecutable: PYTHON, pythonRecipe: PYTHON_RECIPE, nodePolicyReference, gradlePolicyReference, nodeEnvironment, privateJavaHome, privateJavaTmp, privateMavenRepository, sharedJavaOptions, javaOptions, nodeShim, limits: { compileSeconds: 1800, cleanupSeconds: 30, pipeBytes: 67108864 } };
   const policyReference = writeAndroidHostOutput(path.join(directory, 'policy.json'), Buffer.from(JSON.stringify(value) + '\n'), end);
   return { policyReference, descriptor: value, environment: { ...runtimeEnvironment, [ANDROID_HOST_ENV.sha256]: policyReference.sha256 }, actualGradleAdmission: 'required-fresh-before-dispatch', downloads: 0, nativeBuilds: 0 };
 }
@@ -274,12 +276,13 @@ export function readAndroidHostPolicy(policyReference) {
     if (Object.hasOwn(process.env, key)) assert.equal(process.env[key], expected, 'ANDROID_HOST_MAVEN_POLICY_REFERENCE');
   }
   const value = readJson(policyReference, { end, limit: 131072 });
-  keys(value, ['schemaVersion', 'kind', 'sourceRoot', 'source', 'sourceFiles', 'sourcePath', 'nodeExecutable', 'pythonExecutable', 'nodePolicyReference', 'gradlePolicyReference', 'nodeEnvironment', 'privateJavaHome', 'privateJavaTmp', 'privateMavenRepository', 'sharedJavaOptions', 'javaOptions', 'nodeShim', 'limits']);
+  keys(value, ['schemaVersion', 'kind', 'sourceRoot', 'source', 'sourceFiles', 'sourcePath', 'nodeExecutable', 'pythonExecutable', 'pythonRecipe', 'nodePolicyReference', 'gradlePolicyReference', 'nodeEnvironment', 'privateJavaHome', 'privateJavaTmp', 'privateMavenRepository', 'sharedJavaOptions', 'javaOptions', 'nodeShim', 'limits']);
   assert.ok(value.schemaVersion === 1 && value.kind === 'caseops-android-host-role-v1' && value.sourceRoot === ROOT && value.pythonExecutable === PYTHON && value.nodeExecutable === NODE && process.execPath === NODE, 'ANDROID_HOST_POLICY');
+  assert.deepEqual(value.pythonRecipe, PYTHON_RECIPE, 'ANDROID_HOST_EXACT_PYTHON_RECIPE');
   sourceEnvironment(process.env, end);
   assert.deepEqual(value.limits, { compileSeconds: 1800, cleanupSeconds: 30, pipeBytes: 67108864 }); assert.deepEqual(value.source, cleanSource(), 'ANDROID_HOST_SOURCE_CHANGED');
-  keys(value.sourceFiles, ['helper', 'marker', 'maintainedSdk', 'platform', 'javaFixture']);
-  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java' })) {
+  keys(value.sourceFiles, ['helper', 'marker', 'maintainedSdk', 'platform', 'javaFixture', 'pythonRuntime', 'qaManifest', 'qaObserverPlugin']);
+  for (const [name, relative] of Object.entries({ helper: 'scripts/mobile/android-host-launch.mjs', marker: 'scripts/mobile/android-no-paid.gradle', maintainedSdk: 'scripts/mobile/android-maintained-sdk.gradle', platform: 'scripts/mobile/host-platform-trust.py', javaFixture: 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java', pythonRuntime: 'scripts/mobile/android-maintained-sdk-supervisor.mjs', qaManifest: 'scripts/mobile/android-observer-manifest.py', qaObserverPlugin: 'apps/mobile/plugins/qa-observer.cjs' })) {
     assert.equal(value.sourceFiles[name].path, path.join(ROOT, relative), 'ANDROID_HOST_SOURCE_PATH'); readAndroidHostInput(value.sourceFiles[name], { end }).fill(0);
   }
   assert.equal(value.nodeShim.path, path.join(path.dirname(policyReference.path), 'node'), 'ANDROID_HOST_NODE_SHIM_PATH');
@@ -289,21 +292,91 @@ export function readAndroidHostPolicy(policyReference) {
   const shim = readAndroidHostInput(value.nodeShim, { end }); try { assert.ok(shim.equals(renderAndroidNodeShim(value.nodeExecutable, value.nodeEnvironment, value.gradlePolicyReference, value.javaOptions)), 'ANDROID_HOST_NODE_SHIM_BYTES'); } finally { shim.fill(0); }
   assertHostNodeTrust({ policyRef: value.nodePolicyReference, role: 'base' }); neutralAndroidGradleEnvironment(process.env, value.nodeEnvironment); return value;
 }
-async function gradleEnvironment(policy, logFile, end, policyReference) {
-  const data = readAndroidHostInput(policy.sourceFiles.platform, { end }), neutral = neutralAndroidGradleEnvironment(process.env, policy.nodeEnvironment);
-  const program = "import os,sys,json,base64,time\ns={'__name__':'retained_android_platform','__file__':sys.argv[1]};exec(compile(base64.b64decode(sys.argv[2]),sys.argv[1],'exec'),s)\ncharged=0\ndef record(value):\n global charged\n b=(json.dumps(value,separators=(',',':'))+'\\n').encode();charged+=len(b)\n if charged>1048576:raise RuntimeError('ANDROID_GRADLE_DIAGNOSTIC_BOUND')\n n=0\n while n<len(b):\n  w=os.write(3,b[n:]);assert w>0;n+=w\n os.fsync(3)\nenv=s['scoped_gradle_environment'](json.loads(sys.argv[3]),dict(os.environ),verification_log=record);print(json.dumps(env,separators=(',',':')))\n";
-  let fd, output = Buffer.alloc(0), overflow = false, bodyFailed = false;
+function platformProbePhase(ownerEnds = null) {
+  const nowNs = process.hrtime.bigint(), nativeEndNs = nowNs + 60n * 1000000000n;
+  if (ownerEnds !== null) {
+    keys(ownerEnds, ['workEndNs', 'hardEndNs']);
+    assert.ok(typeof ownerEnds.workEndNs === 'bigint' && typeof ownerEnds.hardEndNs === 'bigint'
+      && ownerEnds.workEndNs > nowNs && ownerEnds.hardEndNs - ownerEnds.workEndNs === 30n * 1000000000n, 'ANDROID_HOST_ORIGINAL_OWNER_ENDS');
+  }
+  const phaseEndNs = ownerEnds !== null && ownerEnds.workEndNs < nativeEndNs ? ownerEnds.workEndNs : nativeEndNs;
+  const ends = ownerEnds ?? Object.freeze({ workEndNs: nativeEndNs, hardEndNs: nativeEndNs + 30n * 1000000000n });
+  return Object.freeze({ phaseEndNs, ownerEnds: ends, end: performance.now() + Number(phaseEndNs - nowNs) / 1000000 });
+}
+function platformProbeCheck(phase) {
+  check(phase.end); assert.ok(process.hrtime.bigint() < phase.phaseEndNs, 'ANDROID_HOST_ORIGINAL_NATIVE60_END');
+}
+function platformProbeConstructor(policy, phase) {
+  platformProbeCheck(phase); assert.deepEqual(policy.pythonRecipe, PYTHON_RECIPE, 'ANDROID_HOST_EXACT_PYTHON_RECIPE');
+  assert.equal(policy.pythonExecutable, PYTHON, 'ANDROID_HOST_EXACT_PYTHON18');
+  const flags = Object.freeze([...ANDROID_PLATFORM_PROBE_PYTHON_ROLE.flags]);
+  assert.deepEqual(flags.slice(0, 4), PYTHON_RECIPE.flagsPrefix);
+  assert.ok(flags.length === 5 && flags[4].startsWith('pycache_prefix='), 'ANDROID_HOST_PRIVATE_PYTHON_CACHE_RECIPE');
+  const lease = ANDROID_PLATFORM_PROBE_PYTHON_ROLE.verifyStartup.call(ANDROID_PLATFORM_PROBE_PYTHON_ROLE, phase.ownerEnds);
   try {
+    platformProbeCheck(phase); assert.deepEqual(flags, ANDROID_PLATFORM_PROBE_PYTHON_ROLE.flags, 'ANDROID_HOST_PYTHON_FLAGS_CHANGED');
+    return { lease, flags };
+  } catch (primary) {
+    const separate = [];
+    try { lease.reconcile(); } catch (error) { separate.push({ phase: 'python-runtime-final', type: error?.constructor?.name ?? typeof error }); }
+    try { lease.close(); } catch (error) { separate.push({ phase: 'python-runtime-close', type: error?.constructor?.name ?? typeof error }); }
+    if (primary && (typeof primary === 'object' || typeof primary === 'function')) try { primary.androidPlatformCleanup = separate; } catch {}
+    throw primary;
+  }
+}
+function platformProbeClock(clock, before, after, phase) {
+  keys(clock, ['kind', 'domain', 'pythonAnchorNs']);
+  assert.ok(clock.kind === 'caseops-platform-probe-clock-v1' && clock.domain === 'PYTHON_MONOTONIC_NS'
+    && typeof clock.pythonAnchorNs === 'string' && /^[1-9][0-9]{0,29}$/.test(clock.pythonAnchorNs), 'ANDROID_HOST_FIXED_CLOCK_ACK');
+  assert.ok(typeof before === 'bigint' && typeof after === 'bigint' && before <= after
+    && after < phase.phaseEndNs, 'ANDROID_HOST_CLOCK_BRACKET_EXPIRED');
+  const anchor = BigInt(clock.pythonAnchorNs), deadline = anchor + phase.phaseEndNs - after;
+  return Object.freeze({ kind: 'caseops-platform-probe-go-v1', domain: 'PYTHON_MONOTONIC_NS',
+    pythonAnchorNs: String(anchor), absoluteDeadlineNs: String(deadline) });
+}
+async function gradleEnvironment(policy, logFile, phase, policyReference) {
+  const end = phase.end;
+  let startup, data, neutral;
+  const program = "import os,sys,json,base64,time\nanchor=time.monotonic_ns()\nprint(json.dumps({'kind':'caseops-platform-probe-clock-v1','domain':'PYTHON_MONOTONIC_NS','pythonAnchorNs':str(anchor)},separators=(',',':')),flush=True)\nline=sys.stdin.buffer.readline(513)\nassert len(line)<=512 and line.endswith(b'\\n') and sys.stdin.buffer.read(1)==b'','ANDROID_PLATFORM_SINGLE_GO'\ngo=json.loads(line)\nassert type(go)is dict and set(go)=={'kind','domain','pythonAnchorNs','absoluteDeadlineNs'} and (json.dumps(go,separators=(',',':'))+'\\n').encode()==line,'ANDROID_PLATFORM_FIXED_GO'\nassert go['kind']=='caseops-platform-probe-go-v1' and go['domain']=='PYTHON_MONOTONIC_NS' and go['pythonAnchorNs']==str(anchor),'ANDROID_PLATFORM_CLOCK_ANCHOR'\nv=go['absoluteDeadlineNs'];assert type(v)is str and v.isascii() and v.isdecimal() and 0<len(v)<=30 and v[0]!='0','ANDROID_PLATFORM_CLOCK_TYPE'\ndeadline=int(v);assert time.monotonic_ns()<deadline<=anchor+60000000000,'ANDROID_PLATFORM_TRANSLATED_DEADLINE'\ns={'__name__':'retained_android_platform','__file__':sys.argv[1]};exec(compile(base64.b64decode(sys.argv[2]),sys.argv[1],'exec'),s)\ncharged=0\ndef record(value):\n global charged\n b=(json.dumps(value,separators=(',',':'))+'\\n').encode();charged+=len(b)\n if charged>1048576:raise RuntimeError('ANDROID_GRADLE_DIAGNOSTIC_BOUND')\n n=0\n while n<len(b):\n  w=os.write(3,b[n:]);assert w>0;n+=w\n os.fsync(3)\nenv=s['scoped_gradle_environment'](json.loads(sys.argv[3]),dict(os.environ),verification_log=record,absolute_deadline_ns=deadline);print(json.dumps(env,separators=(',',':')))\n";
+  let fd, output = Buffer.alloc(0), received = 0, overflow = false, bodyFailed = false, original, hasOriginal = false, closeObserved = false;
+  try {
+    startup = platformProbeConstructor(policy, phase);
+    data = readAndroidHostInput(policy.sourceFiles.platform, { end });
+    neutral = neutralAndroidGradleEnvironment(process.env, policy.nodeEnvironment);
     fd = fs.openSync(logFile, fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     const initial = fs.fstatSync(fd, { bigint: true }), initialNamed = fs.lstatSync(logFile, { bigint: true }), parents = namespace(logFile, end);
     assert.ok(initial.isFile() && initial.uid === BigInt(process.getuid()) && initial.nlink === 1n && initial.size === 0n && (initial.mode & 0o777n) === 0o600n && same(initial, initialNamed), 'ANDROID_GRADLE_EXCLUSIVE_DIAGNOSTIC');
     await new Promise((resolve, reject) => {
-      const child = spawn(PYTHON, ['-I', '-B', '-c', program, policy.sourceFiles.platform.path, data.toString('base64'), JSON.stringify(policy.gradlePolicyReference)], { env: neutral, stdio: ['ignore', 'pipe', 'inherit', fd] });
-      child.stdout.on('data', part => { if (part.length <= 65536 - output.length && !overflow) output = Buffer.concat([output, part]); else overflow = true; }); child.on('error', reject); child.on('close', (code, signal) => code === 0 && signal === null && !overflow ? resolve() : reject(new Error('ANDROID_GRADLE_ADMISSION_REFUSED')));
+      platformProbeCheck(phase);
+      const timeout = Number((phase.phaseEndNs - process.hrtime.bigint()) / 1000000n); assert.ok(timeout > 0, 'ANDROID_HOST_ORIGINAL_NATIVE60_END');
+      const before = process.hrtime.bigint();
+      const child = spawn(PYTHON, [...startup.flags, '-c', program, policy.sourceFiles.platform.path, data.toString('base64'), JSON.stringify(policy.gradlePolicyReference)], { env: neutral, stdio: ['pipe', 'pipe', 'inherit', fd], timeout, killSignal: 'SIGTERM' });
+      let spawnError, hasSpawnError = false, clockSeen = false, deadlineSent = false;
+      const remember = error => { if (!hasSpawnError) { spawnError = error; hasSpawnError = true; } };
+      child.stdin.on('error', remember); child.on('error', remember);
+      child.stdout.on('data', part => {
+        if (part.length <= 65536 - received && !overflow) { received += part.length; output = Buffer.concat([output, part]); }
+        else { overflow = true; child.stdin.end(); return; }
+        const stop = output.indexOf(10);
+        if (!clockSeen && stop >= 0) {
+          clockSeen = true;
+          try {
+            platformProbeCheck(phase); assert.ok(stop <= 512, 'ANDROID_HOST_CLOCK_ACK_BOUND');
+            const clock = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(output.subarray(0, stop)));
+            const go = platformProbeClock(clock, before, process.hrtime.bigint(), phase), raw = JSON.stringify(go) + '\n';
+            assert.ok(Buffer.byteLength(raw) <= 512, 'ANDROID_HOST_CLOCK_GO_BOUND');
+            output = Buffer.from(output.subarray(stop + 1)); child.stdin.end(raw); deadlineSent = true;
+          } catch (error) { remember(error); child.stdin.end(); }
+        }
+      });
+      child.on('close', (code, signal) => { closeObserved = true; if (hasSpawnError) reject(spawnError);
+        else if (code === 0 && signal === null && !overflow && clockSeen && deadlineSent) resolve();
+        else reject(new Error('ANDROID_GRADLE_ADMISSION_REFUSED')); });
     });
     fs.fsyncSync(fd); const state = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(logFile, { bigint: true }); assert.ok(state.isFile() && state.nlink === 1n && state.uid === BigInt(process.getuid()) && state.size > 0n && state.size <= 1048576n && same(state, named), 'ANDROID_GRADLE_DIAGNOSTIC_FILE');
     for (const key of ['dev', 'ino', 'uid', 'gid', 'mode', 'nlink']) assert.equal(initial[key], state[key], 'ANDROID_GRADLE_DIAGNOSTIC_IDENTITY');
     assert.deepEqual(namespace(logFile, end), parents, 'ANDROID_GRADLE_DIAGNOSTIC_NAMESPACE'); check(end);
+    platformProbeCheck(phase); assert.equal(closeObserved, true, 'ANDROID_HOST_PLATFORM_CLOSE_UNOBSERVED');
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(output));
     const binding = { privateJavaHome: policy.privateJavaHome, privateJavaTmp: policy.privateJavaTmp, sharedJavaOptions: policy.sharedJavaOptions, javaOptions: policy.javaOptions, gradlePolicyReference: policy.gradlePolicyReference };
     const bound = bindAndroidJavaHome(result, binding, end);
@@ -312,19 +385,32 @@ async function gradleEnvironment(policy, logFile, end, policyReference) {
     }
     const roleEnvironment = { ...bound, [ANDROID_HOST_ENV.file]: policyReference.path, [ANDROID_HOST_ENV.sha256]: policyReference.sha256 };
     return bindAndroidEmptyMavenRepository(roleEnvironment, policy.privateMavenRepository, policyReference.sha256, end);
-  } catch (error) { bodyFailed = true; throw error; }
-  finally { data.fill(0); output.fill(0); if (fd !== undefined) closeOwned(fd, bodyFailed); }
+  } catch (error) { bodyFailed = true; original = error; hasOriginal = true; throw error; }
+  finally {
+    const separate = []; let first, hasFirst = false;
+    const remember = (phase, error) => { separate.push({ phase, type: error === null ? 'Null' : error === undefined ? 'Undefined' : error?.constructor?.name ?? typeof error }); if (!hasFirst) { first = error; hasFirst = true; } };
+    try { data?.fill(0); } catch (error) { remember('platform-source-clear', error); }
+    try { output.fill(0); } catch (error) { remember('platform-output-clear', error); }
+    if (fd !== undefined) try { fs.closeSync(fd); } catch (error) { remember('platform-diagnostic-close', error); }
+    if (startup) {
+      try { startup.lease.reconcile(); } catch (error) { remember('python-runtime-final', error); }
+      try { startup.lease.close(); } catch (error) { remember('python-runtime-close', error); }
+    }
+    if (hasOriginal && original && (typeof original === 'object' || typeof original === 'function')) try { original.androidPlatformCleanup = separate; } catch {}
+    if (hasFirst && !hasOriginal) throw first;
+  }
 }
 /** Fresh shared-JDK admission only. It never starts Gradle or builds an app. */
-export async function prepareAndroidGradleEnvironment(policyReference) {
-  const policy = readAndroidHostPolicy(policyReference), end = performance.now() + 60000;
-  return { environment: await gradleEnvironment(policy, path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), end, policyReference), policy };
+export async function prepareAndroidGradleEnvironment(policyReference, ownerEnds = null) {
+  const policy = readAndroidHostPolicy(policyReference), phase = platformProbePhase(ownerEnds);
+  return { environment: await gradleEnvironment(policy, path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), phase, policyReference), policy };
 }
-export async function prepareAndroidGradleDispatch(policyReference, args) {
+export async function prepareAndroidGradleDispatch(policyReference, args, ownerEnds = null) {
   const policy = readAndroidHostPolicy(policyReference), cwd = path.join(ROOT, 'apps/mobile/android'); assert.equal(fs.realpathSync(process.cwd()), cwd, 'ANDROID_HOST_GENERATED_PROJECT_REQUIRED');
   assert.deepEqual(args, androidGradleArguments(process.env.JAVA_HOME, process.env.CASEOPS_ANDROID_JDK17_HOME), 'ANDROID_HOST_CANONICAL_GRADLE_ARGV');
   assert.equal(process.env.CASEOPS_ANDROID_COMPILE_READY_GO, policy.source.sourceSha, 'ANDROID_HOST_COMPILE_NOT_ARMED');
-  const end = performance.now() + 60000, logFile = path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), env = await gradleEnvironment(policy, logFile, end, policyReference);
+  const phase = platformProbePhase(ownerEnds), end = phase.end, logFile = path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), env = await gradleEnvironment(policy, logFile, phase, policyReference);
+  platformProbeCheck(phase);
   const executionArgs = androidGradleExecutionArguments(args, policy, env, end);
   env.CASEOPS_ANDROID_MARKED_SOURCE_ROOT = ROOT;
   const initDirectory = path.join(env.GRADLE_USER_HOME, 'init.d'); privateDirectory(env.GRADLE_USER_HOME, end); fs.mkdirSync(initDirectory, { mode: 0o700 });

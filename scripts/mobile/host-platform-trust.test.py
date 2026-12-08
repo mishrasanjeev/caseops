@@ -376,6 +376,79 @@ class HostTrust(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "UNIT_RECEIPT_SINK_FAILED"):
                 trust.scoped_gradle_environment(reference, {}, verification_log=refuse)
             self.assertEqual(len(state["calls"]), 1)
+        self.reduced_gradle_deadline_controls()
+
+    def reduced_gradle_deadline_controls(self):
+        # Python-domain boundary controls only. Node/Python ACK translation is
+        # independently covered by the actual host/owner protocol fixtures.
+        rows = [("legacy-default", None, None, None),
+                ("reduction-before", 1_005_000_000_000, "before", None)]
+        rows += [(name, value, None, "GRADLE_ABSOLUTE_DEADLINE_NS") for name, value in (
+            ("invalid-bool", True), ("invalid-float", 1_005_000_000_000.0),
+            ("invalid-string", "1005000000000"), ("invalid-past", 999_999_999_999),
+            ("invalid-at-now", 1_000_000_000_000), ("invalid-beyond60", 1_060_000_000_001))]
+        rows += [("at-boundary", 1_005_000_000_000, "at", "GRADLE_ABSOLUTE_DEADLINE_NS"),
+                 ("after-boundary", 1_005_000_000_000, "after", "GRADLE_ABSOLUTE_DEADLINE_NS"),
+                 ("independent-float-end", 1_005_000_000_000, "float", "GRADLE_HELPER_DEADLINE")]
+        for name, deadline, mutation, expected in rows:
+            with self.subTest(reduced_deadline=name):
+                calls, ends = [], []
+                clock = {"seconds": 1000.0, "ns": 1_000_000_000_000}
+                env = {"PUBLIC": "1"}
+                policy = {"platformPolicy": {}, "inputVerification": {"input": True},
+                          "runtimeVerification": {"runtime": True}, "store": {}, "aliases": {}}
+                reference = {"path": "PUBLIC_POLICY", "sha256": "a" * 64}
+
+                def native_now():
+                    self.assertNotEqual(name, "legacy-default")
+                    return clock["ns"]
+
+                def read(ref, qa, *, deadline):
+                    self.assertIs(ref, reference)
+                    calls.append("policy")
+                    ends.append(deadline)
+                    return policy, b"PUBLIC_RETAINED", b"PUBLIC_FIXTURE"
+
+                def inputs(pol, value, end, record):
+                    self.assertIs(value, env)
+                    calls.append("inputs")
+                    ends.append(end)
+                    return {"input": True}
+
+                def runtime(*args):
+                    calls.append("runtime")
+                    ends.append(args[-2])
+                    if mutation in ("before", "at", "after"):
+                        clock["ns"] = 1_005_000_000_000 + {"before": -1, "at": 0, "after": 1}[mutation]
+                    if mutation == "float":
+                        clock["seconds"] = 1005.0
+                    return {"runtime": True}
+
+                def environment(value, store):
+                    calls.append("environment")
+                    return value
+
+                # Module-local proxy: the gate's actual time module is untouched.
+                with mock.patch.multiple(
+                    trust, time=types.SimpleNamespace(monotonic=lambda: clock["seconds"], monotonic_ns=native_now),
+                    checked_environment=lambda base: env, _read_gradle_policy=read,
+                    _gradle_input_checks=inputs, _gradle_checks=runtime,
+                    _gradle_java_environment=environment,
+                ):
+                    if expected:
+                        with self.assertRaisesRegex(ValueError, expected):
+                            trust.scoped_gradle_environment(reference, {}, verification_log=lambda _: None,
+                                                            absolute_deadline_ns=deadline)
+                    else:
+                        result = trust.scoped_gradle_environment(reference, {}, verification_log=lambda _: None,
+                                                                 absolute_deadline_ns=deadline)
+                        self.assertIs(result, env)
+                        self.assertEqual(result[trust.POLICY_FILE], "PUBLIC_POLICY")
+                        self.assertEqual(ends, [1060.0 if deadline is None else 1005.0] * 3)
+                if expected:
+                    self.assertNotIn("environment", calls)
+                if name.startswith("invalid"):
+                    self.assertEqual(calls, [])
 
     def test_gradle_qa_derivative_is_separate_and_requires_exact_fixture(self):
         with self.gradle_fixture() as state:
@@ -822,11 +895,15 @@ class HostTrust(unittest.TestCase):
         import sys
 
         probe = trust.JAVA_SOURCE.with_name("python_tls_probe.py")
+        flags = ["-I", "-B", "-S"]
+        if sys.pycache_prefix is not None:
+            self.assertIsInstance(sys.pycache_prefix, str)
+            self.assertTrue(sys.pycache_prefix)
+            flags += ["-X", "pycache_prefix=" + sys.pycache_prefix]
         result = subprocess.run(
             [
                 sys.executable,
-                "-I",
-                "-B",
+                *flags,
                 str(probe),
                 "urllib",
                 "https://example.invalid:9443/trust-probe",
@@ -834,6 +911,7 @@ class HostTrust(unittest.TestCase):
             capture_output=True,
             timeout=5,
         )
+        self.assertEqual(result.args, [sys.executable, *flags, str(probe), "urllib", "https://example.invalid:9443/trust-probe"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"LOOPBACK_METADATA_PROBE_ONLY", result.stderr)
 

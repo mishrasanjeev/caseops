@@ -437,6 +437,30 @@ jobs:
         run: python3 scripts/mobile/admit-android-file-source.test.py
       - name: Verify scoped host Python and Java trust contracts
         run: python3 scripts/mobile/host-platform-trust.test.py
+      - name: Verify the exact ten maintained SDK cleanup controls
+        timeout-minutes: 1
+        run: |
+          terminal="${RUNNER_TEMP}/caseops-sdk-cleanup10-terminal.json"
+          artifact="${RUNNER_TEMP}/caseops-sdk-cleanup10/results.json"
+          status=0
+          python3 -I -B -S scripts/mobile/verify-maintained-sdk-cleanup.py --evidence-directory "${RUNNER_TEMP}/caseops-sdk-cleanup10" > "$terminal" || status=$?
+          node --no-addons --input-type=module - "$terminal" "$artifact" "$status" <<'NODE'
+          import fs from 'node:fs';import assert from 'node:assert/strict';import path from 'node:path';import{createHash}from'node:crypto';
+          const EXPECTED=["test_owner_close_preserves_rows_and_all_closes","test_owner_terminal_attempts_preserve_pending_object","test_runtime_input_finalizer_controls","test_fixture_input_finalizer_controls","test_guard_restores_objects_and_closes_after_control","test_old_io_close_preserves_ordinary_contract_and_controls","test_namespace_fd_cleanup_preserves_pending_body","test_distribution_fixture_primary_and_cleanup_selection","test_project_fixture_primary_and_cleanup_selection","test_complete_sources_compile_and_selected_contracts"],[terminalPath,artifactPath,status]=process.argv.slice(2),F=['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'],frame=s=>F.map(k=>String(s[k]));
+          function read(file,max){let fd;try{fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);const s=fs.fstatSync(fd,{bigint:true}),before=frame(s);assert.ok(s.isFile()&&s.uid===BigInt(process.getuid())&&s.nlink===1n&&s.size>0n&&s.size<=BigInt(max));const raw=Buffer.alloc(Number(s.size));let at=0;while(at<raw.length){const n=fs.readSync(fd,raw,at,raw.length-at,at);assert.ok(n>0);at+=n;}assert.equal(fs.readSync(fd,Buffer.alloc(1),0,1,at),0);assert.deepEqual(before,frame(fs.fstatSync(fd,{bigint:true})));assert.deepEqual(before,frame(fs.lstatSync(file,{bigint:true})));return raw;}finally{if(fd!==undefined)fs.closeSync(fd);}}
+          assert.equal(status,'0','SDK_CLEANUP_CI_NATIVE_EXIT');const terminalRaw=read(terminalPath,1048576),artifactRaw=read(artifactPath,1048576);assert.ok(terminalRaw.toString().endsWith('\n'));const lines=terminalRaw.toString().trim().split('\n');assert.equal(lines.length,1,'SDK_CLEANUP_CI_ONE_TERMINAL');const terminal=JSON.parse(lines[0]),artifact=JSON.parse(artifactRaw);
+          assert.ok(terminal.passed===true&&terminal.expected===10&&terminal.testsRun===10&&terminal.publicationErrors.length===0,'SDK_CLEANUP_CI_TERMINAL_PASS');for(const field of['failures','errors','skipped','cancelled'])assert.equal(terminal[field],0,'SDK_CLEANUP_CI_TERMINAL_ZERO');assert.deepEqual(terminal.unexecuted,[]);for(const field of['started','ended','successes'])assert.deepEqual(terminal[field],EXPECTED);assert.equal(path.resolve(terminal.result.artifact),path.resolve(artifactPath));assert.equal(terminal.result.sha256,createHash('sha256').update(artifactRaw).digest('hex'));assert.equal(terminal.result.sizeBytes,artifactRaw.length);
+          assert.ok(artifact.matrixPassed===true&&artifact.publisherCompletionRequired===true,'SDK_CLEANUP_CI_MATRIX_COMPONENT');for(const field of['expected','started','ended','successes','completeFixtureSourceIds'])assert.deepEqual(artifact[field],EXPECTED,'SDK_CLEANUP_CI_EXACT_NATIVE_IDS');assert.equal(artifact.testsRun,10);for(const field of['failures','errors','skipped','expectedFailures','unexpectedSuccesses','cancelled'])assert.equal(artifact[field],0,'SDK_CLEANUP_CI_NO_OMISSIONS');assert.deepEqual(artifact.unexecuted,[]);assert.deepEqual(artifact.finalErrors,[]);assert.ok(artifact.matrix.passed===true&&artifact.matrix.testsRun===10&&artifact.matrix.failures===0&&artifact.matrix.errors===0);assert.deepEqual(artifact.matrix.checks,EXPECTED.map(id=>({id,passed:true})));console.log(JSON.stringify({sdkCleanup10Passed:true,cases:10,skipped:0,unexecuted:0}));
+          NODE
+      - name: Retain the independent maintained SDK cleanup10 result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maintained-sdk-cleanup10-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/caseops-sdk-cleanup10/results.json
+            ${{ runner.temp }}/caseops-sdk-cleanup10-terminal.json
+          if-no-files-found: error
       - name: Enforce the unwaived high-severity dependency gate
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}

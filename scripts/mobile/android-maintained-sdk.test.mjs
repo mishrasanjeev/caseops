@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { admitAndroidMaintainedSdk, androidMaintainedSdkExecution,
@@ -164,7 +165,18 @@ test('SDK lease refuses forged observations and unreviewed production dispatch',
   assert.throws(() => androidMaintainedSdkExecution(observed), /ANDROID_SDK_EXECUTION_AUTHORITY_REQUIRED/);
   await assert.rejects(runAndroidMaintainedSdkCompile(f.manifest.generationId, {}), /ANDROID_SDK_GENERATION_NOT_ADMITTED/);
   const copied = path.join(f.base, 'source', 'scripts', 'mobile'); fs.mkdirSync(copied, { recursive: true });
-  fs.copyFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), path.join(copied, 'android-maintained-sdk.mjs'));
+  for (const name of ['android-maintained-sdk.mjs', 'android-maintained-sdk-supervisor.mjs']) {
+    const source = new URL('./' + name, import.meta.url), fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const before = fs.fstatSync(fd, { bigint: true }), fields = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+      assert.ok(before.isFile() && before.uid === BigInt(process.getuid()) && before.nlink === 1n && before.size <= 2097152n);
+      assert.ok(fields.every(key => before[key] === fs.lstatSync(source, { bigint: true })[key]));
+      const raw = fs.readFileSync(fd);
+      fs.writeFileSync(path.join(copied, name), raw, { flag: 'wx', mode: 0o400 });
+      const final = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(source, { bigint: true });
+      assert.ok(fields.every(key => before[key] === final[key] && before[key] === named[key]));
+    } finally { fs.closeSync(fd); }
+  }
   const edited = { generations: { 'public-unreviewed': { installationRoot: f.root } }, kind: 'caseops-maintained-sdk-generations-v1', schemaVersion: 1 };
   fs.writeFileSync(path.join(copied, 'android-maintained-sdk-generations.json'), JSON.stringify(edited) + '\n', { mode: 0o400 });
   const program = 'import(' + JSON.stringify(pathToFileURL(path.join(copied, 'android-maintained-sdk.mjs')).href)
@@ -295,7 +307,58 @@ test('SDK lease explicit maintained selection never falls back to the official w
     const host = await import('./android-host-launch.mjs');
     await assert.rejects(host.runAndroidGradle({}, host.androidGradleArguments()), /ANDROID_SDK_GENERATION_NOT_ADMITTED/);
     const registry = fs.readFileSync(new URL('./android-maintained-sdk-generations.json', import.meta.url));
-    assert.deepEqual(JSON.parse(registry).generations, {});
+    const source = JSON.parse(registry);
+    assert.deepEqual(Object.keys(source).sort(), ['generations', 'kind', 'schemaVersion']);
+    assert.equal(source.kind, 'caseops-maintained-sdk-generations-v1'); assert.equal(source.schemaVersion, 1);
+    assert.deepEqual(Object.keys(source.generations), ['sdk16-434edefae20da6e1']);
+    const known = source.generations['sdk16-434edefae20da6e1'];
+    assert.deepEqual(Object.keys(known).sort(), ['evidence', 'installationManifest', 'installationRoot']);
+    assert.equal(known.installationRoot, "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk16-installed-generation-actual01/generation");
+    assert.deepEqual(known.installationManifest, {"path":"/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk16-installed-generation-actual01/installation-manifest.json","sha256":"244562fdc4619d7b945e244bbe6973820b4118e11e64e10ba4be66264c895fba","sizeBytes":153213});
+    assert.deepEqual(Object.keys(known.evidence).sort(), ['producerManifest', 'request', 'result', 'review', 'terminal']);
+    for (const ref of Object.values(known.evidence)) {
+      assert.deepEqual(Object.keys(ref).sort(), ['path', 'sha256', 'sizeBytes']);
+      assert.ok(path.isAbsolute(ref.path)); assert.match(ref.sha256, /^[a-f0-9]{64}$/); assert.ok(Number.isSafeInteger(ref.sizeBytes) && ref.sizeBytes > 0);
+    }
+    assert.equal(known.evidence.terminal.sha256, 'f895a28f4fb77ee777550e8bc6a8470b78dd9b7d6736fd26c328ab278174ac44');
+    assert.equal(known.evidence.result.sha256, '648bd9262bf377730a9578c464397fc13658a983b8a86e6de6b98d952153a4d9');
+    assert.equal(known.evidence.review.sha256, '481bbcbf19dbafac99e6b5a4ee76c95225f173333640de7b0f81152726df0faf');
+    const producerRoot = new URL('./maintained-sdk-producer/', import.meta.url);
+    function sourceBytes(name) {
+      const file = new URL(name, producerRoot), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        const before = fs.fstatSync(fd, { bigint: true }), named = fs.lstatSync(file, { bigint: true });
+        const keys = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+        assert.ok(before.isFile() && before.uid === BigInt(process.getuid()) && before.nlink === 1n && before.size <= 2097152n);
+        assert.ok(keys.every(key => before[key] === named[key]));
+        const bytes = fs.readFileSync(fd), after = fs.fstatSync(fd, { bigint: true }), final = fs.lstatSync(file, { bigint: true });
+        assert.ok(keys.every(key => before[key] === after[key] && before[key] === final[key])); return bytes;
+      } finally { fs.closeSync(fd); }
+    }
+    const catalogue = JSON.parse(sourceBytes('source-catalogue.json'));
+    assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 855794);
+    assert.equal(Object.keys(catalogue.portableSources).length, 54);
+    assert.equal(Object.keys(catalogue.portableSources).filter(name => name.endsWith('.java')).length, 47);
+    for (const [role, expected] of Object.entries(catalogue.portableSources)) {
+      const row = catalogue.files.find(file => file.role === role); assert.ok(row);
+      const bytes = sourceBytes(row.name); assert.equal(bytes.length, expected.sizeBytes); assert.equal(sha(bytes), expected.sha256);
+    }
+    const canonical = value => JSON.stringify(value, (_key, row) => row && typeof row === 'object' && !Array.isArray(row)
+      ? Object.fromEntries(Object.keys(row).sort().map(key => [key, row[key]])) : row);
+    assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), '434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951');
+    assert.equal(catalogue.runtimeReproduction, 'ORIGINAL_ABSOLUTE_BINDINGS_RETAINED_REQUIRES_REVIEWED_NEW_PATH_REQUEST_AND_CALLER_REBIND');
+    const notices = JSON.parse(sourceBytes('source-notice-inventory.json'));
+    assert.equal(notices.original54BytesUnchanged, true); assert.equal(notices.original72StageImmutable, true);
+    for (const row of notices.fullTexts) {
+      const relative = row.name.slice('scripts/mobile/maintained-sdk-producer/'.length), bytes = sourceBytes(relative);
+      assert.equal(bytes.length, row.sizeBytes); assert.equal(sha(bytes), row.sha256);
+    }
+    assert.equal(sha(sourceBytes('licenses/Apache-2.0.txt')), 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30');
+    assert.equal(sha(sourceBytes('licenses/ProGuardCORE-9.1.1-Apache-2.0-LICENSE.txt')), 'a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9');
+    assert.equal(sha(sourceBytes('java/NOTICE.md')), 'e0ae2fd3b4f9ffd384cb2777dcd0162de678f8ffd80440b55887d5858d1c8c14');
+    const ticket = admitAndroidMaintainedSdk('sdk16-434edefae20da6e1');
+    assert.equal(ticket.executionAuthority, false);
+    assert.throws(() => androidMaintainedSdkExecution(ticket), /ANDROID_SDK_SCOPED_LIFECYCLE_REQUIRED/);
     const groovy = fs.readFileSync(new URL('./android-no-paid.gradle', import.meta.url), 'utf8');
     const maintained = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url), 'utf8');
     assert.ok(Buffer.byteLength(groovy) <= 32768); assert.ok(Buffer.byteLength(maintained) <= 32768);
@@ -309,7 +372,7 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.ok(groovy.includes('CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())'));
     const snapshot = fs.readFileSync(new URL('./source-snapshot.mjs', import.meta.url), 'utf8');
     const copies = fs.readFileSync(new URL('./build-android-local-acceptance.test.mjs', import.meta.url), 'utf8');
-    for (const name of ['android-maintained-sdk.mjs', 'android-maintained-sdk.test.mjs', 'android-maintained-sdk-generations.json', 'android-maintained-sdk-owner.py', 'android-maintained-sdk.gradle']) {
+    for (const name of ['android-maintained-sdk.mjs', 'android-maintained-sdk.test.mjs', 'android-maintained-sdk-generations.json', 'android-maintained-sdk-owner.py', 'android-maintained-sdk.gradle', 'android-maintained-sdk-supervisor.mjs', 'verify-maintained-sdk-cleanup.py', 'maintained-sdk-producer']) {
       assert.ok(snapshot.includes('scripts/mobile/' + name)); assert.ok(copies.includes('scripts/mobile/' + name));
     }
     const wrapper = fs.readFileSync(new URL('./build-android-local-acceptance.sh', import.meta.url), 'utf8');
@@ -333,14 +396,50 @@ function actualBridgeHelpers(fixtureFs, role, fixtureSpawn = () => assert.fail('
     between('function owned(', 'function parents('), between('function readFile(', '/** Bounded real-filesystem verifier.'),
     between('function leaseMeter(', 'function retainDirectory('), between('function errorKind(', 'function closeLease('),
     between('function closeLease(', 'async function withLease('), between('function jsonReference(', 'function compileBodyError('),
+    between('function fixedChannel(', 'function supervisorStartupRole('),
     between('function supervisorStartupRole(', 'async function runCanonicalMaintainedCompile('),
     between('async function runCanonicalMaintainedCompile(', '/** Fixed finite public-API init;')].join('\n');
-  return compileFunction(selected + '\nreturn {leaseMeter,preflightOwnerControl,supervisorStartupRole,runCanonicalMaintainedCompile};',
+  return compileFunction(selected + '\nreturn {leaseMeter,preflightOwnerControl,supervisorStartupRole,fixedChannel,ownerClockBridge,ownerCleanupClock,runCanonicalMaintainedCompile};',
     ['fs','assert','path','createHash','performance','ANDROID_SDK_LEASE_SCOPE','SUPERVISOR_ROLE','SOURCE_ROOT','process','spawn'])(
     fixtureFs, assert, path, createHash, performance, ANDROID_SDK_LEASE_SCOPE, role, '/PUBLIC_FIXTURE_SOURCE_NEVER_DISPATCHED', process, fixtureSpawn);
 }
-test('SDK owner channel pre-admits config and responses within the original input ledger', () => {
+test('SDK owner channel pre-admits config and responses within the original input ledger', async () => {
   const helpers = actualBridgeHelpers(fs, null), expected = 3 * 1048576 + 131072 + 16384;
+  // These clocks deliberately have different native epochs. The CLOCK sample
+  // is bracketed after CONFIG; no shared-epoch assertion can admit this case.
+  const before = 139516779510083n, after = before + 20000000n, python = 130813625525166n;
+  const work = before + 20000000000n, hard = work + 30000000000n;
+  const ack = { kind: 'caseops-maintained-owner-clock-v1', domain: 'PYTHON_MONOTONIC_NS', nodeBeforeNs: String(before), pythonAnchorNs: String(python) };
+  assert.equal(before <= python && python <= after, false);
+  const bridge = helpers.ownerClockBridge(ack, before, after, work, hard);
+  assert.equal(bridge.pythonWorkEndNs, python + work - after); assert.equal(bridge.pythonHardEndNs - bridge.pythonWorkEndNs, 30000000000n);
+  for (const sampleNode of [before, after]) assert.ok(sampleNode + bridge.pythonWorkEndNs - python <= work);
+  for (const bad of [{ ...ack, kind: 'duplicate-or-wrong' }, { ...ack, domain: 'NODE_HRTIME_NS' }, { ...ack, nodeBeforeNs: String(before + 1n) },
+    { ...ack, pythonAnchorNs: '-1' }, { ...ack, pythonAnchorNs: true }, { ...ack, extra: true }]) assert.throws(() => helpers.ownerClockBridge(bad, before, after, work, hard));
+  for (const [b, a, w, h] of [[after, before, work, hard], [before, work, work, hard], [before, hard, work, hard], [before, after, work, hard + 1n], [false, after, work, hard]])
+    assert.throws(() => helpers.ownerClockBridge(ack, b, a, w, h));
+  assert.equal(helpers.ownerCleanupClock(bridge, String(python + 1n)), before + 1n);
+  assert.equal(helpers.ownerCleanupClock(bridge, String(python + hard - before + 1n)), hard);
+  assert.throws(() => helpers.ownerCleanupClock(bridge, String(python - 1n)));
+  assert.throws(() => helpers.ownerCleanupClock(bridge, '1.5'));
+  const kinds = ['caseops-maintained-owner-ready-v1', 'caseops-maintained-owner-clock-v1', 'caseops-maintained-owner-result-v1'];
+  for (const mode of ['positive', 'duplicate', 'lost', 'unknown', 'trailing']) {
+    const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = { write() {} };
+    const channel = helpers.fixedChannel(child, process.hrtime.bigint() + 1000000000n);
+    for (let index = 0; index < 3; index++) {
+      if (mode === 'lost' && index === 1) break;
+      const kind = mode === 'unknown' && index === 0 ? 'wrong' : mode === 'duplicate' && index === 2 ? kinds[1] : kinds[index];
+      child.stdout.emit('data', Buffer.from(JSON.stringify({ kind }) + '\n'));
+    }
+    if (mode === 'positive' || mode === 'trailing') {
+      for (const kind of kinds) assert.equal((await channel.next(kind)).kind, kind);
+      if (mode === 'trailing') child.stdout.emit('data', Buffer.from(JSON.stringify({ kind: kinds[2] }) + '\n'));
+      child.emit('close');
+      if (mode === 'positive') channel.assertFinal(); else assert.throws(() => channel.assertFinal());
+    } else { child.emit('close'); await assert.rejects(channel.next(kinds[0])); assert.throws(() => channel.assertFinal()); }
+  }
+
+
   for (const available of [expected - 1, expected]) {
     const calls = [], now = performance.now(), m = helpers.leaseMeter({ admissionEnd: now + 10000, finalEnd: now + 10000,
       charge: (...args) => calls.push(args) });
