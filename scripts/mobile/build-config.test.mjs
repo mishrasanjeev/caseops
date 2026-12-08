@@ -1242,12 +1242,88 @@ test('overlay creation, replacement and cleanup never touch main, release or uno
   assert.equal(existsSync(path.join(root, 'app/src/release')), false);
 });
 
+const EXPO_SETTINGS_TEMPLATE = `pluginManagement {
+  def reactNativeGradlePlugin = new File(
+    providers.exec {
+      workingDir(rootDir)
+      commandLine("node", "--print", "require.resolve('@react-native/gradle-plugin/package.json', { paths: [require.resolve('react-native/package.json')] })")
+    }.standardOutput.asText.get().trim()
+  ).getParentFile().absolutePath
+  includeBuild(reactNativeGradlePlugin)
+  def expoPluginsPath = new File(
+    providers.exec {
+      workingDir(rootDir)
+      commandLine("node", "--print", "require.resolve('expo-modules-autolinking/package.json', { paths: [require.resolve('expo/package.json')] })")
+    }.standardOutput.asText.get().trim(),
+    "../android/expo-gradle-plugin"
+  ).absolutePath
+  includeBuild(expoPluginsPath)
+}
+
+plugins {
+  id("com.facebook.react.settings")
+  id("expo-autolinking-settings")
+}
+
+rootProject.name = 'CaseOps'
+include ':app'
+includeBuild(expoAutolinking.reactNativeGradlePlugin)
+`;
+
+test('main Expo settings makes the implicit plugin portal explicit before plugin resolution once', () => {
+  const template = EXPO_SETTINGS_TEMPLATE.replace('  includeBuild(reactNativeGradlePlugin)',
+    `  // repositories { a commented policy is not an explicit block }
+  /* repositories { pluginManagement { } } */
+  def note = "repositories { quoted text }"
+  def other = 'repositories { more quoted text }'
+  includeBuild(reactNativeGradlePlugin)`);
+  for (const input of [template, template.replaceAll('\n', '\r\n')]) {
+    const output = plugin.updateSettingsGradle(input, 'groovy');
+    const newline = input.includes('\r\n') ? '\r\n' : '\n';
+    const inserted = `${newline}  repositories {${newline}    gradlePluginPortal()${newline}  }${newline}`;
+    assert.equal(output.split('gradlePluginPortal()').length - 1, 1);
+    assert.ok(output.indexOf('gradlePluginPortal()') < output.indexOf('\nplugins {'));
+    assert.equal(output.replace(inserted, ''), input);
+    assert.equal(plugin.updateSettingsGradle(output, 'groovy'), output);
+  }
+});
+
+test('main Expo settings preserves an explicit caller repository policy byte for byte', () => {
+  for (const policy of ['', '\n    mavenCentral()\n    google()\n', '\n    maven { url = "https://reviewed.example/maven" }\n']) {
+    const input = EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', `pluginManagement {\n  repositories {${policy}}`);
+    assert.equal(plugin.updateSettingsGradle(input, 'groovy'), input);
+  }
+});
+
+test('main Expo settings refuses unsupported, oversized, malformed and duplicate templates', () => {
+  for (const input of [null, Buffer.from(EXPO_SETTINGS_TEMPLATE), '', 'x'.repeat(131073), `${EXPO_SETTINGS_TEMPLATE}\0`])
+    assert.throws(() => plugin.updateSettingsGradle(input, 'groovy'), /EXPO_SETTINGS_INPUT_BOUND/);
+  assert.throws(() => plugin.updateSettingsGradle(EXPO_SETTINGS_TEMPLATE, 'kotlin'), /GROOVY_EXPO_SETTINGS_TEMPLATE_REQUIRED/);
+  for (const input of [
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement', 'unknownManagement'),
+    `// pluginManagement {}\nplugins {}\n`,
+    `pluginManagement {}\n${EXPO_SETTINGS_TEMPLATE}`,
+    `${EXPO_SETTINGS_TEMPLATE}\npluginManagement {}\n`,
+    `${EXPO_SETTINGS_TEMPLATE}\nplugins {}\n`,
+    `apply plugin: 'unknown'\n${EXPO_SETTINGS_TEMPLATE}`,
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  repositories {}\n  repositories {}'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  repositories()'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  includeBuild("other") { repositories {} }'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {{'),
+    `${EXPO_SETTINGS_TEMPLATE}\n/* unfinished`,
+    `${EXPO_SETTINGS_TEMPLATE}\n'unfinished`,
+  ]) assert.throws(() => plugin.updateSettingsGradle(input, 'groovy'), /EXPO_SETTINGS_(?:TEMPLATE|REPOSITORIES)_STRUCTURE/);
+  assert.throws(() => plugin.updateSettingsGradle(EXPO_SETTINGS_TEMPLATE.padEnd(131072), 'groovy'), /EXPO_SETTINGS_OUTPUT_BOUND/);
+});
+
 test('actual Expo Android mod compiler applies the plugin and removes QA output on default replay', async (t) => {
   const { env, dir } = fixture(t);
   seedKotlinOverlay(dir);
   const gradle = path.join(dir, 'android/app/build.gradle');
   mkdirSync(path.dirname(gradle), { recursive: true });
   writeFileSync(gradle, "apply plugin: 'com.android.application'\n");
+  const settingsGradle = path.join(dir, 'android/settings.gradle');
+  writeFileSync(settingsGradle, EXPO_SETTINGS_TEMPLATE);
   const wrapper = path.join(dir, 'android/gradle/wrapper/gradle-wrapper.properties');
   mkdirSync(path.dirname(wrapper), { recursive: true });
   writeFileSync(wrapper, 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip\n');
@@ -1259,6 +1335,9 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   }));
   await run(env);
   assertKotlinOverlay(dir);
+  const configuredSettings = readFileSync(settingsGradle, 'utf8');
+  assert.equal(configuredSettings.split('gradlePluginPortal()').length - 1, 1);
+  assert.ok(configuredSettings.indexOf('gradlePluginPortal()') < configuredSettings.indexOf('\nplugins {'));
   assert.match(readFileSync(gradle, 'utf8'), /localAcceptance/);
   assert.ok(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')));
   const pinnedWrapper = readFileSync(wrapper, 'utf8');
@@ -1266,6 +1345,7 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   assert.match(pinnedWrapper, /distributionSha256Sum=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b/);
   await run({});
   assertKotlinOverlay(dir);
+  assert.equal(readFileSync(settingsGradle, 'utf8'), configuredSettings);
   assert.equal(readFileSync(wrapper, 'utf8'), pinnedWrapper);
   assert.equal(readFileSync(gradle, 'utf8'), "apply plugin: 'com.android.application'\n");
   assert.equal(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')), false);

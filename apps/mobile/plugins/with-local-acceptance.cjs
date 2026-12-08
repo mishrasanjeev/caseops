@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const observer = require('./qa-observer.cjs');
 const { applyKotlinDeclarations } = require('./kotlin-declaration-overlay.cjs');
-const { withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins');
+const { withAppBuildGradle, withDangerousMod, withSettingsGradle } = require('@expo/config-plugins');
 
 const ANDROID_PROFILE = 'android-local-acceptance';
 const IOS_PROFILE = 'ios-simulator-acceptance';
@@ -239,8 +239,52 @@ function pinGradleWrapper(androidRoot) {
   } finally { fs.closeSync(fd); }
 }
 
+function updateSettingsGradle(contents, language) {
+  assert.equal(language, 'groovy', 'GROOVY_EXPO_SETTINGS_TEMPLATE_REQUIRED');
+  assert.ok(typeof contents === 'string' && Buffer.byteLength(contents) > 0
+    && Buffer.byteLength(contents) <= 131072 && !contents.includes('\0'), 'EXPO_SETTINGS_INPUT_BOUND');
+  // Recognize the reviewed Expo block structure, ignoring quoted text and comments.
+  const code = contents.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g,
+    text => text.replace(/[^\r\n]/g, ' '));
+  assert.ok(!/['"]|\/\*|\*\//.test(code), 'EXPO_SETTINGS_TEMPLATE_STRUCTURE');
+  const stack = [], depth = new Map(), end = new Map();
+  for (const token of code.matchAll(/[{}]/g)) {
+    if (token[0] === '{') { depth.set(token.index, stack.length); stack.push(token.index); }
+    else {
+      assert.ok(stack.length, 'EXPO_SETTINGS_TEMPLATE_STRUCTURE');
+      end.set(stack.pop(), token.index);
+    }
+  }
+  assert.equal(stack.length, 0, 'EXPO_SETTINGS_TEMPLATE_STRUCTURE');
+  const management = [...code.matchAll(/^[\t ]*pluginManagement\s*\{/gm)];
+  const plugins = [...code.matchAll(/^[\t ]*plugins\s*\{/gm)];
+  assert.ok(management.length === 1 && plugins.length === 1
+    && (code.match(/\bpluginManagement\b/g) || []).length === 1
+    && code.slice(0, management[0].index).trim() === '', 'EXPO_SETTINGS_TEMPLATE_STRUCTURE');
+  const open = code.indexOf('{', management[0].index), close = end.get(open);
+  assert.ok(depth.get(open) === 0 && close < plugins[0].index
+    && depth.get(code.indexOf('{', plugins[0].index)) === 0, 'EXPO_SETTINGS_TEMPLATE_STRUCTURE');
+  const body = code.slice(open + 1, close);
+  const repositories = [...body.matchAll(/^[\t ]*repositories\s*\{/gm)];
+  assert.ok(repositories.length <= 1
+    && (body.match(/\brepositories\b/g) || []).length === repositories.length
+    && repositories.every(row => depth.get(open + 1 + row.index + row[0].lastIndexOf('{')) === 1),
+  'EXPO_SETTINGS_REPOSITORIES_STRUCTURE');
+  if (repositories.length) return contents; // An explicit caller policy owns its repositories.
+  const newline = contents.includes('\r\n') ? '\r\n' : '\n';
+  // The maintained local compiler repository otherwise suppresses Gradle's implicit portal.
+  const portal = `${newline}  repositories {${newline}    gradlePluginPortal()${newline}  }${newline}`;
+  const output = contents.slice(0, open + 1) + portal + contents.slice(open + 1);
+  assert.ok(Buffer.byteLength(output) <= 131072, 'EXPO_SETTINGS_OUTPUT_BOUND');
+  return output;
+}
+
 function withLocalAcceptance(config) {
   const settings = acceptanceSettings(process.env);
+  config = withSettingsGradle(config, mod => {
+    mod.modResults.contents = updateSettingsGradle(mod.modResults.contents, mod.modResults.language);
+    return mod;
+  });
   config = withAppBuildGradle(config, (mod) => {
     assert.equal(mod.modResults.language, 'groovy', 'GROOVY_EXPO_TEMPLATE_REQUIRED');
     mod.modResults.contents = updateGradle(mod.modResults.contents, settings);
@@ -263,4 +307,4 @@ function withLocalAcceptance(config) {
 module.exports = withLocalAcceptance;
 Object.assign(module.exports, { acceptanceSettings, localOrigin, readPublicCa,
   networkSecurityXml, updateGradle, writeAndroidOverlay,
-  pinGradleWrapper, ANDROID_PROFILE, IOS_PROFILE, ANDROID_APP_ID, IOS_BUNDLE_ID });
+  pinGradleWrapper, updateSettingsGradle, ANDROID_PROFILE, IOS_PROFILE, ANDROID_APP_ID, IOS_BUNDLE_ID });
