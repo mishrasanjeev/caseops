@@ -2112,7 +2112,7 @@ def _assert_app_project_workflow(workflow):
     }
     assert browser["timeout-minutes"] == 60
     assert browser["runs-on"] == "ubuntu-24.04"
-    assert browser["needs"] == ["api", "web", "postgres-validation"]
+    assert browser["needs"] == ["api", "web", "web-docker-builder", "postgres-validation"]
     assert "if" not in browser
     assert "continue-on-error" not in browser
     steps = {step.get("name"): step for step in browser["steps"]}
