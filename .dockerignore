@@ -69,6 +69,7 @@ tests/fixtures/statutes/**
 tests/e2e/**
 !tests/e2e/ram-2026-11-11-bugs.spec.ts
 !tests/e2e/drafting-formats20261115.spec.ts
+!tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts
 !tests/e2e/support/
 tests/e2e/support/**
 !tests/e2e/support/prod-failure-diagnostics.ts
@@ -91,6 +92,9 @@ tests/e2e/support/**
 !tests/e2e/support/team-initial-read.ts
 !tests/e2e/support/env.ts
 !tests/e2e/support/ram-bugs4.ts
+!tests/e2e/support/billing-pdf-proof.ts
+!tests/e2e/support/external-journey-loaders.ts
+!tests/e2e/support/ram-2026-12-02.ts
 !tests/e2e/support/canonical-api-validators.ts
 !tests/e2e/support/local-python-fixture.ts
 !tests/e2e/support/local-python-file-fixture.ts
