@@ -454,7 +454,7 @@ jobs:
           terminal="${RUNNER_TEMP}/caseops-sdk-cleanup10-terminal.json"
           artifact="${RUNNER_TEMP}/caseops-sdk-cleanup10/results.json"
           status=0
-          python3 -I -B -S scripts/mobile/verify-maintained-sdk-cleanup.py --evidence-directory "${RUNNER_TEMP}/caseops-sdk-cleanup10" > "$terminal" || status=$?
+          python3 -I -B -S ../../scripts/mobile/verify-maintained-sdk-cleanup.py --evidence-directory "${RUNNER_TEMP}/caseops-sdk-cleanup10" > "$terminal" || status=$?
           node --no-addons --input-type=module - "$terminal" "$artifact" "$status" <<'NODE'
           import fs from 'node:fs';import assert from 'node:assert/strict';import path from 'node:path';import{createHash}from'node:crypto';
           const EXPECTED=["test_owner_close_preserves_rows_and_all_closes","test_owner_terminal_attempts_preserve_pending_object","test_runtime_input_finalizer_controls","test_fixture_input_finalizer_controls","test_guard_restores_objects_and_closes_after_control","test_old_io_close_preserves_ordinary_contract_and_controls","test_namespace_fd_cleanup_preserves_pending_body","test_distribution_fixture_primary_and_cleanup_selection","test_project_fixture_primary_and_cleanup_selection","test_complete_sources_compile_and_selected_contracts"],[terminalPath,artifactPath,status]=process.argv.slice(2),F=['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'],frame=s=>F.map(k=>String(s[k]));
