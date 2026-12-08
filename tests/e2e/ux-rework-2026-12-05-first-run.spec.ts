@@ -96,6 +96,21 @@ async function newMatter(page: Page, tenant: Tenant, title: string): Promise<str
  * run reports every surface that fails, and the test still fails at the end.
  */
 async function expectAccessible(page: Page, label: string): Promise<void> {
+  // axe reads colours as they are at that instant. A fade, or a button still
+  // easing out of its disabled look, gives it a blend that fails the contrast
+  // rule for a moment. Scan the page at rest. Spinners never end, so wait only
+  // for animations that do, and not for long.
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getTiming();
+      return timing !== undefined && Number.isFinite(timing.iterations ?? 1);
+    });
+    await Promise.race([
+      Promise.allSettled(finite.map((animation) => animation.finished)),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const results = await new (loadAxeBuilder())({ page }).withTags(AXE_TAGS).analyze();
   const blocking = results.violations
     .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
