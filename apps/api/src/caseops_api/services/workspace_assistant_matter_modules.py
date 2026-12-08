@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import and_, case, func, literal, not_, or_, select
+from sqlalchemy import and_, case, func, literal, not_, or_, select, union_all
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from caseops_api.db.models import (
@@ -447,11 +447,14 @@ def _ranked(
     where: Sequence,
     limit: int,
     columns: Sequence | None = None,
+    options: Sequence = (),
 ) -> tuple[dict[str, list], dict[str, int]]:
     """The newest ``limit`` rows per Matter plus each Matter's total, in one statement.
 
     ``columns`` limits the loaded columns, so large text and JSON columns the
-    source never renders stay in the database.
+    source never renders stay in the database. ``options`` attaches eager
+    loader options (such as ``selectinload``) directly to the ranked query so
+    callers do not re-fetch the same parent rows.
     """
 
     ranked = (
@@ -472,8 +475,13 @@ def _ranked(
         .order_by(ranked.c.position.asc(), ranked.c.row_id.asc())
         .execution_options(populate_existing=True)
     )
+    load_options: list = []
     if columns:
-        statement = statement.options(load_only(*columns))
+        load_options.append(load_only(*columns))
+    if options:
+        load_options.extend(options)
+    if load_options:
+        statement = statement.options(*load_options)
     # Ordered by rank, so each Matter's list is newest first.
     for row, total in session.execute(statement).all():
         key = getattr(row, partition.key)
@@ -483,18 +491,42 @@ def _ranked(
 
 
 def _names(
-    session: Session, *, company_id: str, membership_ids: Iterable[str | None]
+    session: Session,
+    *,
+    company_id: str,
+    membership_ids: Iterable[str | None],
+    known_names: dict[str, str | None] | None = None,
 ) -> dict[str, str]:
     ids = {membership_id for membership_id in membership_ids if membership_id}
     if not ids:
         return {}
-    return dict(
-        session.execute(
-            select(CompanyMembership.id, User.full_name)
-            .join(User, User.id == CompanyMembership.user_id)
-            .where(CompanyMembership.company_id == company_id, CompanyMembership.id.in_(ids))
-        ).all()
-    )
+    if known_names is None:
+        return dict(
+            session.execute(
+                select(CompanyMembership.id, User.full_name)
+                .join(User, User.id == CompanyMembership.user_id)
+                .where(CompanyMembership.company_id == company_id, CompanyMembership.id.in_(ids))
+            ).all()
+        )
+    missing = ids - known_names.keys()
+    if missing:
+        fetched = dict(
+            session.execute(
+                select(CompanyMembership.id, User.full_name)
+                .join(User, User.id == CompanyMembership.user_id)
+                .where(
+                    CompanyMembership.company_id == company_id,
+                    CompanyMembership.id.in_(missing),
+                )
+            ).all()
+        )
+        for membership_id in missing:
+            known_names[membership_id] = fetched.get(membership_id)
+    return {
+        membership_id: name
+        for membership_id in ids
+        if (name := known_names.get(membership_id)) is not None
+    }
 
 
 def _timeline(
@@ -598,21 +630,27 @@ def _notes(
     company_id: str,
     matter_ids: list[str],
     local: Mapping[str, _LocalOnly],
+    known_names: dict[str, str | None] | None = None,
+    prefetched: tuple[dict[str, list[MatterNote]], dict[str, int]] | None = None,
 ) -> dict[str, str]:
     """Internal notes from the Matter overview, where partner directions are recorded."""
 
-    rows, totals = _ranked(
-        session,
-        MatterNote,
-        partition=MatterNote.matter_id,
-        order_by=(MatterNote.created_at.desc(), MatterNote.id.desc()),
-        where=(MatterNote.matter_id.in_(matter_ids),),
-        limit=ROW_LIMIT,
-    )
+    if prefetched is None:
+        rows, totals = _ranked(
+            session,
+            MatterNote,
+            partition=MatterNote.matter_id,
+            order_by=(MatterNote.created_at.desc(), MatterNote.id.desc()),
+            where=(MatterNote.matter_id.in_(matter_ids),),
+            limit=ROW_LIMIT,
+        )
+    else:
+        rows, totals = prefetched
     names = _names(
         session,
         company_id=company_id,
         membership_ids=(row.author_membership_id for values in rows.values() for row in values),
+        known_names=known_names,
     )
     out: dict[str, str] = {}
     for matter_id in matter_ids:
@@ -888,30 +926,23 @@ def _drafts(session: Session, *, context: SessionContext, matter_ids: list[str])
         where=(Draft.company_id == context.company.id, Draft.matter_id.in_(matter_ids)),
         limit=ROW_LIMIT,
         columns=_DRAFT_COLUMNS,
+        # Versions' manifests and reviews for the listed drafts only.
+        options=(
+            selectinload(Draft.versions).load_only(
+                DraftVersion.id,
+                DraftVersion.draft_id,
+                DraftVersion.revision,
+                DraftVersion.source_manifest_json,
+            ),
+            selectinload(Draft.reviews).load_only(
+                DraftReview.id,
+                DraftReview.draft_id,
+                DraftReview.action,
+                DraftReview.created_at,
+            ),
+        ),
     )
     drafts = [draft for matter_id in matter_ids for draft in windows.get(matter_id, [])]
-    if drafts:
-        # Versions' manifests and reviews for the listed drafts only.
-        session.scalars(
-            select(Draft)
-            .options(
-                load_only(*_DRAFT_COLUMNS),
-                selectinload(Draft.versions).load_only(
-                    DraftVersion.id,
-                    DraftVersion.draft_id,
-                    DraftVersion.revision,
-                    DraftVersion.source_manifest_json,
-                ),
-                selectinload(Draft.reviews).load_only(
-                    DraftReview.id,
-                    DraftReview.draft_id,
-                    DraftReview.action,
-                    DraftReview.created_at,
-                ),
-            )
-            .where(Draft.id.in_([draft.id for draft in drafts]))
-            .execution_options(populate_existing=True)
-        ).all()
     # The Drafts tab never lists a draft whose private sources are no longer
     # current for this reader; neither does the assistant. Its count is not
     # stated, so a hidden draft is not revealed by arithmetic either.
@@ -963,45 +994,118 @@ _RECOMMENDATION_COLUMNS = (
 )
 
 
-def _recommendations(session: Session, *, company_id: str, matter_ids: list[str]) -> dict[str, str]:
-    rows, totals = _ranked(
-        session,
-        Recommendation,
-        partition=Recommendation.matter_id,
-        order_by=(Recommendation.created_at.desc(), Recommendation.id.desc()),
-        where=(
+_RECOMMENDATION_OPTIONS = (
+    selectinload(Recommendation.options).load_only(
+        RecommendationOption.id,
+        RecommendationOption.recommendation_id,
+        RecommendationOption.rank,
+        RecommendationOption.label,
+    ),
+    selectinload(Recommendation.decisions).load_only(
+        RecommendationDecision.id,
+        RecommendationDecision.recommendation_id,
+        RecommendationDecision.decision,
+        RecommendationDecision.created_at,
+    ),
+)
+
+_STRATEGY_RECOMMENDATION_COLUMNS = (
+    Recommendation.id,
+    Recommendation.company_id,
+    Recommendation.matter_id,
+    Recommendation.title,
+    Recommendation.status,
+    Recommendation.review_state,
+    Recommendation.created_at,
+    Recommendation.strategy_payload_json,
+)
+
+
+def _ranked_recommendations_and_strategy(
+    session: Session,
+    *,
+    company_id: str,
+    matter_ids: list[str],
+) -> tuple[dict[str, list[Recommendation]], dict[str, int], dict[str, list[Recommendation]]]:
+    """Fetch top AI recommendations and the latest generated strategy in one window query."""
+
+    is_strategy = case((Recommendation.type == "litigation_strategy", 1), else_=0)
+    ranked = (
+        select(
+            Recommendation.id.label("row_id"),
+            is_strategy.label("is_strategy"),
+            func.row_number()
+            .over(
+                partition_by=(Recommendation.matter_id, is_strategy),
+                order_by=(Recommendation.created_at.desc(), Recommendation.id.desc()),
+            )
+            .label("position"),
+            func.count()
+            .over(partition_by=(Recommendation.matter_id, is_strategy))
+            .label("total"),
+        )
+        .where(
             Recommendation.company_id == company_id,
             Recommendation.matter_id.in_(matter_ids),
-            # The AI Recommendations tab never lists intelligent reviews, and
-            # generated litigation strategies belong to the strategy source.
-            Recommendation.type.not_in(("intelligent_review", "litigation_strategy")),
-        ),
-        limit=ROW_LIMIT,
-        columns=_RECOMMENDATION_COLUMNS,
+            Recommendation.type != "intelligent_review",
+        )
+        .subquery()
     )
-    ids = [row.id for values in rows.values() for row in values]
-    if ids:
-        # Options and decisions for the listed rows only (two statements).
-        session.scalars(
-            select(Recommendation)
-            .options(
-                load_only(*_RECOMMENDATION_COLUMNS),
-                selectinload(Recommendation.options).load_only(
-                    RecommendationOption.id,
-                    RecommendationOption.recommendation_id,
-                    RecommendationOption.rank,
-                    RecommendationOption.label,
-                ),
-                selectinload(Recommendation.decisions).load_only(
-                    RecommendationDecision.id,
-                    RecommendationDecision.recommendation_id,
-                    RecommendationDecision.decision,
-                    RecommendationDecision.created_at,
-                ),
+    statement = (
+        select(Recommendation, ranked.c.is_strategy, ranked.c.total)
+        .join(ranked, ranked.c.row_id == Recommendation.id)
+        .where(
+            or_(
+                and_(ranked.c.is_strategy == 0, ranked.c.position <= ROW_LIMIT),
+                and_(ranked.c.is_strategy == 1, ranked.c.position <= 1),
             )
-            .where(Recommendation.id.in_(ids))
-            .execution_options(populate_existing=True)
-        ).all()
+        )
+        .order_by(ranked.c.position.asc(), ranked.c.row_id.asc())
+        .options(
+            load_only(*_RECOMMENDATION_COLUMNS, Recommendation.strategy_payload_json),
+            *_RECOMMENDATION_OPTIONS,
+        )
+        .execution_options(populate_existing=True)
+    )
+    recommendations: dict[str, list[Recommendation]] = defaultdict(list)
+    recommendation_totals: dict[str, int] = {}
+    strategies: dict[str, list[Recommendation]] = defaultdict(list)
+    for row, row_is_strategy, total in session.execute(statement).all():
+        if row_is_strategy:
+            strategies[row.matter_id].append(row)
+        else:
+            recommendations[row.matter_id].append(row)
+            recommendation_totals[row.matter_id] = int(total)
+    return dict(recommendations), recommendation_totals, dict(strategies)
+
+
+def _recommendations(
+    session: Session,
+    *,
+    company_id: str,
+    matter_ids: list[str],
+    prefetched: tuple[dict[str, list[Recommendation]], dict[str, int]] | None = None,
+) -> dict[str, str]:
+    if prefetched is None:
+        rows, totals = _ranked(
+            session,
+            Recommendation,
+            partition=Recommendation.matter_id,
+            order_by=(Recommendation.created_at.desc(), Recommendation.id.desc()),
+            where=(
+                Recommendation.company_id == company_id,
+                Recommendation.matter_id.in_(matter_ids),
+                # The AI Recommendations tab never lists intelligent reviews, and
+                # generated litigation strategies belong to the strategy source.
+                Recommendation.type.not_in(("intelligent_review", "litigation_strategy")),
+            ),
+            limit=ROW_LIMIT,
+            columns=_RECOMMENDATION_COLUMNS,
+            # Options and decisions for the listed rows only (two statements).
+            options=_RECOMMENDATION_OPTIONS,
+        )
+    else:
+        rows, totals = prefetched
     out: dict[str, str] = {}
     for matter_id in matter_ids:
         items = []
@@ -1125,7 +1229,14 @@ def _research(
 
 
 def _strategy(
-    session: Session, *, company_id: str, matter_ids: list[str], codes: Mapping[str, str]
+    session: Session,
+    *,
+    company_id: str,
+    matter_ids: list[str],
+    codes: Mapping[str, str],
+    known_names: dict[str, str | None] | None = None,
+    prefetched_entries: tuple[dict[str, list[MatterStrategyEntry]], dict[str, int]] | None = None,
+    prefetched_generated: dict[str, list[Recommendation]] | None = None,
 ) -> dict[str, str]:
     """Strategy entries and the latest generated strategy, budgeted to fit whole.
 
@@ -1137,47 +1248,45 @@ def _strategy(
 
     from caseops_api.schemas.litigation_strategy import LitigationStrategyPayload
 
-    entries, totals = _ranked(
-        session,
-        MatterStrategyEntry,
-        partition=MatterStrategyEntry.matter_id,
-        order_by=(
-            MatterStrategyEntry.updated_at.desc(),
-            MatterStrategyEntry.created_at.desc(),
-            MatterStrategyEntry.id.desc(),
-        ),
-        where=(
-            MatterStrategyEntry.company_id == company_id,
-            MatterStrategyEntry.matter_id.in_(matter_ids),
-        ),
-        limit=ROW_LIMIT,
-    )
-    generated, _generated_totals = _ranked(
-        session,
-        Recommendation,
-        partition=Recommendation.matter_id,
-        order_by=(Recommendation.created_at.desc(), Recommendation.id.desc()),
-        where=(
-            Recommendation.company_id == company_id,
-            Recommendation.matter_id.in_(matter_ids),
-            Recommendation.type == "litigation_strategy",
-        ),
-        limit=1,
-        columns=(
-            Recommendation.id,
-            Recommendation.company_id,
-            Recommendation.matter_id,
-            Recommendation.title,
-            Recommendation.status,
-            Recommendation.review_state,
-            Recommendation.created_at,
-            Recommendation.strategy_payload_json,
-        ),
-    )
+    if prefetched_entries is None:
+        entries, totals = _ranked(
+            session,
+            MatterStrategyEntry,
+            partition=MatterStrategyEntry.matter_id,
+            order_by=(
+                MatterStrategyEntry.updated_at.desc(),
+                MatterStrategyEntry.created_at.desc(),
+                MatterStrategyEntry.id.desc(),
+            ),
+            where=(
+                MatterStrategyEntry.company_id == company_id,
+                MatterStrategyEntry.matter_id.in_(matter_ids),
+            ),
+            limit=ROW_LIMIT,
+        )
+    else:
+        entries, totals = prefetched_entries
+    if prefetched_generated is None:
+        generated, _generated_totals = _ranked(
+            session,
+            Recommendation,
+            partition=Recommendation.matter_id,
+            order_by=(Recommendation.created_at.desc(), Recommendation.id.desc()),
+            where=(
+                Recommendation.company_id == company_id,
+                Recommendation.matter_id.in_(matter_ids),
+                Recommendation.type == "litigation_strategy",
+            ),
+            limit=1,
+            columns=_STRATEGY_RECOMMENDATION_COLUMNS,
+        )
+    else:
+        generated = prefetched_generated
     names = _names(
         session,
         company_id=company_id,
         membership_ids=(row.owner_membership_id for rows in entries.values() for row in rows),
+        known_names=known_names,
     )
     out: dict[str, str] = {}
     for matter_id in matter_ids:
@@ -1343,25 +1452,50 @@ def _intelligence_review(
     )
     # Affidavit statements and questions are extracted document text: only
     # their counts and review states are listed.
-    affidavit_runs = dict(
-        session.execute(
-            select(AffidavitIntelligenceRun.matter_id, func.count(AffidavitIntelligenceRun.id))
+    affidavit_runs: dict[str, int] = {}
+    affidavit_counts: dict[str, dict[str, dict[str, int]]] = defaultdict(
+        lambda: {"statements": {}, "questions": {}}
+    )
+    for kind, matter_id, review_status, count in session.execute(
+        union_all(
+            select(
+                literal("runs").label("kind"),
+                AffidavitIntelligenceRun.matter_id.label("matter_id"),
+                literal("").label("review_status"),
+                func.count(AffidavitIntelligenceRun.id).label("cnt"),
+            )
             .where(
                 AffidavitIntelligenceRun.company_id == company_id,
                 AffidavitIntelligenceRun.matter_id.in_(matter_ids),
             )
-            .group_by(AffidavitIntelligenceRun.matter_id)
-        ).all()
-    )
-    affidavit_counts: dict[str, dict[str, dict[str, int]]] = defaultdict(
-        lambda: {"statements": {}, "questions": {}}
-    )
-    for kind, model in (("statements", AffidavitStatement), ("questions", AffidavitQuestion)):
-        for matter_id, review_status, count in session.execute(
-            select(model.matter_id, model.review_status, func.count(model.id))
-            .where(model.company_id == company_id, model.matter_id.in_(matter_ids))
-            .group_by(model.matter_id, model.review_status)
-        ).all():
+            .group_by(AffidavitIntelligenceRun.matter_id),
+            select(
+                literal("statements").label("kind"),
+                AffidavitStatement.matter_id.label("matter_id"),
+                AffidavitStatement.review_status.label("review_status"),
+                func.count(AffidavitStatement.id).label("cnt"),
+            )
+            .where(
+                AffidavitStatement.company_id == company_id,
+                AffidavitStatement.matter_id.in_(matter_ids),
+            )
+            .group_by(AffidavitStatement.matter_id, AffidavitStatement.review_status),
+            select(
+                literal("questions").label("kind"),
+                AffidavitQuestion.matter_id.label("matter_id"),
+                AffidavitQuestion.review_status.label("review_status"),
+                func.count(AffidavitQuestion.id).label("cnt"),
+            )
+            .where(
+                AffidavitQuestion.company_id == company_id,
+                AffidavitQuestion.matter_id.in_(matter_ids),
+            )
+            .group_by(AffidavitQuestion.matter_id, AffidavitQuestion.review_status),
+        )
+    ).all():
+        if kind == "runs":
+            affidavit_runs[matter_id] = int(count)
+        else:
             affidavit_counts[matter_id][kind][str(review_status)] = int(count)
     out: dict[str, str] = {}
     for matter_id in matter_ids:
@@ -1446,17 +1580,34 @@ def _knowledge_graph(
     edge_counts: dict[str, dict[str, int]] = defaultdict(dict)
     labels: dict[str, list[str]] = defaultdict(list)
     if run_ids:
-        for model, counts in (
-            (LegalKnowledgeGraphNode, node_counts),
-            (LegalKnowledgeGraphEdge, edge_counts),
-        ):
-            column = model.node_type if model is LegalKnowledgeGraphNode else model.edge_type
-            for run_id, kind, count in session.execute(
-                select(model.run_id, column, func.count(model.id))
-                .where(model.company_id == company_id, model.run_id.in_(run_ids))
-                .group_by(model.run_id, column)
-            ).all():
-                counts[run_id][str(kind)] = int(count)
+        for entity, run_id, kind, count in session.execute(
+            union_all(
+                select(
+                    literal("node").label("entity"),
+                    LegalKnowledgeGraphNode.run_id.label("run_id"),
+                    LegalKnowledgeGraphNode.node_type.label("kind"),
+                    func.count(LegalKnowledgeGraphNode.id).label("cnt"),
+                )
+                .where(
+                    LegalKnowledgeGraphNode.company_id == company_id,
+                    LegalKnowledgeGraphNode.run_id.in_(run_ids),
+                )
+                .group_by(LegalKnowledgeGraphNode.run_id, LegalKnowledgeGraphNode.node_type),
+                select(
+                    literal("edge").label("entity"),
+                    LegalKnowledgeGraphEdge.run_id.label("run_id"),
+                    LegalKnowledgeGraphEdge.edge_type.label("kind"),
+                    func.count(LegalKnowledgeGraphEdge.id).label("cnt"),
+                )
+                .where(
+                    LegalKnowledgeGraphEdge.company_id == company_id,
+                    LegalKnowledgeGraphEdge.run_id.in_(run_ids),
+                )
+                .group_by(LegalKnowledgeGraphEdge.run_id, LegalKnowledgeGraphEdge.edge_type),
+            )
+        ).all():
+            target = node_counts if entity == "node" else edge_counts
+            target[run_id][str(kind)] = int(count)
         # Labels only for node kinds that never derive from document text.
         for run_id, _node_type, label in session.execute(
             # DISTINCT with ORDER BY needs the ordered columns selected (PostgreSQL).
@@ -1700,6 +1851,7 @@ def matter_module_sources(
     matters: Sequence[Matter],
     attachments: Mapping[str, Sequence[MatterAttachment]],
     source_types: frozenset[str] | None = None,
+    known_names: Mapping[str, str | None] | None = None,
 ) -> dict[str, list[tuple[str, str, str, str]]]:
     """``(source type, label, href, text)`` per visible Matter, in tab order.
 
@@ -1730,9 +1882,73 @@ def matter_module_sources(
         for row in attachments.get(matter_id, ())
         if row.native_local_processing_only
     }
+    name_cache: dict[str, str | None] = dict(known_names) if known_names else {}
+    prefetched_recommendations: (
+        tuple[dict[str, list[Recommendation]], dict[str, int]] | None
+    ) = None
+    prefetched_generated_strategy: dict[str, list[Recommendation]] | None = None
+    if "matter_recommendations" in wanted and "matter_strategy" in wanted:
+        rec_rows, rec_totals, prefetched_generated_strategy = (
+            _ranked_recommendations_and_strategy(
+                session,
+                company_id=company_id,
+                matter_ids=matter_ids,
+            )
+        )
+        prefetched_recommendations = (rec_rows, rec_totals)
+    prefetched_notes: tuple[dict[str, list[MatterNote]], dict[str, int]] | None = None
+    prefetched_strategy_entries: (
+        tuple[dict[str, list[MatterStrategyEntry]], dict[str, int]] | None
+    ) = None
+    if "matter_notes" in wanted and "matter_strategy" in wanted:
+        prefetched_notes = _ranked(
+            session,
+            MatterNote,
+            partition=MatterNote.matter_id,
+            order_by=(MatterNote.created_at.desc(), MatterNote.id.desc()),
+            where=(MatterNote.matter_id.in_(matter_ids),),
+            limit=ROW_LIMIT,
+        )
+        prefetched_strategy_entries = _ranked(
+            session,
+            MatterStrategyEntry,
+            partition=MatterStrategyEntry.matter_id,
+            order_by=(
+                MatterStrategyEntry.updated_at.desc(),
+                MatterStrategyEntry.created_at.desc(),
+                MatterStrategyEntry.id.desc(),
+            ),
+            where=(
+                MatterStrategyEntry.company_id == company_id,
+                MatterStrategyEntry.matter_id.in_(matter_ids),
+            ),
+            limit=ROW_LIMIT,
+        )
+        _names(
+            session,
+            company_id=company_id,
+            membership_ids=(
+                *(
+                    row.author_membership_id
+                    for values in prefetched_notes[0].values()
+                    for row in values
+                ),
+                *(
+                    row.owner_membership_id
+                    for values in prefetched_strategy_entries[0].values()
+                    for row in values
+                ),
+            ),
+            known_names=name_cache,
+        )
     builders: dict[str, Callable[[], dict[str, str]]] = {
         "matter_notes": lambda: _notes(
-            session, company_id=company_id, matter_ids=matter_ids, local=local
+            session,
+            company_id=company_id,
+            matter_ids=matter_ids,
+            local=local,
+            known_names=name_cache,
+            prefetched=prefetched_notes,
         ),
         "matter_timeline": lambda: _timeline(
             session, matter_ids=matter_ids, local=local, local_ids=local_ids
@@ -1746,11 +1962,20 @@ def matter_module_sources(
         ),
         "matter_drafts": lambda: _drafts(session, context=context, matter_ids=matter_ids),
         "matter_recommendations": lambda: _recommendations(
-            session, company_id=company_id, matter_ids=matter_ids
+            session,
+            company_id=company_id,
+            matter_ids=matter_ids,
+            prefetched=prefetched_recommendations,
         ),
         "matter_research": lambda: _research(session, context=context, matter_ids=matter_ids),
         "matter_strategy": lambda: _strategy(
-            session, company_id=company_id, matter_ids=matter_ids, codes=codes
+            session,
+            company_id=company_id,
+            matter_ids=matter_ids,
+            codes=codes,
+            known_names=name_cache,
+            prefetched_entries=prefetched_strategy_entries,
+            prefetched_generated=prefetched_generated_strategy,
         ),
         "matter_predictive": lambda: _predictive(
             session, company_id=company_id, matter_ids=matter_ids
