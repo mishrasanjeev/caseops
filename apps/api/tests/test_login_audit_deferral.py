@@ -32,18 +32,22 @@ _SLUG = "aster-legal"  # bootstrap_company's fixed slug
 
 
 def test_login_releases_identity_fence_before_registering_background_audit() -> None:
-    """Keep the request/background transaction boundary explicit.
+    """Keep the request/audit transaction boundary explicit and synchronous.
 
-    FastAPI closes yielded dependencies only after Starlette finishes response
-    BackgroundTasks. Registering the fresh-session audit while the login
-    Membership/User fence is still open creates a cross-session self-deadlock
-    that SQLite cannot reproduce, so preserve the exact ordering in source as
-    a fast companion to the real PostgreSQL lock regression.
+    The login route must commit the completed Membership/User identity fence
+    before invoking the isolated audit session (preventing a cross-session
+    self-deadlock on PostgreSQL), and must complete the audit write before
+    returning the HTTP response instead of using post-response BackgroundTasks
+    which Cloud Run ``--cpu-throttling`` can stall or drop.
     """
 
     source = inspect.getsource(auth_routes.login)
+    signature = inspect.signature(auth_routes.login)
 
-    assert source.index("session.commit()") < source.index("background.add_task(")
+    assert "background" not in signature.parameters
+    assert "background_tasks" not in signature.parameters
+    assert "add_task(" not in source
+    assert source.index("session.commit()") < source.index("record_employee_login_async(")
 
 
 def _create_employee(client: TestClient, owner_token: str, email: str) -> str:

@@ -1218,8 +1218,9 @@ def start_password_reset(
     delivery_id, send_email, send_name = delivery.id, user.email, user.full_name
     _audit(session, admin, "console.password_reset_requested")
     session.commit()
-    # The route schedules transport after the generic response, using a fresh
-    # session. Only the hash-only durable claim survives a process interruption.
+    # The route executes bounded transport synchronously before returning the
+    # generic response, using a fresh session. Only the hash-only durable claim
+    # survives a process interruption.
     return ConsoleMailClaim(
         delivery_id, claim, send_email, send_name, raw, "password_reset", automated
     )

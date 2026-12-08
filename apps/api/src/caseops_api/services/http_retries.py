@@ -10,6 +10,7 @@ RETRYABLE_READ_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 SAFE_RETRY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 DEFAULT_SAFE_HTTP_RETRY_MAX_ATTEMPTS = 3
 DEFAULT_SAFE_HTTP_RETRY_BACKOFF_SECONDS = 0.25
+DEFAULT_SAFE_HTTP_TIMEOUT_SECONDS = 30.0
 
 
 def _send_safe_request(
@@ -20,7 +21,17 @@ def _send_safe_request(
     **kwargs: Any,
 ) -> httpx.Response:
     if client is None:
+        if kwargs.get("timeout") is None:
+            kwargs["timeout"] = DEFAULT_SAFE_HTTP_TIMEOUT_SECONDS
         return httpx.request(method, url, **kwargs)
+    if "timeout" in kwargs and kwargs["timeout"] is None:
+        kwargs["timeout"] = DEFAULT_SAFE_HTTP_TIMEOUT_SECONDS
+    elif (
+        "timeout" not in kwargs
+        and isinstance(client, httpx.Client)
+        and client.timeout == httpx.Timeout(None)
+    ):
+        kwargs["timeout"] = DEFAULT_SAFE_HTTP_TIMEOUT_SECONDS
     if method == "GET":
         return client.get(url, **kwargs)
     if method == "HEAD":

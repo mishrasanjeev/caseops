@@ -6,7 +6,10 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from starlette.requests import Request
 
+from caseops_api.core.cookies import SESSION_COOKIE
+from caseops_api.core.native_auth import NATIVE_ACCESS_PREFIX, decode_native_access_token
 from caseops_api.core.rate_identity import request_rate_identity
+from caseops_api.core.security import TokenValidationError, decode_access_token
 from caseops_api.core.settings import get_settings
 
 
@@ -36,25 +39,53 @@ def bootstrap_rate_limit() -> str:
     return f"{get_settings().auth_rate_limit_bootstrap_per_hour}/hour"
 
 
+def _verified_token_bucket_key(token: str) -> str | None:
+    """Derive an opaque per-tenant/membership bucket key from a verified token.
+
+    Verifying the token signature prevents unauthenticated callers from
+    minting unbounded arbitrary buckets with forged cookies or headers, while
+    keying on ``company_id:membership_id`` keeps browser cookie sessions,
+    Bearer sessions, and refreshed tokens pinned to one deterministic bucket
+    without storing raw credentials or identifiers in limiter keys/logs.
+    """
+    try:
+        if token.startswith(NATIVE_ACCESS_PREFIX):
+            claims = decode_native_access_token(token)
+        else:
+            claims = decode_access_token(token)
+    except TokenValidationError:
+        return None
+    identity = f"{claims['company_id']}:{claims['membership_id']}"
+    return "tk:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+
+
 def tenant_aware_key(request: Request) -> str:
     """EG-004 (2026-04-23): rate-limit AI routes per session, not per
-    proxy-IP. The peer IP is the Cloud Run front-end so every tenant
-    would otherwise share one bucket.
+    proxy-IP. The peer IP is the Cloud Run front-end (or an office NAT)
+    so every tenant/browser user would otherwise share one bucket.
 
-    Strategy: hash the bearer token (session-stable + opaque) and
-    return the prefix as the key. Different tenants → different
-    tokens → different buckets. The fallback to peer IP keeps
-    pre-auth probes (smoke checks, anonymous health) bucketed too.
+    Precedence mirrors ``api.dependencies.get_current_context``:
+    1. ``caseops_session`` cookie (browser sessions)
+    2. ``Authorization: Bearer <token>`` (SDKs, native clients, automation)
+    3. Fallback to peer IP for unauthenticated or invalid-token requests.
 
-    We hash so the limiter's storage never holds the raw token —
-    the in-memory store is process-local on Cloud Run today, but a
-    Redis-backed store is on the WTBD list and we want this safe
-    when that ships.
+    We hash the verified identity so limiter storage never holds raw
+    credentials or tenant/user IDs.
     """
+    cookie_token = request.cookies.get(SESSION_COOKIE)
+    if cookie_token:
+        key = _verified_token_bucket_key(cookie_token)
+        if key is not None:
+            return key
+        return "ip:" + proxy_aware_remote_address(request)
+
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
-        token = auth[len("Bearer "):]
-        return "tk:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+        token = auth[len("Bearer "):].strip()
+        if token:
+            key = _verified_token_bucket_key(token)
+            if key is not None:
+                return key
     return "ip:" + proxy_aware_remote_address(request)
 
 

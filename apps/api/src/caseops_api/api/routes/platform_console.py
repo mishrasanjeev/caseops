@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy import select
@@ -194,13 +194,14 @@ def start_reset(
     request: Request,
     payload: ConsoleResetStartRequest,
     session: DbSession,
-    background: BackgroundTasks,
 ):
     claim = console.start_password_reset(
         session, email=str(payload.email), automated=_automated(request)
     )
     if claim:
-        background.add_task(console.send_password_reset_claim, claim)
+        # Execute bounded email delivery before returning the response so Cloud
+        # Run ``--cpu-throttling`` cannot throttle or drop post-response tasks.
+        console.send_password_reset_claim(claim)
     return ConsoleAcceptedResponse()
 
 
@@ -210,13 +211,12 @@ def resend_invitation(
     request: Request,
     payload: ConsoleResetStartRequest,
     session: DbSession,
-    background: BackgroundTasks,
 ):
     claim = console.start_invitation_resend(
         session, email=str(payload.email), automated=_automated(request)
     )
     if claim:
-        background.add_task(console.send_password_reset_claim, claim)
+        console.send_password_reset_claim(claim)
     return ConsoleAcceptedResponse()
 
 
