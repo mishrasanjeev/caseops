@@ -830,7 +830,7 @@ gradle.beforeSettings { settings ->
   addOwn(settings.pluginManagement.repositories); addOwn(settings.buildscript.repositories); substituteOwn(settings.buildscript.configurations)
   settings.pluginManagement.resolutionStrategy.eachPlugin { plugin ->
     if (plugin.requested.id.id in ['org.jetbrains.kotlin.jvm', 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.kapt']) {
-      if (plugin.requested.version != '${own.kotlinVersion}') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_PLUGIN')
+      if (plugin.requested.version != null && plugin.requested.version != '${own.kotlinVersion}') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_PLUGIN')
       plugin.useModule('${own.group}:${own.plugin}:${own.kotlinVersion}')
     }
   }

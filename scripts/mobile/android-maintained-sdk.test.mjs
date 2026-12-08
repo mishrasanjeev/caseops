@@ -426,6 +426,34 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.ok(maintained.includes("if (gradle.ext.has('caseopsSdk')) throw new GradleException('ANDROID_MAINTAINED_POLICY_SLOT_COLLISION')"));
     assert.ok(maintained.includes('gradle.ext.caseopsSdk = CaseOpsMaintainedSdkRepository.selected(System.getenv())'));
     assert.ok(groovy.includes('CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())'));
+    const sdkSource = fs.readFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), 'utf8');
+    const constantsBegin = sdkSource.indexOf('const ANDROID_MAINTAINED_SDK = Object.freeze({');
+    const constantsEnd = sdkSource.indexOf('\n});', constantsBegin) + 4;
+    const initBegin = sdkSource.indexOf('function maintainedInit(repository) {');
+    const initEnd = sdkSource.indexOf('/** Fixed read-only APK-purpose metadata;', initBegin);
+    assert.ok(constantsBegin >= 0 && constantsEnd > constantsBegin && initEnd > initBegin);
+    const renderInit = compileFunction(sdkSource.slice(constantsBegin, constantsEnd) + '\n'
+      + sdkSource.slice(initBegin, initEnd) + '\nreturn maintainedInit;', ['Buffer'])(Buffer);
+    const init = renderInit('/public/reviewed-sdk/maven').toString('utf8');
+    const ids = /plugin\.requested\.id\.id in (\[[^\]]+\])/.exec(init);
+    assert.ok(ids);
+    const admittedIds = JSON.parse(ids[1].replaceAll("'", '"'));
+    assert.deepEqual(admittedIds, ['org.jetbrains.kotlin.jvm', 'org.jetbrains.kotlin.android', 'org.jetbrains.kotlin.multiplatform', 'org.jetbrains.kotlin.kapt']);
+    const versionGuard = /\n\s*if \(([^\n]+)\) throw new GradleException\('CASEOPS_EXACT_MAINTAINED_KOTLIN_PLUGIN'\)/.exec(init);
+    assert.ok(versionGuard);
+    // This emitted null/String predicate is also exercised in real Groovy;
+    // source unit coverage keeps the canonical renderer on the same contract.
+    const rejectsVersion = compileFunction('return (' + versionGuard[1] + ');', ['plugin']);
+    assert.equal(rejectsVersion({ requested: { version: null } }), false);
+    assert.equal(rejectsVersion({ requested: { version: '2.4.20' } }), false);
+    for (const version of ['', '2.4.19', '2.4.21', '3.0.0'])
+      assert.equal(rejectsVersion({ requested: { version } }), true);
+    for (const id of ['org.jetbrains.kotlin.unknown', 'org.jetbrains.kotlin.jvm.extra', 'kotlin', 'com.android.application'])
+      assert.equal(admittedIds.includes(id), false);
+    assert.equal(init.split('plugin.useModule(').length, 2);
+    assert.ok(init.includes("plugin.useModule('com.caseops.compat.kotlin:kotlin-gradle-plugin-caseops-guava33_8-r1:2.4.20')"));
+    assert.ok(init.includes("if (dependency.requested.version != '2.4.20') throw new GradleException('CASEOPS_EXACT_MAINTAINED_KOTLIN_VERSION')"));
+    assert.ok(init.includes("content { includeGroup 'com.caseops.compat.kotlin' }"));
     const snapshot = fs.readFileSync(new URL('./source-snapshot.mjs', import.meta.url), 'utf8');
     const copies = fs.readFileSync(new URL('./build-android-local-acceptance.test.mjs', import.meta.url), 'utf8');
     for (const name of ['android-maintained-sdk.mjs', 'android-maintained-sdk.test.mjs', 'android-maintained-sdk-generations.json', 'android-maintained-sdk-owner.py', 'android-maintained-sdk.gradle', 'android-maintained-sdk-supervisor.mjs', 'verify-maintained-sdk-cleanup.py', 'maintained-sdk-producer']) {
