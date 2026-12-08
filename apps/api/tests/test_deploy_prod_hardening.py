@@ -1506,6 +1506,44 @@ def test_web_communications_ast_read_follows_complete_fixture_closure() -> None:
     } <= _web_external_unit_dependencies(REPO_ROOT)
 
 
+def test_web_assistant_pagination_ast_read_follows_complete_fixture_closure() -> None:
+    unit = _read_repo_text("apps/web/lib/assistant-pagination-fixture.test.ts")
+    assert (
+        'new URL("../../../tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts", '
+        'import.meta.url)' in unit
+    )
+    assert {
+        "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
+        "tests/e2e/support/billing-pdf-proof.ts",
+        "tests/e2e/support/external-journey-loaders.ts",
+        "tests/e2e/support/ram-2026-12-02.ts",
+    } <= _web_external_unit_dependencies(REPO_ROOT)
+
+
+@pytest.mark.parametrize("boundary", ["copy", ".dockerignore", ".gcloudignore"])
+@pytest.mark.parametrize("path", [
+    "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
+    "tests/e2e/support/billing-pdf-proof.ts",
+    "tests/e2e/support/external-journey-loaders.ts",
+    "tests/e2e/support/ram-2026-12-02.ts",
+])
+def test_web_assistant_pagination_ast_read_closure_rejects_each_omission(
+    boundary: str, path: str,
+) -> None:
+    dockerfile = _read_repo_text("apps/web/Dockerfile")
+    ignore = _read_repo_text(".dockerignore" if boundary == "copy" else boundary)
+    required = _web_external_unit_dependencies(REPO_ROOT)
+    _assert_web_builder_inputs(dockerfile, ignore, required)
+    if boundary == "copy":
+        dockerfile = dockerfile.replace(f"COPY {path} /app/{path}", "")
+        message = f"Missing builder input: {re.escape(path)}"
+    else:
+        ignore = ignore.replace(f"!{path}\n", "")
+        message = f"Missing context input: {re.escape(path)}"
+    with pytest.raises(AssertionError, match=message):
+        _assert_web_builder_inputs(dockerfile, ignore, required)
+
+
 @pytest.mark.parametrize("boundary", ["copy", ".dockerignore", ".gcloudignore"])
 @pytest.mark.parametrize("path", [
     "tests/e2e/ram-2026-11-11-bugs.spec.ts",
@@ -5010,6 +5048,10 @@ _WEB_DIRTY_CLOSURE_REGRESSIONS = (
     ("communications-journey", "tests/e2e/ram-2026-11-11-bugs.spec.ts"),
     ("retained-draft-journey", "tests/e2e/ram-2026-10-22-drafting.prod.spec.ts"),
     ("draft-formats-journey", "tests/e2e/drafting-formats20261115.spec.ts"),
+    ("conversation-journey", "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts"),
+    ("conversation-pdf-proof", "tests/e2e/support/billing-pdf-proof.ts"),
+    ("conversation-external-loaders", "tests/e2e/support/external-journey-loaders.ts"),
+    ("conversation-runtime", "tests/e2e/support/ram-2026-12-02.ts"),
     ("e2e-env", "tests/e2e/support/env.ts"),
     ("ram-bugs4", "tests/e2e/support/ram-bugs4.ts"),
     ("canonical-api-validators", "tests/e2e/support/canonical-api-validators.ts"),
@@ -5187,6 +5229,8 @@ def test_deploy_fixture_stops_before_launch_if_any_fake_cli_is_missing(
         ("public-release-identity", "tests/e2e/support/public-release-identity.ts",
          "modify", True),
         *((case, path, "modify", True) for case, path in _WEB_DIRTY_CLOSURE_REGRESSIONS),
+        *((case + "-new", path, "new", True) for case, path in _WEB_DIRTY_CLOSURE_REGRESSIONS
+          if case.startswith("conversation-")),
         ("new-upstream", "license-policy/upstream/new-package/LICENSE.txt", "new", True),
         ("team-initial-read-new", "tests/e2e/support/team-initial-read.ts", "new", True),
         ("native-tls-certificates-new", "tests/fixtures/node-local-tls-certificates.cjs",

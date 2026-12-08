@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { URL } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 
-const root = path.resolve(__dirname, "../../..");
-const source = readFileSync(path.join(root, "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts"), "utf8");
+const source = readFileSync(
+  new URL("../../../tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts", import.meta.url), "utf8",
+);
 const ast = ts.createSourceFile("conversation-pagination.ts", source, ts.ScriptTarget.Latest, true);
 const loops = ast.statements.filter(ts.isFunctionDeclaration).flatMap(fn =>
   fn.body?.statements.filter(ts.isForStatement).filter(loop => loop.condition?.getText(ast).includes(".isVisible()"))

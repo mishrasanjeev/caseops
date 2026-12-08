@@ -104,6 +104,7 @@ BUILDER_INPUTS = {
     "tests/e2e/ram-2026-11-11-bugs.spec.ts",
     "tests/e2e/ram-2026-10-22-drafting.prod.spec.ts",
     "tests/e2e/drafting-formats20261115.spec.ts",
+    "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
     *(f"tests/e2e/support/{name}.ts" for name in (
         "prod-failure-diagnostics", "bounded-network-evidence",
         "prod-api-response-evidence", "cost-controls",
@@ -114,7 +115,8 @@ BUILDER_INPUTS = {
         "bugs5_contract_reported_20261111",
         "draft_pdf_production_20261111", "draft_pdf_render_proof_20261111",
         "prod-diagnostic-test", "team-initial-read",
-        "env", "ram-bugs4", "canonical-api-validators",
+        "env", "ram-bugs4", "canonical-api-validators", "billing-pdf-proof",
+        "external-journey-loaders", "ram-2026-12-02",
         "local-python-fixture", "local-python-file-fixture",
     )),
     *(f"tests/e2e/support/{name}.py" for name in (
@@ -401,6 +403,29 @@ class NativeUploadTests(unittest.TestCase):
                     self.assertIn(
                         f"!{dependency}", (ROOT / name).read_text(encoding="utf-8").splitlines()
                     )
+
+    def test_conversation_pagination_ast_read_has_finite_builder_admission(self):
+        unit = (ROOT / "apps/web/lib/assistant-pagination-fixture.test.ts").read_text(encoding="utf-8")
+        self.assertIn(
+            'new URL("../../../tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts", import.meta.url)',
+            unit,
+        )
+        builder, runner = (ROOT / "apps/web/Dockerfile").read_text(encoding="utf-8").split(
+            "FROM trusted-base AS runner", 1
+        )
+        for source in (
+            "tests/e2e/ram-2026-12-02-assistant-conversations.spec.ts",
+            "tests/e2e/support/billing-pdf-proof.ts",
+            "tests/e2e/support/external-journey-loaders.ts",
+            "tests/e2e/support/ram-2026-12-02.ts",
+        ):
+            with self.subTest(source=source):
+                self.assertIn(source, BUILDER_INPUTS)
+                self.assertIn(f"COPY {source} /app/{source}", builder.splitlines())
+                self.assertNotIn(source, runner)
+                self.assertIn(f'  "{source}" \\', (ROOT / "scripts/deploy-prod.sh").read_text(encoding="utf-8"))
+                for name in (".dockerignore", ".gcloudignore"):
+                    self.assertIn(f"!{source}", (ROOT / name).read_text(encoding="utf-8").splitlines())
 
     def test_canonical_validator_loader_remains_builder_only_with_finite_admission(self):
         helper = "tests/e2e/support/canonical-api-validators.ts"

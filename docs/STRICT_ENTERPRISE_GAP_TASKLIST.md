@@ -20,6 +20,19 @@ jszip type-resolution failure are not frozen-candidate qualification.
 Complete CI and exact deployed workflow proof remain due; this is not a
 production bug closure or whole-release acceptance.
 
+December 8 review found a separate P1 in PR755: the new source-reading unit
+added a dated browser journey and three transitive helpers to the Web builder
+without admitting them to every finite build-input guard. The candidate now
+uses the existing literal Node URL fixture pattern and declares exactly those
+four builder-only files in Docker COPY, local/cloud upload allowlists, the
+deployment dirty fence, native source fingerprint and CI path filters. Focused
+omission and static dirty-input checks passed in a 101-case focused inventory;
+four fingerprint, three static upload and four actual-loop cases plus semantic
+types passed. Native modified/untracked Git, Docker context, full Mobile source
+and complete replacement CI remain due; the earlier green head did not prove
+this closure. Deployed journey proof remains due. No broad tests directory, runtime
+image test files, timeout increase or retry was introduced.
+
 ## December 7 - three more lock-wait observers could stop on a torn activity row
 
 **Partially implemented** (in code on `fix/pg-activity-torn-observers-20261207`,
