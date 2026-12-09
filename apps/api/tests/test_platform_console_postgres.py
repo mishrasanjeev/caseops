@@ -405,11 +405,14 @@ def test_shared_credential_reset_revokes_two_tenants_and_console_on_postgres(rep
                 get_session_context(session, claims["membership_id"], token_issued_at=issued_at)
             assert denied.value.status_code == 401
     if realm == "employee":
-        # Production intentionally prefers its fresh cookie over a Bearer
-        # header. Prove that control, then isolate the stale SDK credential.
+        # Strict Bearer-first precedence: presenting a revoked Bearer header
+        # fails with 401 even while a fresh cookie sits in the jar (no cookie
+        # fallback), while a cookie-only request uses the fresh cookie.
         fresh_token = response.json()["access_token"]
         assert client.cookies.get(SESSION_COOKIE) == fresh_token
-        control = client.get("/api/auth/me", headers=cases.auth_headers(old_tenant_tokens[1]))
+        stale_bearer = client.get("/api/auth/me", headers=cases.auth_headers(old_tenant_tokens[1]))
+        assert stale_bearer.status_code == 401
+        control = client.get("/api/auth/me")
         assert control.status_code == 200
         assert control.json()["company"]["id"] == data["tenant"]["company"]["id"]
         assert (

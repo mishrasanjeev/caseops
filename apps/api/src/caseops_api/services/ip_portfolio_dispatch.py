@@ -16,6 +16,7 @@ from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings, is_non_local_env
+from caseops_api.services.gcp_metadata import fetch_gcp_metadata_access_token
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 
 logger = logging.getLogger(__name__)
@@ -94,26 +95,11 @@ async def dispatch_portfolio_export(
                 follow_redirects=False,
                 trust_env=False,
             ) as transport:
-                async with transport.stream(
-                    "GET",
-                    "http://metadata.google.internal/computeMetadata/v1/"
-                    "instance/service-accounts/default/token",
-                    headers={**NO_PAID_HEADERS, "Metadata-Flavor": "Google"},
-                ) as metadata:
-                    if metadata.status_code != 200:
-                        return False
-                    raw = bytearray()
-                    async for chunk in metadata.aiter_bytes():
-                        if len(raw) + len(chunk) > 16_384:
-                            return False
-                        raw.extend(chunk)
-                    envelope = json.loads(raw)
-                token = envelope.get("access_token") if isinstance(envelope, dict) else None
-                if (
-                    not isinstance(token, str)
-                    or not 1 <= len(token) <= 4096
-                    or any(ord(char) < 33 or ord(char) > 126 for char in token)
-                ):
+                token = await fetch_gcp_metadata_access_token(
+                    transport,
+                    extra_headers=NO_PAID_HEADERS,
+                )
+                if token is None:
                     return False
                 async with transport.stream(
                     "POST",

@@ -136,7 +136,12 @@ def generate_matter_document_review(
     payload: MatterDocumentReviewGenerateRequest,
 ) -> MatterDocumentReviewResponse:
     workspace = get_matter_workspace(session, context=context, matter_id=matter_id)
-    matter_model = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter_model = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        include_attachment_chunks=True,
+    )
 
     source_attachments: list[str] = []
     readable_attachment_count = 0
@@ -235,7 +240,12 @@ def search_matter_documents(
     matter_id: str,
     payload: MatterDocumentSearchRequest,
 ) -> MatterDocumentSearchResponse:
-    matter_model = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter_model = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        include_attachment_chunks=True,
+    )
     query = payload.query.strip()
     results = rank_candidates(
         query=query,
