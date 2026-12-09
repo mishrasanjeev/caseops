@@ -1,3 +1,24 @@
+## December 4 - adjacent defect from the 7414aad96 release CI (SQLite savepoints)
+
+- SQLite savepoint transactions failed instead of waiting - valid bug, found
+  through the release's full CI (run `47303701045` attempt 1, app-chromium-2,
+  `ram-2026-09-21-bugfixes.spec.ts:129`): bulk-update preview answered 503
+  `database_temporarily_unavailable` in 25 ms while the documents page's GETs
+  committed view audits. pysqlite never sends BEGIN for reads, so a SAVEPOINT
+  on an idle connection opened a DEFERRED transaction; the later write had to
+  upgrade a pinned snapshot, and SQLite fails that upgrade at once
+  (SQLITE_BUSY / SQLITE_BUSY_SNAPSHOT) without `busy_timeout`. The same
+  mechanism made RELEASE of that savepoint commit a write the caller later
+  rolled back. Fix at the engine: a SQLite-only `savepoint` listener sends
+  `BEGIN IMMEDIATE` (`db/session.py`), covering every `begin_nested` caller.
+  Production PostgreSQL is not exposed. A CI-shaped uvicorn probe returned 16
+  of 200 previews as 503 before the fix and 0 of 400 after.
+  `test_sqlite_savepoint_write_race_20261204.py` (3 cases, all fail on
+  `7414aad96`). The SQLite branches in `idempotency.py` and `domain_outbox.py`
+  that avoid a first-write savepoint are now redundant and kept unchanged.
+  Inconclusive until the fix's full CI, including the SQLite Playwright app
+  suite, passes on its merge commit. Recorded by Sanjeev Kumar.
+
 ## December 3 - workbook "Caseops Bugs (5)" (Aishwarya, nova-legal, 6 rows)
 
 Reconciled before triage: one sheet, 6 data rows, IDs 1-6, no screenshots.
