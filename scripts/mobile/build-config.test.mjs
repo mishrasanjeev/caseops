@@ -322,11 +322,24 @@ const rootWebMobileSourceTriggers = [
   'tests/fixtures/statutes/structured-schedule-api.json',
   'tests/fixtures/contract-preview-probe.ts',
 ];
+const pullRequestMobileSourceTriggers = [
+  'package.json', 'package-lock.json', 'apps/mobile/**',
+  'apps/api/Dockerfile', 'apps/web/Dockerfile', 'apps/web/package.json',
+  'apps/web/next.config.*', 'apps/web/proxy.ts', 'apps/web/app/layout.tsx',
+  'apps/web/app/native/**', 'apps/web/app/.well-known/**', 'apps/web/app/sign-in/**',
+  'apps/web/native-links/**', 'apps/web/lib/native-*', 'apps/web/lib/api/**',
+  'apps/web/scripts/node-trust*.cjs',
+  'tests/e2e/support/cost-controls.ts', 'tests/mobile-web-auth/**',
+  'scripts/mobile/**', 'playwright.mobile-handoff.config.ts', 'tsconfig.e2e.json',
+  'compose.mobile-local.yml', '.gitattributes', '.dockerignore', '.gcloudignore',
+  '.github/workflows/mobile-source.yml', '.github/actions/node-trust/**',
+];
 const mobileSourceWorkflow = () => require('js-yaml').load(readFileSync(path.join(repo, '.github/workflows/mobile-source.yml'), 'utf8'));
 function assertMobileSourceTriggers(workflow) {
-  const expected = [...legacyMobileSourceTriggers, ...rootWebMobileSourceTriggers].sort();
-  for (const event of ['push', 'pull_request'])
-    assert.deepEqual([...workflow.on[event].paths].sort(), expected, 'EXACT_MOBILE_SOURCE_TRIGGERS:' + event);
+  const pushExpected = [...legacyMobileSourceTriggers, ...rootWebMobileSourceTriggers].sort();
+  assert.deepEqual([...workflow.on.push.paths].sort(), pushExpected, 'EXACT_MOBILE_SOURCE_TRIGGERS:push');
+  const prExpected = [...pullRequestMobileSourceTriggers].sort();
+  assert.deepEqual([...workflow.on.pull_request.paths].sort(), prExpected, 'EXACT_MOBILE_SOURCE_TRIGGERS:pull_request');
 }
 
 function mobileWebBuildInputs() {
@@ -389,12 +402,32 @@ function mobileWebBuildInputs() {
 
 function assertMobileBuildTriggerCoverage(workflow, inputs) {
   const { minimatch } = require('minimatch');
-  for (const event of ['push', 'pull_request']) {
-    const missing = [...inputs].filter(input => {
-      const probe = fs.statSync(path.join(repo, input)).isDirectory() ? input + '/__context_member__' : input;
-      return !workflow.on[event].paths.some(pattern => minimatch(probe, pattern, { dot: true }));
-    }).sort();
-    assert.deepEqual(missing, [], 'ROOT_BUILD_TRIGGER_CLOSURE:' + event);
+  // Pushes to main keep complete root Docker-COPY trigger closure.
+  const missing = [...inputs].filter(input => {
+    const probe = fs.statSync(path.join(repo, input)).isDirectory() ? input + '/__context_member__' : input;
+    return !workflow.on.push.paths.some(pattern => minimatch(probe, pattern, { dot: true }));
+  }).sort();
+  assert.deepEqual(missing, [], 'ROOT_BUILD_TRIGGER_CLOSURE:push');
+  // Pull requests narrow out unrelated apps/api/** and apps/web/** files while
+  // still matching mobile, native web handoff, Dockerfiles, and root lockfiles.
+  for (const unrelated of ['apps/api/src/caseops_api/routes/matters.py', 'apps/web/components/matters/MatterCard.tsx']) {
+    assert.equal(
+      workflow.on.pull_request.paths.some(pattern => minimatch(unrelated, pattern, { dot: true })),
+      false,
+      'UNRELATED_PR_PATH_MUST_NOT_TRIGGER_MOBILE:' + unrelated,
+    );
+  }
+  for (const mobileRelevant of [
+    'apps/mobile/src/App.tsx', 'apps/web/app/native/sign-in/NativeSignIn.tsx',
+    'apps/web/lib/native-authorization.ts', 'apps/web/lib/api/client.ts',
+    'apps/api/Dockerfile', 'apps/web/Dockerfile', 'package-lock.json',
+    '.github/workflows/mobile-source.yml',
+  ]) {
+    assert.equal(
+      workflow.on.pull_request.paths.some(pattern => minimatch(mobileRelevant, pattern, { dot: true })),
+      true,
+      'MOBILE_PR_PATH_REQUIRED:' + mobileRelevant,
+    );
   }
 }
 
@@ -409,17 +442,25 @@ test('mobile source CI covers every root COPY import filter and native fingerpri
 test('mobile source CI refuses each old or new trigger omission and broader tree admission', () => {
   const workflow = mobileSourceWorkflow(), inputs = mobileWebBuildInputs();
   assertMobileSourceTriggers(workflow); assertMobileBuildTriggerCoverage(workflow, inputs);
-  for (const event of ['push', 'pull_request']) {
-    for (const omitted of [...legacyMobileSourceTriggers, ...rootWebMobileSourceTriggers]) {
-      const changed = structuredClone(workflow); changed.on[event].paths = changed.on[event].paths.filter(value => value !== omitted);
-      assert.throws(() => assertMobileSourceTriggers(changed), /EXACT_MOBILE_SOURCE_TRIGGERS/, event + ':' + omitted);
-      if (rootWebMobileSourceTriggers.includes(omitted))
-        assert.throws(() => assertMobileBuildTriggerCoverage(changed, inputs), /ROOT_BUILD_TRIGGER_CLOSURE/, event + ':' + omitted);
-    }
-    for (const broad of ['tests/**', 'tests/e2e/**', 'license-policy/**']) {
+  for (const omitted of [...legacyMobileSourceTriggers, ...rootWebMobileSourceTriggers]) {
+    const changed = structuredClone(workflow); changed.on.push.paths = changed.on.push.paths.filter(value => value !== omitted);
+    assert.throws(() => assertMobileSourceTriggers(changed), /EXACT_MOBILE_SOURCE_TRIGGERS/, 'push:' + omitted);
+    if (rootWebMobileSourceTriggers.includes(omitted))
+      assert.throws(() => assertMobileBuildTriggerCoverage(changed, inputs), /ROOT_BUILD_TRIGGER_CLOSURE/, 'push:' + omitted);
+  }
+  for (const omitted of pullRequestMobileSourceTriggers) {
+    const changed = structuredClone(workflow); changed.on.pull_request.paths = changed.on.pull_request.paths.filter(value => value !== omitted);
+    assert.throws(() => assertMobileSourceTriggers(changed), /EXACT_MOBILE_SOURCE_TRIGGERS/, 'pull_request:' + omitted);
+  }
+  for (const broad of ['tests/**', 'tests/e2e/**', 'license-policy/**']) {
+    for (const event of ['push', 'pull_request']) {
       const changed = structuredClone(workflow); changed.on[event].paths.push(broad);
       assert.throws(() => assertMobileSourceTriggers(changed), /EXACT_MOBILE_SOURCE_TRIGGERS/, event + ':' + broad);
     }
+  }
+  for (const broadPr of ['apps/api/**', 'apps/web/**']) {
+    const changed = structuredClone(workflow); changed.on.pull_request.paths.push(broadPr);
+    assert.throws(() => assertMobileSourceTriggers(changed), /EXACT_MOBILE_SOURCE_TRIGGERS/, 'pull_request:' + broadPr);
   }
 });
 
@@ -439,10 +480,10 @@ test('mobile source CI installs the renderer browser and both locked dependency 
   assert.equal(nodeSetup.with['node-version'], '24.22.3', 'NATIVE_WRAPPER_RUNTIME_MUST_MATCH_SOURCE_CI');
   assert.deepEqual(nodeSetup.with['cache-dependency-path'].trim().split(/\s+/).sort(),
     ['apps/mobile/package-lock.json', 'package-lock.json']);
-  for (const event of ['push', 'pull_request']) {
-    for (const dependency of ['package.json', 'package-lock.json', 'apps/web/**', 'tests/e2e/support/**', 'playwright.mobile-handoff.config.ts', 'tsconfig.e2e.json'])
-      assert.ok(workflow.on[event].paths.includes(dependency), `NATIVE_SHARED_INPUT_TRIGGER_REQUIRED:${event}:${dependency}`);
-  }
+  for (const dependency of ['package.json', 'package-lock.json', 'apps/web/**', 'tests/e2e/support/**', 'playwright.mobile-handoff.config.ts', 'tsconfig.e2e.json'])
+    assert.ok(workflow.on.push.paths.includes(dependency), `NATIVE_SHARED_INPUT_TRIGGER_REQUIRED:push:${dependency}`);
+  for (const dependency of ['package.json', 'package-lock.json', 'apps/web/app/native/**', 'apps/web/lib/api/**', 'tests/e2e/support/cost-controls.ts', 'playwright.mobile-handoff.config.ts', 'tsconfig.e2e.json'])
+    assert.ok(workflow.on.pull_request.paths.includes(dependency), `NATIVE_SHARED_INPUT_TRIGGER_REQUIRED:pull_request:${dependency}`);
   assert.deepEqual(workflow.jobs['browser-handoff'].env, {
     NPM_CONFIG_UPDATE_NOTIFIER: 'false',
     NEXT_PUBLIC_API_BASE_URL: 'http://127.0.0.1:8000',

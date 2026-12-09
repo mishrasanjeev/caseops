@@ -130,7 +130,7 @@ def test_long_api_coverage_shards_retain_unique_structured_evidence():
         (Path(__file__).resolve().parents[3] / ".github/workflows/ci.yml").read_text()
     )
     job = workflow["jobs"]["api-test-shards"]
-    assert job["strategy"]["matrix"]["shard"] == list(range(1, 14))
+    assert job["strategy"]["matrix"]["shard"] == list(range(1, 9))
     steps = job["steps"]
     selection = next(
         step for step in steps if step.get("name") == "Select deterministic test shard"
