@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 import { localTransportHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 import { apiBaseUrl, apiPort, e2eEnv, repoRoot } from "./tests/e2e/support/env";
 
 const browserExecutableCandidates = [
@@ -21,6 +22,7 @@ const webPort = process.env.CASEOPS_E2E_WEB_PORT ?? "3100";
 
 export default defineConfig({
   testDir: path.join("tests", "e2e"),
+  build: { external: RUN_ONLY_BODY_FILES },
   // This production-only acceptance owns real QA credentials and exact-release
   // gates. It runs only through its dedicated config/workflow, never app CI.
   testIgnore: /iplf-027b-a0-quiescence-2026-08-14-prod\.spec\.ts$/,

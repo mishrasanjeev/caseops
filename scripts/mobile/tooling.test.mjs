@@ -3522,7 +3522,7 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 269 commands and
+  // Two explicitly fenced scheduling proofs supplement the 270 commands and
   // 22 setups; every command still owns all nine trust outputs. e2e-projects
   // reuses the web job's built .next artifact instead of running a redundant
   // `npm run build:web` (-1 Node command, 348 -> 347). Consolidating
@@ -3532,11 +3532,12 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
   // prod-test-legal-batches, prod-test-legal-recent, prod-nova-dec03-tester)
   // replaces 11 x 26 shared commands with 8 x 26 (-3 setups, -78 commands,
   // 347 -> 269) while keeping every single Playwright invocation and trust
-  // output intact.
+  // output intact. The Windows web job's report-only cold App metadata timing
+  // step (#729 D7) adds one command (269 -> 270).
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
   assert.equal(setupCount, 22);
-  assert.equal(commandCount - nativePhaseCommands.length, 269);
-  assert.equal(commandCount, 271);
+  assert.equal(commandCount - nativePhaseCommands.length, 270);
+  assert.equal(commandCount, 272);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');

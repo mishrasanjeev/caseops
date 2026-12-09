@@ -30,6 +30,70 @@ production database, so a migration on `main` that production has not applied
 can break any run there; and the sweeps' first-files-in-key-order reading,
 which filled Bombay from the Aurangabad bench, is replaced by plan step HC-9.
 
+## December 7 - cold App metadata collection outgrows its Windows bound (#729)
+
+**Partially implemented.** The foundation and the first 2 of 209 App specs are
+converted on `fix/app-list-run-only-bodies-20261207`, proven locally. What
+remains:
+- 207 specs to convert (57 more specs outside the App project are also
+  pending: 55 at the top level and 2 under `smoke/`);
+- a hosted cold-collection timing proof;
+- the release owner's review of the plan's decisions 2-4 and of the
+  report-only hosted timing step, in #733 comments 7477019262 and
+  7477574441.
+
+The gate is the Windows web job's `collectAppProject()` in
+`apps/web/lib/prod-tester-source-inventory.test.ts`. It spawns a cold
+`playwright test --list` of the App project under a 15 s bound. On a fresh
+hosted runner that is Playwright's first Babel compile of every App spec. #729
+attempt 1 hit `ETIMEDOUT` there. Measured on this workstation:
+- a cold `--list` takes 10.3 s median and a warm one about 2.6 s;
+- Babel accounts for 42% of a cold run;
+- the cost scales with spec bytes (2.99 MB across 209 specs).
+
+The bound, the retries, the prewarming policy and the eager-schema check stay
+unchanged. The repair is in the sources: a converted spec keeps only
+declarations, and its test and hook bodies live in a sibling `// @ts-check`
+CommonJS `<spec>.body.cjs` that loads when a test runs.
+
+The bodies are kept out of Playwright's transform (`build.external`). That is
+deliberate: Playwright never registers a source map for a module first
+compiled inside a worker, so lazily loaded TypeScript reports compiled failure
+lines. A lazily loaded body was reported at 24:29 for an assertion at 14:18.
+
+Guards (`apps/web/lib/e2e-run-only-bodies.test.ts`, G1-G5):
+- forwarding-only callbacks;
+- checked CommonJS bodies with exact exports;
+- `build.external` on every root config under `tests/e2e`;
+- spec-side loading of every TypeScript helper a body requires;
+- an exact pending list (`tests/e2e/run-only-bodies-pending.txt`) that new
+  specs may not join.
+
+Each guard has planted-violation cases. Author rules are in
+`tests/e2e/README.md`.
+
+Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
+- Upper bound (`lazy-body-prototype`): stubbing every body cut the cold
+  `--list` from 10.3 s to 3.7 s. Converting the top 100 specs by bytes gives
+  6.1 s. The 931-row listing was identical in every sample.
+- Mechanism (`external-cjs-proof`): a failure in an external body reports its
+  exact line and column, with a code frame. A TypeScript helper required lazily
+  from a body still misreports (9:29 against the real 4:18).
+- Conversion pilot (`conversion-pilot`):
+  - The codemod and the structural-equivalence checker convert real specs with
+    no manual items. Planted logic changes are each detected.
+  - Running against unreachable servers gives the same statuses and the same
+    helper failure locations as the original. Without the spec-side helper
+    import, a helper failure is reported at 24:14 against the real 40:14.
+- This branch, against main `662e6d67a`: the native listing keeps 931 rows with
+  identical identities in order. Only the 11 converted declarations move line.
+  No body loads during `--list`, `typecheck:e2e` passes with `checkJs`, and the
+  equivalence checker finds 15 of 15 items identical.
+- The guard reads repository files at run time and imports nothing outside
+  `apps/web`, so the web image's builder inputs are unchanged. The Python
+  contracts that read the changed files pass. On Windows, three that read
+  `ci.yml` need UTF-8 mode; they fail the same way on main.
+
 ## December 7 - conversation pagination CI render boundary
 
 **Partially implemented** in the isolated Codex test-only candidate. J14/M14,

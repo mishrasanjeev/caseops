@@ -730,6 +730,9 @@ def test_actual_configs_discover_all_four_b5_files_with_disjoint_desktop_mobile_
         'export const noPaidProviderHeaders = {"X-CaseOps-Automated-Test":"no-paid-providers"};\n'
         "export const localTransportHeaders = () => noPaidProviderHeaders;\n"
     )
+    # The real run-only body glob, so listing runs with the configs' actual build.external.
+    run_only_bodies = "tests/e2e/support/run-only-bodies.ts"
+    (tmp_path / run_only_bodies).write_bytes((ROOT / run_only_bodies).read_bytes())
     (support / "env.ts").write_text(
         f"export const repoRoot = {json.dumps(str(tmp_path))};\n"
         'export const e2eEnv = {}; export const apiPort = "8000";\n'

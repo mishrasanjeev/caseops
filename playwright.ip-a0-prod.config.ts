@@ -9,9 +9,11 @@
 import { defineConfig } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 export default defineConfig({
   testDir: "tests/e2e",
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: /iplf-027b-a0-quiescence-2026-08-14-prod\.spec\.ts$/,
   timeout: 180_000,
   expect: { timeout: 10_000 },

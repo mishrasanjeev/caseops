@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 if (process.env.CASEOPS_ALLOW_LIVE_PROVIDER_READONLY_TESTS !== "true") {
   throw new Error(
@@ -22,6 +23,7 @@ const browserExecutablePath = [
 
 export default defineConfig({
   testDir: "tests/e2e",
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: /provider-nonbillable-live-2026-09-04-prod\.spec\.ts$/,
   timeout: 120_000,
   expect: { timeout: 15_000 },
