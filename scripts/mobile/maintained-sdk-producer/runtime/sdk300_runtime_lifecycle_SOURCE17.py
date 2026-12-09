@@ -1,7 +1,19 @@
 """SOURCE ONLY. Private finite six-phase SDK300 lifecycle; no generic process role."""
 import base64,hashlib,json,os,resource,sys,time,types
+from contextlib import contextmanager
 _LABELS=('sdk300-javac','sdk300-red-signature','sdk300-red-generic','sdk300-red-header','sdk300-ordinary','sdk300-assembly')
 _PHASES=('javac','red-ExpectedClassSignatureBeforeFixRegression','red-ExpectedGenericArgumentBeforeFixRegression','red-ExpectedCompleteHeaderBeforeFixRegression','fixture-SdkOrdinaryFixtures','assembly')
+@contextmanager
+def registered_fd(path,flags,files,mode=0o400,**kwargs):
+ fd=None
+ try:
+  fd=os.open(path,flags,mode,**kwargs)
+  yield fd
+ except BaseException as primary:
+  if fd is not None and fd not in files:
+   try:os.close(fd)
+   except BaseException as separate:primary.add_note('Separate descriptor registration cleanup: '+type(separate).__name__)
+  raise
 def _need(ok,code):
  if not ok:raise RuntimeError(code)
 def _raw(ref,raw,maximum):
@@ -165,7 +177,7 @@ def make_sdk300_owner_lifecycle(boot,base_raw,adapter_raw,helper_raw,owner_raw,c
   for node in g['ast'].walk(tree):
    if type(node)is g['ast'].FunctionDef and node.name in claim['helperMethodPins']:
     _need(not node.decorator_list and node.name not in pins and node.col_offset==1,'SDK300_COMPLETE_QUALIFIED_HELPER_METHOD');pins[node.name]=hashlib.sha256(b''.join(lines[node.lineno-1:node.end_lineno])).hexdigest()
-  _need(pins==claim['helperMethodPins']and len(pins)==3,'SDK300_UNCHANGED_QUALIFIED_HELPER_SEGMENTS')
+  _need(pins==claim['helperMethodPins']and len(pins)==3 and _public_compiled_controls.__name__ in pins,'SDK300_UNCHANGED_QUALIFIED_HELPER_SEGMENTS')
   guard=state['guard'];adapter=state['adapter'];before=(g['READ'],g['OBS'],dict(guard.held),dict(guard.parents),tuple(guard.denied),tuple(guard.constructor_receipts))
   python=state['pythonLease']['ref']
   for changed,maximum,keep,compiled in(({**python,'sha256':'0'*64},33554432,False,False),({**python,'extra':True},33554432,False,False),(python,True,False,False),(python,33554432,True,False),(python,33554432,False,True)):
@@ -206,7 +218,7 @@ def make_sdk300_owner_lifecycle(boot,base_raw,adapter_raw,helper_raw,owner_raw,c
     elif 'begin'in vars(ps):del ps.begin
     current=ps.begin;restored=unchanged and ('begin'in vars(ps))is owned and(current is prior if owned else getattr(current,'__self__',None)is getattr(original,'__self__',None)and getattr(current,'__func__',None)is getattr(original,'__func__',None))
   _need(type(report)is dict,'SDK300_TYPED_RUNTIME_FINAL');report['parentPythonLease']=state['pythonLease'];report['lastCleanupEnd']=state['lastCleanupEnd'];report['clockBridge']=clock_lease.proof(state['lastCleanupEnd']);report['cleanupBeginRestored']=restored;report['phaseConstructors']=dict(state['phaseCounts']);report['phaseSequenceComplete']=state['phaseIndex']==6 and all(n==1 for n in state['phaseCounts'].values());report['passed']=report['passed']and state['pythonLease']is not None and state['pythonLease']['used']is True and primary is None and restored and report['phaseSequenceComplete']and not report['constructorDenials'];return report
- return {'start':boot['start'],'end':boot['end'],'readSeed':boot['readSeed'],'observationSeed':boot['observationSeed'],'child_cache':boot['childCache'],'install_owner':install_owner,'arm_phase':arm_phase,'entry_program':entry_program,'finalize_owner':finalize_owner,'run_namespace_controls':run_namespace_controls,'module_fd':module_fd,'counter_final':counter_final,'inventory_classes':inventory_classes,'tail_reserve':tail_reserve,'finalize_inputs':finalize_inputs,'prepare_child':prepare_child}
+ return {'registered_fd':registered_fd,'start':boot['start'],'end':boot['end'],'readSeed':boot['readSeed'],'observationSeed':boot['observationSeed'],'child_cache':boot['childCache'],'install_owner':install_owner,'arm_phase':arm_phase,'entry_program':entry_program,'finalize_owner':finalize_owner,'run_namespace_controls':run_namespace_controls,'module_fd':module_fd,'counter_final':counter_final,'inventory_classes':inventory_classes,'tail_reserve':tail_reserve,'finalize_inputs':finalize_inputs,'prepare_child':prepare_child}
 
 def make_sdk300_entry_lifecycle(boot,base_raw,adapter_raw):
  state={'guard':None,'io':None,'q':None,'modules':{},'javaDispatches':0,'boot_charge':None,'snapshot':None};b,a=_base(boot,base_raw,adapter_raw)

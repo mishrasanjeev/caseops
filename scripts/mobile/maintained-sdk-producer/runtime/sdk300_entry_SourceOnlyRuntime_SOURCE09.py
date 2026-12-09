@@ -1,7 +1,7 @@
 """SOURCE ONLY SDK300 child entry. Executes only hash-bound supplied source descriptors.
 Every passed descriptor remains owned by this entry through final reconciliation.
 """
-import hashlib,json,os,re,stat,sys,time,types
+import hashlib,json,os,re,stat,sys,time
 F=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
 def frame(s):return tuple(getattr(s,k)for k in F)
 def need(ok,code):
@@ -18,6 +18,19 @@ def run():
  def read_fd(fd,ref,maximum):
   nonlocal boot_read,boot_obs
   boot_charge(obs=2);s=os.fstat(fd);need(stat.S_ISREG(s.st_mode)and s.st_uid==os.getuid()and s.st_nlink==1 and 0<s.st_size==ref['sizeBytes']<=maximum,'EXACT_INHERITED_SOURCE');os.lseek(fd,0,os.SEEK_SET);need(s.st_size+1<=read_limit-boot_read,'BOOTSTRAP_READ_PREFLIGHT');raw=os.read(fd,s.st_size+1);boot_charge(len(raw));need(len(raw)==s.st_size and hashlib.sha256(raw).hexdigest()==ref['sha256']and frame(s)==frame(os.fstat(fd)),'SAME_FD_SOURCE_SHA');held.append((fd,ref.get('path'),frame(s)));return raw
+ class EntryCleanupCapture:
+  # Entry-only recording, not a resource/permission API. The chosen actual
+  # object is re-raised after EVERY remaining close and final publication.
+  def __init__(self,phase):self.phase=phase
+  def __enter__(self):return self
+  def __exit__(self,t,e,b):
+   nonlocal failure
+   if e is not None:
+    pending.append((self.phase,e));row={'phase':self.phase,'type':type(e).__name__}
+    if self.phase in('owned-io-cleanup','inherited-fd-close'):close_errors.append(row)
+    else:runtime_errors.append(row)
+    if failure is None:failure={'type':{'runtime-final':'SDK300RuntimeFinalRefused','late-input-identities':'SDK300LateInputIdentityRefused','late-output-directories':'SDK300LateOutputNamespaceRefused','entry-publication':'SDK300EntryPublicationRefused'}.get(self.phase,'OwnedDescriptorCloseFailure')}
+   return e is not None
  try:
   need(len(sys.argv)==7,'EXACT_REQUEST_MANIFEST_ARGUMENTS');qfd=int(sys.argv[1]);own_fd(qfd);mfd=int(sys.argv[4]);own_fd(mfd);need(qfd!=mfd,'UNIQUE_STARTUP_DESCRIPTORS')
   end=float(os.environ['CASEOPS_SDK300_END_MONOTONIC']);need(start<end<=start+300,'SAME_PARENT_SDK300_DEADLINE');need(os.environ.get('CASEOPS_SDK300_CHILD_GO')=='ROOT_REVIEWED_SDK300_ONCE','EXPLICIT_PARENT_GO')
@@ -56,19 +69,6 @@ def run():
  finally:
   pending=[];current=sys.exception()
   if primary is not None and current is not None and current is not primary:pending.append(('entry-body-reporting',current))
-  class EntryCleanupCapture:
-   # Entry-only recording, not a resource/permission API. The chosen actual
-   # object is re-raised after EVERY remaining close and final publication.
-   def __init__(self,phase):self.phase=phase
-   def __enter__(self):return self
-   def __exit__(self,t,e,b):
-    nonlocal failure
-    if e is not None:
-     pending.append((self.phase,e));row={'phase':self.phase,'type':type(e).__name__}
-     if self.phase in('owned-io-cleanup','inherited-fd-close'):close_errors.append(row)
-     else:runtime_errors.append(row)
-     if failure is None:failure={'type':{'runtime-final':'SDK300RuntimeFinalRefused','late-input-identities':'SDK300LateInputIdentityRefused','late-output-directories':'SDK300LateOutputNamespaceRefused','entry-publication':'SDK300EntryPublicationRefused'}.get(self.phase,'OwnedDescriptorCloseFailure')}
-    return e is not None
   with EntryCleanupCapture('runtime-final'):
    runtime_report=SDK300_ENTRY_LIFE['finalize_entry'](primary)
    if type(runtime_report)is not dict or runtime_report.get('passed')is not True or runtime_report.get('constructorDenials'):

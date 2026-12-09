@@ -68,28 +68,28 @@ def reserve_parent_tail(*,held_count_before_three_stages,parent_count,compiled_f
  runtime_obs=SDK300_LIFE['tail_reserve'](globals())
  obs_reserved=MAX_REMAINING_SAMPLE_CALLS*4+compiled_obs+held_obs+2*parent_count+log_obs+runtime_obs
  assert 0<read_reserved<READ_CAP and 0<obs_reserved<OBS_CAP,'BOUNDED_PARENT_TAIL_RESERVATION'
- return {'kind':'sdk300-parent-tail-reservation-v1','remainingSampleCalls':MAX_REMAINING_SAMPLE_CALLS,'sampleReadMaximum':SAMPLE_READ_MAX,'assemblyLogReadMaximum':ASSEMBLY_LOG_READ_MAX,'compiledFinalObservations':compiled_obs,'runtimeFinalObservations':runtime_obs,'heldFinalObservations':held_obs,'parentFinalObservations':2*parent_count,'assemblyLogObservations':log_obs,'readReserved':read_reserved,'observationsReserved':obs_reserved,'childPhysicalReadLimitBytes':READ_CAP-read_reserved,'childFilesystemObservationLimit':OBS_CAP-obs_reserved}
+ return{'kind':'sdk300-parent-tail-reservation-v1','remainingSampleCalls':MAX_REMAINING_SAMPLE_CALLS,'sampleReadMaximum':SAMPLE_READ_MAX,'assemblyLogReadMaximum':ASSEMBLY_LOG_READ_MAX,'compiledFinalObservations':compiled_obs,'runtimeFinalObservations':runtime_obs,'heldFinalObservations':held_obs,'parentFinalObservations':2*parent_count,'assemblyLogObservations':log_obs,'readReserved':read_reserved,'observationsReserved':obs_reserved,'childPhysicalReadLimitBytes':READ_CAP-read_reserved,'childFilesystemObservationLimit':OBS_CAP-obs_reserved}
 
 PARENTS={};PARENT_FDS={}
-def parent_identity(s):return tuple(getattr(s,k)for k in ('st_dev','st_ino','st_mode','st_uid','st_gid'))
+def parent_identity(s):return tuple(getattr(s,k)for k in('st_dev','st_ino','st_mode','st_uid','st_gid'))
 def canonical_input(ref):
  p=Path(ref['path']);assert p.anchor=='/'and str(p)==ref['path']and os.path.normpath(str(p))==str(p),'CANONICAL_ABSOLUTE_INPUT'
  previous=None
  for parent in reversed(p.parents):
   if parent not in PARENT_FDS:
    flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_NONBLOCK
-   fd=os.open(str(parent),flags)if previous is None else os.open(parent.name,flags,dir_fd=previous)
-   OPEN.append(fd);charge(obs=2);actual=os.fstat(fd);visible=parent.lstat()
+   with SDK300_LIFE["registered_fd"](str(parent)if previous is None else parent.name,flags,OPEN,**({}if previous is None else{'dir_fd':previous}))as fd:OPEN.append(fd)
+   charge(obs=2);actual=os.fstat(fd);visible=parent.lstat()
    assert stat.S_ISDIR(actual.st_mode)and parent_identity(actual)==parent_identity(visible),'HELD_DIRECTORY_DESCRIPTOR_IDENTITY'
    PARENTS[parent]=parent_identity(actual);PARENT_FDS[parent]=fd
   previous=PARENT_FDS[parent]
  return p
 def read(ref,maximum,keep=True,compiled=False):
  p=canonical_input(ref)
- fd=os.open(p.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=PARENT_FDS[p.parent]);OPEN.append(fd)
+ with SDK300_LIFE["registered_fd"](p.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,OPEN,dir_fd=PARENT_FDS[p.parent])as fd:OPEN.append(fd)
  try:
   charge(obs=2);a=os.fstat(fd)
-  assert stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size<=maximum and (a.st_size==ref['sizeBytes']if not compiled else set(ref)=={'path'}and p.is_relative_to(O/'compiled-classes')and p.suffix=='.class')and frame(a)==frame(p.lstat())
+  assert stat.S_ISREG(a.st_mode)and a.st_uid==os.getuid()and a.st_nlink==1 and 0<a.st_size<=maximum and(a.st_size==ref['sizeBytes']if not compiled else set(ref)=={'path'}and p.is_relative_to(O/'compiled-classes')and p.suffix=='.class')and frame(a)==frame(p.lstat())
   assert a.st_size<=1073741824-READ,"PRE_READ_WHOLE_EXTENT";pre_read(a.st_size)
   parts=[];n=0;h=hashlib.sha256()
   while n<a.st_size:
@@ -100,12 +100,13 @@ def read(ref,maximum,keep=True,compiled=False):
    if keep:parts.append(part)
   b=b''.join(parts)if keep else None
   if not compiled:charge(obs=2)
-  assert n==a.st_size and ('sha256'not in ref or h.hexdigest()==ref['sha256'])
+  assert n==a.st_size and('sha256'not in ref or h.hexdigest()==ref['sha256'])
   if not compiled:assert frame(a)==frame(os.fstat(fd))==frame(p.lstat())
   HELD.append((fd,p,frame(a)));return b
  except BaseException:close(fd);raise
 def stage(name,b):
- p=O/name;fd=os.open(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o400);OPEN.append(fd)
+ p=O/name
+ with SDK300_LIFE["registered_fd"](p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,OPEN)as fd:OPEN.append(fd)
  try:
   charge(obs=2);a=os.fstat(fd);assert a.st_size==0 and a.st_nlink==1 and a.st_uid==os.getuid()and frame(a)==frame(p.lstat())
   pos=0
@@ -124,16 +125,16 @@ try:
  assert type(q['artifactWriteLimit'])is int and 0<q['artifactWriteLimit']<=1073741824
  assert set(q['inputs'])=={'oldGuava','oldFailure','patchedGuava','patchedFailure','kgp','projectCompiler','gradleCompilerMin','officialGradleZip'}
  assert sum(r['sizeBytes']for r in q['inputs'].values())==277005398
- assert set(q['originInputs'])=={'projectCompiler','gradleCompilerMin'}and {role:{key:row[key]for key in('sha256','sizeBytes')}for role,row in q['originInputs'].items()}=={'projectCompiler': {'sha256': '267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce', 'sizeBytes': 2940154}, 'gradleCompilerMin': {'sha256': '733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75', 'sizeBytes': 3250771}}
- assert q['originSuppliers']=={'projectCompiler': {'artifact': 'org.jetbrains.kotlin:kotlin-compiler:2.4.20', 'url': 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler/2.4.20/kotlin-compiler-2.4.20.jar', 'sha256': '038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa', 'sizeBytes': 60184475, 'officialSha1': '5b9e1931b2dd9bc54d37568ffc733935b8667a3a', 'pgpVerification': 'UNVERIFIED', 'projectionFormat': 'CIU1-v1-all-owned-prefixes', 'expectedClasses': 806, 'relocation': 'unchanged-compiler-shadow-map', 'ownedPrefixes': ['com/google/common/', 'com/google/thirdparty/']}, 'gradleCompilerMin': {'artifact': 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21', 'url': 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar', 'sha256': 'ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02', 'sizeBytes': 58593291, 'officialSha1': '3cd9c37c505fb9879e03ebeaf91d9c9500ab6eca', 'pgpVerification': 'UNVERIFIED', 'projectionFormat': 'CIU1-v1-all-owned-prefixes', 'expectedClasses': 806, 'relocation': 'already-shaded-no-shadow-pass', 'ownedPrefixes': ['org/jetbrains/kotlin/com/google/common/', 'org/jetbrains/kotlin/com/google/thirdparty/']}}
+ assert set(q['originInputs'])=={'projectCompiler','gradleCompilerMin'}and{role:{key:row[key]for key in('sha256','sizeBytes')}for role,row in q['originInputs'].items()}=={'projectCompiler':{'sha256':'267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce','sizeBytes':2940154},'gradleCompilerMin':{'sha256':'733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75','sizeBytes':3250771}}
+ assert q['originSuppliers']=={'projectCompiler':{'artifact':'org.jetbrains.kotlin:kotlin-compiler:2.4.20','url':'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler/2.4.20/kotlin-compiler-2.4.20.jar','sha256':'038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa','sizeBytes':60184475,'officialSha1':'5b9e1931b2dd9bc54d37568ffc733935b8667a3a','pgpVerification':'UNVERIFIED','projectionFormat':'CIU1-v1-all-owned-prefixes','expectedClasses':806,'relocation':'unchanged-compiler-shadow-map','ownedPrefixes':['com/google/common/','com/google/thirdparty/']},'gradleCompilerMin':{'artifact':'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21','url':'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar','sha256':'ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02','sizeBytes':58593291,'officialSha1':'3cd9c37c505fb9879e03ebeaf91d9c9500ab6eca','pgpVerification':'UNVERIFIED','projectionFormat':'CIU1-v1-all-owned-prefixes','expectedClasses':806,'relocation':'already-shaded-no-shadow-pass','ownedPrefixes':['org/jetbrains/kotlin/com/google/common/','org/jetbrains/kotlin/com/google/thirdparty/']}}
  assert q['resourceScope']['originInputSha256']=={role:ref['sha256']for role,ref in q['originInputs'].items()}
  assert q['resourceScope']['sourceSha256']==[x['ref']['sha256']for x in q['javaSources']]
- assert [x['canonicalName']for x in q['javaSources']]==['ShadowCompatCore.java', 'ExpectedFrameLiveness.java', 'ExpectedLocalVariableOrdering.java', 'ExpectedReferenceTightening.java', 'ShadowCompatCoreFixtures.java', 'ExpectedReferenceTighteningFixtures.java', 'ExpectedListCapacityFixtures.java', 'ExpectedClassSignatureValidation.java', 'ExpectedClassSignatureFixtures.java', 'ExpectedGenericArgumentFixtures.java', 'ExpectedCompleteHeaderFixtures.java', 'ExpectedProgramStackJoinFixtures.java', 'ExpectedMinLocalVariableRemoval.java', 'ExpectedMinDebugFixtures.java', 'CompilerSemanticDifferences.java', 'CompilerSemanticDifferencesFixtures.java', 'ExpectedSourceReferenceHierarchy.java', 'ExpectedSourceReferenceHierarchyFixtures.java', 'ExpectedSourceReferenceFixtures.java', 'ExpectedInterfaceSorting.java', 'ExpectedInterfaceSortingFixtures.java', 'ExpectedMinInnerNames.java', 'ExpectedMinInnerNamesFixtures.java', 'ExpectedFrameZeroFixtures.java', 'ExpectedSourceReachingDefinitions.java', 'ExpectedSourceReachingDefinitionsFixtures.java', 'ExpectedCompletedSourceFixtures.java', 'ExpectedCompletedLocalFixtures.java', 'ExpectedMinInterfaceSorting.java', 'ExpectedMinInterfaceSortingFixtures.java', 'OldOriginProbe.java', 'ExpectedPublishedCompilerInput.java', 'ExpectedPublishedArchive.java', 'ExpectedPublishedCompilerInputFixtures.java', 'ExpectedPublishedArchiveFixtures.java', 'DirectPublishedCompilerOriginProbe.java', 'ExpectedQualifiedMin21.java', 'ExpectedQualifiedMin21Input.java', 'ExpectedQualifiedMin21InputFixtures.java', 'ExpectedQualifiedMin21ProjectionFixtures.java', 'QualifiedMin21OriginProbe.java', 'ExpectedKgpOrigin.java', 'ExpectedSdkPublishedOrigins.java', 'CompatWorker.java', 'CompatProguardFixtures.java', 'ExpectedSdkOriginContextFixtures.java', 'SdkOrdinaryFixtures.java']
+ assert[x['canonicalName']for x in q['javaSources']]==['ShadowCompatCore.java','ExpectedFrameLiveness.java','ExpectedLocalVariableOrdering.java','ExpectedReferenceTightening.java','ShadowCompatCoreFixtures.java','ExpectedReferenceTighteningFixtures.java','ExpectedListCapacityFixtures.java','ExpectedClassSignatureValidation.java','ExpectedClassSignatureFixtures.java','ExpectedGenericArgumentFixtures.java','ExpectedCompleteHeaderFixtures.java','ExpectedProgramStackJoinFixtures.java','ExpectedMinLocalVariableRemoval.java','ExpectedMinDebugFixtures.java','CompilerSemanticDifferences.java','CompilerSemanticDifferencesFixtures.java','ExpectedSourceReferenceHierarchy.java','ExpectedSourceReferenceHierarchyFixtures.java','ExpectedSourceReferenceFixtures.java','ExpectedInterfaceSorting.java','ExpectedInterfaceSortingFixtures.java','ExpectedMinInnerNames.java','ExpectedMinInnerNamesFixtures.java','ExpectedFrameZeroFixtures.java','ExpectedSourceReachingDefinitions.java','ExpectedSourceReachingDefinitionsFixtures.java','ExpectedCompletedSourceFixtures.java','ExpectedCompletedLocalFixtures.java','ExpectedMinInterfaceSorting.java','ExpectedMinInterfaceSortingFixtures.java','OldOriginProbe.java','ExpectedPublishedCompilerInput.java','ExpectedPublishedArchive.java','ExpectedPublishedCompilerInputFixtures.java','ExpectedPublishedArchiveFixtures.java','DirectPublishedCompilerOriginProbe.java','ExpectedQualifiedMin21.java','ExpectedQualifiedMin21Input.java','ExpectedQualifiedMin21InputFixtures.java','ExpectedQualifiedMin21ProjectionFixtures.java','QualifiedMin21OriginProbe.java','ExpectedKgpOrigin.java','ExpectedSdkPublishedOrigins.java','CompatWorker.java','CompatProguardFixtures.java','ExpectedSdkOriginContextFixtures.java','SdkOrdinaryFixtures.java']
  assert q['fixtureAssertions']==q['resourceScope']['fixtureAssertions']==1254
  assert set(q['modules'])=={'io','provider','archive','wire','manifest','metadata','consumer'}
  assert q['fixtureMains']==['ai.caseops.compat.SdkOrdinaryFixtures']
  assert q['fixtureExpected']==json.loads(FIXTURE_EXPECTED_JSON)
- assert q['fixtureRedMains']==['ai.caseops.compat.ExpectedClassSignatureBeforeFixRegression', 'ai.caseops.compat.ExpectedGenericArgumentBeforeFixRegression', 'ai.caseops.compat.ExpectedCompleteHeaderBeforeFixRegression']
+ assert q['fixtureRedMains']==['ai.caseops.compat.ExpectedClassSignatureBeforeFixRegression','ai.caseops.compat.ExpectedGenericArgumentBeforeFixRegression','ai.caseops.compat.ExpectedCompleteHeaderBeforeFixRegression']
  assert q['minClassPolicy']=='full-official-patched-1974-finite-class-set'
  assert q['resourceScope']['inputSha256']=={role:ref['sha256']for role,ref in q['inputs'].items()}
  assert q['resourceScope']['moduleSha256']=={role:ref['sha256']for role,ref in q['modules'].items()}
@@ -191,7 +192,7 @@ try:
    return child
   value=C['supervise_resources'](launch,sample,lambda:(O/(name+'.log')).open('xb'),lambda:(O/(name+'-resources.jsonl')).open('x'),cleanup=CLEANUP.cleanup);CURRENT_CHILD=None
   phase_results.append({'name':name,'actualExit':None if value['child']is None else value['child'].returncode,'abort':value['abort'],'originalException':None if value['original']is None else type(value['original']).__name__,'cleanupException':None if value['cleanupError']is None else type(value['cleanupError']).__name__,'cleanup':value['cleanup'],'closeErrors':[r[0]for r in value['closeErrors']]})
-  assert value['child']is not None and value['child'].returncode==expected_exit and expected_exit in(0,1) and value['abort']is None and value['original']is None and value['cleanupError']is None and not value['closeErrors'],'SDK300_PHASE_FAILED'
+  assert value['child']is not None and value['child'].returncode==expected_exit and expected_exit in(0,1)and value['abort']is None and value['original']is None and value['cleanupError']is None and not value['closeErrors'],'SDK300_PHASE_FAILED'
  env={'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','HOME':q['home'],'LANG':'C','LC_ALL':'C','TZ':'UTC','JAVA_HOME':q['javaHome']}
  compile_argv=[q['javac']['path'],'-J-Xmx192m','-proc:none','-g:none','-encoding','UTF-8','--release','21','-cp',os.pathsep.join(str(O/item['relativeName'])for item in q['asm']),'-d',str(classes),*[str(O/n)for n in staged_java]]
  phase('javac',compile_argv,env)
@@ -233,41 +234,23 @@ try:
  assert actual_markers==q['fixtureExpected'][fixture]and all(text.count(x)==1 for x in actual_markers),'COMPLETE_EXACT_MANDATORY_1254_FIXTURE_COUNT'
  observed=[json.loads(line)for line in text.splitlines()if line.startswith('{')]
  registries=[row for row in observed if row.get('kind')=='caseops-pinned-jdk-reference-registry-proof'];capacity=[row for row in observed if row.get('kind')=='caseops-pinned-jdk-list-capacity-registry-proof']
- assert len(registries)==1 and registries[0]['runtime'].startswith('21.0.13.1+2')and registries[0]['module']=='java.base'and registries[0]['object']=='java.lang.Object'and registries[0]['map']=='java.util.Map'and registries[0]['hashMap']=='java.util.HashMap'and all(registries[0][k]is True for k in('bootstrapOnly','hashMapDirectMap','hashMapAssignableToMap','mapAssignableToObject')),'ACTUAL_BOOTSTRAP_JDK_REGISTRY_REQUIRED'
- assert len(capacity)==1 and capacity[0]['runtime'].startswith('21.0.13.1+2')and capacity[0]['module']=='java.base'and capacity[0]['list']=='java.util.List'and capacity[0]['arrayList']=='java.util.ArrayList'and all(capacity[0][k]is True for k in('bootstrapOnly','arrayListDirectList','arrayListAssignableToList','listAssignableToObject')),'ACTUAL_BOOTSTRAP_CAPACITY_REGISTRY_REQUIRED'
- save('ordinary-1254-and-three-red-proof.json',{'assertions':1254,'families':27,'allMarkers':actual_markers,'threeGenuinePrefixReds':True,'bootstrapRegistries':2,'sdkArtifacts':0})
- module_fds=[]
+ assert len(registries)==1 and registries[0]['runtime'].startswith('21.0.13.1+2')and registries[0]['module']=='java.base'and registries[0]['object']=='java.lang.Object'and registries[0]['map']=='java.util.Map'and registries[0]['hashMap']=='java.util.HashMap'and all(registries[0][k]is True for k in('bootstrapOnly','hashMapDirectMap','hashMapAssignableToMap','mapAssignableToObject')),'ACTUAL_BOOTSTRAP_JDK_REGISTRY_REQUIRED';assert len(capacity)==1 and capacity[0]['runtime'].startswith('21.0.13.1+2')and capacity[0]['module']=='java.base'and capacity[0]['list']=='java.util.List'and capacity[0]['arrayList']=='java.util.ArrayList'and all(capacity[0][k]is True for k in('bootstrapOnly','arrayListDirectList','arrayListAssignableToList','listAssignableToObject')),'ACTUAL_BOOTSTRAP_CAPACITY_REGISTRY_REQUIRED';save('ordinary-1254-and-three-red-proof.json',{'assertions':1254,'families':27,'allMarkers':actual_markers,'threeGenuinePrefixReds':True,'bootstrapRegistries':2,'sdkArtifacts':0});module_fds=[]
  for role in('io','provider','archive','wire','manifest','metadata','consumer'):
   if role=='io':fd,path,before=SDK300_LIFE['module_fd'](globals(),q['modules'][role])
   else:read(q['modules'][role],32768);fd,path,before=HELD[-1]
   module_fds.append({'role':role,'fd':fd,'ref':q['modules'][role],'metadata':before})
- manifest={'kind':'caseops-sdk300-owned-inherited-fds-v1','modules':module_fds,'inputs':[]}
- refs={**q['inputs'],**{'origin:'+key:ref for key,ref in q['originInputs'].items()},**{'metadata:'+key:ref for key,ref in q['metadataInputs'].items()}}
+ manifest={'kind':'caseops-sdk300-owned-inherited-fds-v1','modules':module_fds,'inputs':[]};refs={**q['inputs'],**{'origin:'+key:ref for key,ref in q['originInputs'].items()},**{'metadata:'+key:ref for key,ref in q['metadataInputs'].items()}}
  for role,ref in refs.items():
-  path=canonical_input(ref);fd=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=PARENT_FDS[path.parent]);OPEN.append(fd);charge(obs=2);s=os.fstat(fd);assert stat.S_ISREG(s.st_mode)and s.st_uid==os.getuid()and s.st_nlink==1 and 0<s.st_size==ref['sizeBytes']<=192*1024**2 and frame(s)==frame(path.lstat());HELD.append((fd,path,frame(s)));manifest['inputs'].append({'role':role,'fd':fd,'ref':ref,'metadata':frame(s)})
+  path=canonical_input(ref)
+  with SDK300_LIFE["registered_fd"](path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,OPEN,dir_fd=PARENT_FDS[path.parent])as fd:OPEN.append(fd)
+  charge(obs=2);s=os.fstat(fd);assert stat.S_ISREG(s.st_mode)and s.st_uid==os.getuid()and s.st_nlink==1 and 0<s.st_size==ref['sizeBytes']<=192*1024**2 and frame(s)==frame(path.lstat());HELD.append((fd,path,frame(s)));manifest['inputs'].append({'role':role,'fd':fd,'ref':ref,'metadata':frame(s)})
  child_q=dict(q);child_q['directDistributionOverride']=finite_policy['publication']['distribution']['directGuavaOverride'];child_q['compiledClasses']=str(classes);child_q['asm']=[{'relativeName':item['relativeName'],'ref':{'path':str(O/item['relativeName']),'sha256':item['ref']['sha256'],'sizeBytes':item['ref']['sizeBytes']}}for item in q['asm']];child_q['parentReadBytes']=READ;child_q['parentFileObservations']=OBS
- entry_raw=read(q['entry'],32768)
- SDK300_LIFE['prepare_child'](globals())
- PARENT_TAIL_RESERVATION=reserve_parent_tail(held_count_before_three_stages=len(HELD),parent_count=len(PARENTS),compiled_files=len(compiled_expected),compiled_directories=len(compiled_dirs))
- child_q.update({key:PARENT_TAIL_RESERVATION[key]for key in('childPhysicalReadLimitBytes','childFilesystemObservationLimit')})
- child_raw=canon(child_q);qfd=stage('sdk300-child-request.json',child_raw);manifest_raw=canon(manifest);mfd=stage('sdk300-child-manifest.json',manifest_raw)
+ entry_raw=read(q['entry'],32768);SDK300_LIFE['prepare_child'](globals());PARENT_TAIL_RESERVATION=reserve_parent_tail(held_count_before_three_stages=len(HELD),parent_count=len(PARENTS),compiled_files=len(compiled_expected),compiled_directories=len(compiled_dirs));child_q.update({key:PARENT_TAIL_RESERVATION[key]for key in('childPhysicalReadLimitBytes','childFilesystemObservationLimit')});child_raw=canon(child_q);qfd=stage('sdk300-child-request.json',child_raw);manifest_raw=canon(manifest);mfd=stage('sdk300-child-manifest.json',manifest_raw)
  entry_program=SDK300_LIFE['entry_program'](globals(),entry_raw,qfd,mfd);assert type(entry_program)is bytes and 0<len(entry_program)<=131072,'EXACT_ISOLATED_ENTRY_PROGRAM_BOUND'
- efd=stage('sdk300-entry.py',entry_program);entry_program=None;entry_raw=None;charge(131072)
+ efd=stage('sdk300-entry.py',entry_program);del entry_program,entry_raw;charge(131072)
  seed_read=READ;seed_obs=OBS
- assert seed_read<PARENT_TAIL_RESERVATION['childPhysicalReadLimitBytes']and seed_obs<PARENT_TAIL_RESERVATION['childFilesystemObservationLimit'],'CHILD_SEED_MUST_FIT_RESERVED_CEILINGS'
- save('parent-tail-reservation.json',{**PARENT_TAIL_RESERVATION,'parentReadSeed':seed_read,'parentObservationSeed':seed_obs})
- PARENT_TAIL_ACTIVE=True
- env.update(CASEOPS_SDK300_CHILD_READ_LIMIT=str(PARENT_TAIL_RESERVATION['childPhysicalReadLimitBytes']),CASEOPS_SDK300_CHILD_OBS_LIMIT=str(PARENT_TAIL_RESERVATION['childFilesystemObservationLimit']),CASEOPS_SDK300_CHILD_GO='ROOT_REVIEWED_SDK300_ONCE',CASEOPS_SDK300_END_MONOTONIC=str(END),CASEOPS_SDK300_PARENT_READ=str(seed_read),CASEOPS_SDK300_PARENT_OBS=str(seed_obs))
- passed=tuple([qfd,mfd,*[r['fd']for r in module_fds],*[r['fd']for r in manifest['inputs']]])
- phase('assembly',[q['python']['path'],'-I','-B','-S','-X','pycache_prefix='+SDK300_LIFE['child_cache'],'-',str(qfd),hashlib.sha256(child_raw).hexdigest(),str(len(child_raw)),str(mfd),hashlib.sha256(manifest_raw).hexdigest(),str(len(manifest_raw))],env,efd,passed)
- log=O/'assembly.log';charge(obs=1);s=log.lstat();raw=read({'path':str(log),'sizeBytes':s.st_size},8388608);lines=raw.decode('utf-8').splitlines();assert len(lines)==1;result=json.loads(lines[0]);assert result['kind']=='caseops-sdk-two-full-assembly-sets-v1'and result['passed']is True and result['closeErrors']==[]
- assert result['allThreeOriginsPassed']is True and result['allThreePlansClosed']is True and result['cleanJavaExit']is True and result['completeOutputNamespace']['complete']is True and result['completeOutputNamespace']['bothNamespaceAndFinalMetadataObservationsPassed']is True
- assert set(result['freshOriginSeals'])=={'kgp','projectCompiler','gradleCompilerMin'}and {role:r['verifiedEntries']for role,r in result['freshOriginSeals'].items()}=={'kgp':2023,'projectCompiler':806,'gradleCompilerMin':806}
- assert all(row['sealed']is True and row['entries']==row['verifiedEntries']and row['inputSha256']==q['inputs'][role]['sha256']for role,row in result['freshOriginSeals'].items())
- assert 0<result['wireBytesCharged']<=134217728
- assert result['sharedReadBytes']+READ-seed_read<=1073741824 and result['sharedFileObservations']+OBS-seed_obs<=5000
- reconcile_compiled_namespace(True)
- save('sdk300-qualified-two-set-result.json',result)
+ assert seed_read<PARENT_TAIL_RESERVATION['childPhysicalReadLimitBytes']and seed_obs<PARENT_TAIL_RESERVATION['childFilesystemObservationLimit'],'CHILD_SEED_MUST_FIT_RESERVED_CEILINGS';save('parent-tail-reservation.json',{**PARENT_TAIL_RESERVATION,'parentReadSeed':seed_read,'parentObservationSeed':seed_obs});PARENT_TAIL_ACTIVE=True;env.update(CASEOPS_SDK300_CHILD_READ_LIMIT=str(PARENT_TAIL_RESERVATION['childPhysicalReadLimitBytes']),CASEOPS_SDK300_CHILD_OBS_LIMIT=str(PARENT_TAIL_RESERVATION['childFilesystemObservationLimit']),CASEOPS_SDK300_CHILD_GO='ROOT_REVIEWED_SDK300_ONCE',CASEOPS_SDK300_END_MONOTONIC=str(END),CASEOPS_SDK300_PARENT_READ=str(seed_read),CASEOPS_SDK300_PARENT_OBS=str(seed_obs));passed=tuple([qfd,mfd,*[r['fd']for r in module_fds],*[r['fd']for r in manifest['inputs']]]);phase('assembly',[q['python']['path'],'-I','-B','-S','-X','pycache_prefix='+SDK300_LIFE['child_cache'],'-',str(qfd),hashlib.sha256(child_raw).hexdigest(),str(len(child_raw)),str(mfd),hashlib.sha256(manifest_raw).hexdigest(),str(len(manifest_raw))],env,efd,passed);log=O/'assembly.log';charge(obs=1);s=log.lstat();raw=read({'path':str(log),'sizeBytes':s.st_size},8388608);lines=raw.decode('utf-8').splitlines();assert len(lines)==1;result=json.loads(lines[0]);assert result['kind']=='caseops-sdk-two-full-assembly-sets-v1'and result['passed']is True and result['closeErrors']==[]
+ assert result['allThreeOriginsPassed']is True and result['allThreePlansClosed']is True and result['cleanJavaExit']is True and result['completeOutputNamespace']['complete']is True and result['completeOutputNamespace']['bothNamespaceAndFinalMetadataObservationsPassed']is True;assert set(result['freshOriginSeals'])=={'kgp','projectCompiler','gradleCompilerMin'}and{role:r['verifiedEntries']for role,r in result['freshOriginSeals'].items()}=={'kgp':2023,'projectCompiler':806,'gradleCompilerMin':806};assert all(row['sealed']is True and row['entries']==row['verifiedEntries']and row['inputSha256']==q['inputs'][role]['sha256']for role,row in result['freshOriginSeals'].items());assert 0<result['wireBytesCharged']<=134217728;assert result['sharedReadBytes']+READ-seed_read<=1073741824 and result['sharedFileObservations']+OBS-seed_obs<=5000;reconcile_compiled_namespace(True);save('sdk300-qualified-two-set-result.json',result)
 except Exception as e:OWNER_PRIMARY=e;failure={'type':type(e).__name__,'message':str(e)}
 finally:
  if OWNER_PRIMARY is None and sys.exception()is not None:OWNER_PRIMARY=sys.exception();failure={'type':type(OWNER_PRIMARY).__name__,'message':'CONTROL_FLOW_INTERRUPTION'}

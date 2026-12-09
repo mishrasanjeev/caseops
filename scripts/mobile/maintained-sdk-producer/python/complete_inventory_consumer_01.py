@@ -221,7 +221,7 @@ def decode_complete_inventory(encoded,expected_inputs,sealed_summary,deadline,*,
    need(not decoder.unused_data,'GZIP_TRAILING_OR_CONCATENATED_MEMBER')
    need(len(pending)<prior or part or decoder.eof,'GZIP_NO_PROGRESS')
  need(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail and observed==n and h.hexdigest()==envelope['uncompressedSha256'],'COMPLETE_EXACT_GZIP_EOF_AND_SHA')
- raw=b''.join(parts);need(len(raw)==n,'EXACT_LOSSLESS_GENERATED_EXTENT');value=strict(raw.decode('ascii','strict'));parts=None;raw=None;compressed=None
+ raw=b''.join(parts);need(len(raw)==n,'EXACT_LOSSLESS_GENERATED_EXTENT');value=strict(raw.decode('ascii','strict'));del parts,raw,compressed
  metadata_expansion_visits=expand_compact_archives(value,policy_sha,clock)
  archives=value['archives'];need(type(archives)is list and len(archives)==8 and[arc.get('role')for arc in archives]==sorted(ROLES),'COMPLETE_UNIQUE_ORDERED_EIGHT_ARCHIVES')
  summaries=sealed_summary['archives'];need(type(summaries)is list and len(summaries)==8 and{item['role']for item in summaries}==ROLES,'EXACT_SEALED_ARCHIVE_SUMMARIES')

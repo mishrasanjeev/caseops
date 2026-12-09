@@ -115,10 +115,10 @@ class StoreHostControls(unittest.TestCase):
         original = time.monotonic_ns() + 2000000000
         observed = []
         class Group(ProtocolOnlyGroup):
-            def __init__(inner, proc, argv, cwd, **kwargs):
+            def __init__(self, proc, argv, cwd, **kwargs):
                 observed.append((list(argv), kwargs["deadline"]))
                 super().__init__(proc, argv, cwd, **kwargs)
-            def sample(inner, deadline):
+            def sample(self, deadline):
                 observed.append(deadline)
                 return super().sample(deadline)
         cache = self.root / "cache"

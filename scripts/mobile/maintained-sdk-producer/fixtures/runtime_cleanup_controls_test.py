@@ -37,7 +37,7 @@ def choose_body(body,fn):
 def select(text,names,scope):
  tree=ast.parse(text);nodes=[n for n in ast.walk(tree)if type(n)is ast.FunctionDef and n.name in names]
  if names==('close',):nodes=[m for n in ast.walk(tree)if type(n)is ast.ClassDef and n.name=='OwnedIO'for m in n.body if type(m)is ast.FunctionDef and m.name=='close']
- need(len(nodes)==len(names)and {n.name for n in nodes}==set(names)and all(not n.decorator_list or names==('registered_fd',)and len(n.decorator_list)==1 and type(n.decorator_list[0])is ast.Name and n.decorator_list[0].id=='contextmanager'for n in nodes),'EXACT_COMPLETE_METHOD_SELECTION')
+ need(len(nodes)==len(names)and {n.name for n in nodes}==set(names)and all(not n.decorator_list or names in(('registered_fd',),('registered_source',))and len(n.decorator_list)==1 and type(n.decorator_list[0])is ast.Name and n.decorator_list[0].id=='contextmanager'for n in nodes),'EXACT_COMPLETE_METHOD_SELECTION')
  exec(compile(ast.Module(body=nodes,type_ignores=[]),'held-durable-sdk-source','exec'),scope);return scope
 class OSProxy:
  def __init__(self,first=None):self.first=first;self.closed=[]
@@ -181,7 +181,12 @@ class CleanupControls(unittest.TestCase):
   self.assertEqual(ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['producer_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]),ast.dump(next(n for n in ast.walk(ast.parse(TEXTS['old_io']))if type(n)is ast.ClassDef and n.name=='OwnedIO').body[-1]))
   namespace=ast.parse(TEXTS['namespace']);self.assertEqual(len([n for n in ast.walk(namespace)if type(n)is ast.FunctionDef and n.name=='owner_attempt']),0);self.assertIn("'owner_attempt'),g)",TEXTS['namespace']);self.assertIn("ExitStack=__import__('contextlib').ExitStack,_OWNER_ERRORS=[]",TEXTS['namespace'])
   scope={'os':os,'contextmanager':contextmanager};select(TEXTS['old_io'],('registered_fd',),scope)
-  for name,opener in(('fixture',registered_fd),('old-io',scope['registered_fd'])):
+  openers=[('fixture',registered_fd),('old-io',scope['registered_fd'])]
+  for key in('producer_io','lifecycle'):
+   current={'os':os,'contextmanager':contextmanager};select(TEXTS[key],('registered_fd',),current);opener=current['registered_fd']
+   if key=='lifecycle':opener=lambda path,flags,mode,files,held=opener:held(path,flags,files,mode)
+   openers.append((key,opener))
+  for name,opener in openers:
    for retained in(False,True):
     for kind in VECTORS:
      with self.subTest(registration=name,retained=retained,vector=kind):
@@ -202,6 +207,84 @@ class CleanupControls(unittest.TestCase):
       else:self.assertEqual(files,[])
       with self.assertRaises(OSError)as closed:os.fstat(seen[0])
       self.assertEqual(closed.exception.errno,errno.EBADF)
+  current={'os':os,'contextmanager':contextmanager};select(TEXTS['guard'],('registered_source',),current)
+  for retained in(False,True):
+   for kind in VECTORS:
+    with self.subTest(source_registration=kind,retained=retained):
+     error=problem(kind);seen=[];path=self.root/('source-registration-'+str(retained)+'-'+kind);path.write_bytes(b'PUBLIC')
+     class Rows(dict):
+      def __setitem__(self,key,row):
+       seen.append(row)
+       if retained:super().__setitem__(key,row)
+       if error is not None:raise error
+       if not retained:super().__setitem__(key,row)
+     rows=Rows()
+     def register_source():
+      with current['registered_source'](str(path),os.O_RDONLY|os.O_NOFOLLOW,rows)as row:rows[str(path)]=row
+     caught,_=observed(register_source);self.assertIs(caught,error);self.assertEqual(len(seen),1);fd=seen[0]['fd']
+     if error is None or retained:self.assertIs(rows[str(path)],seen[0]);self.assertTrue(stat.S_ISREG(os.fstat(fd).st_mode));os.close(fd)
+     else:self.assertEqual(rows,{})
+     with self.assertRaises(OSError)as closed:os.fstat(fd)
+     self.assertEqual(closed.exception.errno,errno.EBADF)
+  def fixtures(a,w):
+   class Archive:
+    entries={};_retired_index_rows={};index_fingerprint='ordinary';index_reopens=0
+   class Owner:pass
+   owner=Owner()
+   names=a.QualifiedActiveNames((),Archive(),a._ACTIVE_NAMES_ISSUER)
+   minimum=a._MinRows(('ordinary',),bytes(a._MR.size),('ordinary',),'0'*64,a._MIN_CAP)
+   row=a._MinRow(minimum,0,a._MIN_CAP)
+   frozen=a._FrozenExecutionPlan((),'0'*64,a._EXECUTION_PLAN_ISSUER)
+   packed=w._PackedExecutionPlan(('ordinary',),bytes(w._PACK_RECORD.size),(),'0'*64,owner,'kgp',w._PACK_ISSUER)
+   packedrow=w._PackedExecutionRow(packed,0,w._PACK_ISSUER)
+   cases=[
+    ('active-source-names',names,'_entries',a.Refusal,'ACTIVE_SOURCE_NAMES_IMMUTABLE'),
+    ('minimum-row',row,'_at',a.Refusal,'IMMUTABLE_MIN_ROW'),
+    ('minimum-rows',minimum,'_body',a.Refusal,'IMMUTABLE_MIN_ROWS'),
+    ('frozen-plan',frozen,'_rows',a.Refusal,'IMMUTABLE_EXECUTION_PLAN'),
+    ('packed-row',packedrow,'_at',w._PackedExecutionRefusal,'IMMUTABLE_PACKED_ROW'),
+    ('packed-plan',packed,'_names',w._PackedExecutionRefusal,'IMMUTABLE_PACKED_PLAN')]
+   issuers=[
+    lambda:a.QualifiedActiveNames((),Archive(),object()),
+    lambda:a._MinRow(minimum,0,object()),
+    lambda:a._MinRows((),b'',(),'0'*64,object()),
+    lambda:a._FrozenExecutionPlan((),'0'*64,object()),
+    lambda:w._PackedExecutionRow(packed,0,object()),
+    lambda:w._PackedExecutionPlan((),b'',(),'0'*64,owner,'kgp',object())]
+   return cases,issuers,owner
+  modules=[]
+  for key in('additional_10','additional_11'):
+   module=types.ModuleType('public_immutable_'+key);module.__file__=key+'.py';exec(compile(TEXTS[key],module.__file__,'exec'),module.__dict__);modules.append(module)
+  a,w=modules;cases,issuers,owner=fixtures(a,w)
+  self.assertEqual(len(cases),6)
+  for case,obj,field,refusal,label in cases:
+   with self.subTest(immutable=case):
+    witness=object.__getattribute__(obj,field)
+    for name in(field,'__control_unknown_attribute'):
+     with self.assertRaises(refusal)as denied:delattr(obj,name)
+     self.assertIsInstance(denied.exception,AttributeError);self.assertEqual(denied.exception.args,(label,));self.assertIs(object.__getattribute__(obj,field),witness)
+     with self.assertRaises(refusal)as denied:setattr(obj,name,object())
+     self.assertIs(type(denied.exception),refusal);self.assertNotIsInstance(denied.exception,AttributeError);self.assertEqual(denied.exception.args,(label,));self.assertIs(object.__getattribute__(obj,field),witness)
+  for make in issuers:
+   with self.assertRaises((a.Refusal,w._PackedExecutionRefusal))as denied:make()
+   self.assertNotIsInstance(denied.exception,AttributeError)
+  for deny in(lambda:a.require(False,'CONTROL_ORDINARY_REFUSAL'),lambda:w._pack_need(False,'CONTROL_ORDINARY_REFUSAL')):
+   with self.assertRaises((a.Refusal,w._PackedExecutionRefusal))as denied:deny()
+   self.assertNotIsInstance(denied.exception,AttributeError);self.assertEqual(denied.exception.args,('CONTROL_ORDINARY_REFUSAL',))
+  provider={'__name__':'public_provider_controls'};exec(compile(TEXTS['additional_9'],'held-provider-source','exec'),provider)
+  for suppressed in(False,True):
+   error=FalsyControl('PUBLIC_PROVIDER_PENDING');attempts=[]
+   class Archive:
+    def provider_release_scope(self,pipeline):
+     stack=ExitStack()
+     if suppressed:stack.push(lambda t,e,b:True)
+     return stack
+   pipeline=object.__new__(provider['Pipeline']);pipeline.a=Archive()
+   def prepare(client):attempts.append('prepare');raise error
+   pipeline.prepare_all=prepare
+   caught,_=observed(lambda:pipeline.run(None));self.assertEqual(attempts,['prepare'])
+   if suppressed:self.assertIs(type(caught),provider['ProviderRefusal']);self.assertEqual(caught.args,('RELEASE_SCOPE_SUPPRESSION_REFUSED',))
+   else:self.assertIs(caught,error)
   original_texts,original_need=TEXTS,need
   for kind in VECTORS[:-1]:
    with self.subTest(preflight_pending=kind):

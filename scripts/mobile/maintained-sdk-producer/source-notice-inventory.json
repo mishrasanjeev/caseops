@@ -1,7 +1,7 @@
 {
   "kind": "CASEOPS_SDK16_SOURCE_NOTICE_MEMBERSHIP",
-  "producerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
-  "original54BytesUnchanged": true,
+  "producerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
+  "original54BytesUnchanged": false,
   "original72StageImmutable": true,
   "fullTexts": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "name": "scripts/mobile/maintained-sdk-producer/NOTICES-CURRENT.md",
-      "sha256": "370ef27a33c4386b7b4ee04fb6d2734c53d75eba9552789109d094dddd601b13",
-      "sizeBytes": 2123
+      "sha256": "41ef9cfd6cf4d1b93b577bcafba5a53d5cfe2b9a523110760c313335f874e46b",
+      "sizeBytes": 2554
     }
   ],
   "authority": {
@@ -83,10 +83,35 @@
     "sourceClosure": "G includes these exact accompanying paths. H source-snapshot/copy inventories must include complete maintained-sdk-producer directory before expensive Gradle/app freeze."
   },
   "currentScope": {
-    "producerQualification": true,
-    "installedData": true,
+    "producerQualification": false,
+    "installedData": false,
     "freshSecurityAudit": false,
     "gradleConsumption": false,
     "APKOrAAB": false
+  },
+  "historicalSdk16ProducerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "currentSourceDerivative": {
+    "changedPortableRoles": [
+      "io",
+      "provider",
+      "archive",
+      "wire",
+      "consumer"
+    ],
+    "sourceCount": 54,
+    "sourceBytes": 856611,
+    "historicalOriginal54Catalogue": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/historical/source-catalogue-b6.json",
+      "sha256": "aec8d2a4726a70c009fc80693a72142c3c29cc9a9dd29d7dd2f2f7668aff7b3a",
+      "sizeBytes": 107310
+    },
+    "producerQualification": false,
+    "installedGenerationModified": false,
+    "upstreamNoticeBodiesChanged": false
+  },
+  "historicalSdk16Scope": {
+    "producerQualification": true,
+    "installedData": true,
+    "notRelabeledAsCurrentDerivative": true
   }
 }

@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 """Run only the ten public SDK cleanup oracles; no Java, network or SDK execution."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack,contextmanager
 import ast
 import hashlib
 import json
 import os
 from pathlib import Path
 import stat
-import sys
 import tempfile
 import time
 import unittest
 
-CATALOGUE_SHA = 'aec8d2a4726a70c009fc80693a72142c3c29cc9a9dd29d7dd2f2f7668aff7b3a'
-CATALOGUE_SIZE = 107310
+CATALOGUE_SHA = '88c6c448d3557f0a8df02a17cb0330e8f8c55bf102188e078f9bedacd2dbaed2'
+CATALOGUE_SIZE = 116377
 FIXTURE_NAME = 'fixtures/runtime_cleanup_controls_test.py'
-FIXTURE_SHA = '9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953'
-FIXTURE_SIZE = 22065
+FIXTURE_SHA = 'afd9a30be9dbacab080a08c8d44be8f723d69e89cc8b5609aa4e3d3a9a5a1734'
+FIXTURE_SIZE = 27306
 SOURCE_PATHS = {
     "owner": "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
     "lifecycle": "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
@@ -57,6 +56,19 @@ def require(value, code):
 def frame(value):
     return tuple(getattr(value, field) for field in FIELDS)
 
+
+@contextmanager
+def registered_source(file,flags,held):
+    fd,row=None,None
+    try:
+        fd=os.open(file,flags)
+        row=(fd,file,None)
+        yield row
+    except BaseException as primary:
+        if fd is not None and(row is None or not any(value is row for value in held)):
+            try:os.close(fd)
+            except BaseException as separate:primary.add_note('Separate source registration cleanup: '+type(separate).__name__)
+        raise
 
 def drain(errors):
     stack = ExitStack()
@@ -163,8 +175,9 @@ def run(evidence_directory):
         file = root / reference['name']
         require(not Path(reference['name']).is_absolute() and all(p not in ('','..','.') for p in reference['name'].split('/')), 'SDK_CLEANUP_FIXED_SOURCE_PATH')
         observations += 3
-        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        held.append((fd,file,None))
+        with registered_source(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,held) as row:
+            held.append(row)
+        fd=row[0]
         before = os.fstat(fd)
         require(stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid() and before.st_nlink == 1
                 and 0 < before.st_size == reference['sizeBytes'] <= maximum

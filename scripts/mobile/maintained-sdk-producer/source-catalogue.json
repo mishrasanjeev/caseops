@@ -7,9 +7,9 @@
     "sourceCheckout": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/ios-f-isolated-20261201-04/native-source",
     "checkoutUnmodified": true
   },
-  "producerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "producerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
   "sourceCount": 54,
-  "sourceBytes": 855794,
+  "sourceBytes": 856611,
   "portableSources": {
     "ShadowCompatCore.java": {
       "sha256": "57b67768e5b0e1d822ffeb940a71e0af0f775afbeef91aef621fe3a6d654de7b",
@@ -200,20 +200,20 @@
       "sizeBytes": 2515
     },
     "io": {
-      "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
-      "sizeBytes": 29904
+      "sha256": "d675b3f94262f600ce8b9425eed8a8a228f357329b2859497d6f1bcd783c3b55",
+      "sizeBytes": 30386
     },
     "provider": {
-      "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
-      "sizeBytes": 32765
+      "sha256": "ce9319e2823bb6f5cb3182e558326e31ed70bb642124dde5b0d2faf7b3917f4f",
+      "sizeBytes": 32766
     },
     "archive": {
-      "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
-      "sizeBytes": 32070
+      "sha256": "2f9535ddb105954834e89e57a046521901cdc828906365e48b3c08ebbba32f68",
+      "sizeBytes": 32278
     },
     "wire": {
-      "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
-      "sizeBytes": 23581
+      "sha256": "45462ca3d6208209cffbd9a208294cb667a60aef74b7e879cd5b520068f92b53",
+      "sizeBytes": 23718
     },
     "manifest": {
       "sha256": "f40b4a693c30fe2d05608cfcf90f31a9d8a2b65ce3c529a32285911e61115c3c",
@@ -224,8 +224,8 @@
       "sizeBytes": 7993
     },
     "consumer": {
-      "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
-      "sizeBytes": 26761
+      "sha256": "430d73a564c391effa6f5005b50eaf76a11545cc660a0aa38a71cabead127ef6",
+      "sizeBytes": 26750
     }
   },
   "files": [
@@ -260,15 +260,15 @@
     {
       "name": "fixtures/runtime_cleanup_controls_test.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/fixtures/runtime_cleanup_controls_test.py",
-      "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
-      "sizeBytes": 22065,
-      "gitBlobSha": "71d3cebcfc724d9df1434039035ed2270b051e82",
+      "sha256": "afd9a30be9dbacab080a08c8d44be8f723d69e89cc8b5609aa4e3d3a9a5a1734",
+      "sizeBytes": 27306,
+      "gitBlobSha": "73e1f82c4c0d5bd1ee6dd7830dccf3dd4f133812",
       "gitMode": "100644",
       "role": "publicCleanupRegressionMatrix",
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
-        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
-        "sizeBytes": 22065
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/fixtures/runtime_cleanup_controls_test.py",
+        "sha256": "afd9a30be9dbacab080a08c8d44be8f723d69e89cc8b5609aa4e3d3a9a5a1734",
+        "sizeBytes": 27306
       },
       "priorSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
@@ -295,7 +295,12 @@
         "sha256": "67c92c276743631fa11ddadc318f07bc94aa108bfdc29303a86d5126df7b238b",
         "sizeBytes": 20451
       },
-      "prior4faGitBlobSha": "0def17abab8fffbc7e040e02f9b7c3c423116f50"
+      "prior4faGitBlobSha": "0def17abab8fffbc7e040e02f9b7c3c423116f50",
+      "historicalSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
+        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
+        "sizeBytes": 22065
+      }
     },
     {
       "name": "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
@@ -1135,12 +1140,17 @@
     {
       "name": "NOTICES-CURRENT.md",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/NOTICES-CURRENT.md",
-      "sha256": "370ef27a33c4386b7b4ee04fb6d2734c53d75eba9552789109d094dddd601b13",
-      "sizeBytes": 2123,
-      "gitBlobSha": "fdadf969723a0d8987d4ff99e7e8181cdf546e9e",
+      "sha256": "41ef9cfd6cf4d1b93b577bcafba5a53d5cfe2b9a523110760c313335f874e46b",
+      "sizeBytes": 2554,
+      "gitBlobSha": "bfb3e5c2f066da33f25d12ee9da0c03526223e21",
       "gitMode": "100644",
       "role": "sourceNoticeOrLicence",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/NOTICES-CURRENT.md",
+        "sha256": "41ef9cfd6cf4d1b93b577bcafba5a53d5cfe2b9a523110760c313335f874e46b",
+        "sizeBytes": 2554
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/NOTICES-CURRENT.md",
         "sha256": "370ef27a33c4386b7b4ee04fb6d2734c53d75eba9552789109d094dddd601b13",
         "sizeBytes": 2123
@@ -1191,12 +1201,17 @@
     {
       "name": "python/compat_wire_client_SdkOrigins04.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/python/compat_wire_client_SdkOrigins04.py",
-      "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
-      "sizeBytes": 23581,
-      "gitBlobSha": "e2c71b6b1a8f1045e62e090501f9780c5ea6aa77",
+      "sha256": "45462ca3d6208209cffbd9a208294cb667a60aef74b7e879cd5b520068f92b53",
+      "sizeBytes": 23718,
+      "gitBlobSha": "805a19a761136be2153b0a0b598bf5757d4faf9f",
       "gitMode": "100644",
       "role": "wire",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/python/compat_wire_client_SdkOrigins04.py",
+        "sha256": "45462ca3d6208209cffbd9a208294cb667a60aef74b7e879cd5b520068f92b53",
+        "sizeBytes": 23718
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/python/compat_wire_client_SdkOrigins04.py",
         "sha256": "a2a54e142401c83e43970e3c4aa3958330c280bc6303a5093c7ed59064ecc214",
         "sizeBytes": 23581
@@ -1205,12 +1220,17 @@
     {
       "name": "python/complete_inventory_consumer_01.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/python/complete_inventory_consumer_01.py",
-      "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
-      "sizeBytes": 26761,
-      "gitBlobSha": "ec0773652566e05accabef8a105417ec19faca48",
+      "sha256": "430d73a564c391effa6f5005b50eaf76a11545cc660a0aa38a71cabead127ef6",
+      "sizeBytes": 26750,
+      "gitBlobSha": "c276476026405ec4ecb4942e22f982ab592f1bac",
       "gitMode": "100644",
       "role": "consumer",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/python/complete_inventory_consumer_01.py",
+        "sha256": "430d73a564c391effa6f5005b50eaf76a11545cc660a0aa38a71cabead127ef6",
+        "sizeBytes": 26750
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/python/complete_inventory_consumer_01.py",
         "sha256": "8c5d46efbeefc524a209c5aa657c27fc93908b1da332d13ef038240a530ac6ff",
         "sizeBytes": 26761
@@ -1219,12 +1239,17 @@
     {
       "name": "python/deterministic_archive_mechanics_SdkOrigins18.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/python/deterministic_archive_mechanics_SdkOrigins18.py",
-      "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
-      "sizeBytes": 32070,
-      "gitBlobSha": "7fcc3520a8b48bea906985cf056b463e964617d2",
+      "sha256": "2f9535ddb105954834e89e57a046521901cdc828906365e48b3c08ebbba32f68",
+      "sizeBytes": 32278,
+      "gitBlobSha": "f0f04eb047e54ae449d1562c27d50184ebea8814",
       "gitMode": "100644",
       "role": "archive",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/python/deterministic_archive_mechanics_SdkOrigins18.py",
+        "sha256": "2f9535ddb105954834e89e57a046521901cdc828906365e48b3c08ebbba32f68",
+        "sizeBytes": 32278
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/python/deterministic_archive_mechanics_SdkOrigins18.py",
         "sha256": "ec710341a202bddd0275f1e8881d3014d93b7edf3932225b333de4a06ecf733e",
         "sizeBytes": 32070
@@ -1261,12 +1286,17 @@
     {
       "name": "python/sdk300_owned_io_SdkOrigins21.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/python/sdk300_owned_io_SdkOrigins21.py",
-      "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
-      "sizeBytes": 29904,
-      "gitBlobSha": "29b1e9dfee23220214cced734972c5f85eed2eb7",
+      "sha256": "d675b3f94262f600ce8b9425eed8a8a228f357329b2859497d6f1bcd783c3b55",
+      "sizeBytes": 30386,
+      "gitBlobSha": "ab440cf11608fca6c4caae4501216f04b2e82eb7",
       "gitMode": "100644",
       "role": "io",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/python/sdk300_owned_io_SdkOrigins21.py",
+        "sha256": "d675b3f94262f600ce8b9425eed8a8a228f357329b2859497d6f1bcd783c3b55",
+        "sizeBytes": 30386
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/python/sdk300_owned_io_SdkOrigins21.py",
         "sha256": "0097445dd549ea4a7a1944de6b48b00d07a70298c2ec51f89afc94dea6a9f9d4",
         "sizeBytes": 29904
@@ -1275,12 +1305,17 @@
     {
       "name": "python/sdk300_provider_SdkOrigins26.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/python/sdk300_provider_SdkOrigins26.py",
-      "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
-      "sizeBytes": 32765,
-      "gitBlobSha": "e87afe2697be577c6e15a283d72223505189a7f7",
+      "sha256": "ce9319e2823bb6f5cb3182e558326e31ed70bb642124dde5b0d2faf7b3917f4f",
+      "sizeBytes": 32766,
+      "gitBlobSha": "88a4c2b5a52181bc6e87a4e855b3074d9aa636a7",
       "gitMode": "100644",
       "role": "provider",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/python/sdk300_provider_SdkOrigins26.py",
+        "sha256": "ce9319e2823bb6f5cb3182e558326e31ed70bb642124dde5b0d2faf7b3917f4f",
+        "sizeBytes": 32766
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/python/sdk300_provider_SdkOrigins26.py",
         "sha256": "fa9e658c20fabccc776de276a321ca15031a8e9e220f39528659f864a277f0c0",
         "sizeBytes": 32765
@@ -1289,12 +1324,17 @@
     {
       "name": "README.md",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/README.md",
-      "sha256": "5cc07942675607694c041f3ce5d6408bc6bb6648b487b97db6c8810baddf1ed7",
-      "sizeBytes": 3040,
-      "gitBlobSha": "5cbb660af6e719fa6eb4240872c3310ff936f4c6",
+      "sha256": "b5d9ccff159cdb493ec599d2f60114b98f8ed7cacfa9eb72d4813ae0f3fdbf20",
+      "sizeBytes": 4065,
+      "gitBlobSha": "7eda08e286427e57fa7c02b975ada656a5d8c97d",
       "gitMode": "100644",
       "role": "documentation",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/README.md",
+        "sha256": "b5d9ccff159cdb493ec599d2f60114b98f8ed7cacfa9eb72d4813ae0f3fdbf20",
+        "sizeBytes": 4065
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/README.md",
         "sha256": "5cc07942675607694c041f3ce5d6408bc6bb6648b487b97db6c8810baddf1ed7",
         "sizeBytes": 3040
@@ -1303,12 +1343,17 @@
     {
       "name": "runtime/offline_stdlib_guard_SOURCE05.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/runtime/offline_stdlib_guard_SOURCE05.py",
-      "sha256": "841f304e67c2cebfe83516cac71fb1822a1a8be28d819f5b84ad0b86260908cf",
-      "sizeBytes": 25602,
-      "gitBlobSha": "041b7651d66f893cafdcbcfc716ec9438e0aa9f0",
+      "sha256": "e6f65be621872f715101dbc3046b91f846704770a9b3e8ee351359a95df4b688",
+      "sizeBytes": 26021,
+      "gitBlobSha": "f2380e2791bdceb314b12b3279bf41ff1335ce5f",
       "gitMode": "100644",
       "role": "guard",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/runtime/offline_stdlib_guard_SOURCE05.py",
+        "sha256": "e6f65be621872f715101dbc3046b91f846704770a9b3e8ee351359a95df4b688",
+        "sizeBytes": 26021
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/runtime/offline_stdlib_guard_SOURCE05.py",
         "sha256": "841f304e67c2cebfe83516cac71fb1822a1a8be28d819f5b84ad0b86260908cf",
         "sizeBytes": 25602
@@ -1331,12 +1376,17 @@
     {
       "name": "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
-      "sha256": "5d035722fd79859be34f2610cb4ebce5a483f8c8efe6e3976de47258b7d4809a",
-      "sizeBytes": 10002,
-      "gitBlobSha": "2afe7fd00dfcb79c38465a33a96e0316cedf1e05",
+      "sha256": "e4abb9ee167211fa70ad068c223d10f54c3db45fcf8c6a2399f4a0e6816ae897",
+      "sizeBytes": 9983,
+      "gitBlobSha": "250a6f0baa96e3c5fa13ac6b6b477a735720f1b4",
       "gitMode": "100644",
       "role": "entry",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+        "sha256": "e4abb9ee167211fa70ad068c223d10f54c3db45fcf8c6a2399f4a0e6816ae897",
+        "sizeBytes": 9983
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
         "sha256": "5d035722fd79859be34f2610cb4ebce5a483f8c8efe6e3976de47258b7d4809a",
         "sizeBytes": 10002
@@ -1359,12 +1409,17 @@
     {
       "name": "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
-      "sha256": "86b30f8f7c5b1bc9274333f0b6734d5bd3a11352e6dde6f73f10acb1051df06b",
-      "sizeBytes": 32752,
-      "gitBlobSha": "824a2ee51bc237db2169bd743b5294b66100df9f",
+      "sha256": "465e4d56af610480c641c7d66d1e96dc9e36859f0430cfa4a3045e149fcdcf80",
+      "sizeBytes": 32768,
+      "gitBlobSha": "d6fd77540c7ac39c3c1daf44d3fb73c1ad4a7bd6",
       "gitMode": "100644",
       "role": "owner",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+        "sha256": "465e4d56af610480c641c7d66d1e96dc9e36859f0430cfa4a3045e149fcdcf80",
+        "sizeBytes": 32768
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
         "sha256": "86b30f8f7c5b1bc9274333f0b6734d5bd3a11352e6dde6f73f10acb1051df06b",
         "sizeBytes": 32752
@@ -1387,12 +1442,17 @@
     {
       "name": "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/runtime/sdk300_runtime_lifecycle_SOURCE17.py",
-      "sha256": "70c2043fad6566399f73b8d52ef9e0834354df756563dff3f9bebe9d404ad5c2",
-      "sizeBytes": 32127,
-      "gitBlobSha": "c219aa80cac36bb49ac1ac3e82d44e17ab7fcd0f",
+      "sha256": "4650f8f46a5f48935464718c38fe05c9f7286216b5a41445c387ded500e2f610",
+      "sizeBytes": 32606,
+      "gitBlobSha": "a7a4f50b270adc78643057b8b9f4ffe8d045eed4",
       "gitMode": "100644",
       "role": "helper",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+        "sha256": "4650f8f46a5f48935464718c38fe05c9f7286216b5a41445c387ded500e2f610",
+        "sizeBytes": 32606
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/runtime/sdk300_runtime_lifecycle_SOURCE17.py",
         "sha256": "70c2043fad6566399f73b8d52ef9e0834354df756563dff3f9bebe9d404ad5c2",
         "sizeBytes": 32127
@@ -1401,19 +1461,24 @@
     {
       "name": "source-notice-inventory.json",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/source-notice-inventory.json",
-      "sha256": "9582511c690ebd0e0a5fc97f6461448b0cc5e533b9c80f9d313ff10b5b699c86",
-      "sizeBytes": 4520,
-      "gitBlobSha": "82512194af7a4327ef117cd2e8dc2be920da4040",
+      "sha256": "cace041dcddde5f645580fcb1d0ce9223d1b1f56841fbcdbc3f79ec251ff3d2a",
+      "sizeBytes": 5415,
+      "gitBlobSha": "dd9f79f46b798fb7d69288ba9aa66e77c7b8af6c",
       "gitMode": "100644",
       "role": "sourceNoticeOrLicence",
       "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/source-notice-inventory.json",
+        "sha256": "cace041dcddde5f645580fcb1d0ce9223d1b1f56841fbcdbc3f79ec251ff3d2a",
+        "sizeBytes": 5415
+      },
+      "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/source-notice-inventory.json",
         "sha256": "9582511c690ebd0e0a5fc97f6461448b0cc5e533b9c80f9d313ff10b5b699c86",
         "sizeBytes": 4520
       }
     }
   ],
-  "runtimeReproduction": "Exact reviewed source-only runtime scripts retained; absolute constructor bindings remain stage06-qualified. Postgate metadata/test-only changes do not rerun or relabel producer qualification. Current 18-source cleanup10 replay is separately pending H.",
+  "runtimeReproduction": "Current CodeQL derivative changes runtime cleanup and five Python producer texts. Historical stage06/SDK16/G2 constructor and output receipts are not relabeled; a fresh source-bound constructor and producer qualification are required. The current exact18-source cleanup10 replay is source-only.",
   "externalBinaryInputRefs": {
     "inputs": {
       "oldGuava": {
@@ -1594,25 +1659,28 @@
   "registryActivated": false,
   "installedGeneration": false,
   "cleanupDerivative": {
-    "source54ByteIdentical": true,
-    "producerFingerprintUnchanged": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "source54ByteIdentical": false,
+    "historicalProducerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "currentProducerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
     "modifiedPythonFiles": [
-      "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
-      "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+      "fixtures/runtime_cleanup_controls_test.py",
+      "python/compat_wire_client_SdkOrigins04.py",
+      "python/complete_inventory_consumer_01.py",
+      "python/deterministic_archive_mechanics_SdkOrigins18.py",
+      "python/sdk300_owned_io_SdkOrigins21.py",
+      "python/sdk300_provider_SdkOrigins26.py",
       "runtime/offline_stdlib_guard_SOURCE05.py",
-      "fixtures/sdk_namespace_global_controls_SOURCE11.py",
-      "fixtures/sdk300_owned_io_SdkOrigins10.py",
-      "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
-      "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
-      "fixtures/sdk_distribution_stream_controls_SOURCE05.py"
+      "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+      "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "runtime/sdk300_runtime_lifecycle_SOURCE17.py"
     ],
     "nativePublic13InventoryUnchanged": true,
     "cleanupMatrixNativeCases": 10,
     "currentFixture": {
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
-        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
-        "sizeBytes": 22065
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/fixtures/runtime_cleanup_controls_test.py",
+        "sha256": "afd9a30be9dbacab080a08c8d44be8f723d69e89cc8b5609aa4e3d3a9a5a1734",
+        "sizeBytes": 27306
       },
       "selectedPythonSourceCount": 18,
       "selectedPythonSources": {
@@ -1634,54 +1702,15 @@
         "additional_15": "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
         "additional_16": "runtime/sdk300_runtime_guard_SOURCE03.py",
         "clock_bridge": "runtime/sdk300_clock_bridge_SOURCE01.py"
-      },
-      "expectedNativeIDs": [
-        "test_owner_close_preserves_rows_and_all_closes",
-        "test_owner_terminal_attempts_preserve_pending_object",
-        "test_runtime_input_finalizer_controls",
-        "test_fixture_input_finalizer_controls",
-        "test_guard_restores_objects_and_closes_after_control",
-        "test_old_io_close_preserves_ordinary_contract_and_controls",
-        "test_namespace_fd_cleanup_preserves_pending_body",
-        "test_distribution_fixture_primary_and_cleanup_selection",
-        "test_project_fixture_primary_and_cleanup_selection",
-        "test_complete_sources_compile_and_selected_contracts"
-      ],
-      "qualification": null,
-      "status": "PENDING_FD_HANDOFF_NATIVE_REPLAY",
-      "priorPostgateSource": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
-        "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
-        "sizeBytes": 17332
-      },
-      "prior4faSource": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
-        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
-        "sizeBytes": 20025
-      },
-      "priorFollowupCoverageSource": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test.py",
-        "sha256": "67c92c276743631fa11ddadc318f07bc94aa108bfdc29303a86d5126df7b238b",
-        "sizeBytes": 20451
       }
     },
-    "cleanupMatrixActual": null,
-    "priorStage03CleanupMatrixActual": {
-      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/SDK-stage03-cleanup-regressions-20261201-04/preflight-supervisor-stdout-actual-02.log",
-      "sha256": "307bd00664922caaf9fa6c84bedd9017a097b4764403459d6d86bae32849e6e8",
-      "sizeBytes": 2956
+    "cleanupMatrixActual": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/focused-cleanup10-result02.json",
+      "sha256": "32036b7433483fe49f70f1eba349dac003bd411f385905c6e7cf629f01e23a7f",
+      "sizeBytes": 3058
     },
-    "priorFixtureSource": {
-      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/runtime_cleanup_controls_test.py",
-      "sha256": "00221c89975bb87a3bf6fc0c25f26d7a3b793d6a6a4247eb65ba4da26ee61cb1",
-      "sizeBytes": 16941
-    },
-    "currentProducerRuntimeQualification": {
-      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk300-stage06-actual01-complete-producer-acceptance-01.json",
-      "sha256": "c85bc378656723877525e8fb310e27be5dce82051467b2f311ec3f3a94763bde",
-      "sizeBytes": 17758
-    },
-    "currentCleanupFixtureQualified": false,
+    "currentProducerRuntimeQualification": false,
+    "currentCleanupFixtureQualified": true,
     "CodeQLDatabaseScanExecuted": false
   },
   "durableFileCount": 81,
@@ -1755,7 +1784,8 @@
     "all54ProducerBodiesUnchanged": true,
     "producerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
     "fullProducerQualified": true,
-    "noGradle57OrAPKOrNative83OrActivationAcceptance": true
+    "noGradle57OrAPKOrNative83OrActivationAcceptance": true,
+    "historicalRecord": true
   },
   "catalogueSelfExcluded": true,
   "catalogueInventoryEntries": 80,
@@ -1908,7 +1938,8 @@
       "sizeBytes": 17758
     },
     "eightOutputRecordsIdenticalSDK16": true,
-    "scope": "Complete current producer/runtime only; no 57-view Gradle/APK/native83/registry activation acceptance"
+    "scope": "Complete current producer/runtime only; no 57-view Gradle/APK/native83/registry activation acceptance",
+    "historicalRecord": true
   },
   "postgateCodeqlRepair": {
     "date": "2026-12-08",
@@ -1952,6 +1983,133 @@
     ],
     "followupOwnership": "Contextmanager handoff yields only inside a protected acquisition scope; callers register before use. Failed unregistered handoffs close; retained-then-raised handoffs stay open until original owner closes. Namespace uses the same handoff and owns only actual descriptors.",
     "followupPermissions": "Readonly descriptor modes explicitly0o400; manifest handoff default0o400. Creation modes remain0o400/0o600 with exclusive/no-follow flags. Existingcase10 proves physical0o600 creation across all registration vectors.",
-    "fullNamespaceHandoffReplay": "Existing cleanupcase7 now executes the complete actual fixture function with original body_end: old late-insert red, new refusal, complete positive, and late-after-guard refusal. No namespace guard or original public13 ID changes; no Java or full public13 qualification claim."
+    "fullNamespaceHandoffReplay": "Existing cleanupcase7 now executes the complete actual fixture function with original body_end: old late-insert red, new refusal, complete positive, and late-after-guard refusal. No namespace guard or original public13 ID changes; no Java or full public13 qualification claim.",
+    "historicalRecord": true
+  },
+  "historicalCleanupDerivativeBeforeCurrentCodeql": {
+    "source54ByteIdentical": true,
+    "producerFingerprintUnchanged": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "modifiedPythonFiles": [
+      "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+      "runtime/offline_stdlib_guard_SOURCE05.py",
+      "fixtures/sdk_namespace_global_controls_SOURCE11.py",
+      "fixtures/sdk300_owned_io_SdkOrigins10.py",
+      "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+      "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+      "fixtures/sdk_distribution_stream_controls_SOURCE05.py"
+    ],
+    "nativePublic13InventoryUnchanged": true,
+    "cleanupMatrixNativeCases": 10,
+    "currentFixture": {
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test-SOURCE02.py",
+        "sha256": "9d9e6920edfbcfe2029af61a21b98e009828844ff2aa939d6e4b67473c6a2953",
+        "sizeBytes": 22065
+      },
+      "selectedPythonSourceCount": 18,
+      "selectedPythonSources": {
+        "owner": "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+        "lifecycle": "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+        "old_lifecycle": "fixtures/sdk300_runtime_lifecycle_SOURCE10.py",
+        "guard": "runtime/offline_stdlib_guard_SOURCE05.py",
+        "old_io": "fixtures/sdk300_owned_io_SdkOrigins10.py",
+        "namespace": "fixtures/sdk_namespace_global_controls_SOURCE11.py",
+        "distribution": "fixtures/sdk_distribution_stream_controls_SOURCE05.py",
+        "project": "fixtures/sdk_project_compiler_stream_controls_SOURCE06.py",
+        "producer_io": "python/sdk300_owned_io_SdkOrigins21.py",
+        "additional_9": "python/sdk300_provider_SdkOrigins26.py",
+        "additional_10": "python/deterministic_archive_mechanics_SdkOrigins18.py",
+        "additional_11": "python/compat_wire_client_SdkOrigins04.py",
+        "additional_12": "python/finite_manifest_identity_01.py",
+        "additional_13": "python/own_metadata_projection_01.py",
+        "additional_14": "python/complete_inventory_consumer_01.py",
+        "additional_15": "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+        "additional_16": "runtime/sdk300_runtime_guard_SOURCE03.py",
+        "clock_bridge": "runtime/sdk300_clock_bridge_SOURCE01.py"
+      },
+      "expectedNativeIDs": [
+        "test_owner_close_preserves_rows_and_all_closes",
+        "test_owner_terminal_attempts_preserve_pending_object",
+        "test_runtime_input_finalizer_controls",
+        "test_fixture_input_finalizer_controls",
+        "test_guard_restores_objects_and_closes_after_control",
+        "test_old_io_close_preserves_ordinary_contract_and_controls",
+        "test_namespace_fd_cleanup_preserves_pending_body",
+        "test_distribution_fixture_primary_and_cleanup_selection",
+        "test_project_fixture_primary_and_cleanup_selection",
+        "test_complete_sources_compile_and_selected_contracts"
+      ],
+      "qualification": null,
+      "status": "PENDING_FD_HANDOFF_NATIVE_REPLAY",
+      "priorPostgateSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/fixtures/runtime_cleanup_controls_test.py",
+        "sha256": "1b8c9455f4c93146f1a89bc7e62369ca83d3927712ac6078e6202aa969086707",
+        "sizeBytes": 17332
+      },
+      "prior4faSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-fixture-repair-01/current-sources/runtime_cleanup_controls_test-SOURCE03.py",
+        "sha256": "3beec530f4153c001cb83df5cdc17cb853f0c24645402562fe31bc86a35358a7",
+        "sizeBytes": 20025
+      },
+      "priorFollowupCoverageSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-play-release-20261208-01/codeql-4fa-followup-01/current-sources/runtime_cleanup_controls_test.py",
+        "sha256": "67c92c276743631fa11ddadc318f07bc94aa108bfdc29303a86d5126df7b238b",
+        "sizeBytes": 20451
+      }
+    },
+    "cleanupMatrixActual": null,
+    "priorStage03CleanupMatrixActual": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/appium-sharp-native-repair-20261130-01/evidence/SDK-stage03-cleanup-regressions-20261201-04/preflight-supervisor-stdout-actual-02.log",
+      "sha256": "307bd00664922caaf9fa6c84bedd9017a097b4764403459d6d86bae32849e6e8",
+      "sizeBytes": 2956
+    },
+    "priorFixtureSource": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-durable-source-20261201-03/fixtures/runtime_cleanup_controls_test.py",
+      "sha256": "00221c89975bb87a3bf6fc0c25f26d7a3b793d6a6a4247eb65ba4da26ee61cb1",
+      "sizeBytes": 16941
+    },
+    "currentProducerRuntimeQualification": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk300-stage06-actual01-complete-producer-acceptance-01.json",
+      "sha256": "c85bc378656723877525e8fb310e27be5dce82051467b2f311ec3f3a94763bde",
+      "sizeBytes": 17758
+    },
+    "currentCleanupFixtureQualified": false,
+    "CodeQLDatabaseScanExecuted": false
+  },
+  "currentCodeqlSourceDerivative": {
+    "basedOnAppCommit": "b6b78deaee70585fe385a2e56acf69552bc2cc66",
+    "historicalCatalogue": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/historical/source-catalogue-b6.json",
+      "sha256": "aec8d2a4726a70c009fc80693a72142c3c29cc9a9dd29d7dd2f2f7668aff7b3a",
+      "sizeBytes": 107310
+    },
+    "historicalProducerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "historicalSourceBytes": 855794,
+    "currentProducerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
+    "currentSourceBytes": 856611,
+    "changedNames": [
+      "fixtures/runtime_cleanup_controls_test.py",
+      "NOTICES-CURRENT.md",
+      "python/compat_wire_client_SdkOrigins04.py",
+      "python/complete_inventory_consumer_01.py",
+      "python/deterministic_archive_mechanics_SdkOrigins18.py",
+      "python/sdk300_owned_io_SdkOrigins21.py",
+      "python/sdk300_provider_SdkOrigins26.py",
+      "README.md",
+      "runtime/offline_stdlib_guard_SOURCE05.py",
+      "runtime/sdk300_entry_SourceOnlyRuntime_SOURCE09.py",
+      "runtime/sdk300_owner_SourceOnlyRuntime_SOURCE17.py",
+      "runtime/sdk300_runtime_lifecycle_SOURCE17.py",
+      "source-notice-inventory.json"
+    ],
+    "sourceCount": 54,
+    "javaSourcesUnchanged": 47,
+    "pythonSourcesChanged": 5,
+    "allOriginalNativeCaseIdsAndCapsUnchanged": true,
+    "sourcePerFileMaximumBytes": 32768,
+    "producerQualification": false,
+    "installedGenerationModified": false,
+    "freshCodeQLVerdict": false
   }
 }

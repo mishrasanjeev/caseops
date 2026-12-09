@@ -483,7 +483,7 @@ test('SDK lease explicit maintained selection never falls back to the official w
       } finally { fs.closeSync(fd); }
     }
     const catalogue = JSON.parse(sourceBytes('source-catalogue.json'));
-    assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 855794);
+    assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 856611);
     assert.equal(Object.keys(catalogue.portableSources).length, 54);
     assert.equal(Object.keys(catalogue.portableSources).filter(name => name.endsWith('.java')).length, 47);
     for (const [role, expected] of Object.entries(catalogue.portableSources)) {
@@ -492,8 +492,12 @@ test('SDK lease explicit maintained selection never falls back to the official w
     }
     const canonical = value => JSON.stringify(value, (_key, row) => row && typeof row === 'object' && !Array.isArray(row)
       ? Object.fromEntries(Object.keys(row).sort().map(key => [key, row[key]])) : row);
-    assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), '434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951');
-    assert.equal(catalogue.runtimeReproduction, 'Exact reviewed source-only runtime scripts retained; absolute constructor bindings remain stage06-qualified. Postgate metadata/test-only changes do not rerun or relabel producer qualification. Current 18-source cleanup10 replay is separately pending H.');
+    assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), 'ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77');
+    assert.equal(catalogue.producerFingerprint, 'ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77');
+    assert.equal(catalogue.currentCodeqlSourceDerivative.historicalProducerFingerprint, '434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951');
+    assert.equal(catalogue.currentCodeqlSourceDerivative.producerQualification, false);
+    assert.equal(catalogue.postgateG2.historicalRecord, true); assert.equal(catalogue.acknowledgedClockDerivative.historicalRecord, true);
+    assert.equal(catalogue.runtimeReproduction, 'Current CodeQL derivative changes runtime cleanup and five Python producer texts. Historical stage06/SDK16/G2 constructor and output receipts are not relabeled; a fresh source-bound constructor and producer qualification are required. The current exact18-source cleanup10 replay is source-only.');
     assert.equal(catalogue.sourceOnly, true); assert.equal(catalogue.registryActivated, false);
     assert.equal(catalogue.postgateG2.stage03And06AndG1Unchanged, true);
     assert.equal(catalogue.postgateG2.priorSourceCatalogue.sha256, '109a539668c3bc7d93f7aab528dc252a110eb6d5183fcc8fe97a8d31625f32d2');
@@ -505,7 +509,10 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.equal(catalogue.postgateG2.rootSDK06Qualification.sha256, 'c85bc378656723877525e8fb310e27be5dce82051467b2f311ec3f3a94763bde');
     assert.deepEqual(catalogue.postgateG2.rootSDK06Qualification, catalogue.acknowledgedClockDerivative.rootAcceptance);
     const notices = JSON.parse(sourceBytes('source-notice-inventory.json'));
-    assert.equal(notices.original54BytesUnchanged, true); assert.equal(notices.original72StageImmutable, true);
+    assert.equal(notices.original54BytesUnchanged, false);
+    assert.equal(notices.producerFingerprint, catalogue.producerFingerprint);
+    assert.equal(notices.historicalSdk16ProducerFingerprint, catalogue.currentCodeqlSourceDerivative.historicalProducerFingerprint);
+    assert.equal(notices.currentScope.producerQualification, false); assert.equal(notices.original72StageImmutable, true);
     for (const row of notices.fullTexts) {
       const relative = row.name.slice('scripts/mobile/maintained-sdk-producer/'.length), bytes = sourceBytes(relative);
       assert.equal(bytes.length, row.sizeBytes); assert.equal(sha(bytes), row.sha256);

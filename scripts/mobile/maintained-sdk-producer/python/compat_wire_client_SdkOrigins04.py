@@ -150,13 +150,15 @@ class CompatWireClient:
  # No artifact creation API exists here.
 
 """Public data-only execution-plan and GENERATED-byte feasibility; no runtime authority."""
-import hashlib,io,json,re,stat,struct,weakref
+import hashlib,io,json,struct,weakref
 _PACK_FIELDS=('name','sha256','sizeBytes','unixMode','sourceKey')
 _PACK_ROLES=('kgp','projectCompiler','gradleCompilerMin')
 _PACK_SOURCES=('oldGuava','oldFailure','patchedGuava','patchedFailure','kgp','projectCompiler','gradleCompilerMin','officialGradleZip')
 _PACK_RECORD=struct.Struct('>32sQHI')
 _PACK_ISSUER=object();_PACK_OWN=weakref.WeakKeyDictionary()
 class _PackedExecutionRefusal(ValueError):pass
+class _PackedDeletionRefusal(_PackedExecutionRefusal, AttributeError):
+ """Keep immutable refusal compatibility and Python's deletion contract."""
 def _pack_need(ok,code):
  if not ok:raise _PackedExecutionRefusal(code)
 class _PackedExecutionRow:
@@ -164,7 +166,7 @@ class _PackedExecutionRow:
  def __init__(self,plan,at,issuer):
   _pack_need(issuer is _PACK_ISSUER and type(plan)is _PackedExecutionPlan and type(at)is int and 0<=at<len(plan._names),'EXACT_PRIVATE_PACKED_ROW');object.__setattr__(self,'_plan',plan);object.__setattr__(self,'_at',at)
  def __setattr__(self,k,v):raise _PackedExecutionRefusal('IMMUTABLE_PACKED_ROW')
- def __delattr__(self,k):raise _PackedExecutionRefusal('IMMUTABLE_PACKED_ROW')
+ def __delattr__(self,k):raise _PackedDeletionRefusal('IMMUTABLE_PACKED_ROW')
  def _unchecked_original(self):
   p=self._plan;sha,size,mode,code=_PACK_RECORD.unpack_from(p._body,self._at*_PACK_RECORD.size);name=p._names[self._at];key=_PACK_SOURCES[code]+':'+name if code<len(_PACK_SOURCES)else p._keys[code-len(_PACK_SOURCES)]
   return dict(zip(_PACK_FIELDS,(name,sha.hex(),size,mode,key),strict=True))
@@ -185,7 +187,7 @@ class _PackedExecutionPlan:
   _pack_need(issuer is _PACK_ISSUER and type(names)is tuple and type(body)is bytes and len(body)==len(names)*_PACK_RECORD.size and type(keys)is tuple and role in _PACK_ROLES,'EXACT_PRIVATE_PACKED_PLAN')
   for k,v in zip(('_names','_body','_keys','_digest','_owner','_role'),(names,body,keys,digest,weakref.ref(owner),role),strict=True):object.__setattr__(self,k,v)
  def __setattr__(self,k,v):raise _PackedExecutionRefusal('IMMUTABLE_PACKED_PLAN')
- def __delattr__(self,k):raise _PackedExecutionRefusal('IMMUTABLE_PACKED_PLAN')
+ def __delattr__(self,k):raise _PackedDeletionRefusal('IMMUTABLE_PACKED_PLAN')
  def valid(self):
   owner=self._owner()
   if owner is not None:_execution_admission(owner)

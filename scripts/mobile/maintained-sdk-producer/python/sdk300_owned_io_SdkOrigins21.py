@@ -1,7 +1,8 @@
 """SOURCE ONLY descriptor IO and exact single trusted Java process for SDK300.
 Parent canonical owner supervises this Python worker's private process group.
 """
-import hashlib,io,json,os,resource,select,stat,subprocess,time
+import hashlib,io,os,resource,select,stat,subprocess,time
+from contextlib import contextmanager
 from pathlib import Path
 FIELDS=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
 def frame(s):return tuple(getattr(s,k)for k in FIELDS)
@@ -57,6 +58,17 @@ class _CompilerReadback(_DistributionReadback):
   for row in plan:
    owner.clock();name=row['name'];need(type(name)is str,'COMPILER_CENTRAL_NAME_TYPE');width=len(name.encode('utf-8','strict'));need(0<width<=65535,'COMPILER_CENTRAL_NAME_EXTENT');count+=1;need(count<=65535 and central<=8388608-46-width,'COMPILER_CENTRAL_TAIL_BOUND');central+=46+width
   need(0<count and 22<central<=min(size,8388608),'COMPILER_CENTRAL_TAIL_BOUND');self.TAIL=central;super().__init__(owner,fd,size)
+@contextmanager
+def registered_fd(path,flags,mode,files,**kwargs):
+ fd=None
+ try:
+  fd=os.open(path,flags,mode,**kwargs)
+  yield fd
+ except BaseException as primary:
+  if fd is not None and fd not in files:
+   try:os.close(fd)
+   except BaseException as separate:primary.add_note('Separate descriptor registration cleanup: '+type(separate).__name__)
+  raise
 class OwnedIO:
  def __init__(self,q,end):
   self.q=q;self.end=end;self.reads=q['parentReadBytes'];self.observations=q['parentFileObservations'];self.inputs={};self.outputs={};self.records=[{},{}];self.files=[];self.dirs={};self.close_errors=[];self.java=None;self.client=None;self.origins_closed=False;self.plans_closed=False;self.clean_java_exit=False;self._java_exit_verified=False;self.plan_seals={};self.budget=None;self._deferred_input_final=None
@@ -84,7 +96,8 @@ class OwnedIO:
    inherited=self.q.get('inheritedInputs',{}).get(key)
    if inherited is not None:
     need(inherited['ref']==ref,'EXACT_INHERITED_INPUT_REFERENCE');fd=inherited['fd']
-   else:fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK);self.files.append(fd)
+   else:
+    with registered_fd(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,0o400,self.files)as fd:self.files.append(fd)
    self.charge(obs=2);s=os.fstat(fd);need(stat.S_ISREG(s.st_mode)and s.st_uid==os.getuid()and s.st_nlink==1 and 0<s.st_size==ref['sizeBytes']<=maximum and frame(s)==frame(path.lstat()),'EXACT_INPUT_DESCRIPTOR');
    if inherited is not None and 'metadata'in inherited:need(type(inherited['metadata'])is tuple and len(inherited['metadata'])==9 and frame(s)==inherited['metadata'],'ADMITTED_INPUT_DESCRIPTOR_FRAME')
    self.inputs[key]={'fd':fd,'path':path,'frame':frame(s),'ref':ref,'verified':False}
@@ -105,7 +118,9 @@ class OwnedIO:
   if name=='projectCompiler.jar':return'maven/'+base+'kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar'
   return'artifacts/'+name
  def output_file(self,generation,name,metadata=False):
-  self.clock();need(self.origins_closed and self.q['ready']is True and self.q['artifactWriteLimit']>0 and generation in(0,1),'ALL_THREE_ORIGINS_BEFORE_OUTPUT_FACTORY');need(self.plans_closed and self.clean_java_exit,'ALL_THREE_PLANS_AND_CLEAN_JAVA_EXIT_BEFORE_OUTPUT_FACTORY');relative=name if metadata else self.mapped_name(name);p=self.path('set-'+str(generation)+'/'+relative);self.parents(p);self.charge(obs=2);fd=os.open(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o400);self.files.append(fd);s=os.fstat(fd);need(s.st_size==0 and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(p.lstat()),'EMPTY_EXCLUSIVE_ARTIFACT_FD');f=os.fdopen(fd,'r+b',closefd=False);self.outputs[id(f)]={'file':f,'fd':fd,'path':p,'relative':relative,'generation':generation};return f
+  self.clock();need(self.origins_closed and self.q['ready']is True and self.q['artifactWriteLimit']>0 and generation in(0,1),'ALL_THREE_ORIGINS_BEFORE_OUTPUT_FACTORY');need(self.plans_closed and self.clean_java_exit,'ALL_THREE_PLANS_AND_CLEAN_JAVA_EXIT_BEFORE_OUTPUT_FACTORY');relative=name if metadata else self.mapped_name(name);p=self.path('set-'+str(generation)+'/'+relative);self.parents(p);self.charge(obs=2)
+  with registered_fd(p,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o400,self.files)as fd:self.files.append(fd)
+  s=os.fstat(fd);need(s.st_size==0 and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(p.lstat()),'EMPTY_EXCLUSIVE_ARTIFACT_FD');f=os.fdopen(fd,'r+b',closefd=False);self.outputs[id(f)]={'file':f,'fd':fd,'path':p,'relative':relative,'generation':generation};return f
  def seal_output(self,f,maximum):
   row=self.outputs[id(f)];f.flush();os.fsync(row['fd']);self.charge(obs=2);s=os.fstat(row['fd']);need(0<s.st_size<=maximum and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(row['path'].lstat()),'OWNED_OUTPUT_METADATA');
   if row['relative']=='artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip':
@@ -163,7 +178,9 @@ class OwnedIO:
   need(len(q['asm'])==3 and{r['relativeName']:r['ref']['sha256']for r in q['asm']}==q['trustedAsmSha256'],'ASM_SOURCE_IDENTITY')
   for item in q['asm']:self.read_ref(item['ref'],1048576)
   cp=os.pathsep.join([q['compiledClasses'],*[item['ref']['path']for item in q['asm']]])
-  err_path=self.path('java-stderr.log');fd=os.open(err_path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o400);self.files.append(fd);self.java_stderr=(fd,err_path)
+  err_path=self.path('java-stderr.log')
+  with registered_fd(err_path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o400,self.files)as fd:self.files.append(fd)
+  self.java_stderr=(fd,err_path)
   argv=[java['path'],'-Xmx192m','-cp',cp,'ai.caseops.compat.CompatWorker','--caseops-bounded-wire-v2'];self.java=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=fd,cwd=self.root,env={'PATH':'/usr/bin:/bin','HOME':q['home'],'LANG':'C','LC_ALL':'C'},start_new_session=False)
   need(os.getpgid(self.java.pid)==os.getpgrp(),'JAVA_IN_ACTUAL_OUTER_OWNED_SESSION');os.set_blocking(self.java.stdout.fileno(),False);os.set_blocking(self.java.stdin.fileno(),False)
   def read_exact(n):

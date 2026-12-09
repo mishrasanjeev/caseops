@@ -7727,3 +7727,42 @@ file.
   through attribute assignments that the scan matched by column name.
 
 Recorded by Sanjeev Kumar.
+
+### EH-NATIVE-RELEASE-REGISTRATION-01 — SDK descriptor handoffs and scan findings
+
+- **Status:** Partially implemented. **Release verdict:** NO-GO until the
+  successor's hosted analyses and independent alert verdict pass, and native
+  Android qualification, production packaging and submission finish.
+- **Finding:** CodeQL run `48285124816` analyzed app revision
+  `b6b78deaee70585fe385a2e56acf69552bc2cc66` and reported 40 open Python
+  findings (16 warnings, 24 notes). All three analysis jobs succeeded;
+  successful execution did not clear those findings. The existing 48
+  dismissals were preserved.
+- **Reproduction and repair:** a refused descriptor-registration append left
+  a real SDK producer input descriptor open before the outer owner could
+  register it. The narrow handoff contexts now close an unregistered
+  descriptor on every exception, while retaining ownership when a callback
+  inserts it and then raises. Input/output validation, deadlines, source
+  bounds, and final ownership checks remain. The entry cleanup recorder was
+  moved outside the lexical `finally` without changing its exception-selection
+  contract; the provider still refuses a suppressed failed body. Immutable
+  deletion now also follows Python's attribute-error protocol, preserving the
+  original refusal catches and labels. PostgreSQL's imported pytest cases are
+  explicitly exported, rather than removed as apparently unused imports.
+- **Focused proof:** `scripts/mobile/verify-maintained-sdk-cleanup.py` ran the
+  complete ten-case matrix and all 18 selected/compiled sources, with zero
+  failures, skips, cancellations or publication errors. The affected
+  `android-maintained-sdk.test.mjs` module passed all 34 cases. The complete
+  `store-packaging-host.test.py` module passed all 44 cases with pinned
+  Python 3.13.18, Node 24.22.3 and Git 2.39.0. Earlier mixed-runtime failures
+  remain retained. The original descriptor-leak reproduction and the closed
+  source packet are retained under
+  `codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/` (packet SHA-256
+  `38b2aabd60be65185665211c2441baa0c66c0102cb900d167e2122e435602134`).
+- **Scope boundary:** current producer-source hashes and notice inventories
+  were reconciled separately from historical producer qualification. Installed
+  SDK16, historical accepted receipts, all original resource budgets, and the
+  frozen B6 checkout used by the active native app run remain unchanged.
+  These focused results are not a new producer-generation qualification,
+  full 57-view SDK acceptance, native app-suite completion, signed AAB,
+  Google Play upload, or production login verdict.

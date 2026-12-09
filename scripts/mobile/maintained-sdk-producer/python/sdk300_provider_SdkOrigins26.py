@@ -1,4 +1,4 @@
-import base64,hashlib,json,stat,zlib
+import hashlib,json,stat,zlib
 ROLES=('kgp','projectCompiler','gradleCompilerMin')
 TARGET_PREFIX='org/jetbrains/kotlin/'
 class ProviderRefusal(ValueError):pass
@@ -31,7 +31,7 @@ def direct_guava_rows(rows,properties,patched,policy):
  need(type(patched)is bytes and len(patched)==new['sizeBytes']and hashlib.sha256(patched).hexdigest()==new['sha256'],'EXACT_OFFICIAL_PATCHED_GUAVA_WHOLE_BUFFER')
  old_version=policy['oldVersion'].encode('ascii');new_version=policy['newVersion'].encode('ascii');need(properties.count(old_version)==2,'EXACT_TWO_DIRECT_GUAVA_PROPERTY_VALUES')
  output_properties=properties.replace(old_version,new_version)
- return {'removeName':old['name'],'replacements':{new['name']:{**new,'raw':patched},prop['name']:{**prop,'raw':output_properties,'sha256':hashlib.sha256(output_properties).hexdigest(),'sizeBytes':len(output_properties)}}}
+ return{'removeName':old['name'],'replacements':{new['name']:{**new,'raw':patched},prop['name']:{**prop,'raw':output_properties,'sha256':hashlib.sha256(output_properties).hexdigest(),'sizeBytes':len(output_properties)}}}
 def direct_guava_fingerprint(plan):
  need(type(plan)is dict and set(plan)=={'removeName','replacements'}and type(plan['replacements'])is dict and len(plan['replacements'])==2,'EXACT_DIRECT_GUAVA_PLAN')
  portable={}
@@ -40,7 +40,7 @@ def direct_guava_fingerprint(plan):
  return hashlib.sha256(canonical({'removeName':plan['removeName'],'replacements':portable})).hexdigest()
 def direct_guava_override(plan,policy):
  props=plan['replacements'][policy['properties']['name']]
- return {'kind':'caseops-exact-distribution-direct-guava-override-v1','sourceRole':'officialGradleZip','sourceZipSha256':policy['zipSha256'],'changes':[{'action':'REMOVE_EXACT','preimage':dict(policy['oldJar']),'expectedOutput':None,'replacementSourceRole':None},{'action':'ADD_EXACT_PATCHED','preimage':None,'expectedOutput':dict(policy['newJar']),'replacementSourceRole':'patchedGuava'},{'action':'REPLACE_TWO_PROPERTY_VALUES','preimage':dict(policy['properties']),'expectedOutput':summary(props),'replacementSourceRole':'fixed-original-properties-version-values'}],'allOtherMemberPayloadsKeepExact':True}
+ return{'kind':'caseops-exact-distribution-direct-guava-override-v1','sourceRole':'officialGradleZip','sourceZipSha256':policy['zipSha256'],'changes':[{'action':'REMOVE_EXACT','preimage':dict(policy['oldJar']),'expectedOutput':None,'replacementSourceRole':None},{'action':'ADD_EXACT_PATCHED','preimage':None,'expectedOutput':dict(policy['newJar']),'replacementSourceRole':'patchedGuava'},{'action':'REPLACE_TWO_PROPERTY_VALUES','preimage':dict(policy['properties']),'expectedOutput':summary(props),'replacementSourceRole':'fixed-original-properties-version-values'}],'allOtherMemberPayloadsKeepExact':True}
 def validate_direct_guava_override(plan,policy,provided):
  need(type(provided)is dict and canonical(provided)==canonical(direct_guava_override(plan,policy)),'EXACT_HELD_FINITE_DIRECT_GUAVA_OVERRIDE_REQUIRED')
 def direct_guava_preflight(io,row,rows,patched,policy,budget,mechanics):
@@ -62,7 +62,7 @@ def direct_guava_preflight(io,row,rows,patched,policy,budget,mechanics):
  need(disk==start_disk==0 and disk_count==total_count==policy['archiveEntries']and total_count<65535 and central_offset+central_size==eocd and at+22+comment_size==len(tail),'DIRECT_ZIP_COMPLETE_EOCD_EXTENT')
  properties=None
  with zipfile.ZipFile(source)as archive:
-  infos=archive.infolist();need(len(infos)==len({x.filename for x in infos})==policy['archiveEntries']and {x.filename for x in infos}==set(rows)and archive.start_dir==central_offset,'DIRECT_ZIP_COMPLETE_UNIQUE_CENTRAL_INVENTORY')
+  infos=archive.infolist();need(len(infos)==len({x.filename for x in infos})==policy['archiveEntries']and{x.filename for x in infos}==set(rows)and archive.start_dir==central_offset,'DIRECT_ZIP_COMPLETE_UNIQUE_CENTRAL_INVENTORY')
   offsets=set()
   for info in infos:
    budget.member();need(0<=info.header_offset<central_offset and info.header_offset not in offsets,'DIRECT_ZIP_UNIQUE_LOCAL_OFFSETS');offsets.add(info.header_offset)
@@ -176,7 +176,7 @@ class Pipeline:
      need(role=='officialGradleZip'and name.startswith('gradle-9.9.2/'),'EXACT_DISTRIBUTION_KEEP_SOURCE');expected['name']=distribution_root+name[len('gradle-9.9.2'):]
     need(expected=={k:row[k]for k in('name','sha256','sizeBytes','unixMode')},'EXACT_APPROVED_PAYLOAD_AND_MODE')
  def normalized_verify(self,raw,plan):
-  import io,zipfile
+  import io
   need(type(raw)is bytes and 0<len(raw)<=192*1024**2,'OUTPUT_IMMUTABLE_BUFFER_BOUND')
   with zipfile.ZipFile(io.BytesIO(raw))as z:self.normalized_archive_verify(z,plan)
  def normalized_archive_verify(self,archive,plan):
@@ -210,7 +210,7 @@ class Pipeline:
    if action['expectedOutput']is not None:
     key=action['sourceKey'];key=role+':'+action['name']if key=='base:'+action['name']else key;plan.append({**action['expectedOutput'],'sourceKey':key})
   self.preflight_sources(plan)
-  return {'role':role,'plan':plan,'generated':dict(self.generated),'generated_meta':dict(self.generated_meta)}
+  return{'role':role,'plan':plan,'generated':dict(self.generated),'generated_meta':dict(self.generated_meta)}
  def prepare_direct_gradle_guava(self):
   policy=DIRECT_GUAVA_POLICY;ref=self.q['inputs']['officialGradleZip'];need(ref['sha256']==policy['zipSha256'],'EXACT_DIRECT_GUAVA_OFFICIAL_ZIP_PIN')
   patched=self.archive('patchedGuava').buffer;row=self.io.admit_ref(ref,192*1024**2)
@@ -268,13 +268,11 @@ class Pipeline:
    for name,direct in self.direct_guava['replacements'].items():
     if name not in self.rows['officialGradleZip']:
      new_name=new_root+name[len(old_root):];rep=self.generated_entry(new_name,direct['raw'],direct['unixMode'],'generated:distribution:direct:'+name);plan.append({**rep['entry'],'sourceKey':rep['sourceKey']})
-   direct_identity={'removedOriginalJar':self.direct_guava['removeName'],'addedOwnJar':new_root+DIRECT_GUAVA_POLICY['newJar']['name'][len(old_root):],'wholeOfficialPatchedJarSha256':DIRECT_GUAVA_POLICY['newJar']['sha256'],'propertiesSha256':self.direct_guava['replacements'][DIRECT_GUAVA_POLICY['properties']['name']]['sha256'],'changedMembers':3,'originalVersion':DIRECT_GUAVA_POLICY['oldVersion'],'newVersion':DIRECT_GUAVA_POLICY['newVersion']}
-   provenance=canonical({'kind':'caseops-maintained-sdk-r1','guava':'33.8.0-jre','failureaccess':'1.0.3','minDependencyPolicy':self.q['minClassPolicy'],'directGradleGuava':direct_identity,'directDistributionOverride':self.q['directDistributionOverride'],'officialGradleSource':portable_inputs(self.q['inputs'])['officialGradleZip'],'originInputs':portable_inputs(self.q['originInputs']),'originSuppliers':self.q['originSuppliers'],'compilerMin':portable_record(self.output_sets[generation]['gradleCompilerMin']),'notAnUpstreamDistribution':True})
-   notice=b'CaseOps-maintained Gradle SDK r1.\nDirect Gradle Guava and shaded compiler dependencies use official Guava33.8.0-jre and failureaccess1.0.3. Official Apache2.0 notices follow.\n'+self.member('patchedGuava','META-INF/LICENSE',65536)+b'\nFailureaccess1.0.3\n'+self.member('patchedFailure','META-INF/LICENSE',65536)
+   direct_identity={'removedOriginalJar':self.direct_guava['removeName'],'addedOwnJar':new_root+DIRECT_GUAVA_POLICY['newJar']['name'][len(old_root):],'wholeOfficialPatchedJarSha256':DIRECT_GUAVA_POLICY['newJar']['sha256'],'propertiesSha256':self.direct_guava['replacements'][DIRECT_GUAVA_POLICY['properties']['name']]['sha256'],'changedMembers':3,'originalVersion':DIRECT_GUAVA_POLICY['oldVersion'],'newVersion':DIRECT_GUAVA_POLICY['newVersion']};provenance=canonical({'kind':'caseops-maintained-sdk-r1','guava':'33.8.0-jre','failureaccess':'1.0.3','minDependencyPolicy':self.q['minClassPolicy'],'directGradleGuava':direct_identity,'directDistributionOverride':self.q['directDistributionOverride'],'officialGradleSource':portable_inputs(self.q['inputs'])['officialGradleZip'],'originInputs':portable_inputs(self.q['originInputs']),'originSuppliers':self.q['originSuppliers'],'compilerMin':portable_record(self.output_sets[generation]['gradleCompilerMin']),'notAnUpstreamDistribution':True});notice=b'CaseOps-maintained Gradle SDK r1.\nDirect Gradle Guava and shaded compiler dependencies use official Guava33.8.0-jre and failureaccess1.0.3. Official Apache2.0 notices follow.\n'+self.member('patchedGuava','META-INF/LICENSE',65536)+b'\nFailureaccess1.0.3\n'+self.member('patchedFailure','META-INF/LICENSE',65536)
    for name,body in((new_root+'/CASEOPS-MAINTAINED-SDK.json',provenance),(new_root+'/CASEOPS-NOTICES.txt',notice)):
     rep=self.generated_entry(name,body,stat.S_IFREG|0o644,'generated:distribution:'+name);plan.append({**rep['entry'],'sourceKey':rep['sourceKey']})
    plan.sort(key=lambda r:r['name'].encode('utf-8'));self.preflight_sources(plan,new_root);output=self.io.output_file(generation,new_root+'.zip');self.a.write_archive(output,plan,self.source_for,self.budget,collect_proofs=False);pending.append((generation,output,plan));self.generated={}
-  self.release('officialGradleZip');min_bytes=None
+  self.release('officialGradleZip');del min_bytes
   for generation in(0,1):del self.output_sets[generation]['minBytes']
   for generation,output,plan in pending:
    record=self.io.seal_zip(output,192*1024**2,plan,self.normalized_archive_verify);self.output_sets[generation]['distribution']=record;records.append(record['sha256'])
@@ -285,14 +283,14 @@ class Pipeline:
   for generation in(0,1):
    for role,metadata_role in(('kgp','kgp'),('projectCompiler','compiler')):
     artifact=self.metadata.ARTIFACTS[metadata_role];version=self.metadata.VERSION;root='maven/com/caseops/compat/kotlin/'+artifact+'/'+version;jar_record=self.output_sets[generation][role];record={k:jar_record[k]for k in('size','sha512','sha256','sha1','md5')};record['name']=record['url']=artifact+'-'+version+'.jar';self.metadata._record(metadata_role,record)
-    self.io.publish_existing(generation,role+'.jar',root+'/'+record['name'],jar_record)
-    pom=self.metadata.project_pom(metadata_role,descriptor[metadata_role+'_pom'],derivation);self.io.write_metadata(generation,root+'/'+artifact+'-'+version+'.pom',pom)
+    self.io.publish_existing(generation,role+'.jar',root+'/'+record['name'],jar_record);pom=self.metadata.project_pom(metadata_role,descriptor[metadata_role+'_pom'],derivation);self.io.write_metadata(generation,root+'/'+artifact+'-'+version+'.pom',pom)
     if role=='kgp':self.io.write_metadata(generation,root+'/'+artifact+'-'+version+'.module',self.metadata.project_kgp_module(descriptor['kgp_module'],record))
    self.io.write_metadata(generation,'SDK-SOURCE-PROVENANCE.json',canonical({'kind':'caseops-sdk-r1','derivationSha256':derivation,'inputs':portable_inputs(self.q['inputs']),'originInputs':portable_inputs(self.q['originInputs']),'originSuppliers':self.q['originSuppliers'],'policy':self.q['portablePolicySha256'],'directDistributionOverride':self.q['directDistributionOverride'],'fullFinitePatchedMinDependencySet':1974,'upstreamRuntimeVersionsRetainedButOwnPublisherIdentity':True}))
  def run(self,client):
+  result=None
   with self.a.provider_release_scope(self):
    prepared=self.prepare_all(client);self.assemble_all(prepared);self.distribution()
    for role in list(self.cache):self.release(role)
    self.publication();self.io.reconcile_two_sets(self.output_sets)
-   return{'kind':'caseops-sdk-two-full-assembly-sets-v1','passed':True,'allThreeOriginsPassed':True,'freshOriginSeals':self.origin_seals,'qualifiedCatalogReservations':dict(client.qualified_catalogs),'allThreePlansClosed':self.io.plans_closed,'cleanJavaExit':self.io.clean_java_exit,'finitePlanSha256':dict(self.io.plan_seals),'wireBytesCharged':client.used,'directGradleGuava':{'oldJarRemoved':self.direct_guava['removeName'],'newJar':DIRECT_GUAVA_POLICY['newJar'],'propertiesSha256':self.direct_guava['replacements'][DIRECT_GUAVA_POLICY['properties']['name']]['sha256'],'changedMembers':3,'wholeOfficialZipVerifiedBeforeDistribution':self.io.inputs[self.q['inputs']['officialGradleZip']['path']]['verified']is True},'completeOutputNamespace':self.io.output_namespace_proof,'outputs':[{k:v for k,v in value.items()if k!='minBytes'}for value in self.output_sets],'artifactBytesCharged':self.budget.artifact_written_bytes,'decodedBytesCharged':self.budget.decoded_bytes,'memberObservations':self.budget.member_observations,'canonicalConsumptionVerified':False,'freshSecurityAuditVerified':False,'nativeAcceptance':False}
-  raise ProviderRefusal('RELEASE_SCOPE_SUPPRESSION_REFUSED')
+   result={'kind':'caseops-sdk-two-full-assembly-sets-v1','passed':True,'allThreeOriginsPassed':True,'freshOriginSeals':self.origin_seals,'qualifiedCatalogReservations':dict(client.qualified_catalogs),'allThreePlansClosed':self.io.plans_closed,'cleanJavaExit':self.io.clean_java_exit,'finitePlanSha256':dict(self.io.plan_seals),'wireBytesCharged':client.used,'directGradleGuava':{'oldJarRemoved':self.direct_guava['removeName'],'newJar':DIRECT_GUAVA_POLICY['newJar'],'propertiesSha256':self.direct_guava['replacements'][DIRECT_GUAVA_POLICY['properties']['name']]['sha256'],'changedMembers':3,'wholeOfficialZipVerifiedBeforeDistribution':self.io.inputs[self.q['inputs']['officialGradleZip']['path']]['verified']is True},'completeOutputNamespace':self.io.output_namespace_proof,'outputs':[{k:v for k,v in value.items()if k!='minBytes'}for value in self.output_sets],'artifactBytesCharged':self.budget.artifact_written_bytes,'decodedBytesCharged':self.budget.decoded_bytes,'memberObservations':self.budget.member_observations,'canonicalConsumptionVerified':False,'freshSecurityAuditVerified':False,'nativeAcceptance':False}
+  need(result is not None,'RELEASE_SCOPE_SUPPRESSION_REFUSED');return result

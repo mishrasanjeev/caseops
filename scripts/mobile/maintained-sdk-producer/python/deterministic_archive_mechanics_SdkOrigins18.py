@@ -15,6 +15,8 @@ MAX_CLASS = 2 * 1024**2
 STAMP = (1980, 1, 1, 0, 0, 0)
 class Refusal(ValueError):
     pass
+class _ImmutableDeletionRefusal(Refusal, AttributeError):
+    """Reject deletion through both the immutable and attribute protocols."""
 def require(condition, reason):
     if not condition:
      raise Refusal(reason)
@@ -131,7 +133,7 @@ class QualifiedActiveNames(frozenset):
      object.__setattr__(value,'_reopens',archive.index_reopens)
      return value
     def __setattr__(self,name,value):raise Refusal('ACTIVE_SOURCE_NAMES_IMMUTABLE')
-    def __delattr__(self,name):raise Refusal('ACTIVE_SOURCE_NAMES_IMMUTABLE')
+    def __delattr__(self,name):raise _ImmutableDeletionRefusal('ACTIVE_SOURCE_NAMES_IMMUTABLE')
 def active_source_names(rows,archive,qualified):
     archive.budget.clock()
     require(archive.index_state=='ACTIVE'and archive.active_readers==0
@@ -290,7 +292,7 @@ class _MinRow:
  def __init__(self,owner,at,issuer):
   require(issuer is _MIN_CAP and type(owner)is _MinRows and 0<=at<len(owner),'PRIVATE_PACKED_ROW');object.__setattr__(self,'_owner',owner);object.__setattr__(self,'_at',at)
  def __setattr__(self,name,value):raise Refusal('IMMUTABLE_MIN_ROW')
- def __delattr__(self,name):raise Refusal('IMMUTABLE_MIN_ROW')
+ def __delattr__(self,name):raise _ImmutableDeletionRefusal('IMMUTABLE_MIN_ROW')
  def original(self):
   owner=self._owner;sha,size,mode,crc,compression,flags,external,kind=_MR.unpack_from(owner._body,self._at*_MR.size)
   return dict(zip(_MF,(owner._names[self._at],owner._kinds[kind],size,sha.hex(),mode,crc,compression,flags,external),strict=True))
@@ -308,7 +310,7 @@ class _MinRows:
  def __init__(self,names,body,kinds,digest,issuer):
   require(issuer is _MIN_CAP and type(names)is tuple and type(body)is bytes and len(body)==_MR.size*len(names)and type(kinds)is tuple,'PRIVATE_PACKED_ROWS');object.__setattr__(self,'_names',names);object.__setattr__(self,'_body',body);object.__setattr__(self,'_kinds',kinds);object.__setattr__(self,'_digest',digest);object.__setattr__(self,'_issuer',issuer);object.__setattr__(self,'_bind',None)
  def __setattr__(self,name,value):raise Refusal('IMMUTABLE_MIN_ROWS')
- def __delattr__(self,name):raise Refusal('IMMUTABLE_MIN_ROWS')
+ def __delattr__(self,name):raise _ImmutableDeletionRefusal('IMMUTABLE_MIN_ROWS')
  def __len__(self):return len(self._names)
  def keys(self):return self._names
  def __iter__(self):return iter(self._names)
@@ -439,7 +441,7 @@ class _FrozenExecutionPlan:
         'EXACT_PRIVATE_EXECUTION_PLAN')
      object.__setattr__(self,'_rows',rows);object.__setattr__(self,'_digest',digest);object.__setattr__(self,'_issuer',issuer)
     def __setattr__(self,key,value):raise Refusal('IMMUTABLE_EXECUTION_PLAN')
-    def __delattr__(self,key):raise Refusal('IMMUTABLE_EXECUTION_PLAN')
+    def __delattr__(self,key):raise _ImmutableDeletionRefusal('IMMUTABLE_EXECUTION_PLAN')
     def __len__(self):return len(self._rows)
     def __iter__(self):return iter(self._rows)
     def __getitem__(self,key):return self._rows[key]

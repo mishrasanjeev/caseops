@@ -1,6 +1,6 @@
 """SOURCE ONLY. Caller-bound offline stdlib/source byte guard, not a general sandbox."""
 import sys,os,stat,json,hashlib,resource,types
-from contextlib import ExitStack
+from contextlib import ExitStack,contextmanager
 import _imp
 import importlib.machinery as _machinery
 import _frozen_importlib_external as _external
@@ -11,6 +11,18 @@ class OfflineGuardRefusal(RuntimeError):pass
 def _need(value,code):
  if not value:raise OfflineGuardRefusal(code)
 
+@contextmanager
+def registered_source(path,flags,rows):
+ fd,row=None,None
+ try:
+  fd=os.open(path,flags)
+  row={'fd':fd,'path':path,'bytes':None,'frame':None}
+  yield row
+ except BaseException as primary:
+  if fd is not None and(row is None or rows.get(path)is not row):
+   try:os.close(fd)
+   except BaseException as separate:primary.add_note('Separate source registration cleanup: '+type(separate).__name__)
+  raise
 class OfflineStdlibGuard:
  def __init__(self,binding,clock,charge):
   self.binding=binding;self.clock=clock;self.charge=charge;self.held={};self.parents={};self.report=None;self.active=False;self.closed=False;self.platform_facts=[];self.cache_requests=[];self.denied=[];self.executions=[]
@@ -40,7 +52,9 @@ class OfflineStdlibGuard:
   if path in self.held:
    row=self.held[path];self._charge(observations=2);_need(_frame(os.fstat(row['fd']))==row['frame']==_frame(os.lstat(path)),'HELD_SOURCE_CURRENT_IDENTITY');return row['bytes']if retain else None
   # Reserve both open and eventual close before acquiring a descriptor. Never refund.
-  self._charge(observations=2);fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK);row={'fd':fd,'path':path,'bytes':None,'frame':None};self.held[path]=row
+  self._charge(observations=2)
+  with registered_source(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,self.held)as row:self.held[path]=row
+  fd=row['fd']
   self._charge(observations=2);before=os.fstat(fd);expected=ref.get('frame');_need(stat.S_ISREG(before.st_mode)and before.st_uid==os.getuid()and before.st_nlink==1 and before.st_size==ref['sizeBytes']and _frame(before)==_frame(os.lstat(path))and(expected is None or _frame(before)==tuple(expected)),'HELD_DESCRIPTOR_PATH_FRAME')
   parts=[];size=0;digest=hashlib.sha256()
   while size<ref['sizeBytes']:
@@ -68,7 +82,7 @@ class OfflineStdlibGuard:
   self.allowed_refs={ref['path']:ref for ref in refs};_need(len(self.allowed_refs)==len(refs),'UNIQUE_CALLER_REFERENCES')
   acceptance=json.loads(self.read_verified(b['rootRoleAcceptance']));_need(acceptance['kind']=='ROOT_CACHE_FREE_PYTHON31318_QUALIFICATION_ROLE_ACCEPTANCE'and acceptance['passed']is True and acceptance['generalRuntimeClearance']is False,'EXACT_ROOT_ROLE_ACCEPTANCE')
   _need(acceptance['metadataSnapshot']==b['metadataSnapshot']and acceptance['runtimeFileHashes']==b['runtimeFileHashes']and acceptance['identity']==b['identity']and acceptance['nativeStaticClosure']==b['nativeStaticClosure'],'ROOT_ACCEPTED_TABLE_REFERENCES')
-  metadata=json.loads(self.read_verified(b['metadataSnapshot']));hashes=json.loads(self.read_verified(b['runtimeFileHashes']));identity=json.loads(self.read_verified(b['identity']));native=json.loads(self.read_verified(b['nativeStaticClosure']));data=json.loads(self.read_verified(b['parentDataReceipt']))
+  metadata=json.loads(self.read_verified(b['metadataSnapshot']));hashes=json.loads(self.read_verified(b['runtimeFileHashes']));identity=json.loads(self.read_verified(b['identity']));json.loads(self.read_verified(b['nativeStaticClosure']));data=json.loads(self.read_verified(b['parentDataReceipt']))
   _need(metadata['root']==self.prefix and metadata['rootPresent']and metadata['completeEntries']==1846 and len(hashes)==1680,'EXACT_RUNTIME_TABLE_SHAPE')
   _need(data['kind']=='OFFLINE_STDLIB_PARENT_RUNTIME_DATA_ADMISSION'and data['passed']is True and data['runtimePrefix']==self.prefix and data['rootRoleAcceptance']==b['rootRoleAcceptance']and data['heldThroughConstructorAndFinal']is True and data['parentFinalQualificationRequired']is True and data['wholePrefixBeforeReconciled']is True and data['wholePrefixFinalReconciliationRequired']is True and data['completePrefixEntries']==1846,'EXACT_PARENT_DATA_LEASE')
   self.expected={}
