@@ -276,7 +276,14 @@ What a changed row looks like afterwards:
 - Its `updated_at` is the time the run started; the old value is in the
   receipt.
 - It has lost a title chunk only where that chunk carried the old court name
-  (or the cleared date) on a line of its own. The title-chunk backfill has no
+  (or the cleared date) on a line of its own and every other line of it is
+  one of the judgment's own stored values (title, case reference, citation,
+  court, bench, date, party names), which is how a generated title chunk is
+  built. A chunk of the judgment's own text is never removed, even when the
+  details pass has given it the `metadata` role and it names the court on a
+  line of its own. The dry run counts such look-alikes as `left in place`; a
+  generated chunk whose other lines the row no longer holds is counted there
+  too and keeps the old name until title chunks are refreshed. The title-chunk backfill has no
   per-court option; it rebuilds a title chunk only for a judgment that has no
   other `metadata` chunk and has a case-name title or parties. Leave the
   rebuild to Patna's batch of the repair (HC-13), in the house order: details

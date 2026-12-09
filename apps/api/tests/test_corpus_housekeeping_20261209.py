@@ -20,6 +20,7 @@ from sqlalchemy import select, update
 from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk, utcnow
 from caseops_api.db.session import get_session_factory
 from caseops_api.scripts import corpus_housekeeping as housekeeping
+from caseops_api.scripts.backfill_title_chunks import _build_header_from_row
 from caseops_api.scripts.bootstrap_ip_production_qa import (
     ensure_ip_production_qa,
     ensure_ip_production_qa_review_fixture,
@@ -66,25 +67,36 @@ def _chunk(document: AuthorityDocument, index: int, content: str, role: str | No
     )
 
 
-def _title_header(court_name: str, decision_date: date | None) -> str:
-    """A title chunk's text, built by the ingest's own header builder."""
+CASE_NAME = "Ram Kumar v. State of Bihar"
+CASE_REFERENCE = "CRLA 12 / 2010"
+
+
+def _ingest_header(row: AuthorityDocument) -> str:
+    """The row's title chunk as the ingest writes it, from the row's own values."""
     header = _build_title_header(
         ParsedJudgment(
-            title="Ram Kumar v. State of Bihar",
-            court_name=court_name,
-            forum_level="high_court",
-            document_type="judgment",
-            decision_date=decision_date,
-            case_reference="CRLA 12 / 2010",
-            canonical_key="unused",
-            source="ecourts-hc",
-            adapter_name="corpus-ingest",
-            source_reference="unused.pdf",
-            summary="unused",
-            document_text="unused",
+            title=row.title,
+            court_name=row.court_name,
+            forum_level=row.forum_level,
+            document_type=row.document_type,
+            decision_date=row.decision_date,
+            case_reference=row.case_reference,
+            canonical_key=row.canonical_key,
+            source=row.source,
+            adapter_name=row.adapter_name,
+            source_reference=row.source_reference or "",
+            summary=row.summary,
+            document_text=row.document_text or "",
         )
     )
-    assert court_name in header.splitlines()
+    assert row.court_name in header.splitlines()
+    return header
+
+
+def _backfill_header(row: AuthorityDocument) -> str:
+    """The row's title chunk as the title-chunk backfill writes it."""
+    header = _build_header_from_row(row)
+    assert row.court_name in header.splitlines()
     return header
 
 
@@ -166,29 +178,55 @@ def _seed_patna_rows(session, count: int = 20) -> dict[str, list[str]]:
             source_reference="2024_1_100_120_EN.pdf",
         ),
     ]
+    # Five rows have a case name, as a row with a title chunk does; two of them
+    # also have the details the title-chunk backfill builds its header from.
+    for row in [*refile[:5], neighbours[0], neighbours[2]]:
+        row.title, row.case_reference = CASE_NAME, CASE_REFERENCE
+    for row, parties in zip(
+        refile[3:5],
+        (
+            ["Ram Kumar", "State of Bihar"],
+            {"appellant": "Ram Kumar", "respondents": ["State of Bihar"]},
+        ),
+        strict=False,
+    ):
+        row.parties_json = json.dumps(parties)
+        row.neutral_citation = "2010:PHC:1234"
+        row.bench_name = "Division Bench"
     session.add_all([*refile, *neighbours])
     session.flush()
     stale_title_chunks = [
-        _chunk(row, 0, _title_header(PLACEHOLDER, date(2010, 5, 12)), "metadata")
-        for row in refile[:5]
+        # Built by the two real writers of a title chunk, from the row itself.
+        *[_chunk(row, 0, _ingest_header(row), "metadata") for row in refile[:3]],
+        *[_chunk(row, 0, _backfill_header(row), "metadata") for row in refile[3:5]],
     ]
+    cover_page = (
+        f"IN THE\n{PLACEHOLDER}\nAT PATNA\nCRIMINAL APPELLATE JURISDICTION\n"
+        "Ram Kumar ... Appellant"
+    )
     kept_chunks = [
         # Body text is never touched, even when it names the placeholder.
         *[_chunk(row, 1, f"IN THE {PLACEHOLDER} at Patna. Heard counsel.") for row in refile[:5]],
-        # The details pass can give a body chunk the ``metadata`` role (a cover
-        # page). It names the placeholder inside a sentence, not on its own line.
+        # The details pass can give a chunk of the judgment's own text the
+        # ``metadata`` role. Naming the placeholder inside a sentence...
         *[
             _chunk(row, 2, f"Cover page.\nAppeal to the {PLACEHOLDER} at Patna.", "metadata")
             for row in refile[:2]
         ],
-        # A title chunk that never named the placeholder stays.
+        # ...or on a line of its own, as a cover page does, it is still the
+        # judgment's text and not a generated header.
+        *[_chunk(row, 2, cover_page, "metadata") for row in refile[2:4]],
+        # A header whose other lines the row no longer holds cannot be proved
+        # to be generated, so it is left in place and counted.
         *[
-            _chunk(row, 0, _title_header(PATNA, date(2010, 5, 12)), "metadata")
-            for row in refile[5:6]
+            _chunk(row, 0, f"An earlier title v. Someone\n{PLACEHOLDER}\n2010-05-12", "metadata")
+            for row in refile[6:7]
         ],
+        # A title chunk that never named the placeholder stays.
+        *[_chunk(row, 0, f"{CASE_NAME}\n{PATNA}\n2010-05-12", "metadata") for row in refile[5:6]],
         # Title chunks of rows that are not refiled stay, whatever they say.
-        _chunk(neighbours[0], 0, _title_header(PLACEHOLDER, date(2024, 2, 8)), "metadata"),
-        _chunk(neighbours[2], 0, _title_header(PATNA, date(2010, 1, 1)), "metadata"),
+        _chunk(neighbours[0], 0, _ingest_header(neighbours[0]), "metadata"),
+        _chunk(neighbours[2], 0, _ingest_header(neighbours[2]), "metadata"),
     ]
     session.add_all([*stale_title_chunks, *kept_chunks])
     session.commit()
@@ -197,6 +235,8 @@ def _seed_patna_rows(session, count: int = 20) -> dict[str, list[str]]:
         "neighbours": [row.id for row in neighbours],
         "stale_title_chunks": [chunk.id for chunk in stale_title_chunks],
         "kept_chunks": [chunk.id for chunk in kept_chunks],
+        # Chunks that name the placeholder on its own line and are not removed.
+        "left_in_place": len(refile[2:4]) + len(refile[6:7]),
     }
 
 
@@ -213,6 +253,9 @@ def scenario_refile_patna(tmp_path: Path) -> None:
         assert "rows: 20 (bound 20)" in printed
         assert f'other rows stored as "{PLACEHOLDER}", left alone: 2' in printed
         assert "removed (text kept in the receipt): 5" in printed
+        # Two cover pages and one header the row can no longer vouch for.
+        assert seeded["left_in_place"] == 3
+        assert "not proved to be generated title chunks, left in place: 3" in printed
         assert _snapshot(session) == before
         assert _chunk_ids(session) == chunks_before
         assert not receipt.exists()
@@ -433,15 +476,23 @@ def _seed_date_rows(session, impossible: int = 2) -> dict[str, list[str]]:
             decision_date=date(1950, 1, 26),
         ),
     ]
+    for row in (cleared[0], kept[2]):
+        row.title, row.case_reference = CASE_NAME, CASE_REFERENCE
     session.add_all([*cleared, *kept])
     session.flush()
     stale_title_chunks = [
         # A title chunk built while the impossible date was stored repeats it.
-        _chunk(cleared[0], 0, _title_header("Madras High Court", date(2103, 2, 10)), "metadata")
+        _chunk(cleared[0], 0, _ingest_header(cleared[0]), "metadata")
     ]
     kept_chunks = [
         _chunk(cleared[0], 1, "Judgment delivered on 2103-02-10 as printed."),
-        _chunk(kept[2], 0, _title_header("Delhi High Court", date(2024, 1, 5)), "metadata"),
+        # The judgment's own text with the date on a line of its own, given the
+        # ``metadata`` role by the details pass: not a generated header.
+        *[
+            _chunk(row, 2, "JUDGMENT\n2103-02-11\nDictated in open court.", "metadata")
+            for row in cleared[1:2]
+        ],
+        _chunk(kept[2], 0, _ingest_header(kept[2]), "metadata"),
     ]
     session.add_all([*stale_title_chunks, *kept_chunks])
     session.commit()
@@ -463,6 +514,10 @@ def scenario_clear_impossible_dates(tmp_path: Path) -> None:
         code, printed = _run(session, housekeeping.ACTION_CLEAR_IMPOSSIBLE_DATES)
         assert code == housekeeping.EXIT_OK
         assert "rows: 2 (bound 5)" in printed
+        assert "the cleared date on a line of its own, removed (text kept in the receipt): 1" in (
+            printed
+        )
+        assert "not proved to be generated title chunks, left in place: 1" in printed
         # Four file names carry a year after 2100; two of them have no stored date.
         assert "listed, never changed): 4, stored date empty in 2" in printed
         assert "DLHC010012342019_1_2201-03-04.pdf  stored date: empty" in printed
@@ -650,11 +705,13 @@ def scenario_a_row_in_both_actions_loses_its_title_chunk_once(tmp_path: Path) ->
             court_name=PLACEHOLDER,
             source_reference=_patna_file_name(7),
             decision_date=date(2103, 2, 10),
+            title=CASE_NAME,
+            case_reference=CASE_REFERENCE,
         )
         session.add(row)
         session.flush()
         # One header carries both values that are about to change.
-        chunk = _chunk(row, 0, _title_header(PLACEHOLDER, date(2103, 2, 10)), "metadata")
+        chunk = _chunk(row, 0, _ingest_header(row), "metadata")
         session.add(chunk)
         session.commit()
         row_id, chunk_id = row.id, chunk.id

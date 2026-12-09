@@ -167,18 +167,78 @@ def _bound_refusal(plan: ActionPlan, found: int) -> None:
         )
 
 
-def _stale_title_chunks(session: Session, old_line_by_document: dict[str, str]) -> list[dict]:
-    """Title chunks whose header carries, on a line of its own, a value about to change.
+def _party_names(parties_json: str | None) -> list[str]:
+    """Party names as the title-chunk backfill reads them from ``parties_json``."""
+    if not parties_json:
+        return []
+    try:
+        parsed = json.loads(parties_json)
+    except (TypeError, ValueError):
+        return []
+    names: list[str] = []
+    if isinstance(parsed, list):
+        names.extend(item for item in parsed if isinstance(item, str))
+    elif isinstance(parsed, dict):
+        for value in parsed.values():
+            if isinstance(value, str):
+                names.append(value)
+            elif isinstance(value, list):
+                names.extend(item for item in value if isinstance(item, str))
+    return [name.strip() for name in names if name.strip()]
 
-    Both writers of a title chunk (the ingest and the title-chunk backfill) put
-    the court and the date each on its own line. The details pass can give a
-    body chunk the same ``metadata`` role, so the role alone is not enough: a
-    chunk is taken only when a whole line equals the old value. The title-chunk
-    backfill skips a judgment that still has a ``metadata`` chunk, so a stale
-    one would never be rebuilt; its text is kept in the receipt.
+
+def _header_values_by_document(
+    session: Session, document_ids: Sequence[str]
+) -> dict[str, set[str]]:
+    """Every value a generated title header of each judgment can carry as a line."""
+    rows = session.execute(
+        select(
+            AuthorityDocument.id,
+            AuthorityDocument.title,
+            AuthorityDocument.case_reference,
+            AuthorityDocument.neutral_citation,
+            AuthorityDocument.court_name,
+            AuthorityDocument.bench_name,
+            AuthorityDocument.decision_date,
+            AuthorityDocument.parties_json,
+        ).where(AuthorityDocument.id.in_(list(document_ids)))
+    ).all()
+    values: dict[str, set[str]] = {}
+    for row in rows:
+        candidates = [
+            row.title,
+            row.case_reference,
+            row.neutral_citation,
+            row.court_name,
+            row.bench_name,
+            _iso(row.decision_date),
+            *_party_names(row.parties_json),
+        ]
+        values[row.id] = {value.strip() for value in candidates if value and value.strip()}
+    return values
+
+
+def _stale_title_chunks(
+    session: Session, old_line_by_document: dict[str, str]
+) -> tuple[list[dict], int]:
+    """Generated title headers that carry a value about to change, and how many
+    look-alikes were left in place.
+
+    The details pass can give a chunk of the judgment's own text the same
+    ``metadata`` role, and a cover page can carry the court's name on a line of
+    its own, so neither the role nor a matching line proves a chunk is a
+    generated header. Both writers of a title chunk (the ingest and the
+    title-chunk backfill) build it as one stored value per line: title, case
+    reference, citation, court, bench, date, party names. A chunk is removed
+    only when the old value is one of its lines AND every one of its lines is
+    such a stored value of its own judgment. Anything else that names the old
+    value on a line is counted and left alone. The title-chunk backfill skips a
+    judgment that still has a ``metadata`` chunk, so a stale header would never
+    be rebuilt; the removed text is kept in the receipt.
     """
     if not old_line_by_document:
-        return []
+        return [], 0
+    header_values = _header_values_by_document(session, list(old_line_by_document))
     chunks = session.execute(
         select(
             AuthorityDocumentChunk.id,
@@ -193,10 +253,16 @@ def _stale_title_chunks(session: Session, old_line_by_document: dict[str, str]) 
         .order_by(AuthorityDocumentChunk.authority_document_id, AuthorityDocumentChunk.id)
     ).all()
     stale: list[dict] = []
+    left_in_place = 0
     for chunk in chunks:
         content = chunk.content or ""
-        old_line = old_line_by_document[chunk.authority_document_id]
-        if old_line not in {line.strip() for line in content.splitlines()}:
+        lines = {line.strip() for line in content.splitlines() if line.strip()}
+        if old_line_by_document[chunk.authority_document_id] not in lines:
+            continue
+        if not lines <= header_values.get(chunk.authority_document_id, set()):
+            # Text of the judgment, or a header built from values the row no
+            # longer holds: not proved to be a generated header.
+            left_in_place += 1
             continue
         stale.append(
             {
@@ -207,7 +273,16 @@ def _stale_title_chunks(session: Session, old_line_by_document: dict[str, str]) 
                 "content_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
             }
         )
-    return stale
+    return stale, left_in_place
+
+
+def _title_chunk_notes(what: str, removed: int, left_in_place: int) -> list[str]:
+    return [
+        f"generated title chunks with {what} on a line of its own, removed "
+        f"(text kept in the receipt): {removed}",
+        f"other chunks with {what} on a line of its own, not proved to be "
+        f"generated title chunks, left in place: {left_in_place}",
+    ]
 
 
 def plan_refile_patna(session: Session, *, lock: bool = False) -> ActionPlan:
@@ -268,12 +343,11 @@ def plan_refile_patna(session: Session, *, lock: bool = False) -> ActionPlan:
         f'other rows stored as "{UNFILED_HC_COURT_NAME}", left alone: {left_alone}'
     )
     # A title chunk repeats the court name in its text and in its vector.
-    plan.removed_chunks = _stale_title_chunks(
+    plan.removed_chunks, left_in_place = _stale_title_chunks(
         session, {row_id: UNFILED_HC_COURT_NAME for row_id in plan.row_ids}
     )
-    plan.notes.append(
-        "title chunks with the old court name on a line of its own, removed "
-        f"(text kept in the receipt): {len(plan.removed_chunks)}"
+    plan.notes.extend(
+        _title_chunk_notes("the old court name", len(plan.removed_chunks), left_in_place)
     )
     return plan
 
@@ -386,12 +460,11 @@ def plan_clear_impossible_dates(session: Session, *, lock: bool = False) -> Acti
             }
         )
     # A title chunk built while the date was stored repeats it on its own line.
-    plan.removed_chunks = _stale_title_chunks(
+    plan.removed_chunks, left_in_place = _stale_title_chunks(
         session, {row["id"]: row["decision_date_before"] for row in plan.rows}
     )
-    plan.notes.append(
-        "title chunks with the cleared date on a line of its own, removed "
-        f"(text kept in the receipt): {len(plan.removed_chunks)}"
+    plan.notes.extend(
+        _title_chunk_notes("the cleared date", len(plan.removed_chunks), left_in_place)
     )
     file_names = _file_names_with_a_year_after_2100(session)
     shown = file_names[:_REPORT_ROW_LIMIT]
@@ -603,6 +676,8 @@ def run(
     # raised may still have reached the database.
     pending_is_ours = False
     commit_sent = False
+    committed = False
+    refusal: HousekeepingRefused | None = None
     # Taken after the rows are locked, so it is never earlier than a row's
     # current modification time.
     changed_at = datetime.now(UTC)
@@ -623,21 +698,26 @@ def run(
             os.fsync(handle.fileno())
         commit_sent = True
         session.commit()
-    except BaseException as exc:
-        if commit_sent:
+        committed = True
+    except HousekeepingRefused as exc:
+        # Raised only while the changes are being made, before any commit.
+        refusal = exc
+    finally:
+        # Runs for every way out, an interrupt included; whatever was raised
+        # (other than a refusal) continues after it.
+        if commit_sent and not committed:
             out.write(
                 "The commit was sent and did not confirm. The change may or may not "
                 f"be in the database. Its record is kept at {pending}; run the "
                 "checks of the runbook (section 6.3) before doing anything else.\n"
             )
-            raise
-        session.rollback()
-        if pending_is_ours:
-            pending.unlink(missing_ok=True)
-        if isinstance(exc, HousekeepingRefused):
-            out.write(f"REFUSED: {exc}\n")
-            return EXIT_REFUSED
-        raise
+        elif not committed:
+            session.rollback()
+            if pending_is_ours:
+                pending.unlink(missing_ok=True)
+    if refusal is not None:
+        out.write(f"REFUSED: {refusal}\n")
+        return EXIT_REFUSED
     try:
         os.replace(pending, receipt_path)
     except OSError as exc:
