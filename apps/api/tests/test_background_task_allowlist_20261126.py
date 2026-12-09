@@ -20,16 +20,10 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "caseops_api"
 
 # (path relative to caseops_api, enclosing function, task expression) -> reason.
-TRIVIAL = {
-    ("api/routes/auth.py", "login", "record_employee_login_async"): (
-        "One login audit row and last_login update on a fresh session; best-effort, "
-        "milliseconds of work."
-    ),
-    ("api/routes/platform_console.py", "start_reset",
-     "console.send_password_reset_claim"): "Sends one password-reset email.",
-    ("api/routes/platform_console.py", "resend_invitation",
-     "console.send_password_reset_claim"): "Sends one invitation email.",
-}
+# Zero non-local BackgroundTasks remain in production API routes; all request
+# audit and mail delivery completes before returning the HTTP response so Cloud
+# Run ``--cpu-throttling`` cannot stall or drop post-response work.
+TRIVIAL: dict[tuple[str, str, str], str] = {}
 # Dispatch helpers whose in-process path exists only for local and test runs.
 # Each must keep the named guard that refuses it in every non-local env.
 LOCAL_ONLY = {

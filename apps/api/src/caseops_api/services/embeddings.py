@@ -30,7 +30,8 @@ import math
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
+from threading import Lock
+from typing import Any, Protocol
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.redaction import redact_provider_error
@@ -276,6 +277,41 @@ class FastEmbedProvider:
         )
 
 
+_VOYAGE_CLIENT_CACHE_LOCK = Lock()
+_VOYAGE_CLIENT_CACHE: dict[tuple[int, str, int, float | None], tuple[Any, Any]] = {}
+_VOYAGE_CLIENT_CACHE_MAX = 16
+
+
+def clear_voyage_client_cache() -> None:
+    """Clear pooled Voyage AI SDK clients (for tests and credential rotation)."""
+    with _VOYAGE_CLIENT_CACHE_LOCK:
+        _VOYAGE_CLIENT_CACHE.clear()
+
+
+def _get_cached_voyage_client(
+    client_cls: Any,
+    *,
+    api_key: str,
+    max_retries: int,
+    timeout: float | None = None,
+) -> Any:
+    normalized_timeout = float(timeout) if timeout is not None else None
+    key = (id(client_cls), api_key, int(max_retries), normalized_timeout)
+    with _VOYAGE_CLIENT_CACHE_LOCK:
+        cached = _VOYAGE_CLIENT_CACHE.get(key)
+        if cached is not None and cached[0] is client_cls:
+            return cached[1]
+    if timeout is None:
+        instance = client_cls(api_key=api_key, max_retries=max_retries)
+    else:
+        instance = client_cls(api_key=api_key, max_retries=max_retries, timeout=timeout)
+    with _VOYAGE_CLIENT_CACHE_LOCK:
+        if len(_VOYAGE_CLIENT_CACHE) >= _VOYAGE_CLIENT_CACHE_MAX:
+            _VOYAGE_CLIENT_CACHE.pop(next(iter(_VOYAGE_CLIENT_CACHE)))
+        _VOYAGE_CLIENT_CACHE[key] = (client_cls, instance)
+    return instance
+
+
 class VoyageProvider:
     """Voyage AI provider (paid, ``voyage-4-large`` is our default).
 
@@ -304,8 +340,13 @@ class VoyageProvider:
                 "The 'voyageai' package is not installed. Run "
                 "`uv add voyageai` and set CASEOPS_EMBEDDING_PROVIDER=voyage.",
             ) from exc
-        self._client = voyageai.Client(api_key=api_key, max_retries=0)
-        self._query_client = voyageai.Client(
+        self._client = _get_cached_voyage_client(
+            voyageai.Client,
+            api_key=api_key,
+            max_retries=0,
+        )
+        self._query_client = _get_cached_voyage_client(
+            voyageai.Client,
             api_key=api_key,
             max_retries=0,
             timeout=query_timeout_seconds,

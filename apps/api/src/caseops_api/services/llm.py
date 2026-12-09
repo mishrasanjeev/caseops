@@ -26,6 +26,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from threading import Lock
 from typing import Any, NoReturn
 
 from pydantic import BaseModel, ValidationError
@@ -1010,6 +1011,41 @@ def _extract_excerpts(text: str) -> list[str]:
     return excerpts
 
 
+_OPENAI_CLIENT_CACHE_LOCK = Lock()
+_OPENAI_CLIENT_CACHE: dict[tuple[int, str, float, int], tuple[Any, Any]] = {}
+_OPENAI_CLIENT_CACHE_MAX = 16
+
+
+def clear_openai_client_cache() -> None:
+    """Clear pooled OpenAI SDK clients (for tests and credential rotation)."""
+    with _OPENAI_CLIENT_CACHE_LOCK:
+        _OPENAI_CLIENT_CACHE.clear()
+
+
+def _get_cached_openai_client(
+    client_cls: Any,
+    *,
+    api_key: str,
+    timeout: float,
+    max_retries: int,
+) -> Any:
+    key = (id(client_cls), api_key, float(timeout), int(max_retries))
+    with _OPENAI_CLIENT_CACHE_LOCK:
+        cached = _OPENAI_CLIENT_CACHE.get(key)
+        if cached is not None and cached[0] is client_cls:
+            return cached[1]
+    instance = client_cls(
+        api_key=api_key,
+        timeout=timeout,
+        max_retries=max_retries,
+    )
+    with _OPENAI_CLIENT_CACHE_LOCK:
+        if len(_OPENAI_CLIENT_CACHE) >= _OPENAI_CLIENT_CACHE_MAX:
+            _OPENAI_CLIENT_CACHE.pop(next(iter(_OPENAI_CLIENT_CACHE)))
+        _OPENAI_CLIENT_CACHE[key] = (client_cls, instance)
+    return instance
+
+
 class OpenAIProvider:
     """Hosted production adapter around the OpenAI Python SDK.
 
@@ -1070,16 +1106,18 @@ class OpenAIProvider:
                 "'uv add openai' and set CASEOPS_LLM_PROVIDER=openai "
                 "(or configure OpenAI as a fallback).",
             ) from exc
-        self._client = openai.OpenAI(
+        effective_max_retries = 0 if self._deadline is not None else max_retries
+        self._client = _get_cached_openai_client(
+            openai.OpenAI,
             api_key=api_key,
             timeout=timeout_seconds,
-            max_retries=0 if self._deadline is not None else max_retries,
+            max_retries=effective_max_retries,
         )
         provider_time_remaining(self._deadline)
         self._openai = openai
         self.model = model
         self.timeout_seconds = timeout_seconds
-        self._budget_retry_count = 0 if self._deadline is not None else max_retries
+        self._budget_retry_count = effective_max_retries
 
     def _model_rejects_temperature(self) -> bool:
         name = (self.model or "").lower()

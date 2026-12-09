@@ -528,7 +528,9 @@ def test_actual_cookie_wins_over_other_tenant_bearer_and_native_mixed_realm_is_r
     b = boot(client)
     body = payload()
     # A separate raw client intentionally bypasses the suite's bearer-cookie
-    # isolation adapter to exercise the real canonical cookie-first boundary.
+    # isolation adapter to exercise strict Bearer-first precedence: an explicit
+    # Authorization: Bearer header takes precedence over a cookie jar session
+    # (and never falls back to cookie on invalid Bearer, closing CSRF bypass).
     with TestClient(client.app) as raw:
         cookie = f"caseops_session={b['access_token']}"
         response = raw.post(
@@ -538,7 +540,7 @@ def test_actual_cookie_wins_over_other_tenant_bearer_and_native_mixed_realm_is_r
         )
         assert response.status_code == 202, response.text
     with get_session_factory()() as session:
-        assert session.scalar(select(AccountDeletionRequest.subject_user_id)) == b["user"]["id"]
+        assert session.scalar(select(AccountDeletionRequest.subject_user_id)) == a["user"]["id"]
     auth, browser = _browser(client)
     device = _device(client, browser)
     retained = snapshot()

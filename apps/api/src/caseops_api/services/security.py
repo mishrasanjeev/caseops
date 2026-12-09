@@ -347,29 +347,42 @@ def mfa_security_status(
     )
 
 
+_UNSET = object()
+
+
 def login_mfa_challenge_state(
     session: Session,
     *,
     context: SessionContext,
+    platform_admin_snapshot: object = _UNSET,
 ) -> dict[str, object]:
-    platform_mfa = session.execute(
-        select(
-            PlatformAdminMembership.mfa_required,
-            PlatformAdminMembership.mfa_enforced_at,
-        ).where(
-            PlatformAdminMembership.user_id == context.user.id,
-            PlatformAdminMembership.status == "active",
+    if platform_admin_snapshot is _UNSET:
+        platform_mfa = session.execute(
+            select(
+                PlatformAdminMembership.mfa_required,
+                PlatformAdminMembership.mfa_enforced_at,
+            ).where(
+                PlatformAdminMembership.user_id == context.user.id,
+                PlatformAdminMembership.status == "active",
+            )
+        ).one_or_none()
+        platform_admin_required = (
+            bool(platform_mfa.mfa_required) if platform_mfa is not None else False
         )
-    ).one_or_none()
+        platform_admin_enforced_at = (
+            platform_mfa.mfa_enforced_at if platform_mfa is not None else None
+        )
+    elif platform_admin_snapshot is None:
+        platform_admin_required = False
+        platform_admin_enforced_at = None
+    else:
+        platform_admin_required = bool(getattr(platform_admin_snapshot, "mfa_required", False))
+        platform_admin_enforced_at = getattr(platform_admin_snapshot, "mfa_enforced_at", None)
     required, enforced_at, flags = _policy_requires_mfa(
         session,
         context,
-        platform_admin_required=(
-            bool(platform_mfa.mfa_required) if platform_mfa is not None else False
-        ),
-        platform_admin_enforced_at=(
-            platform_mfa.mfa_enforced_at if platform_mfa is not None else None
-        ),
+        platform_admin_required=platform_admin_required,
+        platform_admin_enforced_at=platform_admin_enforced_at,
     )
     enforced_at = _as_aware(enforced_at)
     if not required or enforced_at is None or enforced_at > _now():
@@ -411,6 +424,7 @@ def enforce_login_mfa_if_required(
     *,
     context: SessionContext,
     path: str,
+    platform_admin_snapshot: object = _UNSET,
 ) -> None:
     allowed_prefixes = (
         "/api/auth/security",
@@ -420,7 +434,11 @@ def enforce_login_mfa_if_required(
     )
     if any(path.startswith(prefix) for prefix in allowed_prefixes):
         return
-    state = login_mfa_challenge_state(session, context=context)
+    state = login_mfa_challenge_state(
+        session,
+        context=context,
+        platform_admin_snapshot=platform_admin_snapshot,
+    )
     if not state.get("mfa_challenge_required"):
         return
     if state.get("mfa_enrollment_required"):

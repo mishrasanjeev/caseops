@@ -5426,6 +5426,7 @@ def _claim_verification_fixture(
     """Durably claim today's single paid lookup for one fixture, or report why not."""
 
     company_id = context.company.id
+    _lock_provider_company(session, company_id)
     from caseops_api.services.production_safety import assert_case_tracking_supported
 
     # A court or provider whose tracked-case support is disabled stops the
@@ -5836,6 +5837,9 @@ def poll_tracked_cases(
                     "error": redact_provider_error(exc),
                 }
             }
+        # Commit recovery + auto-link backfill and release the Company row lock
+        # before fixture refresh (which performs external provider HTTP I/O).
+        session.commit()
         fixture_refresh = _refresh_verification_fixtures(
             session,
             context=context,
@@ -5869,6 +5873,7 @@ def poll_tracked_cases(
                 )
             )
             continue
+        _lock_provider_company(session, context.company.id)
         total_eligible = _eligible_tracked_case_count(session, company_id=context.company.id)
         exact_search_requires_code = isinstance(active_provider, EcourtsIndiaApiProvider)
         missing_search_code = and_(
