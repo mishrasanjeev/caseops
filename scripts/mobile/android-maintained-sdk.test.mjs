@@ -344,6 +344,47 @@ test('SDK lease deadlines and source-sized scope never reset legacy capacity', a
   await assert.rejects(withAndroidMaintainedSdkObservation(f.root, f.manifest, async () => { entered = true; }, { end: performance.now() - 1 }), /ANDROID_SDK_LEASE_CLOCK/);
   assert.equal(entered, false); assert.equal(ANDROID_SDK_LEASE_SCOPE.observations, 22000); assert.equal(ANDROID_SDK_LEASE_SCOPE.descriptorLimit, 864);
   assert.throws(() => inspectAndroidMaintainedSdkTree(f.root, f.manifest, { end: performance.now() - 1 }), /ANDROID_SDK_ORIGINAL_ADMISSION_CLOCK/);
+  const end = performance.now() + 20000;
+  const source = fs.readFileSync(new URL('./android-maintained-sdk.mjs', import.meta.url), 'utf8');
+  assert.equal(source.split('heldFrames(m, tree); globalTreeFrames(tree, m)').length - 1, 2);
+  assert.ok(source.includes('7 * tree.expected.size + 4 * directories + 2 * (m.held.length + 1) + 6'));
+  // Real 728-file SDK width, plus an outside input that must retain both checks.
+  for (const mode of ['positive', 'insert', 'replace', 'mutate']) {
+    const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'caseops-sdk-width-'));
+    fs.chmodSync(base, 0o700); const root = path.join(base, 'sdk'), fds = [], names = [''], paths = new Map(), named = new Map(), opened = new Map();
+    fs.mkdirSync(root, { mode: 0o700 }); const m = actualBridgeHelpers(fs, null).leaseMeter({ admissionEnd: end, finalEnd: end });
+    try {
+      for (let i = 0; i < 16; i++) { names.push('d' + i); fs.mkdirSync(path.join(root, 'd' + i), { mode: 0o700 }); }
+      for (let i = 0; i < 728; i++) { const name = 'd' + (i % 16) + '/f' + i; names.push(name); fs.writeFileSync(path.join(root, name), 'public-' + i, { mode: 0o400 }); }
+      const tree = { root, expected: new Map(), snapshots: new Map() };
+      for (const name of names) { const file = name ? path.join(root, name) : root, s = fs.lstatSync(file, { bigint: true }); tree.expected.set(name, { kind: s.isFile() ? 'regular' : 'directory' }); tree.snapshots.set(name, s); }
+      const outside = path.join(base, 'outside'); fs.writeFileSync(outside, 'public-outside', { mode: 0o400 });
+      for (const file of [...names.filter(n => tree.expected.get(n).kind === 'regular').map(n => path.join(root, n)), outside]) {
+        m.beforeOpen(); const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); fds.push(fd); paths.set(fd, file); m.retainFd(fd, file, 'regular').frame = fs.fstatSync(fd, { bigint: true });
+      }
+      assert.equal(tree.expected.size, 745); assert.equal(fds.length, 729);
+      const realFs = { ...fs, fstatSync(fd, ...args) { const p = paths.get(fd); opened.set(p, (opened.get(p) ?? 0) + 1); return fs.fstatSync(fd, ...args); }, lstatSync(file, ...args) { named.set(String(file), (named.get(String(file)) ?? 0) + 1); return fs.lstatSync(file, ...args); } };
+      const helpers = actualBridgeHelpers(realFs, null), file = path.join(root, 'd0/f0');
+      if (mode === 'positive') {
+        const extent = 728 + 2 + 745; m.use(0, 22000 - 2 * extent - 1);
+        for (let checkpoint = 1; checkpoint <= 2; checkpoint++) {
+          const before = m.counts.observations; helpers.heldFrames(m, tree); helpers.globalTreeFrames(tree, m); assert.equal(m.counts.observations - before, extent);
+          for (const [fd, p] of paths) { assert.equal(opened.get(p), checkpoint); assert.equal(named.get(p), checkpoint); }
+        }
+        assert.equal(m.counts.observations, 21999); m.reserveFinal(1); assert.throws(() => m.reserveFinal(2), /ANDROID_SDK_LEASE_FINAL_RESERVATION/);
+        m.use(0, 1); assert.equal(m.counts.observations, 22000); assert.throws(() => m.use(0, 1), /ANDROID_SDK_LEASE_BOUND/);
+      } else if (mode === 'mutate') {
+        fs.chmodSync(file, 0o600); fs.writeFileSync(file, 'changed-descriptor'); assert.throws(() => helpers.heldFrames(m, tree), /ANDROID_SDK_LEASE_HELD_INPUT_CHANGED/);
+      } else {
+        helpers.heldFrames(m, tree);
+        if (mode === 'insert') fs.writeFileSync(path.join(root, 'd15/late'), 'public-late', { mode: 0o400 });
+        else { fs.renameSync(file, path.join(base, 'preserved')); fs.writeFileSync(file, 'public-0', { mode: 0o400 }); }
+        assert.throws(() => helpers.globalTreeFrames(tree, m), /ANDROID_SDK_LEASE_FINAL_PATH_CHANGED/);
+      }
+    } finally { for (const fd of fds.reverse()) { fs.closeSync(fd); assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' }); } fs.rmSync(base, { recursive: true, force: true }); }
+  }
+  assert.ok(performance.now() < end);
+
 }));
 test('SDK lease explicit maintained selection never falls back to the official wrapper', async () => {
   const old = process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION;
@@ -536,12 +577,12 @@ function actualBridgeHelpers(fixtureFs, role, fixtureSpawn = () => assert.fail('
     between('const exact = ', 'const relative = '),
     between('function closeFailure(', 'function state('), between('function state(', 'function owned('),
     between('function owned(', 'function parents('), between('function readFile(', '/** Bounded real-filesystem verifier.'),
-    between('function leaseMeter(', 'function retainDirectory('), between('function errorKind(', 'function closeLease('),
+    between('function leaseMeter(', 'function retainDirectory('), between('function heldFrames(', 'function errorKind('), between('function errorKind(', 'function closeLease('),
     between('function closeLease(', 'async function withLease('), between('function jsonReference(', 'function compileBodyError('),
     between('function fixedChannel(', 'function supervisorStartupRole('),
     between('function supervisorStartupRole(', 'async function runCanonicalMaintainedCompile('),
     between('async function runCanonicalMaintainedCompile(', '/** Fixed finite public-API init;')].join('\n');
-  return compileFunction(selected + '\nreturn {leaseMeter,preflightOwnerControl,supervisorStartupRole,fixedChannel,ownerClockBridge,ownerCleanupClock,runCanonicalMaintainedCompile};',
+  return compileFunction(selected + '\nreturn {leaseMeter,heldFrames,globalTreeFrames,preflightOwnerControl,supervisorStartupRole,fixedChannel,ownerClockBridge,ownerCleanupClock,runCanonicalMaintainedCompile};',
     ['fs','assert','path','createHash','performance','ANDROID_SDK_LEASE_SCOPE','SUPERVISOR_ROLE','SOURCE_ROOT','process','spawn'])(
     fixtureFs, assert, path, createHash, performance, ANDROID_SDK_LEASE_SCOPE, role, '/PUBLIC_FIXTURE_SOURCE_NEVER_DISPATCHED', process, fixtureSpawn);
 }

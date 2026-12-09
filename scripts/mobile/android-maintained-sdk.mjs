@@ -306,9 +306,18 @@ function lockFile(root, generationId, m, handoff = null) {
   assert.ok(same(row.frame, state(file, m)), 'ANDROID_SDK_LEASE_LOCK_FRAME');
   row.reference = Object.freeze({ path: file, sha256: createHash('sha256').update(Buffer.from(JSON.stringify({ kind: 'caseops-sdk-exclusive-use-v1', generationId, ownerPid: process.pid, handoff }) + '\n')).digest('hex'), sizeBytes: Number(row.frame.size) }); return row;
 }
-function heldFrames(m) {
+function heldFrames(m, tree) {
   for (const row of m.held) {
-    m.use(0, 1); const opened = fs.fstatSync(row.fd, { bigint: true }), named = state(row.file, m);
+    m.use(0, 1); const opened = fs.fstatSync(row.fd, { bigint: true });
+    const name = path.relative(tree.root, row.file).split(path.sep).join('/');
+    let named;
+    if (row.kind === 'regular' && tree.expected.get(name)?.kind === 'regular'
+      && path.join(tree.root, ...name.split('/')) === row.file) {
+      // The adjacent full globalTreeFrames checks this exact pathname9.
+      // Reuse its immutable comparison frame; every held FD still gets fstat9.
+      named = tree.snapshots.get(name);
+      assert.ok(row.frame && named && same(row.frame, named), 'ANDROID_SDK_LEASE_HELD_SDK_SNAPSHOT');
+    } else named = state(row.file, m);
     assert.ok(row.frame && (row.kind === 'ancestor'
       ? ['dev', 'ino', 'mode', 'uid', 'gid'].every(key => row.frame[key] === opened[key] && opened[key] === named[key])
       : same(row.frame, opened) && same(opened, named)), 'ANDROID_SDK_LEASE_HELD_INPUT_CHANGED');
@@ -377,7 +386,7 @@ async function withLease(root, manifest, context, action, purpose) {
       heldDescriptors: m.held.length, closedDescriptors: m.counts.closedDescriptors, ...m.counts }) });
     const beforeDispatch = () => {
       assert.equal(record.state, 'READY', 'ANDROID_SDK_LEASE_SINGLE_DISPATCH');
-      tree.census(false); heldFrames(m); globalTreeFrames(tree, m); m.reserveFinal(finalBound()); record.state = 'RUNNING';
+      tree.census(false); heldFrames(m, tree); globalTreeFrames(tree, m); m.reserveFinal(finalBound()); record.state = 'RUNNING';
     };
     value = await action({ token, view, beforeDispatch, m, tree, lock,
       acknowledgeCleanup(complete) { assert.equal(record.state, 'RUNNING', 'ANDROID_SDK_LEASE_CLEANUP_STATE'); cleanupComplete = complete === true; } });
@@ -386,7 +395,7 @@ async function withLease(root, manifest, context, action, purpose) {
   } catch (error) { retainPrimary(error); }
   finally {
     m.finalPhase(); record.state = 'RECONCILING';
-    if (tree) try { tree.census(false); tree.census(false); heldFrames(m); globalTreeFrames(tree, m); }
+    if (tree) try { tree.census(false); tree.census(false); heldFrames(m, tree); globalTreeFrames(tree, m); }
     catch (error) { retainPrimary(error); errors.push({ phase: 'final-reconciliation', type: errorKind(error) }); }
     const closed = closeLease(m, lock, cleanupComplete && errors.length === 0, errors); if (closed.failed) retainPrimary(closed.error);
     record.state = closed.released ? 'CLOSED' : 'QUARANTINED'; record.cleanupComplete = cleanupComplete;

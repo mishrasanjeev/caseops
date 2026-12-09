@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -470,7 +470,24 @@ function hasEagerSchemaModule(stderr: string): boolean {
   });
 }
 
-function collectAppProject(project?: keyof typeof appSourceProjects, execute: MetadataConstructor = spawnSync): Case[] {
+type AppMetadataRetainer = (project: keyof typeof appSourceProjects | undefined,
+  result: ReturnType<MetadataConstructor>, elapsedMs: number, nativeConstructor: boolean) => void;
+const retainAppMetadata: AppMetadataRetainer = (project, result, elapsedMs, nativeConstructor) => {
+  const parent = path.join(root, "test-results/frontend-scheduling");
+  mkdirSync(parent, { recursive: true });
+  const directory = mkdtempSync(path.join(parent, "app-metadata-"));
+  const error = result.error as NodeJS.ErrnoException | undefined;
+  writeFileSync(path.join(directory, "transport.json"), JSON.stringify({
+    kind: nativeConstructor ? "actual-app-metadata-native-constructor" : "controlled-app-metadata-constructor",
+    nativeConstructor, project: project ?? "all",
+    constructorBudgetMs: 15_000, elapsedMs, status: result.status,
+    error: error ? { name: error.name, message: error.message, code: error.code } : null,
+    stdout: result.stdout, stderr: result.stderr,
+  }), { flag: "wx", mode: 0o600 });
+};
+
+function collectAppProject(project?: keyof typeof appSourceProjects, execute: MetadataConstructor = spawnSync,
+  retain: AppMetadataRetainer = retainAppMetadata): Case[] {
   // The retained774-case baseline is checked apart from the old eight plus two B5 additions.
   // Keep the15s constructor/20s hooks and units. The
   // established production collector above keeps its literal8s bound unchanged.
@@ -486,12 +503,19 @@ function collectAppProject(project?: keyof typeof appSourceProjects, execute: Me
     NOTICE_QA_OWNER_PASSWORD: "fixture-only-not-used",
   });
   const selected = project ? [`--project=${project}`] : [];
+  const started = performance.now();
   const result = execute(process.execPath, [
     path.join(root, "node_modules/@playwright/test/cli.js"), "test",
     "--config=playwright.app.config.ts", "--list", "--reporter=json", ...selected,
   ], { cwd: root, env, encoding: "utf8", timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const elapsedMs = performance.now() - started;
+  let retentionError: unknown;
+  try { retain(project, result, elapsedMs, execute === spawnSync); } catch (error) { retentionError = error; }
+  // Preserve the original constructor failure as primary if diagnostic storage also fails.
+  if (retentionError) console.error("[App metadata] diagnostic persistence failed", retentionError instanceof Error ? retentionError.name : "UnknownError");
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
+  expect(retentionError, "Native metadata transport diagnostic must be retained").toBeUndefined();
   expect(hasEagerSchemaModule(result.stderr), "App metadata must defer runtime application schemas").toBe(false);
   const native = JSON.parse(result.stdout) as {
     errors: unknown[]; suites: NativeSuite[];
@@ -847,14 +871,18 @@ describe("App metadata constructor and source-order controls", () => {
   it.each(["timeout", "nonzero"] as const)(
     "rejects native App discovery %s without retry or accepting a JSON prefix", failure => {
       let calls = 0;
+      let nativeResult: ReturnType<MetadataConstructor> | undefined;
+      const captured: { project: keyof typeof appSourceProjects | undefined; result: ReturnType<MetadataConstructor>; elapsedMs: number; nativeConstructor: boolean }[] = [];
+      const retained = path.join(root, "test-results/frontend-scheduling");
+      const before = new Set(existsSync(retained) ? readdirSync(retained) : []);
       const execute: MetadataConstructor = (_command, args, options) => {
         calls++;
         expect(args).toContain("--list");
         expect(options.timeout).toBe(15_000);
-        return {
+        return nativeResult = {
           error: failure === "timeout" ? Object.assign(new Error("bounded native discovery"), { code: "ETIMEDOUT" }) : undefined,
           status: failure === "timeout" ? null : 1,
-          stderr: "",
+          stderr: 'MODULE 1234: load "/owned/last-cold-import.cjs" for module "runner"',
           // A valid prefix must never turn an incomplete constructor into
           // an accepted empty inventory, even if its schema would parse.
           stdout: JSON.stringify({ errors: [], suites: [], config: { projects:
@@ -862,8 +890,35 @@ describe("App metadata constructor and source-order controls", () => {
           } }),
         };
       };
-      expect(() => collectAppProject(undefined, execute)).toThrow();
+      expect(() => collectAppProject(undefined, execute, (project, result, elapsedMs, nativeConstructor) => {
+        captured.push({ project, result, elapsedMs, nativeConstructor });
+        retainAppMetadata(project, result, elapsedMs, nativeConstructor);
+      })).toThrow();
       expect(calls).toBe(1);
+      expect(captured).toHaveLength(1);
+      expect(captured[0].result).toBe(nativeResult);
+      expect(captured[0].result.error).toBe(nativeResult?.error);
+      expect(captured[0].result.stdout).toBe(nativeResult?.stdout);
+      expect(captured[0].result.stderr).toBe(nativeResult?.stderr);
+      expect(captured[0].elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(captured[0].nativeConstructor).toBe(false);
+      const written = readdirSync(retained).filter(name => name.startsWith("app-metadata-") && !before.has(name));
+      expect(written).toHaveLength(1);
+      const artifact = JSON.parse(readFileSync(path.join(retained, written[0], "transport.json"), "utf8"));
+      expect(artifact.kind).toBe("controlled-app-metadata-constructor");
+      expect(artifact.nativeConstructor).toBe(false);
+      expect(artifact.constructorBudgetMs).toBe(15_000);
+      expect(artifact.status).toBe(nativeResult?.status);
+      expect(artifact.error?.code ?? null).toBe(failure === "timeout" ? "ETIMEDOUT" : null);
+      expect(artifact.stdout).toBe(nativeResult?.stdout);
+      expect(artifact.stderr).toBe(nativeResult?.stderr);
+      let refusalCalls = 0;
+      let originalFailure: unknown;
+      try {
+        collectAppProject(undefined, () => { refusalCalls++; return nativeResult!; }, () => { throw new Error("diagnostic fixture sink refused"); });
+      } catch (error) { originalFailure = error; }
+      expect(refusalCalls).toBe(1);
+      expect((originalFailure as { actual?: unknown }).actual).toBe(failure === "timeout" ? nativeResult?.error : 1);
     },
   );
 
