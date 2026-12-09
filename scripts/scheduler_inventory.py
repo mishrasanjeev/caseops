@@ -889,6 +889,53 @@ def _build_run_job_v2_payload(
     return {"template": execution_template}
 
 
+_RUN_JOB_V2_MUTABLE_KEYS = (
+    "labels",
+    "annotations",
+    "launchStage",
+    "binaryAuthorization",
+    "client",
+    "clientVersion",
+)
+_RUN_JOB_V2_TEMPLATE_MUTABLE_KEYS = (
+    "labels",
+    "annotations",
+    "parallelism",
+    "taskCount",
+)
+
+
+def _merge_existing_run_job_v2_payload(
+    existing: dict[str, Any],
+    task_fields: dict[str, Any],
+) -> dict[str, Any]:
+    """Merge managed task fields onto an existing Cloud Run v2 Job body.
+
+    Cloud Run Admin API v2 ``projects.locations.jobs.patch`` performs full
+    resource replacement and rejects ``updateMask`` / ``update_mask`` query
+    parameters (HTTP 400). Preserve unmanaged mutable job/template fields from
+    ``existing`` while omitting server output-only fields.
+    """
+    body: dict[str, Any] = {}
+    for key in _RUN_JOB_V2_MUTABLE_KEYS:
+        if key in existing and existing[key] is not None:
+            body[key] = copy.deepcopy(existing[key])
+    existing_exec = existing.get("template")
+    existing_exec_map = existing_exec if isinstance(existing_exec, dict) else {}
+    execution_template: dict[str, Any] = {}
+    for key in _RUN_JOB_V2_TEMPLATE_MUTABLE_KEYS:
+        if key in existing_exec_map and existing_exec_map[key] is not None:
+            execution_template[key] = copy.deepcopy(existing_exec_map[key])
+    existing_task = existing_exec_map.get("template")
+    merged_task = (
+        copy.deepcopy(existing_task) if isinstance(existing_task, dict) else {}
+    )
+    merged_task.update(task_fields)
+    execution_template["template"] = merged_task
+    body["template"] = execution_template
+    return body
+
+
 def _rest_upsert_run_job(
     job: dict[str, Any],
     *,
@@ -901,27 +948,17 @@ def _rest_upsert_run_job(
     run_job = job["run_job_name"]
     encoded = urllib_parse.quote(run_job, safe="")
     if job.get("bootstrap") is not None:
-        payload = _build_run_job_v2_payload(
-            job, image=image, for_create=existing is None
-        )
         if existing is not None:
-            update_mask = [
-                "template.template.containers",
-                "template.template.volumes",
-                "template.template.serviceAccount",
-                "template.template.maxRetries",
-            ]
-            if job["task_timeout_seconds"] is not None:
-                update_mask.append("template.template.timeout")
-            query = urllib_parse.urlencode({"updateMask": ",".join(update_mask)})
-            url = (
-                f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
-                f"{encoded}?{query}"
+            built = _build_run_job_v2_payload(job, image=image, for_create=False)
+            payload = _merge_existing_run_job_v2_payload(
+                existing, built["template"]["template"]
             )
+            url = f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/{encoded}"
             operation = _gcp_rest_request(
                 "PATCH", url, access_token=access_token, payload=payload
             )
         else:
+            payload = _build_run_job_v2_payload(job, image=image, for_create=True)
             query = urllib_parse.urlencode({"jobId": run_job})
             url = f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs?{query}"
             operation = _gcp_rest_request(
@@ -931,22 +968,17 @@ def _rest_upsert_run_job(
         existing_task = (existing.get("template") or {}).get("template") or {}
         containers = copy.deepcopy(existing_task.get("containers") or [{}])
         containers[0]["image"] = image
-        task_template: dict[str, Any] = {"containers": containers}
-        update_mask = ["template.template.containers"]
+        task_fields: dict[str, Any] = {"containers": containers}
         task_timeout = job["task_timeout_seconds"]
         if task_timeout is not None:
-            task_template["timeout"] = f"{task_timeout}s"
-            update_mask.append("template.template.timeout")
-        query = urllib_parse.urlencode({"updateMask": ",".join(update_mask)})
-        url = (
-            f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
-            f"{encoded}?{query}"
-        )
+            task_fields["timeout"] = f"{task_timeout}s"
+        payload = _merge_existing_run_job_v2_payload(existing, task_fields)
+        url = f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/{encoded}"
         operation = _gcp_rest_request(
             "PATCH",
             url,
             access_token=access_token,
-            payload={"template": {"template": task_template}},
+            payload=payload,
         )
     else:
         raise InventoryError(
