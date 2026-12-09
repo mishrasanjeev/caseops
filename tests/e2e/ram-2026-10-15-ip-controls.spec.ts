@@ -566,6 +566,26 @@ async function runHearingCreateAndReschedule(
   return savedHearing.id as string;
 }
 
+function reviewerCandidatePayload(calendarVersionId: string, sourceReference = "fixture:ip15-calendar", sourceHash = "a".repeat(64)) {
+  return {
+    key: "ip15-reviewer-guard", rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
+    proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-reviewer-guard",
+    source_hash: "c".repeat(64), source_reference: "fixture:ip15-reviewer-guard", effective_from: "2026-01-01",
+    engine_compatibility: "caseops-ip-deadline-v1",
+    definition: { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
+      duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
+      next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 reviewer guard, not legal advice" },
+    fixtures: [{ id: "ip15-reviewer-guard-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
+      evidence_reference: "fixture:ip15-reviewer-guard", calculation: { deadline_kind: "legal_deadline",
+        trigger_kind: "examination_report_received", duration_value: 1, duration_unit: "days", calendar_method: "business_days",
+        direction: "after", include_base_date: false, next_working_day: true, extension_days: 0,
+        rule_citation: "Synthetic IP15 reviewer guard, not legal advice", base_date: "2026-10-15", base_date_certainty: "certain",
+        rule_version_id: "fixture-ip15-reviewer-guard", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
+        calendar: { calendar_version_id: calendarVersionId, timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
+          exceptional_working_days: [], source_reference: sourceReference, source_hash: sourceHash } } }],
+  };
+}
+
 // Reuse one authenticated workspace session across the 16 breakpoint-adjacent
 // widths by resizing the viewport, while running the full interactive 503-retry
 // + hearing create/reload + reschedule/reload flow at both canonical viewports
@@ -604,23 +624,9 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
             data: { reason: "Independent review of the isolated synthetic calendar.", conflict_reviewed: true },
           }))).toMatchObject({ id: guardCalendar.id, status: "active" });
         }
-        const reviewerCandidate = fixture.legal ? await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules`, { data: {
-          key: "ip15-reviewer-guard", rule_kind: "deadline", jurisdiction: "IN", office: "IP India", right_kind: "trademark",
-          proceeding_kind: "application", role: "applicant", stage: "examination", source_record_id: "fixture-ip15-reviewer-guard",
-          source_hash: "c".repeat(64), source_reference: "fixture:ip15-reviewer-guard", effective_from: "2026-01-01",
-          engine_compatibility: "caseops-ip-deadline-v1",
-          definition: { deadline_kind: "legal_deadline", trigger_kind: "examination_report_received", duration_value: 1,
-            duration_unit: "days", calendar_method: "business_days", direction: "after", include_base_date: false,
-            next_working_day: true, extension_days: 0, rule_citation: "Synthetic IP15 reviewer guard, not legal advice" },
-          fixtures: [{ id: "ip15-reviewer-guard-day", fixture_kind: "boundary", expected_state: "candidate", expected_result_on: "2026-10-16",
-            evidence_reference: "fixture:ip15-reviewer-guard", calculation: { deadline_kind: "legal_deadline",
-              trigger_kind: "examination_report_received", duration_value: 1, duration_unit: "days", calendar_method: "business_days",
-              direction: "after", include_base_date: false, next_working_day: true, extension_days: 0,
-              rule_citation: "Synthetic IP15 reviewer guard, not legal advice", base_date: "2026-10-15", base_date_certainty: "certain",
-              rule_version_id: "fixture-ip15-reviewer-guard", source_version: "fixture-ip15-source", engine_version: "caseops-ip-deadline-v1",
-              calendar: { calendar_version_id: guardCalendar?.id ?? "", timezone: "Asia/Kolkata", weekend_days: [5, 6], holidays: [],
-                exceptional_working_days: [], source_reference: "fixture:ip15-calendar", source_hash: "a".repeat(64) } } }],
-        } }), 201) as { id: string } : null;
+        const reviewerCandidate = fixture.legal ? await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules`, {
+          data: reviewerCandidatePayload(guardCalendar?.id ?? ""),
+        }), 201) as { id: string } : null;
         const currentWorkspace = await runWorkspaceRetryRead(page, fixture);
         const workspace = page.getByTestId("ip-deadline-workspace");
         const observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
@@ -643,6 +649,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
         const savedHearingId = await runHearingCreateAndReschedule(page, request, fixture, purpose, captureGeometry);
 
         let latestWorkspace = currentWorkspace;
+        let reviewerCandidateForShared: { id: string } | null = null;
         let savedDeadlineId: string | null = null;
         let activeRuleId: string | null = null;
         let activeCalendarId: string | null = null;
@@ -701,6 +708,13 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
           expect(saved).toMatchObject({ rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate" });
           await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
           await captureGeometry("deadline-created-long-values", workspace, [rule.id, calendar.id, fixture.actor.membership.id]);
+          // Activating calendar v2 superseded guardCalendar v1, making v1 of
+          // ip15-reviewer-guard non-activatable. Propose v2 on the active
+          // calendar before reload so reused widths still verify the live
+          // independent fixture reviewer picker on the current active calendar.
+          reviewerCandidateForShared = await json(await fixture.legal.post(`${fixture.api.origin}/api/ip/deadline-rules`, {
+            data: reviewerCandidatePayload(calendar.id, calendar.source_reference, calendar.source_hash),
+          }), 201) as { id: string };
           await page.reload();
           const persisted: IpDeadlineWorkspace = await json(await request.get(
             `${fixture.api.origin}/api/ip/dockets/${fixture.docketId}/deadline-workspace`, { headers: fixture.headers },
@@ -709,6 +723,8 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
           expect(persisted.deadlines.find(row => row.id === saved.id)).toMatchObject({
             rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate",
           });
+          expect(persisted.rules.filter(row => row.status === "candidate" && row.can_activate).map(row => row.id))
+            .toEqual([reviewerCandidateForShared.id]);
           await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
           latestWorkspace = persisted;
           savedDeadlineId = saved.id;
@@ -722,7 +738,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
         await fixture.release();
         sharedSession = {
           context, page, fixture, baseURL,
-          reviewerCandidateId: reviewerCandidate?.id ?? null,
+          reviewerCandidateId: (reviewerCandidateForShared ?? reviewerCandidate)?.id ?? null,
           savedHearingId, hearingPurpose: purpose,
           latestWorkspace, observedOptions,
           savedDeadlineId, activeRuleId, activeCalendarId, core,
