@@ -1099,38 +1099,34 @@ def test_resume_cli_requires_evidence_and_accepts_verified_ids(monkeypatch, caps
 
 
 def test_reconcile_cannot_resume_private_cadence_without_evidence(monkeypatch):
+    guard.clear_access_token_cache()
     inventory, state = evidence(monkeypatch)
     inventory["jobs"] = [
         next(row for row in inventory["jobs"] if row["scheduler_name"] == SCHEDULER)
     ]
     inventory["legacy_schedulers_to_pause"] = []
-    monkeypatch.setattr(guard, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(guard, "scheduler_exists", lambda *_args, **_kwargs: True)
+    rest_calls: list[tuple[str, str]] = []
 
-    original_gcloud = guard.run_gcloud
-
-    def fake_gcloud(arguments, *, expect_json=False, timeout=60):
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            state["calls"].append(("gcloud", arguments))
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        rest_calls.append((method, url))
+        if method == "GET" and "cloudscheduler.googleapis.com/v1/" in url:
             return {"state": "PAUSED"}
-        if arguments[:3] == ["run", "jobs", "update"] or arguments[:4] == [
-            "run", "jobs", "add-iam-policy-binding", JOB
-        ] or arguments[:4] == ["scheduler", "jobs", "update", "http"]:
-            state["calls"].append(("gcloud", arguments))
-            return ""
-        return original_gcloud(arguments, expect_json=expect_json, timeout=timeout)
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(guard, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(guard, "_gcp_rest_request", fake_rest)
     with pytest.raises(guard.InventoryError, match="evidence-checked resume"):
         guard.reconcile(
             inventory, project=inventory["production_project"],
             region=inventory["location"], image=IMAGE,
         )
     assert_no_resume(state)
-    assert not any(
-        args[:3] == ["run", "jobs", "update"]
-        for kind, args in state["calls"] if kind == "gcloud"
-    )
+    assert rest_calls == [
+        (
+            "GET",
+            f"https://cloudscheduler.googleapis.com/v1/projects/{inventory['production_project']}"
+            f"/locations/{inventory['location']}/jobs/{SCHEDULER}",
+        )
+    ]
 
 
 def test_gh_cli_evidence_transport_is_bounded_and_fails_closed(monkeypatch):

@@ -17,6 +17,8 @@ PUSH_SKIPPED = {
     "postgres-validation-shards",
     "postgres-validation",
     "web-windows",
+    "web-windows-gate",
+    "e2e-projects",
     "e2e",
 }
 PUSH_GATE = "github.event_name != 'push'"
@@ -44,25 +46,41 @@ def test_only_the_heavy_suites_skip_a_push_to_main() -> None:
     jobs = _workflow()["jobs"]
     gated = {name for name, job in jobs.items() if PUSH_GATE in str(job.get("if", ""))}
     assert gated == PUSH_SKIPPED
-    for name in ("api-ruff", "web", "web-docker-builder"):
+    for name in ("changes", "api-ruff"):
         assert "if" not in jobs[name], name
+    for name in ("web", "web-docker-builder"):
+        assert jobs[name]["if"] == "needs.changes.outputs.run_web == 'true'", name
+        assert jobs[name]["needs"] == ["changes"], name
     # The required Web check is a gate over the web job and the Docker builder.
     # It reports on a push to main as well, and fails when either did not pass.
     assert jobs["web-gate"]["name"] == "Web (typecheck + vitest + build)"
-    assert jobs["web-gate"]["needs"] == ["web", "web-docker-builder"]
+    assert jobs["web-gate"]["needs"] == ["changes", "web", "web-docker-builder"]
     assert jobs["web-gate"]["if"] == "always() && !cancelled()"
-    # e2e-projects has no condition of its own; it skips a push to main
-    # because it needs the skipped api job.
-    assert "if" not in jobs["e2e-projects"]
-    assert "api" in jobs["e2e-projects"]["needs"]
-    # The gate is the only change: no job may skip pull requests, schedules or
-    # dispatches, and the aggregators still require every shard to succeed.
+    # Windows web checks skip on push to main and on API/docs-only PRs, while
+    # the required gate job reports success when legitimately skipped.
+    assert jobs["web-windows-gate"]["name"] == "Windows web (typecheck + complete coverage)"
+    assert jobs["web-windows-gate"]["needs"] == ["changes", "web-windows"]
+    assert jobs["web-windows-gate"]["if"] == f"{PUSH_GATE} && always() && !cancelled()"
+    # e2e-projects skips push to main and docs/mobile-only PRs, and is decoupled
+    # from postgres-validation and api so it starts as soon as web builds.
+    assert jobs["e2e-projects"]["if"] == (
+        f"{PUSH_GATE} && needs.changes.outputs.run_e2e == 'true'"
+    )
+    assert jobs["e2e-projects"]["needs"] == ["changes", "api-ruff", "web", "web-docker-builder"]
+    # No job may skip pull requests, schedules or dispatches at the job-event level,
+    # and every required aggregator still fails closed.
     for name, job in jobs.items():
         condition = str(job.get("if", ""))
         for event in ("pull_request", "schedule", "workflow_dispatch"):
             assert event not in condition, (name, condition)
-    for name in ("api", "postgres-validation", "e2e"):
+    for name in ("api", "postgres-validation", "web-windows-gate", "e2e"):
         assert jobs[name]["if"] == f"{PUSH_GATE} && always() && !cancelled()"
-    assert jobs["api"]["needs"] == ["api-ruff", "api-test-shards", "statute-evidence"]
-    assert jobs["postgres-validation"]["needs"] == ["postgres-validation-shards"]
-    assert jobs["e2e"]["needs"] == ["api", "web", "postgres-validation", "e2e-projects"]
+    assert jobs["api"]["needs"] == ["changes", "api-ruff", "api-test-shards", "statute-evidence"]
+    assert jobs["postgres-validation"]["needs"] == ["changes", "postgres-validation-shards"]
+    assert jobs["e2e"]["needs"] == [
+        "changes",
+        "api",
+        "web-gate",
+        "postgres-validation",
+        "e2e-projects",
+    ]

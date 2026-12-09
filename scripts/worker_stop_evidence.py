@@ -6,7 +6,9 @@ import http.client
 import json
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from urllib import error, parse, request
 
@@ -14,6 +16,7 @@ import scheduler_inventory as inventory
 
 METRIC = "run.googleapis.com/container/instance_count"
 MAX_RESPONSE_BYTES = 262_144
+MAX_MONITORING_WORKERS = 8
 RETENTION = timedelta(weeks=6)
 MAX_REVISIONS = 1000
 # Only these Monitoring outcomes are retried. Every other status, an invalid
@@ -240,12 +243,102 @@ def prove_stopped(
     if len(token) > 4096 or any(ord(char) < 33 or ord(char) > 126 for char in token):
         raise inventory.InventoryError("instance-count credential has an invalid format")
     pending = dict(revisions)
-    proved = {}
-    next_queries = {}
+    proved: dict[str, dict] = {}
+    next_queries: dict[str, float] = {}
     transient_failures: dict[str, int] = {}
     last_transient = ""
+
+    def _handle_outcome(
+        revision: str,
+        retired: str,
+        retired_at: datetime,
+        mature_at: datetime,
+        kind: str,
+        value: object,
+    ) -> None:
+        nonlocal last_transient
+        if kind == "fatal":
+            raise value  # type: ignore[misc]
+        if kind == "transient":
+            exc = value
+            assert isinstance(exc, TransientMonitoringError)
+            attempts = transient_failures.get(revision, 0) + 1
+            transient_failures[revision] = attempts
+            last_transient = str(exc)
+            if attempts >= MAX_TRANSIENT_ATTEMPTS:
+                raise inventory.InventoryError(
+                    f"instance-count API stayed unavailable after {attempts} "
+                    f"transient failures; admission remains disabled: {exc}"
+                ) from exc
+            backoff = TRANSIENT_BACKOFF_SECONDS[
+                min(attempts, len(TRANSIENT_BACKOFF_SECONDS)) - 1
+            ]
+            next_queries[revision] = time.monotonic() + backoff
+            print(
+                f"[worker-stop] {revision}: transient Monitoring failure "
+                f"{attempts}/{MAX_TRANSIENT_ATTEMPTS}, retrying in at least "
+                f"{backoff}s: {exc}",
+                file=sys.stderr,
+            )
+            return
+        transient_failures.pop(revision, None)
+        try:
+            samples = positive_zero_samples(
+                value,  # type: ignore[arg-type]
+                project=project,
+                region=region,
+                revision=revision,
+                retired_at=retired_at,
+                mature_at=mature_at,
+            )
+        except inventory.InventoryError:
+            return
+        proved[revision] = {
+            "retired_at": retired,
+            "zero_samples": samples,
+            "active": 0,
+            "idle": 0,
+            "metric": METRIC,
+        }
+        del pending[revision]
+
     while pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            detail = (
+                f"; last transient Monitoring failure: {last_transient}"
+                if last_transient else ""
+            )
+            raise inventory.InventoryError(
+                "legacy worker stop proof timed out; admission remains disabled"
+                + detail
+            )
+
+        ready: list[tuple[str, str, datetime, datetime]] = []
         for revision, retired in list(pending.items()):
+            now_mono = time.monotonic()
+            remaining = deadline - now_mono
+            if remaining <= 0:
+                detail = (
+                    f"; last transient Monitoring failure: {last_transient}"
+                    if last_transient else ""
+                )
+                raise inventory.InventoryError(
+                    "legacy worker stop proof timed out; admission remains disabled"
+                    + detail
+                )
+            if now_mono < next_queries.get(revision, 0):
+                continue
+            next_queries[revision] = now_mono + 30
+            retired_at = retired_times[revision]
+            mature_at = datetime.now(UTC) - timedelta(seconds=120)
+            # A just-retired revision has no queryable mature interval yet.
+            if mature_at <= retired_at:
+                continue
+            ready.append((revision, retired, retired_at, mature_at))
+
+        if len(ready) == 1:
+            revision, retired, retired_at, mature_at = ready[0]
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 detail = (
@@ -256,14 +349,6 @@ def prove_stopped(
                     "legacy worker stop proof timed out; admission remains disabled"
                     + detail
                 )
-            if time.monotonic() < next_queries.get(revision, 0):
-                continue
-            next_queries[revision] = time.monotonic() + 30
-            retired_at = retired_times[revision]
-            mature_at = datetime.now(UTC) - timedelta(seconds=120)
-            # A just-retired revision has no queryable mature interval yet.
-            if mature_at <= retired_at:
-                continue
             # Auth, client, body and envelope failures are not evidence that a
             # running process will become quiescent on the next poll, so they
             # abort. Only a transient transport failure is retried, with
@@ -275,45 +360,76 @@ def prove_stopped(
                     timeout=min(20, remaining),
                 )
             except TransientMonitoringError as exc:
-                attempts = transient_failures.get(revision, 0) + 1
-                transient_failures[revision] = attempts
-                last_transient = str(exc)
-                if attempts >= MAX_TRANSIENT_ATTEMPTS:
-                    raise inventory.InventoryError(
-                        f"instance-count API stayed unavailable after {attempts} "
-                        f"transient failures; admission remains disabled: {exc}"
-                    ) from exc
-                backoff = TRANSIENT_BACKOFF_SECONDS[
-                    min(attempts, len(TRANSIENT_BACKOFF_SECONDS)) - 1
-                ]
-                next_queries[revision] = time.monotonic() + backoff
-                print(
-                    f"[worker-stop] {revision}: transient Monitoring failure "
-                    f"{attempts}/{MAX_TRANSIENT_ATTEMPTS}, retrying in at least "
-                    f"{backoff}s: {exc}",
-                    file=sys.stderr,
-                )
-                continue
-            transient_failures.pop(revision, None)
+                _handle_outcome(revision, retired, retired_at, mature_at, "transient", exc)
+            else:
+                _handle_outcome(revision, retired, retired_at, mature_at, "ok", payload)
+        elif len(ready) > 1:
+            abort = threading.Event()
+            max_workers = min(MAX_MONITORING_WORKERS, len(ready))
+
+            def _fetch_one(
+                item: tuple[str, str, datetime, datetime],
+            ) -> tuple[tuple[str, str, datetime, datetime], str, object]:
+                revision, _retired, retired_at, mature_at = item
+                if abort.is_set():
+                    return item, "aborted", None
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    return item, "timeout", None
+                try:
+                    payload = fetch_counts(
+                        project=project,
+                        region=region,
+                        revision=revision,
+                        retired_at=retired_at,
+                        mature_at=mature_at,
+                        token=token,
+                        timeout=min(20, rem),
+                    )
+                    return item, "ok", payload
+                except TransientMonitoringError as exc:
+                    return item, "transient", exc
+                except BaseException as exc:
+                    abort.set()
+                    return item, "fatal", exc
+
+            outcomes: list[tuple[tuple[str, str, datetime, datetime], str, object]] = []
+            fatal_exc: BaseException | None = None
+            executor = ThreadPoolExecutor(max_workers=max_workers)
             try:
-                samples = positive_zero_samples(
-                    payload,
-                    project=project,
-                    region=region,
-                    revision=revision,
-                    retired_at=retired_at,
-                    mature_at=mature_at,
-                )
-            except inventory.InventoryError:
-                continue
-            proved[revision] = {
-                "retired_at": retired,
-                "zero_samples": samples,
-                "active": 0,
-                "idle": 0,
-                "metric": METRIC,
-            }
-            del pending[revision]
+                futures = [executor.submit(_fetch_one, item) for item in ready]
+                for fut in as_completed(futures):
+                    item, kind, value = fut.result()
+                    if kind == "fatal":
+                        abort.set()
+                        for pending_fut in futures:
+                            pending_fut.cancel()
+                        if fatal_exc is None:
+                            fatal_exc = value  # type: ignore[assignment]
+                        continue
+                    if kind != "aborted":
+                        outcomes.append((item, kind, value))
+            finally:
+                executor.shutdown(wait=True, cancel_futures=True)
+
+            if fatal_exc is not None:
+                raise fatal_exc
+
+            # Process outcomes in deterministic revision order.
+            order = {item[0]: idx for idx, item in enumerate(ready)}
+            outcomes.sort(key=lambda entry: order[entry[0][0]])
+            for (revision, retired, retired_at, mature_at), kind, value in outcomes:
+                if kind == "timeout":
+                    detail = (
+                        f"; last transient Monitoring failure: {last_transient}"
+                        if last_transient else ""
+                    )
+                    raise inventory.InventoryError(
+                        "legacy worker stop proof timed out; admission remains disabled"
+                        + detail
+                    )
+                _handle_outcome(revision, retired, retired_at, mature_at, kind, value)
+
         if pending:
             time.sleep(min(5, max(0, deadline - time.monotonic())))
     return proved

@@ -524,3 +524,68 @@ def test_redaction_precedes_truncation_for_a_late_long_bearer(evidence):
     raw = (b"x" * 200) + b" token=" + long_token.encode() + b" tail"
     excerpt = evidence._redacted_excerpt(raw, long_token)
     assert "t" * 20 not in excerpt and len(excerpt) <= evidence.MAX_ERROR_EXCERPT
+
+
+def test_prove_stopped_queries_multiple_mature_revisions_concurrently(evidence, monkeypatch):
+    import threading
+
+    base_payload, retired = native_payload()
+    elapsed = stop_clock(evidence, monkeypatch, retired + timedelta(minutes=10))
+    revs = [
+        "caseops-api-00486-aa1",
+        "caseops-api-00487-bb2",
+        "caseops-api-00488-cc3",
+    ]
+    barrier = threading.Barrier(len(revs), timeout=5.0)
+    seen: list[str] = []
+    lock = threading.Lock()
+
+    def concurrent_fetch(**kwargs):
+        rev = kwargs["revision"]
+        with lock:
+            seen.append(rev)
+        # All three threads must be in flight simultaneously to pass the barrier.
+        barrier.wait()
+        payload = copy.deepcopy(base_payload)
+        for row in payload["timeSeries"]:
+            row["resource"]["labels"]["revision_name"] = rev
+        return payload
+
+    monkeypatch.setattr(evidence, "fetch_counts", concurrent_fetch)
+    result = evidence.prove_stopped(
+        {rev: retired.isoformat() for rev in revs},
+        project="perfect-period-305406",
+        region="asia-south1",
+    )
+    assert set(result) == set(revs)
+    assert set(seen) == set(revs)
+    assert elapsed[0] == 0
+    assert all(row["active"] == 0 and row["idle"] == 0 for row in result.values())
+
+
+def test_parallel_batch_fails_closed_immediately_on_non_transient_error(evidence, monkeypatch):
+    base_payload, retired = native_payload()
+    elapsed = stop_clock(evidence, monkeypatch, retired + timedelta(minutes=10))
+    monkeypatch.setattr(
+        evidence.time, "sleep", lambda *_: pytest.fail("no sleep after fatal error")
+    )
+    revs = ["caseops-api-00486-aa1", "caseops-api-00487-bb2", "caseops-api-00488-cc3"]
+
+    def fetch(**kwargs):
+        if kwargs["revision"] == "caseops-api-00487-bb2":
+            raise evidence.inventory.InventoryError(
+                "instance-count API evidence is unavailable: HTTPError status=403"
+            )
+        payload = copy.deepcopy(base_payload)
+        for row in payload["timeSeries"]:
+            row["resource"]["labels"]["revision_name"] = kwargs["revision"]
+        return payload
+
+    monkeypatch.setattr(evidence, "fetch_counts", fetch)
+    with pytest.raises(evidence.inventory.InventoryError, match="status=403"):
+        evidence.prove_stopped(
+            {rev: retired.isoformat() for rev in revs},
+            project="perfect-period-305406",
+            region="asia-south1",
+        )
+    assert elapsed[0] == 0

@@ -642,6 +642,14 @@ def _auth_mail_ready(settings, *, automated: bool) -> bool:
     )
 
 
+def auth_mail_delivery_enabled(*, automated: bool = False) -> bool:
+    """Whether production SendGrid auth mail delivery is active for this request."""
+    return _auth_mail_ready(
+        get_settings(),
+        automated=automated or paid_providers_blocked_for_request(),
+    )
+
+
 def _test_mail_ready(settings, adapter: str) -> bool:
     try:
         destination = urlsplit(adapter)
@@ -1218,8 +1226,9 @@ def start_password_reset(
     delivery_id, send_email, send_name = delivery.id, user.email, user.full_name
     _audit(session, admin, "console.password_reset_requested")
     session.commit()
-    # The route schedules transport after the generic response, using a fresh
-    # session. Only the hash-only durable claim survives a process interruption.
+    # The route executes bounded transport synchronously before returning the
+    # generic response, using a fresh session. Only the hash-only durable claim
+    # survives a process interruption.
     return ConsoleMailClaim(
         delivery_id, claim, send_email, send_name, raw, "password_reset", automated
     )

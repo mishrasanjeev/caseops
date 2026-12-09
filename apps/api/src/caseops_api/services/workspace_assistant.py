@@ -1202,6 +1202,19 @@ def _visible_record_matters(
     return [by_id[matter_id] for matter_id in dict.fromkeys(matter_ids) if matter_id in by_id]
 
 
+_ATTACHMENT_DEPENDENT_RECORD_SOURCES = frozenset(
+    {
+        "matter_tasks",
+        "matter_documents",
+        "matter_notes",
+        "matter_timeline",
+        "matter_notices",
+        "matter_intelligence_review",
+        "matter_communications",
+    }
+)
+
+
 def _matter_record_sources(
     session: Session,
     *,
@@ -1217,136 +1230,163 @@ def _matter_record_sources(
     text entered by users is quoted data; document text is never included.
     """
 
+    from caseops_api.services.workspace_assistant_matter_modules import (
+        MATTER_MODULE_SOURCE_TYPES,
+        matter_module_sources,
+    )
+
     ordered = _visible_record_matters(session, context=context, matter_ids=matter_ids)
     if not ordered:
         return []
     visible_ids = [row.id for row in ordered]
     company_id = context.company.id
 
+    want_parties = source_types is None or "matter_parties" in source_types
+    want_hearings = source_types is None or "matter_hearings" in source_types
+    want_tasks = source_types is None or "matter_tasks" in source_types
+    want_documents = source_types is None or "matter_documents" in source_types
+    want_statutes = source_types is None or "matter_statutes" in source_types
+    want_modules = source_types is None or bool(
+        source_types & frozenset(MATTER_MODULE_SOURCE_TYPES)
+    )
+    need_attachments = source_types is None or bool(
+        source_types & _ATTACHMENT_DEPENDENT_RECORD_SOURCES
+    )
+
     linked_clients: dict[str, list[str]] = defaultdict(list)
-    for assignment, client in session.execute(
-        select(MatterClientAssignment, Client)
-        .join(Client, Client.id == MatterClientAssignment.client_id)
-        .where(
-            MatterClientAssignment.matter_id.in_(visible_ids),
-            Client.company_id == company_id,
-        )
-        .order_by(MatterClientAssignment.is_primary.desc(), Client.name.asc(), Client.id.asc())
-    ).all():
-        # Archived clients stay linked and are listed on the Matter's Clients
-        # card with an Archived badge; the assistant sees the same links.
-        detail = ", ".join(
-            value
-            for value in (
-                f"role {_quoted(assignment.role)}" if assignment.role else "",
-                "primary" if assignment.is_primary else "",
-                "" if client.is_active else "archived client record",
+    if want_parties:
+        for assignment, client in session.execute(
+            select(MatterClientAssignment, Client)
+            .join(Client, Client.id == MatterClientAssignment.client_id)
+            .where(
+                MatterClientAssignment.matter_id.in_(visible_ids),
+                Client.company_id == company_id,
             )
-            if value
-        )
-        linked_clients[assignment.matter_id].append(
-            f"{_quoted(client.name)}" + (f" ({detail})" if detail else "")
-        )
+            .order_by(MatterClientAssignment.is_primary.desc(), Client.name.asc(), Client.id.asc())
+        ).all():
+            # Archived clients stay linked and are listed on the Matter's Clients
+            # card with an Archived badge; the assistant sees the same links.
+            detail = ", ".join(
+                value
+                for value in (
+                    f"role {_quoted(assignment.role)}" if assignment.role else "",
+                    "primary" if assignment.is_primary else "",
+                    "" if client.is_active else "archived client record",
+                )
+                if value
+            )
+            linked_clients[assignment.matter_id].append(
+                f"{_quoted(client.name)}" + (f" ({detail})" if detail else "")
+            )
 
     hearings: dict[str, list[MatterHearing]] = defaultdict(list)
-    for hearing in session.scalars(
-        select(MatterHearing)
-        .where(
-            MatterHearing.company_id == company_id,
-            MatterHearing.matter_id.in_(visible_ids),
-            MatterHearing.status == MatterHearingStatus.SCHEDULED,
-        )
-        .order_by(MatterHearing.hearing_on.asc(), MatterHearing.id.asc())
-    ).all():
-        hearings[hearing.matter_id].append(hearing)
+    if want_hearings:
+        for hearing in session.scalars(
+            select(MatterHearing)
+            .where(
+                MatterHearing.company_id == company_id,
+                MatterHearing.matter_id.in_(visible_ids),
+                MatterHearing.status == MatterHearingStatus.SCHEDULED,
+            )
+            .order_by(MatterHearing.hearing_on.asc(), MatterHearing.id.asc())
+        ).all():
+            hearings[hearing.matter_id].append(hearing)
 
     tasks: dict[str, list[MatterTask]] = defaultdict(list)
-    for task in session.scalars(
-        select(MatterTask)
-        .where(
-            MatterTask.company_id == company_id,
-            MatterTask.matter_id.in_(visible_ids),
-            MatterTask.status.in_(
-                (
-                    MatterTaskStatus.TODO,
-                    MatterTaskStatus.IN_PROGRESS,
-                    MatterTaskStatus.BLOCKED,
-                )
-            ),
-        )
-        .order_by(MatterTask.due_on.is_(None), MatterTask.due_on.asc(), MatterTask.id.asc())
-    ).all():
-        tasks[task.matter_id].append(task)
-
     deadlines: dict[str, list[MatterDeadline]] = defaultdict(list)
-    for deadline in session.scalars(
-        select(MatterDeadline)
-        .where(
-            MatterDeadline.company_id == company_id,
-            MatterDeadline.matter_id.in_(visible_ids),
-            MatterDeadline.status == MatterDeadlineStatus.OPEN,
-        )
-        .order_by(MatterDeadline.due_on.asc(), MatterDeadline.id.asc())
-    ).all():
-        deadlines[deadline.matter_id].append(deadline)
+    if want_tasks:
+        for task in session.scalars(
+            select(MatterTask)
+            .where(
+                MatterTask.company_id == company_id,
+                MatterTask.matter_id.in_(visible_ids),
+                MatterTask.status.in_(
+                    (
+                        MatterTaskStatus.TODO,
+                        MatterTaskStatus.IN_PROGRESS,
+                        MatterTaskStatus.BLOCKED,
+                    )
+                ),
+            )
+            .order_by(MatterTask.due_on.is_(None), MatterTask.due_on.asc(), MatterTask.id.asc())
+        ).all():
+            tasks[task.matter_id].append(task)
+
+        for deadline in session.scalars(
+            select(MatterDeadline)
+            .where(
+                MatterDeadline.company_id == company_id,
+                MatterDeadline.matter_id.in_(visible_ids),
+                MatterDeadline.status == MatterDeadlineStatus.OPEN,
+            )
+            .order_by(MatterDeadline.due_on.asc(), MatterDeadline.id.asc())
+        ).all():
+            deadlines[deadline.matter_id].append(deadline)
 
     attachments: dict[str, list[MatterAttachment]] = defaultdict(list)
     local_only_attachment_ids: set[str] = set()
-    for attachment in session.scalars(
-        select(MatterAttachment)
-        .where(MatterAttachment.matter_id.in_(visible_ids))
-        .order_by(MatterAttachment.created_at.asc(), MatterAttachment.id.asc())
-    ).all():
-        attachments[attachment.matter_id].append(attachment)
-        if attachment.native_local_processing_only:
-            local_only_attachment_ids.add(attachment.id)
+    if need_attachments:
+        for attachment in session.scalars(
+            select(MatterAttachment)
+            .where(MatterAttachment.matter_id.in_(visible_ids))
+            .order_by(MatterAttachment.created_at.asc(), MatterAttachment.id.asc())
+        ).all():
+            attachments[attachment.matter_id].append(attachment)
+            if attachment.native_local_processing_only:
+                local_only_attachment_ids.add(attachment.id)
 
     compliance: dict[str, list[MatterComplianceItem]] = defaultdict(list)
     withheld_compliance: dict[str, int] = defaultdict(int)
-    for item in session.scalars(
-        select(MatterComplianceItem)
-        .where(
-            MatterComplianceItem.company_id == company_id,
-            MatterComplianceItem.matter_id.in_(visible_ids),
-            MatterComplianceItem.status.in_(
-                (MatterComplianceStatus.PENDING, MatterComplianceStatus.IN_PROGRESS)
-            ),
-        )
-        .order_by(
-            MatterComplianceItem.due_on.is_(None),
-            MatterComplianceItem.due_on.asc(),
-            MatterComplianceItem.id.asc(),
-        )
-    ).all():
-        # Text extracted from a local-only document must not reach a provider.
-        if item.attachment_id in local_only_attachment_ids:
-            withheld_compliance[item.matter_id] += 1
-            continue
-        compliance[item.matter_id].append(item)
+    if want_tasks:
+        for item in session.scalars(
+            select(MatterComplianceItem)
+            .where(
+                MatterComplianceItem.company_id == company_id,
+                MatterComplianceItem.matter_id.in_(visible_ids),
+                MatterComplianceItem.status.in_(
+                    (MatterComplianceStatus.PENDING, MatterComplianceStatus.IN_PROGRESS)
+                ),
+            )
+            .order_by(
+                MatterComplianceItem.due_on.is_(None),
+                MatterComplianceItem.due_on.asc(),
+                MatterComplianceItem.id.asc(),
+            )
+        ).all():
+            # Text extracted from a local-only document must not reach a provider.
+            if item.attachment_id in local_only_attachment_ids:
+                withheld_compliance[item.matter_id] += 1
+                continue
+            compliance[item.matter_id].append(item)
 
-    statutes = _linked_statute_rows(session, matter_ids=visible_ids)
+    statutes = _linked_statute_rows(session, matter_ids=visible_ids) if want_statutes else {}
 
-    membership_ids = {
-        membership_id
-        for rows in tasks.values()
-        for membership_id in (row.owner_membership_id for row in rows)
-        if membership_id
-    } | {
-        membership_id
-        for rows in deadlines.values()
-        for membership_id in (row.assignee_membership_id for row in rows)
-        if membership_id
-    } | {
-        # Who handles each Matter (BUG-003): resolved within this tenant only.
-        membership_id
-        for matter in ordered
-        for membership_id in (
-            matter.responsible_lawyer_membership_id,
-            matter.assignee_membership_id,
+    membership_ids: set[str] = set()
+    if want_tasks:
+        membership_ids.update(
+            membership_id
+            for rows in tasks.values()
+            for membership_id in (row.owner_membership_id for row in rows)
+            if membership_id
         )
-        if membership_id
-    }
-    team_ids = {matter.team_id for matter in ordered if matter.team_id}
+        membership_ids.update(
+            membership_id
+            for rows in deadlines.values()
+            for membership_id in (row.assignee_membership_id for row in rows)
+            if membership_id
+        )
+    if want_parties:
+        membership_ids.update(
+            # Who handles each Matter (BUG-003): resolved within this tenant only.
+            membership_id
+            for matter in ordered
+            for membership_id in (
+                matter.responsible_lawyer_membership_id,
+                matter.assignee_membership_id,
+            )
+            if membership_id
+        )
+    team_ids = {matter.team_id for matter in ordered if matter.team_id} if want_parties else set()
     team_names = (
         dict(
             session.execute(
@@ -1358,8 +1398,9 @@ def _matter_record_sources(
         if team_ids
         else {}
     )
-    names = (
-        dict(
+    name_cache: dict[str, str | None] = {}
+    if membership_ids:
+        fetched_names = dict(
             session.execute(
                 select(CompanyMembership.id, User.full_name)
                 .join(User, User.id == CompanyMembership.user_id)
@@ -1369,16 +1410,15 @@ def _matter_record_sources(
                 )
             ).all()
         )
-        if membership_ids
-        else {}
-    )
+        for membership_id in membership_ids:
+            name_cache[membership_id] = fetched_names.get(membership_id)
 
     def person(membership_id: str | None) -> str:
-        name = names.get(membership_id) if membership_id else None
+        name = name_cache.get(membership_id) if membership_id else None
         return _quoted(name) if name else "unassigned"
 
     def handler(membership_id: str | None) -> str:
-        name = names.get(membership_id) if membership_id else None
+        name = name_cache.get(membership_id) if membership_id else None
         return _quoted(name) if name else "not recorded"
 
     def recorded(value: object | None, *, quote: bool = True) -> str:
@@ -1388,193 +1428,208 @@ def _matter_record_sources(
 
     # BUG-003 (Ram, 2 Dec 2026): one source per Matter tab (strategy, notices,
     # billing, audit, ...) under each tab's own read rule.
-    from caseops_api.services.workspace_assistant_matter_modules import matter_module_sources
-
-    modules = matter_module_sources(
-        session,
-        context=context,
-        matters=ordered,
-        attachments=attachments,
-        source_types=source_types,
+    modules = (
+        matter_module_sources(
+            session,
+            context=context,
+            matters=ordered,
+            attachments=attachments,
+            source_types=source_types,
+            known_names=name_cache,
+        )
+        if want_modules
+        else {}
     )
     budget = MAX_SOURCE_TEXT_CHARS - 260
     sources: list[_SourceCandidate] = []
     for matter in ordered:
         base = f"/app/matters/{matter.id}"
         code = matter.matter_code
-        clients = linked_clients.get(matter.id, [])
-        sources.append(
-            _matter_record_source(
-                source_type="matter_parties",
-                matter=matter,
-                label="Parties and court record",
-                href=base,
-                text=(
-                    f"Parties and court record for matter {code}. "
-                    f"Client on the matter record: {recorded(matter.client_name)}. "
-                    + _bounded_items(
-                        "Linked client records", clients, total=len(clients), budget=300
-                    )
-                    + f" Opposing party: {recorded(matter.opposing_party)}. "
-                    f"Opposing counsel: {recorded(matter.opposing_counsel)}. "
-                    f"Responsible lawyer: {handler(matter.responsible_lawyer_membership_id)}. "
-                    f"Matter owner: {handler(matter.assignee_membership_id)}. "
-                    f"Team: {recorded(team_names.get(matter.team_id))}. "
-                    f"Judge: {recorded(matter.judge_name)}. "
-                    f"Court: {recorded(matter.court_name)}. "
-                    f"Forum level: {recorded(matter.forum_level, quote=False)}. "
-                    f"Court or forum number: {recorded(matter.court_forum_number)}. "
-                    f"Case number: {recorded(matter.case_number)}. "
-                    f"Filing number: {recorded(matter.filing_number)}. "
-                    f"Filing date: {recorded(matter.filing_date, quote=False)}. "
-                    f"CNR: {recorded(matter.cnr_number)}."
-                ),
+        if want_parties:
+            clients = linked_clients.get(matter.id, [])
+            sources.append(
+                _matter_record_source(
+                    source_type="matter_parties",
+                    matter=matter,
+                    label="Parties and court record",
+                    href=base,
+                    text=(
+                        f"Parties and court record for matter {code}. "
+                        f"Client on the matter record: {recorded(matter.client_name)}. "
+                        + _bounded_items(
+                            "Linked client records", clients, total=len(clients), budget=300
+                        )
+                        + f" Opposing party: {recorded(matter.opposing_party)}. "
+                        f"Opposing counsel: {recorded(matter.opposing_counsel)}. "
+                        f"Responsible lawyer: {handler(matter.responsible_lawyer_membership_id)}. "
+                        f"Matter owner: {handler(matter.assignee_membership_id)}. "
+                        f"Team: {recorded(team_names.get(matter.team_id))}. "
+                        f"Judge: {recorded(matter.judge_name)}. "
+                        f"Court: {recorded(matter.court_name)}. "
+                        f"Forum level: {recorded(matter.forum_level, quote=False)}. "
+                        f"Court or forum number: {recorded(matter.court_forum_number)}. "
+                        f"Case number: {recorded(matter.case_number)}. "
+                        f"Filing number: {recorded(matter.filing_number)}. "
+                        f"Filing date: {recorded(matter.filing_date, quote=False)}. "
+                        f"CNR: {recorded(matter.cnr_number)}."
+                    ),
+                )
             )
-        )
-        hearing_rows = hearings.get(matter.id, [])
-        sources.append(
-            _matter_record_source(
-                source_type="matter_hearings",
-                matter=matter,
-                label="Scheduled hearings",
-                href=f"{base}/hearings",
-                text=(
-                    f"Hearings for matter {code}. Next hearing date on the matter "
-                    f"record: {recorded(matter.next_hearing_on, quote=False)}. "
-                    + _bounded_items(
-                        "Scheduled hearings",
-                        [
-                            f"{row.hearing_on.isoformat()}"
-                            + (
-                                f" at {row.hearing_time.strftime('%H:%M')}"
-                                if row.hearing_time
-                                else ""
-                            )
-                            + f", forum {_quoted(row.forum_name)}, purpose {_quoted(row.purpose)}"
-                            + (f", judge {_quoted(row.judge_name)}" if row.judge_name else "")
-                            for row in hearing_rows
-                        ],
-                        total=len(hearing_rows),
-                        budget=budget,
-                    )
-                ),
-            )
-        )
-        task_rows = tasks.get(matter.id, [])
-        deadline_rows = deadlines.get(matter.id, [])
-        compliance_rows = compliance.get(matter.id, [])
-        withheld = withheld_compliance.get(matter.id, 0)
-        sources.append(
-            _matter_record_source(
-                source_type="matter_tasks",
-                matter=matter,
-                label="Open tasks, deadlines and compliance",
-                href=f"{base}/tasks",
-                text=(
-                    f"Pending work for matter {code}. "
-                    + _bounded_items(
-                        "Open tasks",
-                        [
-                            f"{_quoted(row.title)} ({row.status.replace('_', ' ')}, priority "
-                            f"{row.priority}, due {recorded(row.due_on, quote=False)}, "
-                            f"owner {person(row.owner_membership_id)})"
-                            for row in task_rows
-                        ],
-                        total=len(task_rows),
-                        budget=budget // 2,
-                    )
-                    + " "
-                    + _bounded_items(
-                        "Open deadlines",
-                        [
-                            f"{_quoted(row.title)} (kind {_quoted(row.kind, limit=40)}, due "
-                            f"{row.due_on.isoformat()}, assignee "
-                            f"{person(row.assignee_membership_id)})"
-                            for row in deadline_rows
-                        ],
-                        total=len(deadline_rows),
-                        budget=budget // 4,
-                    )
-                    + " "
-                    + _bounded_items(
-                        "Pending compliance items",
-                        [
-                            f"{_quoted(row.description)} ({row.status.replace('_', ' ')}, review "
-                            f"{row.review_status}, due {recorded(row.due_on, quote=False)}, "
-                            f"responsible {recorded(row.responsible_party)})"
-                            for row in compliance_rows
-                        ],
-                        total=len(compliance_rows),
-                        budget=budget // 4,
-                    )
-                    + (
-                        f" {withheld} compliance item(s) from local-only documents are withheld."
-                        if withheld
-                        else ""
-                    )
-                ),
-            )
-        )
-        document_rows = [
-            row for row in attachments.get(matter.id, []) if not row.native_local_processing_only
-        ]
-        withheld_documents = len(attachments.get(matter.id, [])) - len(document_rows)
-        sources.append(
-            _matter_record_source(
-                source_type="matter_documents",
-                matter=matter,
-                label="Documents",
-                href=f"{base}/documents",
-                text=(
-                    f"Document list for matter {code}. Only names and processing "
-                    f"details are listed; document contents are not included. "
-                    + (
-                        f"Documents in this matter: {len(document_rows)}."
-                        if not document_rows
-                        else _bounded_items(
-                            "Documents in this matter",
+        if want_hearings:
+            hearing_rows = hearings.get(matter.id, [])
+            sources.append(
+                _matter_record_source(
+                    source_type="matter_hearings",
+                    matter=matter,
+                    label="Scheduled hearings",
+                    href=f"{base}/hearings",
+                    text=(
+                        f"Hearings for matter {code}. Next hearing date on the matter "
+                        f"record: {recorded(matter.next_hearing_on, quote=False)}. "
+                        + _bounded_items(
+                            "Scheduled hearings",
                             [
-                                f"{_quoted(row.original_filename)} (type "
-                                f"{recorded(row.document_type, quote=False)}, dated "
-                                f"{recorded(row.document_date, quote=False)}, processing "
-                                f"{row.processing_status}, uploaded "
-                                f"{row.created_at.date().isoformat()})"
-                                for row in document_rows
+                                f"{row.hearing_on.isoformat()}"
+                                + (
+                                    f" at {row.hearing_time.strftime('%H:%M')}"
+                                    if row.hearing_time
+                                    else ""
+                                )
+                                + (
+                                    f", forum {_quoted(row.forum_name)}, "
+                                    f"purpose {_quoted(row.purpose)}"
+                                )
+                                + (f", judge {_quoted(row.judge_name)}" if row.judge_name else "")
+                                for row in hearing_rows
                             ],
-                            total=len(document_rows),
+                            total=len(hearing_rows),
                             budget=budget,
                         )
-                    )
-                    + (
-                        f" {withheld_documents} more document(s) are restricted to "
-                        "local-only processing and are not listed."
-                        if withheld_documents
-                        else ""
-                    )
-                ),
+                    ),
+                )
             )
-        )
-        statute_rows = statutes.get(matter.id, [])
-        sources.append(
-            _matter_record_source(
-                source_type="matter_statutes",
-                matter=matter,
-                label="Linked statute sections",
-                href=f"{base}/statutes",
-                text=(
-                    f"Statute sections linked to matter {code}. "
-                    + _bounded_items(
-                        "Linked sections",
-                        [
-                            _linked_statute_item(reference, section, statute)
-                            for reference, section, statute in statute_rows
-                        ],
-                        total=len(statute_rows),
-                        budget=budget,
-                    )
-                ),
+        if want_tasks:
+            task_rows = tasks.get(matter.id, [])
+            deadline_rows = deadlines.get(matter.id, [])
+            compliance_rows = compliance.get(matter.id, [])
+            withheld = withheld_compliance.get(matter.id, 0)
+            sources.append(
+                _matter_record_source(
+                    source_type="matter_tasks",
+                    matter=matter,
+                    label="Open tasks, deadlines and compliance",
+                    href=f"{base}/tasks",
+                    text=(
+                        f"Pending work for matter {code}. "
+                        + _bounded_items(
+                            "Open tasks",
+                            [
+                                f"{_quoted(row.title)} ({row.status.replace('_', ' ')}, priority "
+                                f"{row.priority}, due {recorded(row.due_on, quote=False)}, "
+                                f"owner {person(row.owner_membership_id)})"
+                                for row in task_rows
+                            ],
+                            total=len(task_rows),
+                            budget=budget // 2,
+                        )
+                        + " "
+                        + _bounded_items(
+                            "Open deadlines",
+                            [
+                                f"{_quoted(row.title)} (kind {_quoted(row.kind, limit=40)}, due "
+                                f"{row.due_on.isoformat()}, assignee "
+                                f"{person(row.assignee_membership_id)})"
+                                for row in deadline_rows
+                            ],
+                            total=len(deadline_rows),
+                            budget=budget // 4,
+                        )
+                        + " "
+                        + _bounded_items(
+                            "Pending compliance items",
+                            [
+                                f"{_quoted(row.description)} "
+                                f"({row.status.replace('_', ' ')}, review "
+                                f"{row.review_status}, due {recorded(row.due_on, quote=False)}, "
+                                f"responsible {recorded(row.responsible_party)})"
+                                for row in compliance_rows
+                            ],
+                            total=len(compliance_rows),
+                            budget=budget // 4,
+                        )
+                        + (
+                            f" {withheld} compliance item(s) from local-only documents "
+                            "are withheld."
+                            if withheld
+                            else ""
+                        )
+                    ),
+                )
             )
-        )
+        if want_documents:
+            document_rows = [
+                row
+                for row in attachments.get(matter.id, [])
+                if not row.native_local_processing_only
+            ]
+            withheld_documents = len(attachments.get(matter.id, [])) - len(document_rows)
+            sources.append(
+                _matter_record_source(
+                    source_type="matter_documents",
+                    matter=matter,
+                    label="Documents",
+                    href=f"{base}/documents",
+                    text=(
+                        f"Document list for matter {code}. Only names and processing "
+                        f"details are listed; document contents are not included. "
+                        + (
+                            f"Documents in this matter: {len(document_rows)}."
+                            if not document_rows
+                            else _bounded_items(
+                                "Documents in this matter",
+                                [
+                                    f"{_quoted(row.original_filename)} (type "
+                                    f"{recorded(row.document_type, quote=False)}, dated "
+                                    f"{recorded(row.document_date, quote=False)}, processing "
+                                    f"{row.processing_status}, uploaded "
+                                    f"{row.created_at.date().isoformat()})"
+                                    for row in document_rows
+                                ],
+                                total=len(document_rows),
+                                budget=budget,
+                            )
+                        )
+                        + (
+                            f" {withheld_documents} more document(s) are restricted to "
+                            "local-only processing and are not listed."
+                            if withheld_documents
+                            else ""
+                        )
+                    ),
+                )
+            )
+        if want_statutes:
+            statute_rows = statutes.get(matter.id, [])
+            sources.append(
+                _matter_record_source(
+                    source_type="matter_statutes",
+                    matter=matter,
+                    label="Linked statute sections",
+                    href=f"{base}/statutes",
+                    text=(
+                        f"Statute sections linked to matter {code}. "
+                        + _bounded_items(
+                            "Linked sections",
+                            [
+                                _linked_statute_item(reference, section, statute)
+                                for reference, section, statute in statute_rows
+                            ],
+                            total=len(statute_rows),
+                            budget=budget,
+                        )
+                    ),
+                )
+            )
         sources.extend(
             _matter_record_source(
                 source_type=source_type, matter=matter, label=label, text=text, href=href

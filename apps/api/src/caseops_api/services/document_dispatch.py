@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from collections.abc import Callable
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session
 from caseops_api.core.settings import Settings, get_settings, is_non_local_env
 from caseops_api.services.document_jobs import run_document_processing_job
 from caseops_api.services.document_rendition_pipeline import register_rendition_processors
+from caseops_api.services.gcp_metadata import fetch_gcp_metadata_access_token
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 
 logger = logging.getLogger(__name__)
@@ -32,23 +32,8 @@ async def _wake_cloud_run_queue(*, project: str, region: str, job: str) -> bool:
             async with httpx.AsyncClient(
                 timeout=DISPATCH_BUDGET_SECONDS, follow_redirects=False, trust_env=False,
             ) as transport:
-                async with transport.stream(
-                    "GET",
-                    "http://metadata.google.internal/computeMetadata/v1/"
-                    "instance/service-accounts/default/token",
-                    headers={"Metadata-Flavor": "Google"},
-                ) as metadata:
-                    if metadata.status_code != 200:
-                        return False
-                    token_bytes = bytearray()
-                    async for chunk in metadata.aiter_bytes():
-                        if len(token_bytes) + len(chunk) > 16_384:
-                            return False
-                        token_bytes.extend(chunk)
-                    payload = json.loads(token_bytes)
-                token = payload.get("access_token") if isinstance(payload, dict) else None
-                if (not isinstance(token, str) or not 1 <= len(token) <= 4096
-                        or any(ord(char) < 33 or ord(char) > 126 for char in token)):
+                token = await fetch_gcp_metadata_access_token(transport)
+                if token is None:
                     return False
                 async with transport.stream(
                     "POST",

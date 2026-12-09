@@ -6,15 +6,18 @@
 #     --zone=asia-south1-c \
 #     --metadata-from-file startup-script=scripts/vm/startup-script.sh
 #
-# Runs as root on every boot (manual reset, GCP maintenance event,
-# rare Spot preemption recovery). Re-launches the 3 screens (sql_proxy,
-# en_sweep, hc_sweep_all) under the developer user so the Phase-1
-# watchdog only needs to call instances.reset() — no SSH-based screen
-# restart required.
+# Runs as root on every boot (manual start or reset, GCP maintenance
+# event). It brings the scripts up to date and starts the database proxy.
 #
-# Per project_canonical_deploy_script + feedback_ingestor_vm_hourly_watchdog:
-# this is the foundational durability fix. The Cloud Scheduler watchdog
-# (Phase 2) becomes a thin probe-and-reset.
+# 2026-12-08: a boot starts no ingest, sweep or repair. Until this date it
+# relaunched the Supreme Court and 24-court sweeps on every boot, which
+# would have resumed ingest before the judgments already held were
+# repaired (plan step HC-13). A run is now started by an operator, by
+# hand, from docs/runbooks/hc-repair-run.md. The two sweep scripts also
+# refuse to run on their own, so a machine whose installed copy of this
+# script is still the old one starts nothing either, provided its pull
+# from main succeeds; install this copy before the first start to remove
+# that condition.
 #
 # Idempotent: skips if the screen is already running. Logs to syslog.
 set -uo pipefail
@@ -51,7 +54,7 @@ if [ -d "$HOME/caseops/.git" ]; then
     && git reset --hard origin/main 2>/dev/null \
     && echo "git: $(git rev-parse --short=7 HEAD)" ) || \
     echo "git: pull failed; proceeding with on-disk ~/run_sweep_*.sh"
-  for f in run_sweep.sh run_sweep_en.sh run_sweep_hc_all.sh; do
+  for f in run_sweep.sh run_sweep_en.sh run_sweep_hc_all.sh run_repair_hc.sh; do
     if [ -f "$HOME/caseops/scripts/vm/$f" ]; then
       cp -f "$HOME/caseops/scripts/vm/$f" "$HOME/$f"
       chmod +x "$HOME/$f"
@@ -78,10 +81,10 @@ ensure_screen() {
   echo "ensure_screen: ${name} launched"
 }
 
-# 1) cloud-sql-proxy (must come first; sweeps depend on :5432).
+# cloud-sql-proxy: every run on this machine reaches the database on :5432.
 ensure_screen sql_proxy 'cloud-sql-proxy --port 5432' 'cloud-sql-proxy --port 5432 perfect-period-305406:asia-south1:caseops-db'
 
-# Wait up to 30s for proxy to be listening before kicking sweeps.
+# Wait up to 30s for the proxy to be listening.
 for i in $(seq 1 15); do
   if ss -lnt | grep -q ':5432'; then
     echo "sql_proxy: listening after ${i}x2s"
@@ -90,14 +93,11 @@ for i in $(seq 1 15); do
   sleep 2
 done
 if ! ss -lnt | grep -q ':5432'; then
-  echo "ERROR sql_proxy not listening after 30s — sweeps will fail; not launching"
+  echo "ERROR sql_proxy not listening after 30s"
   exit 1
 fi
 
-# 2) EN sweep + HC-all sweep.
-ensure_screen en_sweep 'run_sweep_en.sh' 'cd ~ && ~/run_sweep_en.sh'
-ensure_screen hc_sweep_all 'run_sweep_hc_all.sh' 'cd ~ && ~/run_sweep_hc_all.sh'
-
+# Nothing else is started here. See the note at the top.
 screen -ls
 EOF
 

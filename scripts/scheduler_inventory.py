@@ -10,13 +10,17 @@ is converged and verified on every release.
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
+import http.client
 import json
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,10 +49,167 @@ PRIVATE_PROJECTION_SCHEDULER = "caseops-private-projection-maintenance-cadence"
 PROD_VERIFY_REPOSITORY = "mishrasanjeev/caseops"
 PROD_VERIFY_WORKFLOW = "prod-verify.yml"
 RELEASE_SHA = re.compile(r"[a-f0-9]{40}")
+RUN_V2_API = "https://run.googleapis.com/v2"
+SCHEDULER_V1_API = "https://cloudscheduler.googleapis.com/v1"
+MAX_REST_WORKERS = 8
+MAX_REST_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_ERROR_BODY_BYTES = 16_384
+MAX_ERROR_EXCERPT = 300
+TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
+_TOKEN_TTL_SECONDS = 2700.0
+_SECRET_TEXT = re.compile(r"(?i)bearer\s+\S+|ya29\.[0-9A-Za-z._~+/=-]+")
+_TOKEN_LOCK = threading.Lock()
+_CACHED_TOKEN: tuple[str, float] | None = None
+_PRINT_LOCK = threading.Lock()
 
 
 class InventoryError(RuntimeError):
     pass
+
+
+class _RestConflictError(InventoryError):
+    """HTTP 409/412 optimistic-concurrency conflict eligible for bounded IAM retry."""
+
+
+class _NoRedirect(urllib_request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise InventoryError("GCP REST API redirect is forbidden")
+
+
+def clear_access_token_cache() -> None:
+    """Clear the process-level access token cache (primarily for unit tests)."""
+    global _CACHED_TOKEN
+    with _TOKEN_LOCK:
+        _CACHED_TOKEN = None
+
+
+def _validate_access_token(token: object) -> str:
+    if not isinstance(token, str) or not token.strip():
+        raise InventoryError("gcloud returned an empty access token")
+    cleaned = token.strip()
+    if len(cleaned) > 4096 or any(ord(char) < 33 or ord(char) > 126 for char in cleaned):
+        raise InventoryError("access token has an invalid format")
+    return cleaned
+
+
+def get_access_token(*, timeout: float = 60.0, force_refresh: bool = False) -> str:
+    """Fetch and cache an OAuth access token once per process for GCP REST calls."""
+    global _CACHED_TOKEN
+    with _TOKEN_LOCK:
+        if (
+            not force_refresh
+            and _CACHED_TOKEN is not None
+            and time.monotonic() < _CACHED_TOKEN[1]
+        ):
+            return _CACHED_TOKEN[0]
+        token = _validate_access_token(
+            run_gcloud(["auth", "print-access-token"], timeout=timeout)
+        )
+        _CACHED_TOKEN = (token, time.monotonic() + _TOKEN_TTL_SECONDS)
+        return token
+
+
+def _redacted_excerpt(raw: bytes, token: str) -> str:
+    text = raw.decode("utf-8", "replace")
+    if token:
+        text = text.replace(token, "[redacted]")
+    text = _SECRET_TEXT.sub("[redacted]", text)
+    text = "".join(char if 32 <= ord(char) < 127 else " " for char in text)
+    return " ".join(text.split())[:MAX_ERROR_EXCERPT]
+
+
+def _sanitized_url(url: str) -> str:
+    return url.split("?", 1)[0]
+
+
+def _is_transient_rest_error(exc: BaseException) -> bool:
+    if isinstance(exc, urllib_error.HTTPError):
+        return exc.code in TRANSIENT_HTTP_STATUSES
+    if isinstance(exc, urllib_error.URLError):
+        exc = exc.reason
+    return isinstance(exc, (TimeoutError, ConnectionResetError))
+
+
+def _gcp_rest_request(
+    method: str,
+    url: str,
+    *,
+    access_token: str,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+    allow_not_found: bool = False,
+    max_response_bytes: int = MAX_REST_RESPONSE_BYTES,
+) -> dict[str, Any] | None:
+    """Send one authenticated JSON request to a GCP REST API without redirects/proxies."""
+    token = _validate_access_token(access_token)
+    body_bytes: bytes | None = None
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}",
+    }
+    if payload is not None:
+        body_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+
+    max_attempts = 3 if method == "GET" else 1
+    opener = urllib_request.build_opener(urllib_request.ProxyHandler({}), _NoRedirect())
+    for attempt in range(1, max_attempts + 1):
+        req = urllib_request.Request(
+            url, data=body_bytes, headers=headers, method=method
+        )
+        try:
+            with opener.open(req, timeout=timeout) as response:
+                raw = response.read(max_response_bytes + 1)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if isinstance(exc, urllib_error.HTTPError):
+                code = exc.code
+                try:
+                    err_raw = (
+                        exc.read(MAX_ERROR_BODY_BYTES) if exc.fp is not None else b""
+                    )
+                except (OSError, ValueError, http.client.HTTPException):
+                    err_raw = b""
+                finally:
+                    exc.close()
+                if allow_not_found and code == 404:
+                    return None
+                if attempt < max_attempts and code in TRANSIENT_HTTP_STATUSES:
+                    time.sleep(float(attempt))
+                    continue
+                excerpt = _redacted_excerpt(err_raw, token)
+                message = (
+                    f"GCP REST {method} {_sanitized_url(url)} failed "
+                    f"(HTTP {code}): {excerpt}"
+                )
+                if code in {409, 412}:
+                    raise _RestConflictError(message) from exc
+                raise InventoryError(message) from exc
+            if attempt < max_attempts and _is_transient_rest_error(exc):
+                time.sleep(float(attempt))
+                continue
+            detail = _redacted_excerpt(str(exc).encode("utf-8", "replace"), token)
+            raise InventoryError(
+                f"GCP REST {method} {_sanitized_url(url)} failed "
+                f"({type(exc).__name__}): {detail}"
+            ) from exc
+        if len(raw) > max_response_bytes:
+            raise InventoryError(
+                f"GCP REST {method} {_sanitized_url(url)} response exceeded its bound"
+            )
+        if not raw:
+            return {}
+        try:
+            decoded = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise InventoryError(
+                f"GCP REST {method} {_sanitized_url(url)} returned invalid JSON"
+            ) from exc
+        if not isinstance(decoded, dict):
+            raise InventoryError(
+                f"GCP REST {method} {_sanitized_url(url)} returned non-object JSON"
+            )
+        return decoded
+    raise InventoryError(f"GCP REST {method} {_sanitized_url(url)} exhausted retries")
 
 
 def load_inventory(path: Path) -> dict[str, Any]:
@@ -471,8 +632,718 @@ def _gcloud_args_flag(values: list[str]) -> str:
     return "--args=" + ",".join(values)
 
 
+def _cpu_millicores(value: object) -> int | None:
+    text = str(value if value is not None else "").strip()
+    if not text:
+        return None
+    if text.endswith("m") and text[:-1].isdigit():
+        return int(text[:-1])
+    try:
+        parsed = float(text)
+    except ValueError:
+        return None
+    if parsed <= 0:
+        return None
+    return round(parsed * 1000)
+
+
+def _rest_get_scheduler_job(
+    name: str,
+    *,
+    project: str,
+    location: str,
+    access_token: str,
+    allow_not_found: bool = False,
+) -> dict[str, Any] | None:
+    encoded = urllib_parse.quote(name, safe="")
+    url = f"{SCHEDULER_V1_API}/projects/{project}/locations/{location}/jobs/{encoded}"
+    return _gcp_rest_request(
+        "GET",
+        url,
+        access_token=access_token,
+        allow_not_found=allow_not_found,
+    )
+
+
+def _build_scheduler_v1_payload(
+    job: dict[str, Any],
+    *,
+    project: str,
+    region: str,
+    location: str,
+    invoker: str,
+) -> dict[str, Any]:
+    full_name = f"projects/{project}/locations/{location}/jobs/{job['scheduler_name']}"
+    payload: dict[str, Any] = {
+        "name": full_name,
+        "schedule": job["schedule"],
+        "timeZone": job["time_zone"],
+        "httpTarget": {
+            "uri": scheduler_uri(project, region, job["run_job_name"]),
+            "httpMethod": "POST",
+            "body": base64.b64encode(b"{}").decode("ascii"),
+            "oauthToken": {
+                "serviceAccountEmail": invoker,
+                "scope": "https://www.googleapis.com/auth/cloud-platform",
+            },
+        },
+    }
+    retry = job.get("retry")
+    if retry is not None:
+        payload["retryConfig"] = {
+            "retryCount": retry["max_retry_attempts"],
+            "maxRetryDuration": f"{retry['max_retry_duration_seconds']}s",
+            "minBackoffDuration": f"{retry['min_backoff_seconds']}s",
+            "maxBackoffDuration": f"{retry['max_backoff_seconds']}s",
+            "maxDoublings": retry["max_doublings"],
+        }
+    return payload
+
+
+def _rest_upsert_scheduler_job(
+    job: dict[str, Any],
+    *,
+    exists: bool,
+    project: str,
+    region: str,
+    location: str,
+    invoker: str,
+    access_token: str,
+) -> dict[str, Any]:
+    payload = _build_scheduler_v1_payload(
+        job,
+        project=project,
+        region=region,
+        location=location,
+        invoker=invoker,
+    )
+    if exists:
+        update_mask = ["schedule", "timeZone", "httpTarget"]
+        if job.get("retry") is not None:
+            update_mask.append("retryConfig")
+        encoded = urllib_parse.quote(job["scheduler_name"], safe="")
+        query = urllib_parse.urlencode({"updateMask": ",".join(update_mask)})
+        url = (
+            f"{SCHEDULER_V1_API}/projects/{project}/locations/{location}/jobs/"
+            f"{encoded}?{query}"
+        )
+        result = _gcp_rest_request(
+            "PATCH", url, access_token=access_token, payload=payload
+        )
+    else:
+        url = f"{SCHEDULER_V1_API}/projects/{project}/locations/{location}/jobs"
+        result = _gcp_rest_request(
+            "POST", url, access_token=access_token, payload=payload
+        )
+    if not isinstance(result, dict):
+        raise InventoryError(
+            f"Cloud Scheduler upsert returned invalid response for {job['scheduler_name']}"
+        )
+    return result
+
+
+def _rest_set_scheduler_state(
+    name: str,
+    *,
+    action: str,
+    project: str,
+    location: str,
+    access_token: str,
+) -> dict[str, Any]:
+    if action not in {"pause", "resume"}:
+        raise InventoryError(f"unsupported scheduler state action: {action!r}")
+    encoded = urllib_parse.quote(name, safe="")
+    url = (
+        f"{SCHEDULER_V1_API}/projects/{project}/locations/{location}/jobs/"
+        f"{encoded}:{action}"
+    )
+    result = _gcp_rest_request("POST", url, access_token=access_token, payload={})
+    if not isinstance(result, dict):
+        raise InventoryError(f"Cloud Scheduler {action} returned invalid response")
+    return result
+
+
+def _rest_get_run_job(
+    name: str,
+    *,
+    project: str,
+    region: str,
+    access_token: str,
+    allow_not_found: bool = False,
+) -> dict[str, Any] | None:
+    encoded = urllib_parse.quote(name, safe="")
+    url = f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/{encoded}"
+    return _gcp_rest_request(
+        "GET",
+        url,
+        access_token=access_token,
+        allow_not_found=allow_not_found,
+    )
+
+
+def _rest_wait_operation(
+    operation: dict[str, Any],
+    *,
+    access_token: str,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    current = operation
+    poll_sleep = 0.5
+    while True:
+        if current.get("done") is True:
+            error = current.get("error")
+            if error:
+                raise InventoryError(f"Cloud Run job operation failed: {error}")
+            response = current.get("response")
+            return response if isinstance(response, dict) else {}
+        op_name = current.get("name")
+        if (
+            not isinstance(op_name, str)
+            or not op_name.startswith("projects/")
+            or "/operations/" not in op_name
+        ):
+            raise InventoryError("Cloud Run returned an invalid operation identity")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise InventoryError(f"Cloud Run operation timed out: {op_name}")
+        time.sleep(min(poll_sleep, remaining))
+        poll_sleep = min(2.0, poll_sleep * 1.5)
+        polled = _gcp_rest_request(
+            "GET",
+            f"{RUN_V2_API}/{op_name}",
+            access_token=access_token,
+            timeout=min(30.0, max(1.0, deadline - time.monotonic())),
+        )
+        if not isinstance(polled, dict):
+            raise InventoryError("Cloud Run operation status payload is invalid")
+        current = polled
+
+
+def _build_run_job_v2_payload(
+    job: dict[str, Any],
+    *,
+    image: str,
+    for_create: bool = False,
+) -> dict[str, Any]:
+    bootstrap = job.get("bootstrap")
+    if bootstrap is None:
+        raise InventoryError(
+            f"Cloud Run job {job['run_job_name']!r} is missing and has no "
+            "checked-in bootstrap contract"
+        )
+    env_rows: list[dict[str, Any]] = [
+        {"name": key, "value": value}
+        for key, value in bootstrap["environment"].items()
+    ]
+    for key, secret_ref in bootstrap["secrets"].items():
+        secret_name, separator, version = secret_ref.partition(":")
+        if not separator or not secret_name or not version:
+            raise InventoryError(f"invalid secret reference for {key}")
+        env_rows.append(
+            {
+                "name": key,
+                "valueSource": {
+                    "secretKeyRef": {
+                        "secret": secret_name,
+                        "version": version,
+                    }
+                },
+            }
+        )
+    cloud_sql_instances = [
+        item.strip()
+        for item in bootstrap["cloud_sql_instances"].split(",")
+        if item.strip()
+    ]
+    container: dict[str, Any] = {
+        "image": image,
+        "command": list(bootstrap["command"]),
+        "args": list(bootstrap["args"]),
+        "env": env_rows,
+        "resources": {
+            "limits": {
+                "cpu": bootstrap["cpu"],
+                "memory": bootstrap["memory"],
+            }
+        },
+        "volumeMounts": [{"name": "cloudsql", "mountPath": "/cloudsql"}],
+    }
+    task_template: dict[str, Any] = {
+        "containers": [container],
+        "volumes": [
+            {
+                "name": "cloudsql",
+                "cloudSqlInstance": {"instances": cloud_sql_instances},
+            }
+        ],
+        "serviceAccount": bootstrap["service_account"],
+        "maxRetries": bootstrap["max_retries"],
+    }
+    task_timeout = job["task_timeout_seconds"]
+    if task_timeout is not None:
+        task_template["timeout"] = f"{task_timeout}s"
+    execution_template: dict[str, Any] = {"template": task_template}
+    if for_create:
+        execution_template["taskCount"] = 1
+    return {"template": execution_template}
+
+
+def _rest_upsert_run_job(
+    job: dict[str, Any],
+    *,
+    existing: dict[str, Any] | None,
+    project: str,
+    region: str,
+    image: str,
+    access_token: str,
+) -> dict[str, Any]:
+    run_job = job["run_job_name"]
+    encoded = urllib_parse.quote(run_job, safe="")
+    if job.get("bootstrap") is not None:
+        payload = _build_run_job_v2_payload(
+            job, image=image, for_create=existing is None
+        )
+        if existing is not None:
+            update_mask = [
+                "template.template.containers",
+                "template.template.volumes",
+                "template.template.serviceAccount",
+                "template.template.maxRetries",
+            ]
+            if job["task_timeout_seconds"] is not None:
+                update_mask.append("template.template.timeout")
+            query = urllib_parse.urlencode({"updateMask": ",".join(update_mask)})
+            url = (
+                f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
+                f"{encoded}?{query}"
+            )
+            operation = _gcp_rest_request(
+                "PATCH", url, access_token=access_token, payload=payload
+            )
+        else:
+            query = urllib_parse.urlencode({"jobId": run_job})
+            url = f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs?{query}"
+            operation = _gcp_rest_request(
+                "POST", url, access_token=access_token, payload=payload
+            )
+    elif existing is not None:
+        existing_task = (existing.get("template") or {}).get("template") or {}
+        containers = copy.deepcopy(existing_task.get("containers") or [{}])
+        containers[0]["image"] = image
+        task_template: dict[str, Any] = {"containers": containers}
+        update_mask = ["template.template.containers"]
+        task_timeout = job["task_timeout_seconds"]
+        if task_timeout is not None:
+            task_template["timeout"] = f"{task_timeout}s"
+            update_mask.append("template.template.timeout")
+        query = urllib_parse.urlencode({"updateMask": ",".join(update_mask)})
+        url = (
+            f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
+            f"{encoded}?{query}"
+        )
+        operation = _gcp_rest_request(
+            "PATCH",
+            url,
+            access_token=access_token,
+            payload={"template": {"template": task_template}},
+        )
+    else:
+        raise InventoryError(
+            f"Cloud Run job {run_job!r} is missing and has no "
+            "checked-in bootstrap contract"
+        )
+    if not isinstance(operation, dict):
+        raise InventoryError(f"Cloud Run job upsert returned invalid response for {run_job}")
+    return _rest_wait_operation(operation, access_token=access_token)
+
+
+def _rest_get_run_job_iam_policy(
+    run_job: str,
+    *,
+    project: str,
+    region: str,
+    access_token: str,
+) -> dict[str, Any]:
+    encoded = urllib_parse.quote(run_job, safe="")
+    url = (
+        f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
+        f"{encoded}:getIamPolicy"
+    )
+    policy = _gcp_rest_request("GET", url, access_token=access_token)
+    if not isinstance(policy, dict):
+        raise InventoryError(f"Cloud Run IAM policy response invalid for {run_job}")
+    return policy
+
+
+def _rest_set_run_job_iam_policy(
+    run_job: str,
+    *,
+    policy: dict[str, Any],
+    project: str,
+    region: str,
+    access_token: str,
+) -> dict[str, Any]:
+    encoded = urllib_parse.quote(run_job, safe="")
+    url = (
+        f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
+        f"{encoded}:setIamPolicy"
+    )
+    result = _gcp_rest_request(
+        "POST", url, access_token=access_token, payload={"policy": policy}
+    )
+    if not isinstance(result, dict):
+        raise InventoryError(f"Cloud Run setIamPolicy response invalid for {run_job}")
+    return result
+
+
+def _rest_ensure_run_job_invokers(
+    run_job: str,
+    *,
+    members: list[str],
+    project: str,
+    region: str,
+    access_token: str,
+) -> None:
+    """Ensure every required unconditional roles/run.invoker member is granted."""
+    for attempt in range(1, 4):
+        policy = _rest_get_run_job_iam_policy(
+            run_job, project=project, region=region, access_token=access_token
+        )
+        bindings = copy.deepcopy(policy.get("bindings") or [])
+        if not isinstance(bindings, list):
+            raise InventoryError(f"invalid IAM bindings for {run_job}")
+        present: set[str] = set()
+        target_binding: dict[str, Any] | None = None
+        for binding in bindings:
+            if (
+                isinstance(binding, dict)
+                and binding.get("role") == "roles/run.invoker"
+                and not binding.get("condition")
+            ):
+                if target_binding is None:
+                    target_binding = binding
+                present.update(
+                    member
+                    for member in binding.get("members", [])
+                    if isinstance(member, str)
+                )
+        missing = [member for member in members if member not in present]
+        if not missing:
+            return
+        if target_binding is not None:
+            existing_members = list(target_binding.get("members") or [])
+            existing_members.extend(missing)
+            target_binding["members"] = existing_members
+        else:
+            bindings.append({"role": "roles/run.invoker", "members": list(missing)})
+        updated_policy: dict[str, Any] = {"bindings": bindings}
+        if "etag" in policy:
+            updated_policy["etag"] = policy["etag"]
+        if "version" in policy:
+            updated_policy["version"] = policy["version"]
+        try:
+            _rest_set_run_job_iam_policy(
+                run_job,
+                policy=updated_policy,
+                project=project,
+                region=region,
+                access_token=access_token,
+            )
+            return
+        except _RestConflictError:
+            if attempt == 3:
+                raise
+            time.sleep(0.5 * attempt)
+
+
+def _rest_list_latest_executions(
+    run_job: str,
+    *,
+    project: str,
+    region: str,
+    access_token: str,
+) -> list[dict[str, Any]]:
+    encoded = urllib_parse.quote(run_job, safe="")
+    url = (
+        f"{RUN_V2_API}/projects/{project}/locations/{region}/jobs/"
+        f"{encoded}/executions?pageSize=1"
+    )
+    payload = _gcp_rest_request("GET", url, access_token=access_token)
+    rows = payload.get("executions", []) if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise InventoryError(f"Cloud Run executions response invalid for {run_job}")
+    return rows
+
+
+def _extract_run_job_contract(
+    run_job: dict[str, Any], *, project: str
+) -> dict[str, Any]:
+    """Normalize Cloud Run Jobs v2 REST (or legacy v1 Knative) payloads."""
+    if isinstance(run_job.get("template"), dict) and isinstance(
+        run_job["template"].get("template"), dict
+    ):
+        task_spec = run_job["template"]["template"]
+        containers = task_spec.get("containers") or [{}]
+        container = containers[0] if isinstance(containers, list) and containers else {}
+        actual_environment: dict[str, str] = {}
+        actual_secrets: dict[str, str] = {}
+        same_project_prefix = f"projects/{project}/secrets/"
+        for item in container.get("env") or []:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str):
+                continue
+            secret = (item.get("valueSource") or {}).get("secretKeyRef")
+            if isinstance(secret, dict):
+                secret_name = str(secret.get("secret", ""))
+                if secret_name.startswith(same_project_prefix):
+                    secret_name = secret_name.removeprefix(same_project_prefix)
+                actual_secrets[name] = f"{secret_name}:{secret.get('version', '')}"
+            elif "valueSource" not in item and "valueFrom" not in item:
+                value = item.get("value", "")
+                if isinstance(value, str):
+                    actual_environment[name] = value
+        mounted_cloudsql_volumes = {
+            mount.get("name")
+            for mount in container.get("volumeMounts") or []
+            if isinstance(mount, dict)
+            and mount.get("mountPath") == "/cloudsql"
+            and isinstance(mount.get("name"), str)
+        }
+        cloud_sql_instances: list[str] = []
+        for volume in task_spec.get("volumes") or []:
+            if not isinstance(volume, dict):
+                continue
+            sql = volume.get("cloudSqlInstance")
+            if (
+                isinstance(sql, dict)
+                and volume.get("name") in mounted_cloudsql_volumes
+                and isinstance(sql.get("instances"), list)
+            ):
+                cloud_sql_instances.extend(
+                    str(instance) for instance in sql["instances"]
+                )
+        resources = (container.get("resources") or {}).get("limits") or {}
+        raw_retries = task_spec.get("maxRetries", 0)
+        max_retries = (
+            raw_retries
+            if not isinstance(raw_retries, bool) and isinstance(raw_retries, int)
+            else None
+        )
+        return {
+            "image": str(container.get("image") or ""),
+            "timeout_seconds": _duration_seconds(task_spec.get("timeout")),
+            "command": list(container.get("command") or []),
+            "args": list(container.get("args") or []),
+            "environment": actual_environment,
+            "secrets": actual_secrets,
+            "service_account": task_spec.get("serviceAccount"),
+            "cloud_sql_instances": ",".join(cloud_sql_instances),
+            "cpu": str(resources.get("cpu", "")),
+            "memory": str(resources.get("memory", "")),
+            "max_retries": max_retries,
+        }
+
+    # Legacy Knative v1 shape (retained for compatibility with existing fixtures).
+    run_spec = (
+        run_job.get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+    )
+    container = (run_spec.get("containers") or [{}])[0]
+    actual_environment = {}
+    actual_secrets = {}
+    for item in container.get("env", []):
+        name = item.get("name")
+        if not isinstance(name, str):
+            continue
+        secret = (item.get("valueFrom") or {}).get("secretKeyRef")
+        if isinstance(secret, dict):
+            actual_secrets[name] = f"{secret.get('name', '')}:{secret.get('key', '')}"
+        elif isinstance(item.get("value"), str):
+            actual_environment[name] = item["value"]
+    annotations = (
+        run_job.get("spec", {})
+        .get("template", {})
+        .get("metadata", {})
+        .get("annotations", {})
+    )
+    resources = container.get("resources", {}).get("limits", {})
+    return {
+        "image": str(container.get("image") or ""),
+        "timeout_seconds": _duration_seconds(run_spec.get("timeoutSeconds")),
+        "command": list(container.get("command", [])),
+        "args": list(container.get("args", [])),
+        "environment": actual_environment,
+        "secrets": actual_secrets,
+        "service_account": run_spec.get("serviceAccountName"),
+        "cloud_sql_instances": annotations.get("run.googleapis.com/cloudsql-instances"),
+        "cpu": str(resources.get("cpu", "")),
+        "memory": str(resources.get("memory", "")),
+        "max_retries": run_spec.get("maxRetries"),
+    }
+
+
+def _reconcile_single_job(
+    job: dict[str, Any],
+    *,
+    project: str,
+    region: str,
+    location: str,
+    image: str,
+    invoker: str,
+    access_token: str,
+    abort_event: threading.Event,
+) -> None:
+    if abort_event.is_set():
+        return
+    run_job = job["run_job_name"]
+    scheduler = job["scheduler_name"]
+    with _PRINT_LOCK:
+        print(f"converging {scheduler} -> {run_job}", flush=True)
+    scheduler_before: dict[str, Any] | None = None
+    scheduler_checked = False
+    if (
+        scheduler == PRIVATE_PROJECTION_SCHEDULER
+        and job["desired_state"] == "ENABLED"
+    ):
+        scheduler_before = _rest_get_scheduler_job(
+            scheduler,
+            project=project,
+            location=location,
+            access_token=access_token,
+            allow_not_found=True,
+        )
+        scheduler_checked = True
+        if scheduler_before is None:
+            raise InventoryError(
+                "private cadence cannot be created enabled; hold it paused"
+            )
+        if scheduler_before.get("state") != "ENABLED":
+            raise InventoryError(
+                "private cadence must remain paused until the evidence-checked "
+                "resume command succeeds"
+            )
+    if abort_event.is_set():
+        return
+    existing_job = _rest_get_run_job(
+        run_job,
+        project=project,
+        region=region,
+        access_token=access_token,
+        allow_not_found=True,
+    )
+    if abort_event.is_set():
+        return
+    _rest_upsert_run_job(
+        job,
+        existing=existing_job,
+        project=project,
+        region=region,
+        image=image,
+        access_token=access_token,
+    )
+    if abort_event.is_set():
+        return
+    required_members = [
+        f"serviceAccount:{invoker}",
+        *(
+            f"serviceAccount:{account}"
+            for account in job.get("additional_invoker_service_accounts", [])
+        ),
+    ]
+    _rest_ensure_run_job_invokers(
+        run_job,
+        members=required_members,
+        project=project,
+        region=region,
+        access_token=access_token,
+    )
+    if abort_event.is_set():
+        return
+    if not scheduler_checked:
+        scheduler_before = _rest_get_scheduler_job(
+            scheduler,
+            project=project,
+            location=location,
+            access_token=access_token,
+            allow_not_found=True,
+        )
+    if abort_event.is_set():
+        return
+    scheduler_after_update = _rest_upsert_scheduler_job(
+        job,
+        exists=scheduler_before is not None,
+        project=project,
+        region=region,
+        location=location,
+        invoker=invoker,
+        access_token=access_token,
+    )
+    actual_state = scheduler_after_update.get("state")
+    if not actual_state:
+        refreshed = _rest_get_scheduler_job(
+            scheduler,
+            project=project,
+            location=location,
+            access_token=access_token,
+        )
+        actual_state = refreshed.get("state") if isinstance(refreshed, dict) else None
+    if actual_state != job["desired_state"]:
+        state_action = "pause" if job["desired_state"] == "PAUSED" else "resume"
+        if scheduler == PRIVATE_PROJECTION_SCHEDULER and state_action == "resume":
+            raise InventoryError(
+                "private cadence must remain paused until the evidence-checked "
+                "resume command succeeds"
+            )
+        if abort_event.is_set():
+            return
+        _rest_set_scheduler_state(
+            scheduler,
+            action=state_action,
+            project=project,
+            location=location,
+            access_token=access_token,
+        )
+
+
+def _pause_legacy_scheduler(
+    scheduler: str,
+    *,
+    project: str,
+    location: str,
+    access_token: str,
+) -> None:
+    existing = _rest_get_scheduler_job(
+        scheduler,
+        project=project,
+        location=location,
+        access_token=access_token,
+        allow_not_found=True,
+    )
+    if existing is not None:
+        _rest_set_scheduler_state(
+            scheduler,
+            action="pause",
+            project=project,
+            location=location,
+            access_token=access_token,
+        )
+        with _PRINT_LOCK:
+            print(f"paused superseded scheduler {scheduler}", flush=True)
+
+
 def reconcile(
-    inventory: dict[str, Any], *, project: str, region: str, image: str
+    inventory: dict[str, Any],
+    *,
+    project: str,
+    region: str,
+    image: str,
+    access_token: str | None = None,
 ) -> None:
     if project != inventory["production_project"]:
         raise InventoryError(
@@ -482,222 +1353,231 @@ def reconcile(
         raise InventoryError("--image must be an immutable @sha256 reference")
     location = inventory["location"]
     invoker = inventory["invoker_service_account"]
-    scope = "https://www.googleapis.com/auth/cloud-platform"
-    member = f"serviceAccount:{invoker}"
-    for job in inventory["jobs"]:
-        run_job = job["run_job_name"]
-        scheduler = job["scheduler_name"]
-        print(f"converging {scheduler} -> {run_job}", flush=True)
-        scheduler_preexists: bool | None = None
-        if (
-            scheduler == PRIVATE_PROJECTION_SCHEDULER
-            and job["desired_state"] == "ENABLED"
-        ):
-            scheduler_preexists = scheduler_exists(
-                scheduler, project=project, location=location
-            )
-            if not scheduler_preexists:
-                raise InventoryError(
-                    "private cadence cannot be created enabled; hold it paused"
-                )
-            prior_state = run_gcloud(
-                [
-                    "scheduler",
-                    "jobs",
-                    "describe",
-                    scheduler,
-                    "--location",
-                    location,
-                    "--project",
-                    project,
-                    "--format=json(state)",
-                ],
-                expect_json=True,
-            )
-            if (
-                not isinstance(prior_state, dict)
-                or prior_state.get("state") != "ENABLED"
-            ):
-                raise InventoryError(
-                    "private cadence must remain paused until the evidence-checked "
-                    "resume command succeeds"
-                )
-        exists = run_job_exists(run_job, project=project, region=region)
-        if job.get("bootstrap") is not None:
-            run_job_arguments = _bootstrap_arguments(
+    token = (
+        _validate_access_token(access_token)
+        if access_token is not None
+        else get_access_token()
+    )
+    jobs = inventory["jobs"]
+    abort_event = threading.Event()
+    worker_count = min(MAX_REST_WORKERS, max(1, len(jobs)))
+
+    def run_job_reconcile(job: dict[str, Any]) -> None:
+        try:
+            _reconcile_single_job(
                 job,
-                action="update" if exists else "create",
                 project=project,
                 region=region,
+                location=location,
                 image=image,
+                invoker=invoker,
+                access_token=token,
+                abort_event=abort_event,
             )
-        elif exists:
-            run_job_arguments = [
-                "run",
-                "jobs",
-                "update",
-                run_job,
-                "--image",
-                image,
-                "--region",
-                region,
-                "--project",
-                project,
-                "--quiet",
-            ]
-            task_timeout = job["task_timeout_seconds"]
-            if task_timeout is not None:
-                run_job_arguments.extend(["--task-timeout", f"{task_timeout}s"])
-        else:
-            run_job_arguments = _bootstrap_arguments(
-                job, action="create", project=project, region=region, image=image
-            )
-        run_gcloud(run_job_arguments)
-        run_gcloud(
-            [
-                "run",
-                "jobs",
-                "add-iam-policy-binding",
-                run_job,
-                "--member",
-                member,
-                "--role",
-                "roles/run.invoker",
-                "--region",
-                region,
-                "--project",
-                project,
-                "--quiet",
-            ]
-        )
-        for account in job.get("additional_invoker_service_accounts", []):
-            run_gcloud(
-                [
-                    "run",
-                    "jobs",
-                    "add-iam-policy-binding",
-                    run_job,
-                    "--member",
-                    f"serviceAccount:{account}",
-                    "--role",
-                    "roles/run.invoker",
-                    "--region",
-                    region,
-                    "--project",
-                    project,
-                    "--quiet",
-                ]
-            )
-        action = (
-            "update"
-            if scheduler_preexists is True
-            or (
-                scheduler_preexists is None
-                and scheduler_exists(scheduler, project=project, location=location)
-            )
-            else "create"
-        )
-        scheduler_arguments = [
-            "scheduler",
-            "jobs",
-            action,
-            "http",
-            scheduler,
-            "--location",
-            location,
-            "--project",
-            project,
-            "--schedule",
-            job["schedule"],
-            "--time-zone",
-            job["time_zone"],
-            "--uri",
-            scheduler_uri(project, region, run_job),
-            "--http-method",
-            "POST",
-            "--message-body",
-            "{}",
-            "--oauth-service-account-email",
-            invoker,
-            "--oauth-token-scope",
-            scope,
-            "--quiet",
-        ]
-        retry = job.get("retry")
-        if retry is not None:
-            scheduler_arguments.extend(
-                [
-                    "--max-retry-attempts",
-                    str(retry["max_retry_attempts"]),
-                    "--max-retry-duration",
-                    f"{retry['max_retry_duration_seconds']}s",
-                    "--min-backoff",
-                    f"{retry['min_backoff_seconds']}s",
-                    "--max-backoff",
-                    f"{retry['max_backoff_seconds']}s",
-                    "--max-doublings",
-                    str(retry["max_doublings"]),
-                ]
-            )
-        run_gcloud(scheduler_arguments)
-        scheduler_after_update = run_gcloud(
-            [
-                "scheduler",
-                "jobs",
-                "describe",
-                scheduler,
-                "--location",
-                location,
-                "--project",
-                project,
-                "--format=json(state)",
-            ],
-            expect_json=True,
-        )
-        if scheduler_after_update.get("state") != job["desired_state"]:
-            state_action = "pause" if job["desired_state"] == "PAUSED" else "resume"
-            if scheduler == PRIVATE_PROJECTION_SCHEDULER and state_action == "resume":
-                raise InventoryError(
-                    "private cadence must remain paused until the evidence-checked "
-                    "resume command succeeds"
-                )
-            run_gcloud(
-                [
-                    "scheduler",
-                    "jobs",
-                    state_action,
-                    scheduler,
-                    "--location",
-                    location,
-                    "--project",
-                    project,
-                    "--quiet",
-                ]
-            )
+        except BaseException:
+            abort_event.set()
+            raise
+
+    first_error: BaseException | None = None
+    if worker_count == 1:
+        for job in jobs:
+            run_job_reconcile(job)
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [pool.submit(run_job_reconcile, job) for job in jobs]
+            for future in futures:
+                try:
+                    future.result()
+                except BaseException as exc:
+                    if first_error is None:
+                        first_error = exc
+        if first_error is not None:
+            raise first_error
 
     errors, _summary = inspect_live(
-        inventory, project=project, region=region, expected_image=image
+        inventory,
+        project=project,
+        region=region,
+        expected_image=image,
+        access_token=token,
     )
     if errors:
         raise InventoryError(
             "refusing legacy pause; canonical drift remains:\n- " + "\n- ".join(errors)
         )
-    for scheduler in inventory.get("legacy_schedulers_to_pause", []):
-        if scheduler_exists(scheduler, project=project, location=location):
-            run_gcloud(
-                [
-                    "scheduler",
-                    "jobs",
-                    "pause",
-                    scheduler,
-                    "--location",
-                    location,
-                    "--project",
-                    project,
-                    "--quiet",
+    legacy_schedulers = inventory.get("legacy_schedulers_to_pause", [])
+    if legacy_schedulers:
+        legacy_workers = min(MAX_REST_WORKERS, len(legacy_schedulers))
+        if legacy_workers == 1:
+            for scheduler in legacy_schedulers:
+                _pause_legacy_scheduler(
+                    scheduler, project=project, location=location, access_token=token
+                )
+        else:
+            with ThreadPoolExecutor(max_workers=legacy_workers) as pool:
+                futures = [
+                    pool.submit(
+                        _pause_legacy_scheduler,
+                        scheduler,
+                        project=project,
+                        location=location,
+                        access_token=token,
+                    )
+                    for scheduler in legacy_schedulers
                 ]
+                for future in futures:
+                    future.result()
+
+
+def _inspect_single_job(
+    job: dict[str, Any],
+    *,
+    project: str,
+    region: str,
+    location: str,
+    invoker: str,
+    expected_image: str,
+    audit_attempts: bool,
+    access_token: str,
+) -> tuple[list[str], dict[str, Any]]:
+    expected_member = f"serviceAccount:{invoker}"
+    scheduler_name = job["scheduler_name"]
+    run_job_name = job["run_job_name"]
+    scheduler = _rest_get_scheduler_job(
+        scheduler_name,
+        project=project,
+        location=location,
+        access_token=access_token,
+    )
+    if not isinstance(scheduler, dict):
+        raise InventoryError(f"Cloud Scheduler job {scheduler_name!r} is unavailable")
+    run_job = _rest_get_run_job(
+        run_job_name,
+        project=project,
+        region=region,
+        access_token=access_token,
+    )
+    if not isinstance(run_job, dict):
+        raise InventoryError(f"Cloud Run job {run_job_name!r} is unavailable")
+    policy = _rest_get_run_job_iam_policy(
+        run_job_name,
+        project=project,
+        region=region,
+        access_token=access_token,
+    )
+    executions: list[dict[str, Any]] = []
+    if audit_attempts:
+        executions = _rest_list_latest_executions(
+            run_job_name,
+            project=project,
+            region=region,
+            access_token=access_token,
+        )
+    target = scheduler.get("httpTarget", {})
+    contract = _extract_run_job_contract(run_job, project=project)
+    actual_image = contract["image"]
+    actual_timeout = contract["timeout_seconds"]
+    actual_member = target.get("oauthToken", {}).get("serviceAccountEmail")
+    checks = {
+        "state": scheduler.get("state") == job["desired_state"],
+        "schedule": scheduler.get("schedule") == job["schedule"],
+        "time_zone": scheduler.get("timeZone") == job["time_zone"],
+        "uri": target.get("uri") == scheduler_uri(project, region, run_job_name),
+        "identity": actual_member == invoker,
+        "image": actual_image == expected_image,
+        "invoker_iam": any(
+            binding.get("role") == "roles/run.invoker"
+            and expected_member in binding.get("members", [])
+            for binding in policy.get("bindings", [])
+        ),
+    }
+    expected_timeout = job["task_timeout_seconds"]
+    checks["additional_invoker_iam"] = all(
+        any(
+            binding.get("role") == "roles/run.invoker"
+            and f"serviceAccount:{account}" in binding.get("members", [])
+            and not binding.get("condition")
+            for binding in policy.get("bindings", [])
+        )
+        for account in job.get("additional_invoker_service_accounts", [])
+    )
+    if expected_timeout is not None:
+        checks["task_timeout"] = actual_timeout == expected_timeout
+    retry = job.get("retry")
+    if retry is not None:
+        actual_retry = scheduler.get("retryConfig") or {}
+        checks["retry_config"] = all(
+            (
+                actual_retry.get("retryCount") == retry["max_retry_attempts"],
+                _duration_seconds(actual_retry.get("maxRetryDuration"))
+                == retry["max_retry_duration_seconds"],
+                _duration_seconds(actual_retry.get("minBackoffDuration"))
+                == retry["min_backoff_seconds"],
+                _duration_seconds(actual_retry.get("maxBackoffDuration"))
+                == retry["max_backoff_seconds"],
+                actual_retry.get("maxDoublings") == retry["max_doublings"],
             )
-            print(f"paused superseded scheduler {scheduler}", flush=True)
+        )
+    bootstrap = job.get("bootstrap")
+    if bootstrap is not None:
+        expected_cpu = _cpu_millicores(bootstrap["cpu"])
+        actual_cpu = _cpu_millicores(contract["cpu"])
+        cpu_matches = (
+            expected_cpu is not None and actual_cpu == expected_cpu
+            if expected_cpu is not None
+            else contract["cpu"] == bootstrap["cpu"]
+        )
+        checks["bootstrap_contract"] = all(
+            (
+                contract["command"] == bootstrap["command"],
+                contract["args"] == bootstrap["args"],
+                contract["environment"] == bootstrap["environment"],
+                contract["secrets"] == bootstrap["secrets"],
+                contract["service_account"] == bootstrap["service_account"],
+                contract["cloud_sql_instances"] == bootstrap["cloud_sql_instances"],
+                cpu_matches,
+                contract["memory"] == bootstrap["memory"],
+                contract["max_retries"] == bootstrap["max_retries"],
+            )
+        )
+    scheduler_status = scheduler.get("status") or {}
+    last_attempt = str(scheduler.get("lastAttemptTime") or "")
+    scheduler_attempt_required = job["desired_state"] == "ENABLED"
+    if audit_attempts and scheduler_attempt_required:
+        checks["natural_or_canary_attempt"] = bool(last_attempt)
+        checks["scheduler_delivery"] = not scheduler_status.get("code")
+    job_errors = [
+        f"{scheduler_name}: {check} drift"
+        for check, passed in checks.items()
+        if not passed
+    ]
+    summary: dict[str, Any] = {
+        "scheduler": scheduler_name,
+        "run_job": run_job_name,
+        "state": str(scheduler.get("state", "")),
+        "desired_state": job["desired_state"],
+        "schedule": str(scheduler.get("schedule", "")),
+        "time_zone": str(scheduler.get("timeZone", "")),
+        # Report the reviewed inventory identity, never a value read from the
+        # scheduler's OAuth token configuration.
+        "identity": invoker if checks["identity"] else "mismatch",
+        "image": str(actual_image),
+        "task_timeout_seconds": str(actual_timeout or ""),
+        "configuration": "pass" if all(checks.values()) else "fail",
+    }
+    if audit_attempts:
+        summary.update(
+            {
+                "last_attempt": last_attempt,
+                "scheduler_delivery": (
+                    ("pass" if not scheduler_status.get("code") else "fail")
+                    if scheduler_attempt_required
+                    else "not_required_paused"
+                ),
+                "latest_execution": summarize_execution(executions),
+            }
+        )
+    return job_errors, summary
 
 
 def inspect_live(
@@ -707,200 +1587,41 @@ def inspect_live(
     region: str,
     expected_image: str,
     audit_attempts: bool = False,
+    access_token: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
-    errors: list[str] = []
     location = inventory["location"]
     invoker = inventory["invoker_service_account"]
-    expected_member = f"serviceAccount:{invoker}"
-    summaries: list[dict[str, str]] = []
-    for job in inventory["jobs"]:
-        scheduler_name = job["scheduler_name"]
-        run_job_name = job["run_job_name"]
-        scheduler = run_gcloud(
-            [
-                "scheduler",
-                "jobs",
-                "describe",
-                scheduler_name,
-                "--location",
-                location,
-                "--project",
-                project,
-                "--format=json",
-            ],
-            expect_json=True,
+    token = (
+        _validate_access_token(access_token)
+        if access_token is not None
+        else get_access_token()
+    )
+    jobs = inventory["jobs"]
+    worker_count = min(MAX_REST_WORKERS, max(1, len(jobs)))
+
+    def inspect_job(job: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+        return _inspect_single_job(
+            job,
+            project=project,
+            region=region,
+            location=location,
+            invoker=invoker,
+            expected_image=expected_image,
+            audit_attempts=audit_attempts,
+            access_token=token,
         )
-        run_job = run_gcloud(
-            [
-                "run",
-                "jobs",
-                "describe",
-                run_job_name,
-                "--region",
-                region,
-                "--project",
-                project,
-                "--format=json",
-            ],
-            expect_json=True,
-        )
-        policy = run_gcloud(
-            [
-                "run",
-                "jobs",
-                "get-iam-policy",
-                run_job_name,
-                "--region",
-                region,
-                "--project",
-                project,
-                "--format=json",
-            ],
-            expect_json=True,
-        )
-        executions: list[dict[str, Any]] = []
-        if audit_attempts:
-            executions = run_gcloud(
-                [
-                    "run",
-                    "jobs",
-                    "executions",
-                    "list",
-                    "--job",
-                    run_job_name,
-                    "--region",
-                    region,
-                    "--project",
-                    project,
-                    "--sort-by=~metadata.creationTimestamp",
-                    "--limit=1",
-                    "--format=json",
-                ],
-                expect_json=True,
-            )
-        target = scheduler.get("httpTarget", {})
-        run_spec = (
-            run_job.get("spec", {})
-            .get("template", {})
-            .get("spec", {})
-            .get("template", {})
-            .get("spec", {})
-        )
-        actual_image = run_spec.get("containers", [{}])[0].get("image", "")
-        container = run_spec.get("containers", [{}])[0]
-        actual_timeout = _duration_seconds(run_spec.get("timeoutSeconds"))
-        actual_member = target.get("oauthToken", {}).get("serviceAccountEmail")
-        checks = {
-            "state": scheduler.get("state") == job["desired_state"],
-            "schedule": scheduler.get("schedule") == job["schedule"],
-            "time_zone": scheduler.get("timeZone") == job["time_zone"],
-            "uri": target.get("uri") == scheduler_uri(project, region, run_job_name),
-            "identity": actual_member == invoker,
-            "image": actual_image == expected_image,
-            "invoker_iam": any(
-                binding.get("role") == "roles/run.invoker"
-                and expected_member in binding.get("members", [])
-                for binding in policy.get("bindings", [])
-            ),
-        }
-        expected_timeout = job["task_timeout_seconds"]
-        checks["additional_invoker_iam"] = all(
-            any(
-                binding.get("role") == "roles/run.invoker"
-                and f"serviceAccount:{account}" in binding.get("members", [])
-                and not binding.get("condition")
-                for binding in policy.get("bindings", [])
-            )
-            for account in job.get("additional_invoker_service_accounts", [])
-        )
-        if expected_timeout is not None:
-            checks["task_timeout"] = actual_timeout == expected_timeout
-        retry = job.get("retry")
-        if retry is not None:
-            actual_retry = scheduler.get("retryConfig") or {}
-            checks["retry_config"] = all(
-                (
-                    actual_retry.get("retryCount") == retry["max_retry_attempts"],
-                    _duration_seconds(actual_retry.get("maxRetryDuration"))
-                    == retry["max_retry_duration_seconds"],
-                    _duration_seconds(actual_retry.get("minBackoffDuration"))
-                    == retry["min_backoff_seconds"],
-                    _duration_seconds(actual_retry.get("maxBackoffDuration"))
-                    == retry["max_backoff_seconds"],
-                    actual_retry.get("maxDoublings") == retry["max_doublings"],
-                )
-            )
-        bootstrap = job.get("bootstrap")
-        if bootstrap is not None:
-            actual_environment: dict[str, str] = {}
-            actual_secrets: dict[str, str] = {}
-            for item in container.get("env", []):
-                name = item.get("name")
-                if not isinstance(name, str):
-                    continue
-                secret = (item.get("valueFrom") or {}).get("secretKeyRef")
-                if isinstance(secret, dict):
-                    actual_secrets[name] = (
-                        f"{secret.get('name', '')}:{secret.get('key', '')}"
-                    )
-                elif isinstance(item.get("value"), str):
-                    actual_environment[name] = item["value"]
-            annotations = (
-                run_job.get("spec", {})
-                .get("template", {})
-                .get("metadata", {})
-                .get("annotations", {})
-            )
-            resources = container.get("resources", {}).get("limits", {})
-            checks["bootstrap_contract"] = all(
-                (
-                    container.get("command", []) == bootstrap["command"],
-                    container.get("args", []) == bootstrap["args"],
-                    actual_environment == bootstrap["environment"],
-                    actual_secrets == bootstrap["secrets"],
-                    run_spec.get("serviceAccountName") == bootstrap["service_account"],
-                    annotations.get("run.googleapis.com/cloudsql-instances")
-                    == bootstrap["cloud_sql_instances"],
-                    str(resources.get("cpu", "")) == bootstrap["cpu"],
-                    str(resources.get("memory", "")) == bootstrap["memory"],
-                    run_spec.get("maxRetries") == bootstrap["max_retries"],
-                )
-            )
-        scheduler_status = scheduler.get("status") or {}
-        last_attempt = str(scheduler.get("lastAttemptTime") or "")
-        scheduler_attempt_required = job["desired_state"] == "ENABLED"
-        if audit_attempts and scheduler_attempt_required:
-            checks["natural_or_canary_attempt"] = bool(last_attempt)
-            checks["scheduler_delivery"] = not scheduler_status.get("code")
-        for check, passed in checks.items():
-            if not passed:
-                errors.append(f"{scheduler_name}: {check} drift")
-        summary = {
-            "scheduler": scheduler_name,
-            "run_job": run_job_name,
-            "state": str(scheduler.get("state", "")),
-            "desired_state": job["desired_state"],
-            "schedule": str(scheduler.get("schedule", "")),
-            "time_zone": str(scheduler.get("timeZone", "")),
-            # Report the reviewed inventory identity, never a value read from the
-            # scheduler's OAuth token configuration.
-            "identity": invoker if checks["identity"] else "mismatch",
-            "image": str(actual_image),
-            "task_timeout_seconds": str(actual_timeout or ""),
-            "configuration": "pass" if all(checks.values()) else "fail",
-        }
-        if audit_attempts:
-            summary.update(
-                {
-                    "last_attempt": last_attempt,
-                    "scheduler_delivery": (
-                        ("pass" if not scheduler_status.get("code") else "fail")
-                        if scheduler_attempt_required
-                        else "not_required_paused"
-                    ),
-                    "latest_execution": summarize_execution(executions),
-                }
-            )
+
+    if worker_count == 1:
+        results = [inspect_job(job) for job in jobs]
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [pool.submit(inspect_job, job) for job in jobs]
+            results = [future.result() for future in futures]
+
+    errors: list[str] = []
+    summaries: list[dict[str, Any]] = []
+    for job_errors, summary in results:
+        errors.extend(job_errors)
         summaries.append(summary)
     return errors, {"jobs": summaries, "result": "pass" if not errors else "fail"}
 
@@ -925,6 +1646,29 @@ def summarize_execution(executions: object) -> dict[str, str]:
     execution = executions[0]
     if not isinstance(execution, dict):
         return {"name": "", "created_at": "", "completed_at": "", "outcome": "unknown"}
+    if isinstance(execution.get("name"), str) and "metadata" not in execution:
+        conditions = execution.get("conditions") or []
+        completed = next(
+            (
+                condition
+                for condition in conditions
+                if isinstance(condition, dict) and condition.get("type") == "Completed"
+            ),
+            {},
+        )
+        condition_state = str(completed.get("state") or "").upper()
+        if execution.get("succeededCount") or condition_state == "CONDITION_SUCCEEDED":
+            outcome = "succeeded"
+        elif execution.get("failedCount") or condition_state == "CONDITION_FAILED":
+            outcome = "failed"
+        else:
+            outcome = "running_or_unknown"
+        return {
+            "name": str(execution.get("name") or "").rsplit("/", 1)[-1],
+            "created_at": str(execution.get("createTime") or ""),
+            "completed_at": str(execution.get("completionTime") or ""),
+            "outcome": outcome,
+        }
     metadata = execution.get("metadata") or {}
     status = execution.get("status") or {}
     conditions = status.get("conditions") or []
