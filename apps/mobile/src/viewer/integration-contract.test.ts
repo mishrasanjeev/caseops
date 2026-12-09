@@ -65,7 +65,7 @@ test("native-viewer integration: backend routes are real visibility-gated retain
   );
   assert.match(
     download,
-    /_get_matter_model\(session, context=context, matter_id=matter_id\)/,
+    /_get_matter_model\(\s*session,\s*context=context,\s*matter_id=matter_id(?:,\s*load_locked_children=False)?,?\s*\)/,
   );
   assert.match(download, /MatterAttachment\.matter_id == matter\.id/);
 });
