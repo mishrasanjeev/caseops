@@ -1190,17 +1190,31 @@ def inspect_private_index_integrity(
     live_count = 0
     tombstoned_count = 0
     manifest_matches = False
+    live_sources = []
+    source_scan_truncated = False
     if generation is not None:
-        live_count = int(
-            session.scalar(
-                select(func.count(PrivateIndexProjection.id)).where(
+        # Single bounded scan over the active generation's identity/hash columns
+        # supplies live_count, manifest SHA-256, and source-currentness rows in
+        # one pass (never selecting content_text or embedding_json).
+        live_rows = list(
+            session.execute(
+                select(
+                    PrivateIndexProjection.source_type,
+                    PrivateIndexProjection.source_id,
+                    PrivateIndexProjection.source_version,
+                    PrivateIndexProjection.content_sha256,
+                )
+                .where(
                     PrivateIndexProjection.company_id == company_id,
                     PrivateIndexProjection.generation_id == generation.id,
                     PrivateIndexProjection.is_tombstoned.is_(False),
                 )
-            )
-            or 0
+                .order_by(PrivateIndexProjection.id)
+                .limit(MAX_PRIVATE_REBUILD_PROJECTIONS + 1)
+            ).all()
         )
+        source_scan_truncated = len(live_rows) > MAX_PRIVATE_REBUILD_PROJECTIONS
+        live_sources = live_rows[:MAX_PRIVATE_REBUILD_PROJECTIONS]
         tombstoned_count = int(
             session.scalar(
                 select(func.count(PrivateIndexProjection.id)).where(
@@ -1211,19 +1225,22 @@ def inspect_private_index_integrity(
             )
             or 0
         )
-        hashes = tuple(
-            session.scalars(
-                select(PrivateIndexProjection.content_sha256)
-                .where(
-                    PrivateIndexProjection.company_id == company_id,
-                    PrivateIndexProjection.generation_id == generation.id,
-                    PrivateIndexProjection.is_tombstoned.is_(False),
-                )
-                .order_by(PrivateIndexProjection.id)
-            ).all()
-        )
-        import hashlib
-
+        if source_scan_truncated:
+            hashes = tuple(
+                session.scalars(
+                    select(PrivateIndexProjection.content_sha256)
+                    .where(
+                        PrivateIndexProjection.company_id == company_id,
+                        PrivateIndexProjection.generation_id == generation.id,
+                        PrivateIndexProjection.is_tombstoned.is_(False),
+                    )
+                    .order_by(PrivateIndexProjection.id)
+                ).all()
+            )
+            live_count = len(hashes)
+        else:
+            hashes = tuple(row.content_sha256 for row in live_sources)
+            live_count = len(live_sources)
         digest = hashlib.sha256("\n".join(hashes).encode("ascii")).hexdigest()
         manifest_matches = (
             generation.expected_projection_count == live_count
@@ -1334,95 +1351,78 @@ def inspect_private_index_integrity(
     )
     orphan_scope_count += unscoped
     mark("scopes")
-    # Read only the columns the currentness check compares. Whole projection
-    # rows carry every chunk's text and embedding JSON, which made this the
-    # slowest query of the scan.
-    live_sources = list(
-        session.execute(
-            select(
-                PrivateIndexProjection.source_type,
-                PrivateIndexProjection.source_id,
-                PrivateIndexProjection.source_version,
-                PrivateIndexProjection.content_sha256,
-            )
-            .where(
-                PrivateIndexProjection.company_id == company_id,
-                PrivateIndexProjection.generation_id == active_generation_id,
-                PrivateIndexProjection.is_tombstoned.is_(False),
-            )
-            .order_by(PrivateIndexProjection.id)
-            .limit(MAX_PRIVATE_REBUILD_PROJECTIONS + 1)
-        ).all()
-    )
-    source_scan_truncated = len(live_sources) > MAX_PRIVATE_REBUILD_PROJECTIONS
-    live_sources = live_sources[:MAX_PRIVATE_REBUILD_PROJECTIONS]
     current_versions: dict[tuple[str, str], str] = {}
     current_content_hashes: dict[tuple[str, str], str] = {}
     grouped_sources: dict[str, set[str]] = defaultdict(set)
     for row in live_sources:
         grouped_sources[row.source_type].add(row.source_id)
-    for row in session.scalars(
-        select(Client).where(
-            Client.company_id == company_id,
-            Client.id.in_(grouped_sources.get("client", set())),
-            Client.is_active.is_(True),
-        )
-    ).all():
-        current_content_hashes[("client", row.id)] = hashlib.sha256(
-            private_source_projection_text(row).encode("utf-8")
-        ).hexdigest()
-    for row in session.scalars(
-        select(Matter).where(
-            Matter.company_id == company_id,
-            Matter.id.in_(grouped_sources.get("matter", set())),
-            Matter.is_active.is_(True),
-        )
-    ).all():
-        current_content_hashes[("matter", row.id)] = hashlib.sha256(
-            private_source_projection_text(row).encode("utf-8")
-        ).hexdigest()
-    for row in session.scalars(
-        select(MatterAttachment)
-        .join(Matter, Matter.id == MatterAttachment.matter_id)
-        .where(
-            Matter.company_id == company_id,
-            MatterAttachment.id.in_(grouped_sources.get("matter_document", set())),
-            MatterAttachment.processing_status == "indexed",
-        )
-    ).all():
-        current_versions[("matter_document", row.id)] = row.sha256_hex
-    for row in session.scalars(
-        select(IpDocketRecord).where(
-            IpDocketRecord.company_id == company_id,
-            IpDocketRecord.id.in_(grouped_sources.get("ip_docket", set())),
-            IpDocketRecord.is_active.is_(True),
-        )
-    ).all():
-        current_content_hashes[("ip_docket", row.id)] = hashlib.sha256(
-            private_source_projection_text(row).encode("utf-8")
-        ).hexdigest()
-    for document, _version in session.execute(
-        select(IpDocument, IpDocumentVersion)
-        .join(
-            IpDocumentVersion,
-            and_(
-                IpDocumentVersion.document_id == IpDocument.id,
-                IpDocumentVersion.version == IpDocument.current_version,
-            ),
-        )
-        .where(
-            IpDocument.company_id == company_id,
-            IpDocument.id.in_(grouped_sources.get("ip_document", set())),
-            IpDocument.confidentiality == "internal",
-            IpDocument.is_privileged.is_(False),
-            IpDocumentVersion.processing_status == "indexed",
-            or_(
-                IpDocumentVersion.ocr_quality_score.is_(None),
-                IpDocumentVersion.ocr_quality_score >= LOW_OCR_QUALITY_THRESHOLD,
-            ),
-        )
-    ).all():
-        current_versions[("ip_document", document.id)] = str(document.current_version)
+    if grouped_sources.get("client"):
+        for row in session.scalars(
+            select(Client).where(
+                Client.company_id == company_id,
+                Client.id.in_(grouped_sources["client"]),
+                Client.is_active.is_(True),
+            )
+        ).all():
+            current_content_hashes[("client", row.id)] = hashlib.sha256(
+                private_source_projection_text(row).encode("utf-8")
+            ).hexdigest()
+    if grouped_sources.get("matter"):
+        for row in session.scalars(
+            select(Matter).where(
+                Matter.company_id == company_id,
+                Matter.id.in_(grouped_sources["matter"]),
+                Matter.is_active.is_(True),
+            )
+        ).all():
+            current_content_hashes[("matter", row.id)] = hashlib.sha256(
+                private_source_projection_text(row).encode("utf-8")
+            ).hexdigest()
+    if grouped_sources.get("matter_document"):
+        for row in session.scalars(
+            select(MatterAttachment)
+            .join(Matter, Matter.id == MatterAttachment.matter_id)
+            .where(
+                Matter.company_id == company_id,
+                MatterAttachment.id.in_(grouped_sources["matter_document"]),
+                MatterAttachment.processing_status == "indexed",
+            )
+        ).all():
+            current_versions[("matter_document", row.id)] = row.sha256_hex
+    if grouped_sources.get("ip_docket"):
+        for row in session.scalars(
+            select(IpDocketRecord).where(
+                IpDocketRecord.company_id == company_id,
+                IpDocketRecord.id.in_(grouped_sources["ip_docket"]),
+                IpDocketRecord.is_active.is_(True),
+            )
+        ).all():
+            current_content_hashes[("ip_docket", row.id)] = hashlib.sha256(
+                private_source_projection_text(row).encode("utf-8")
+            ).hexdigest()
+    if grouped_sources.get("ip_document"):
+        for document, _version in session.execute(
+            select(IpDocument, IpDocumentVersion)
+            .join(
+                IpDocumentVersion,
+                and_(
+                    IpDocumentVersion.document_id == IpDocument.id,
+                    IpDocumentVersion.version == IpDocument.current_version,
+                ),
+            )
+            .where(
+                IpDocument.company_id == company_id,
+                IpDocument.id.in_(grouped_sources["ip_document"]),
+                IpDocument.confidentiality == "internal",
+                IpDocument.is_privileged.is_(False),
+                IpDocumentVersion.processing_status == "indexed",
+                or_(
+                    IpDocumentVersion.ocr_quality_score.is_(None),
+                    IpDocumentVersion.ocr_quality_score >= LOW_OCR_QUALITY_THRESHOLD,
+                ),
+            )
+        ).all():
+            current_versions[("ip_document", document.id)] = str(document.current_version)
     stale_source_count = sum(
         (
             current_content_hashes.get((row.source_type, row.source_id))

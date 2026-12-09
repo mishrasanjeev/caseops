@@ -131,6 +131,9 @@ _REVIEWED_RAW_TABLE_NAMES = {
     "db/models.py": "table and foreign key declarations",
     "db/matter_document_visibility.py": "documentation",
     "governance/generated_data_class_projection.py": "governance table inventory",
+    "scripts/check_database_indexes.py": (
+        "pg_indexes catalog health check only; reads system catalog metadata, never row data"
+    ),
     "services/corpus_ingest.py": "pgvector write to one chunk by id; it reads nothing",
     "services/purge_propagation.py": (
         "tenant purge inventory: it must reach deleted documents too"

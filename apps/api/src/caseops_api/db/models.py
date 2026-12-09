@@ -719,7 +719,7 @@ class Company(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     company_type: Mapped[str] = mapped_column(String(40), nullable=False)
     tenant_key: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
     primary_contact_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
@@ -799,7 +799,7 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -2856,7 +2856,6 @@ class TenantOutlookConfiguration(Base):
 class TenantGoogleWorkspaceConfiguration(Base):
     __tablename__ = "tenant_google_workspace_configurations"
     __table_args__ = (
-        Index("ix_tgws_config_company", "company_id"),
         Index("ix_tgws_config_created_by", "created_by_membership_id"),
         Index("ix_tgws_config_updated_by", "updated_by_membership_id"),
         UniqueConstraint(
@@ -3548,7 +3547,6 @@ class TenantMicrosoft365Configuration(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     encrypted_client_secret_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -3926,7 +3924,6 @@ class TenantNotificationPreference(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     channels_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     event_categories_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -5144,7 +5141,6 @@ class TrackedCaseProviderSnapshot(Base):
         ForeignKey("tracked_case_provider_operations.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
     raw_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     normalized_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
@@ -7171,7 +7167,6 @@ class CompanyDocumentBranding(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     signatory_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     signatory_designation: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -7454,7 +7449,6 @@ class MatterInvoiceLineItem(Base):
     time_entry_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_time_entries.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     category: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -7615,7 +7609,6 @@ class BillingAccount(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     billing_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     billing_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -7820,7 +7813,7 @@ class BillingPaymentOrder(Base):
         index=True,
     )
     provider: Mapped[str] = mapped_column(String(40), nullable=False, default="pine_labs")
-    merchant_reference: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    merchant_reference: Mapped[str] = mapped_column(String(160), nullable=False)
     provider_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     provider_payment_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     provider_link_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -8288,7 +8281,7 @@ class BillingCoupon(Base):
     __table_args__ = (UniqueConstraint("code", name="uq_billing_coupons_code"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    code: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     discount_type: Mapped[str] = mapped_column(String(24), nullable=False)
     discount_value: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -8366,7 +8359,6 @@ class PlatformAdminMembership(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     role: Mapped[str] = mapped_column(String(40), nullable=False, default="super_admin")
     capabilities_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
@@ -8647,7 +8639,6 @@ class UserMFASetting(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_enrolled")
     encrypted_totp_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -8734,7 +8725,6 @@ class TenantSecurityPolicy(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     tenant_admin_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     all_users_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -8764,7 +8754,6 @@ class TenantEnterpriseIdentityConfiguration(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     idp_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
     oidc_status: Mapped[str] = mapped_column(String(32), nullable=False, default="disabled")
@@ -9290,7 +9279,7 @@ class BillingCreditNote(Base):
         nullable=True,
         index=True,
     )
-    credit_note_number: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    credit_note_number: Mapped[str] = mapped_column(String(80), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="issued", index=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -9511,7 +9500,6 @@ class BillingOveragePolicy(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     overage_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     unit_prices_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -11450,7 +11438,7 @@ class PredictiveOutcomeAggregateSnapshot(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     scope_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
-    scope_key: Mapped[str] = mapped_column(String(700), nullable=False, index=True)
+    scope_key: Mapped[str] = mapped_column(String(700), nullable=False)
     company_id: Mapped[str | None] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=True,
@@ -17865,7 +17853,7 @@ class IpRegistrySnapshot(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     link_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    attempt_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    attempt_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_url: Mapped[str] = mapped_column(String(800), nullable=False)
     source_retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     parser_version: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -18374,7 +18362,7 @@ class IpWorkspaceConfiguration(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     enabled_asset_types_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
@@ -19838,10 +19826,10 @@ class IpCostItemCorrection(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    source_cost_item_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    source_cost_item_id: Mapped[str] = mapped_column(String(36), nullable=False)
     action: Mapped[str] = mapped_column(String(16), nullable=False)
     replacement_cost_item_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     reason: Mapped[str] = mapped_column(String(1000), nullable=False)
     evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -20141,7 +20129,7 @@ class IpDeadline(Base):
     )
     calendar_version_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     matter_deadline_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"), nullable=True, index=True
+        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"), nullable=True
     )
     supersedes_deadline_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True, index=True
@@ -21963,7 +21951,6 @@ class IpControlReviewSignature(Base):
         UniqueConstraint("review_id", "signer_membership_id", name="uq_ip_control_signature_actor"),
         UniqueConstraint("review_id", "sequence", name="uq_ip_control_signature_sequence"),
         UniqueConstraint("review_id", "signer_role", name="uq_ip_control_signature_role"),
-        Index("ix_ip_control_signature_review", "review_id", "sequence"),
         Index("ix_ip_control_signature_manifest_sha256", "manifest_sha256"),
     )
 
@@ -23030,6 +23017,7 @@ NativeDeviceSession = native_auth_models.NativeDeviceSession
 NativeRefreshToken = native_auth_models.NativeRefreshToken
 from caseops_api.db import account_privacy_models as _privacy_models  # noqa: E402
 from caseops_api.db import (  # noqa: E402
+    deferred_finalize_v2,  # noqa: E402, F401
     matter_readthrough_page_schema_v1,  # noqa: E402, F401
     task_queue_page_schema_v1,  # noqa: E402, F401
 )
@@ -23080,6 +23068,7 @@ event.listen(Base.metadata, "after_create", task_queue_page_schema_v1.install_mo
 event.listen(
     Base.metadata, "after_create", matter_readthrough_page_schema_v1.install_model_schema
 )
+event.listen(Base.metadata, "after_create", deferred_finalize_v2.install_model_schema)
 
 from caseops_api.db import document_rendition_models as _rendition_models  # noqa: E402
 

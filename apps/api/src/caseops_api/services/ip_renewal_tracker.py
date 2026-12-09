@@ -1,38 +1,75 @@
 """Bounded recurrence orchestration over the existing notification delivery owner."""
 
 from calendar import monthrange
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from time import monotonic
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, literal, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
 
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
     InAppNotification,
+    IpDeadline,
     IpDocketRecord,
+    IpIdentifier,
     IpPortfolioRenewalOccurrence,
     IpPortfolioRenewalSeries,
+    IpRenewalTerm,
     IpTrademarkParticularVersion,
     IpWorkspaceConfiguration,
+    Matter,
     NotificationDeliveryIntent,
     TenantNotificationPreference,
+    TrademarkApplication,
     UserNotificationPreference,
+)
+from caseops_api.services.assignment_memberships import (
+    lock_company_memberships_for_assignment,
+    require_locked_membership_capability,
 )
 from caseops_api.services.ip_coverage_read import _TERMINAL_DOCKET_STATUSES
 from caseops_api.services.ip_docket_access import _docket_or_404
 from caseops_api.services.ip_domain_policy import TRADEMARK_RECORD_TYPES
-from caseops_api.services.ip_portfolio_dates import current_dates, date_expression
+from caseops_api.services.ip_portfolio_dates import (
+    current_dates,
+    date_expression,
+    imported_proof_expression,
+)
 from caseops_api.services.ip_renewal_tracker_policy import INVALID_POLICY, validated_policy
 from caseops_api.services.ip_renewal_tracker_source import source_stop_reason_expression
+from caseops_api.services.matter_access import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
 
 SOURCE = "ip_portfolio_renewal_occurrence"
 SCHEDULE = "ip_portfolio_renewal_series"
 EVENT = "renewal_source_date_occurrence"
+RECONCILE_TENANT_CHUNK_SIZE = 25
+
+
+@dataclass(slots=True)
+class _ReconcileBatch:
+    company: Company
+    policy_version: int
+    policy_settings: dict | None
+    policy_error: HTTPException | None
+    memberships: dict[str, CompanyMembership]
+    authorized_membership_ids: set[str]
+    dockets: dict[str, IpDocketRecord]
+    raced_docket_ids: set[str]
+    series_by_docket: dict[str, IpPortfolioRenewalSeries]
+    accessible_docket_ids_by_membership: dict[str, set[str]]
+    versions_by_docket: dict[str, IpTrademarkParticularVersion]
+    dates_by_docket: dict[str, dict]
+    stop_reasons_by_docket: dict[str, str | None]
+    tenant_pref: TenantNotificationPreference | None
+    user_prefs_by_membership: dict[str, UserNotificationPreference]
+    primary_app_numbers_by_docket: dict[str, str | None]
 
 
 def _now():
@@ -139,6 +176,8 @@ def _cancel(session, *, series, reason, now):
 
 
 def _delivered_today(session, *, series, local_on):
+    if not series.last_delivery_key:
+        return False
     zone = ZoneInfo(series.timezone)
     start = datetime.combine(local_on, time(), zone).astimezone(UTC)
     end = datetime.combine(local_on + timedelta(days=1), time(), zone).astimezone(UTC)
@@ -192,25 +231,47 @@ def record_delivery_receipt(session, *, intent):
         series.last_delivery_key = intent.idempotency_key
 
 
-def synchronize_series(session, *, context, docket_id, legacy_intent=None, now=None):
+def synchronize_series(session, *, context, docket_id, legacy_intent=None, now=None, _batch=None):
     """Caller owns Company/docket locks and commits this with canonical particulars."""
     now = now or _now()
-    docket = session.get(IpDocketRecord, docket_id)
-    version = _current(session, docket=docket)
-    facts = current_dates(session, version=version, docket_id=docket.id)
-    series = session.scalar(
-        select(IpPortfolioRenewalSeries)
-        .where(
-            IpPortfolioRenewalSeries.company_id == context.company.id,
-            IpPortfolioRenewalSeries.docket_id == docket.id,
+    if _batch is not None and docket_id in _batch.dockets:
+        docket = _batch.dockets[docket_id]
+        version = _batch.versions_by_docket.get(docket.id)
+        if version is None:
+            version = _current(session, docket=docket)
+        facts = _batch.dates_by_docket.get(docket.id)
+        if facts is None:
+            facts = current_dates(session, version=version, docket_id=docket.id)
+        series = _batch.series_by_docket.get(docket.id)
+        if _batch.policy_error is not None:
+            raise _batch.policy_error
+        settings = _batch.policy_settings
+        due = facts["source_renewal_due_on"]
+        today = now.astimezone(ZoneInfo(settings["timezone"])).date()
+        if due:
+            if docket.id in _batch.stop_reasons_by_docket:
+                stopped = _batch.stop_reasons_by_docket[docket.id]
+            else:
+                stopped = _stop_reason(session, docket=docket, due=due)
+        else:
+            stopped = None
+    else:
+        docket = session.get(IpDocketRecord, docket_id)
+        version = _current(session, docket=docket)
+        facts = current_dates(session, version=version, docket_id=docket.id)
+        series = session.scalar(
+            select(IpPortfolioRenewalSeries)
+            .where(
+                IpPortfolioRenewalSeries.company_id == context.company.id,
+                IpPortfolioRenewalSeries.docket_id == docket.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    due = facts["source_renewal_due_on"]
-    settings = policy(session, company=context.company)
-    today = now.astimezone(ZoneInfo(settings["timezone"])).date()
-    stopped = _stop_reason(session, docket=docket, due=due) if due else None
+        due = facts["source_renewal_due_on"]
+        settings = policy(session, company=context.company)
+        today = now.astimezone(ZoneInfo(settings["timezone"])).date()
+        stopped = _stop_reason(session, docket=docket, due=due) if due else None
     if due is None or stopped or due < today:
         if series:
             _cancel(
@@ -298,6 +359,8 @@ def synchronize_series(session, *, context, docket_id, legacy_intent=None, now=N
         )
     if legacy_intent is not None:
         _attach_legacy(session, series=series, intent=legacy_intent)
+    if _batch is not None:
+        _batch.series_by_docket[docket.id] = series
     session.flush()
     return series
 
@@ -371,20 +434,26 @@ def _preferences_allow(session, *, series, now):
     return True
 
 
-def quiet_hours_retry_at(session, *, intent, now):
-    rows = [
-        session.scalar(
-            select(TenantNotificationPreference).where(
-                TenantNotificationPreference.company_id == intent.company_id
-            )
-        ),
-        session.scalar(
-            select(UserNotificationPreference).where(
-                UserNotificationPreference.company_id == intent.company_id,
-                UserNotificationPreference.membership_id == intent.recipient_membership_id,
-            )
-        ),
-    ]
+def quiet_hours_retry_at(session, *, intent, now, _batch=None):
+    if _batch is not None:
+        rows = [
+            _batch.tenant_pref,
+            _batch.user_prefs_by_membership.get(intent.recipient_membership_id),
+        ]
+    else:
+        rows = [
+            session.scalar(
+                select(TenantNotificationPreference).where(
+                    TenantNotificationPreference.company_id == intent.company_id
+                )
+            ),
+            session.scalar(
+                select(UserNotificationPreference).where(
+                    UserNotificationPreference.company_id == intent.company_id,
+                    UserNotificationPreference.membership_id == intent.recipient_membership_id,
+                )
+            ),
+        ]
     candidate = now
     for _ in range(4):
         ends = []
@@ -410,8 +479,8 @@ def quiet_hours_retry_at(session, *, intent, now):
     return max(candidate, now + timedelta(days=1))
 
 
-def _effective_delivery_on(session, *, series, now):
-    quiet_until = quiet_hours_retry_at(session, intent=series, now=now)
+def _effective_delivery_on(session, *, series, now, _batch=None):
+    quiet_until = quiet_hours_retry_at(session, intent=series, now=now, _batch=_batch)
     return (quiet_until or now).astimezone(ZoneInfo(series.timezone)).date()
 
 
@@ -535,26 +604,27 @@ def legacy_occurrence_is_current(session, *, intent, now):
     )
 
 
-def occurrence_body(session, *, occurrence, version, docket, now, timezone):
+def occurrence_body(session, *, occurrence, version, docket, now, timezone, _batch=None):
     data = version.representation_json or {}
     mark = data.get("text")
     label = (mark if isinstance(mark, str) and mark else docket.title)[:120]
     classes = ", ".join(str(number) for number in source_class_numbers(version.classes_json))[:55]
-    from caseops_api.db.models import IpIdentifier
-
-    number = session.scalar(
-        select(IpIdentifier.raw_value)
-        .where(
-            IpIdentifier.company_id == docket.company_id,
-            IpIdentifier.docket_id == docket.id,
-            IpIdentifier.identifier_kind == "application",
-            IpIdentifier.is_primary.is_(True),
-            IpIdentifier.effective_until.is_(None),
-            IpIdentifier.superseded_by_identifier_id.is_(None),
+    if _batch is not None and docket.id in _batch.primary_app_numbers_by_docket:
+        number = _batch.primary_app_numbers_by_docket[docket.id]
+    else:
+        number = session.scalar(
+            select(IpIdentifier.raw_value)
+            .where(
+                IpIdentifier.company_id == docket.company_id,
+                IpIdentifier.docket_id == docket.id,
+                IpIdentifier.identifier_kind == "application",
+                IpIdentifier.is_primary.is_(True),
+                IpIdentifier.effective_until.is_(None),
+                IpIdentifier.superseded_by_identifier_id.is_(None),
+            )
+            .order_by(IpIdentifier.id)
+            .limit(1)
         )
-        .order_by(IpIdentifier.id)
-        .limit(1)
-    )
     remaining = (occurrence.due_on - now.astimezone(ZoneInfo(timezone)).date()).days
     urgency = "Renewal due today" if remaining == 0 else f"Renewal due in {remaining} days"
     return (
@@ -570,18 +640,24 @@ def source_class_numbers(rows):
     return sorted({value for value in values if type(value) is int and 1 <= value <= 45})
 
 
-def advance_series(session, *, context, docket_id, now=None):
+def advance_series(session, *, context, docket_id, now=None, _batch=None):
     from caseops_api.services.notification_delivery import enqueue_notification_delivery_intent
 
     now = now or _now()
-    docket = _docket_or_404(
-        session,
-        context=context,
-        docket_id=docket_id,
-        for_update=True,
-        required_capability="ip:read",
-    )
-    series = synchronize_series(session, context=context, docket_id=docket.id, now=now)
+    if _batch is not None and docket_id in _batch.dockets:
+        docket = _batch.dockets[docket_id]
+        series = synchronize_series(
+            session, context=context, docket_id=docket.id, now=now, _batch=_batch
+        )
+    else:
+        docket = _docket_or_404(
+            session,
+            context=context,
+            docket_id=docket_id,
+            for_update=True,
+            required_capability="ip:read",
+        )
+        series = synchronize_series(session, context=context, docket_id=docket.id, now=now)
     if series is None or series.next_reminder_at is None or _aware(series.next_reminder_at) > now:
         return False
     today = now.astimezone(ZoneInfo(series.timezone)).date()
@@ -617,7 +693,7 @@ def advance_series(session, *, context, docket_id, now=None):
         )
     )
     # An overnight quiet slot delivers tomorrow, not again on today's receipt day.
-    delivery_on = _effective_delivery_on(session, series=series, now=now)
+    delivery_on = _effective_delivery_on(session, series=series, now=now, _batch=_batch)
     if occurrence is None and not _delivered_today(session, series=series, local_on=delivery_on):
         occurrence = IpPortfolioRenewalOccurrence(
             company_id=series.company_id,
@@ -632,8 +708,14 @@ def advance_series(session, *, context, docket_id, now=None):
         )
         session.add(occurrence)
         session.flush()
-        recipient = session.get(CompanyMembership, series.recipient_membership_id)
-        version = _current(session, docket=docket)
+        recipient = (
+            _batch.memberships.get(series.recipient_membership_id)
+            if _batch is not None
+            else None
+        ) or session.get(CompanyMembership, series.recipient_membership_id)
+        version = (
+            _batch.versions_by_docket.get(docket.id) if _batch is not None else None
+        ) or _current(session, docket=docket)
         intent = enqueue_notification_delivery_intent(
             session,
             context=context,
@@ -651,6 +733,7 @@ def advance_series(session, *, context, docket_id, now=None):
                 docket=docket,
                 now=now,
                 timezone=series.timezone,
+                _batch=_batch,
             ),
             scheduled_for=now,
             schedule_source_type=SCHEDULE,
@@ -673,10 +756,482 @@ def advance_series(session, *, context, docket_id, now=None):
     return True
 
 
-def reconcile_renewal_series(session, *, limit=100, now=None, max_seconds=30):
-    """One bounded page; every item commits/releases locks before the next."""
-    from caseops_api.services.private_retrieval import lock_private_authority_writer
+def _batch_stop_reasons(session, *, company_id, dockets, due_by_docket):
+    """Set-based equivalent of `_stop_reason` for one tenant chunk."""
+    reasons: dict[str, str | None] = {}
+    operational_ids: list[str] = []
+    for docket_id, due in due_by_docket.items():
+        docket = dockets.get(docket_id)
+        if docket is None or due is None:
+            continue
+        if (
+            not docket.is_active
+            or docket.archived_by_matter_disposal
+            or docket.status in _TERMINAL_DOCKET_STATUSES
+        ):
+            reasons[docket_id] = "source_docket_terminal"
+        else:
+            operational_ids.append(docket_id)
+    if not operational_ids:
+        return reasons
 
+    app_rows = session.execute(
+        select(TrademarkApplication.docket_id, TrademarkApplication.is_active).where(
+            TrademarkApplication.company_id == company_id,
+            TrademarkApplication.docket_id.in_(operational_ids),
+        )
+    ).all()
+    has_any_app: set[str] = set()
+    has_active_app: set[str] = set()
+    for docket_id, is_active in app_rows:
+        has_any_app.add(docket_id)
+        if is_active:
+            has_active_app.add(docket_id)
+
+    term_check_ids: list[str] = []
+    for docket_id in operational_ids:
+        if docket_id in has_any_app and docket_id not in has_active_app:
+            reasons[docket_id] = "source_applications_terminal"
+        else:
+            term_check_ids.append(docket_id)
+
+    if not term_check_ids:
+        return reasons
+
+    due_dates = sorted({due_by_docket[docket_id] for docket_id in term_check_ids})
+    term_rows = session.execute(
+        select(
+            IpRenewalTerm.docket_id,
+            IpRenewalTerm.term_sequence,
+            IpRenewalTerm.state,
+            IpDeadline.state,
+            IpDeadline.result_on,
+        )
+        .join(IpDeadline, IpDeadline.id == IpRenewalTerm.renewal_deadline_id)
+        .where(
+            IpRenewalTerm.company_id == company_id,
+            IpRenewalTerm.docket_id.in_(term_check_ids),
+            IpDeadline.company_id == company_id,
+            IpDeadline.result_on.in_(due_dates),
+        )
+    ).all()
+    matching_by_docket: dict[str, list[tuple[int, str, str]]] = defaultdict(list)
+    for docket_id, term_seq, term_state, deadline_state, result_on in term_rows:
+        if result_on == due_by_docket.get(docket_id):
+            matching_by_docket[docket_id].append((term_seq, term_state, deadline_state))
+
+    for docket_id in term_check_ids:
+        rows = matching_by_docket.get(docket_id)
+        if not rows:
+            reasons[docket_id] = None
+            continue
+        latest_sequence = max(row[0] for row in rows)
+        closed_current = False
+        active_current = False
+        for term_seq, term_state, deadline_state in rows:
+            if term_seq != latest_sequence:
+                continue
+            if term_state in ("completed", "cancelled") or deadline_state in (
+                "completed",
+                "cancelled",
+            ):
+                closed_current = True
+            else:
+                active_current = True
+        if closed_current and active_current:
+            reasons[docket_id] = "ambiguous_source_renewal_terms"
+        elif closed_current:
+            reasons[docket_id] = "source_renewal_completed_or_cancelled"
+        else:
+            reasons[docket_id] = None
+    return reasons
+
+
+def _load_reconcile_batch(session, *, company_id, items):
+    """Acquire locks in canonical order and preload tenant/chunk state once."""
+    from caseops_api.services import private_retrieval
+
+    private_retrieval.lock_private_authority_writer(session, company_id=company_id)
+    company = session.get(Company, company_id)
+    docket_ids = sorted({docket_id for docket_id, _creator_id in items})
+
+    initial_series = {
+        row.docket_id: row
+        for row in session.scalars(
+            select(IpPortfolioRenewalSeries).where(
+                IpPortfolioRenewalSeries.company_id == company_id,
+                IpPortfolioRenewalSeries.docket_id.in_(docket_ids),
+            )
+        ).all()
+    }
+    actor_ids = {
+        (initial_series[docket_id].recipient_membership_id if docket_id in initial_series else cid)
+        for docket_id, cid in items
+    }
+    memberships = lock_company_memberships_for_assignment(
+        session,
+        company_id=company_id,
+        membership_ids=actor_ids,
+    )
+    authorized_membership_ids: set[str] = set()
+    for membership_id, membership in memberships.items():
+        if not membership.is_active or not membership.user.is_active:
+            continue
+        try:
+            require_locked_membership_capability(session, membership, "ip:read")
+        except HTTPException:
+            continue
+        authorized_membership_ids.add(membership_id)
+
+    discovered_matters = dict(
+        session.execute(
+            select(IpDocketRecord.id, IpDocketRecord.matter_id).where(
+                IpDocketRecord.company_id == company_id,
+                IpDocketRecord.id.in_(docket_ids),
+            )
+        ).all()
+    )
+    linked_matter_ids = sorted(
+        {matter_id for matter_id in discovered_matters.values() if matter_id is not None}
+    )
+    locked_matter_ids: set[str] = set()
+    if linked_matter_ids:
+        locked_matter_ids = {
+            row.id
+            for row in session.scalars(
+                select(Matter)
+                .where(Matter.company_id == company_id, Matter.id.in_(linked_matter_ids))
+                .order_by(Matter.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+        }
+
+    locked_dockets = {
+        row.id: row
+        for row in session.scalars(
+            select(IpDocketRecord)
+            .where(
+                IpDocketRecord.company_id == company_id,
+                IpDocketRecord.id.in_(docket_ids),
+            )
+            .order_by(IpDocketRecord.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    }
+    raced_docket_ids: set[str] = set()
+    for docket_id, docket in locked_dockets.items():
+        discovered_matter = discovered_matters.get(docket_id)
+        if docket.matter_id != discovered_matter:
+            raced_docket_ids.add(docket_id)
+        elif discovered_matter is not None and discovered_matter not in locked_matter_ids:
+            raced_docket_ids.add(docket_id)
+
+    series_by_docket = {
+        row.docket_id: row
+        for row in session.scalars(
+            select(IpPortfolioRenewalSeries)
+            .where(
+                IpPortfolioRenewalSeries.company_id == company_id,
+                IpPortfolioRenewalSeries.docket_id.in_(docket_ids),
+            )
+            .order_by(IpPortfolioRenewalSeries.docket_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    }
+
+    config = session.scalar(
+        select(IpWorkspaceConfiguration).where(IpWorkspaceConfiguration.company_id == company_id)
+    )
+    policy_version = config.version if config is not None else 0
+    policy_settings = None
+    policy_error = None
+    try:
+        policy_settings = validated_policy(config, company=company)
+    except HTTPException as error:
+        policy_error = error
+
+    version_rows = session.execute(
+        select(IpTrademarkParticularVersion, imported_proof_expression(company_id=company_id))
+        .join(
+            IpDocketRecord,
+            and_(
+                IpDocketRecord.id == IpTrademarkParticularVersion.docket_id,
+                IpDocketRecord.company_id == IpTrademarkParticularVersion.company_id,
+                IpDocketRecord.current_version == IpTrademarkParticularVersion.version,
+            ),
+        )
+        .where(
+            IpDocketRecord.company_id == company_id,
+            IpDocketRecord.id.in_(docket_ids),
+        )
+    ).all()
+    versions_by_docket = {version.docket_id: version for version, _proven in version_rows}
+    dates_by_docket = {
+        version.docket_id: current_dates(
+            session, version=version, docket_id=version.docket_id, imported_proven=proven
+        )
+        for version, proven in version_rows
+    }
+
+    accessible_docket_ids_by_membership: dict[str, set[str]] = {}
+    dockets_by_member: dict[str, list[str]] = defaultdict(list)
+    for docket_id, creator_id in items:
+        series = series_by_docket.get(docket_id)
+        actor_id = series.recipient_membership_id if series is not None else creator_id
+        docket = locked_dockets.get(docket_id)
+        if (
+            actor_id in authorized_membership_ids
+            and docket is not None
+            and docket_id not in raced_docket_ids
+            and docket.is_active
+            and not docket.archived_by_matter_disposal
+        ):
+            dockets_by_member[actor_id].append(docket_id)
+
+    for membership_id, member_docket_ids in dockets_by_member.items():
+        membership = memberships[membership_id]
+        member_context = SessionContext(
+            company=company, membership=membership, user=membership.user
+        )
+        accessible_docket_ids_by_membership[membership_id] = set(
+            session.scalars(
+                select(IpDocketRecord.id).where(
+                    IpDocketRecord.id.in_(member_docket_ids),
+                    IpDocketRecord.company_id == company_id,
+                    visible_ip_dockets_filter(session, context=member_context),
+                )
+            ).all()
+        )
+
+    stop_reasons_by_docket: dict[str, str | None] = {}
+    tenant_pref = None
+    user_prefs_by_membership: dict[str, UserNotificationPreference] = {}
+    primary_app_numbers_by_docket: dict[str, str | None] = {}
+    if policy_error is None:
+        due_by_docket = {
+            docket_id: facts["source_renewal_due_on"]
+            for docket_id, facts in dates_by_docket.items()
+            if facts["source_renewal_due_on"] is not None
+        }
+        stop_reasons_by_docket = _batch_stop_reasons(
+            session,
+            company_id=company_id,
+            dockets=locked_dockets,
+            due_by_docket=due_by_docket,
+        )
+        tenant_pref = session.scalar(
+            select(TenantNotificationPreference).where(
+                TenantNotificationPreference.company_id == company_id
+            )
+        )
+        if memberships:
+            user_prefs_by_membership = {
+                pref.membership_id: pref
+                for pref in session.scalars(
+                    select(UserNotificationPreference).where(
+                        UserNotificationPreference.company_id == company_id,
+                        UserNotificationPreference.membership_id.in_(sorted(memberships)),
+                    )
+                ).all()
+            }
+        primary_app_numbers_by_docket = {docket_id: None for docket_id in docket_ids}
+        for docket_id, raw_value in session.execute(
+            select(IpIdentifier.docket_id, IpIdentifier.raw_value)
+            .where(
+                IpIdentifier.company_id == company_id,
+                IpIdentifier.docket_id.in_(docket_ids),
+                IpIdentifier.identifier_kind == "application",
+                IpIdentifier.is_primary.is_(True),
+                IpIdentifier.effective_until.is_(None),
+                IpIdentifier.superseded_by_identifier_id.is_(None),
+            )
+            .order_by(IpIdentifier.docket_id, IpIdentifier.id)
+        ).all():
+            if primary_app_numbers_by_docket.get(docket_id) is None:
+                primary_app_numbers_by_docket[docket_id] = raw_value
+
+    return _ReconcileBatch(
+        company=company,
+        policy_version=policy_version,
+        policy_settings=policy_settings,
+        policy_error=policy_error,
+        memberships=memberships,
+        authorized_membership_ids=authorized_membership_ids,
+        dockets=locked_dockets,
+        raced_docket_ids=raced_docket_ids,
+        series_by_docket=series_by_docket,
+        accessible_docket_ids_by_membership=accessible_docket_ids_by_membership,
+        versions_by_docket=versions_by_docket,
+        dates_by_docket=dates_by_docket,
+        stop_reasons_by_docket=stop_reasons_by_docket,
+        tenant_pref=tenant_pref,
+        user_prefs_by_membership=user_prefs_by_membership,
+        primary_app_numbers_by_docket=primary_app_numbers_by_docket,
+    )
+
+
+def _record_blocked_reconcile(
+    session,
+    *,
+    company_id,
+    docket_id,
+    creator_id,
+    context,
+    docket,
+    series,
+    policy_version,
+    invalid_policy,
+    now,
+    version=None,
+    dates=None,
+):
+    if series is None and docket is not None and not invalid_policy:
+        try:
+            series = synchronize_series(
+                session, context=context, docket_id=docket_id, now=now
+            )
+        except HTTPException as policy_error:
+            if (
+                not isinstance(policy_error.detail, dict)
+                or policy_error.detail.get("code") != INVALID_POLICY
+            ):
+                raise
+            invalid_policy = True
+    if series is None and docket is not None and invalid_policy:
+        current_version = version if version is not None else _current(session, docket=docket)
+        current_facts = (
+            dates
+            if dates is not None
+            else current_dates(session, version=current_version, docket_id=docket_id)
+        )
+        due = current_facts["source_renewal_due_on"]
+        if due is not None:
+            series = IpPortfolioRenewalSeries(
+                company_id=company_id,
+                docket_id=docket_id,
+                source_version=docket.current_version,
+                generation=1,
+                due_on=due,
+                start_on=month_start(due),
+                recipient_membership_id=creator_id,
+                policy_version=policy_version,
+                policy_error=INVALID_POLICY,
+                reconcile_after=now + timedelta(minutes=15),
+            )
+            session.add(series)
+    if series is not None:
+        _cancel(
+            session,
+            series=series,
+            reason="renewal_policy_invalid"
+            if invalid_policy
+            else "recipient_or_source_not_authorized",
+            now=now,
+        )
+        series.source_version = docket.current_version
+        series.policy_version = policy_version
+        series.policy_error = INVALID_POLICY if invalid_policy else None
+        series.reconcile_after = now + timedelta(minutes=15)
+    if docket is not None:
+        from caseops_api.services.audit import record_from_context
+
+        record_from_context(
+            session,
+            context,
+            action="ip_renewal_tracker.reconcile_blocked",
+            target_type="ip_renewal_tracker",
+            target_id=f"{docket_id}:v{docket.current_version}:p{policy_version}",
+            ip_docket_id=docket_id,
+            result="failed" if invalid_policy else "denied",
+            metadata={
+                "reason": INVALID_POLICY
+                if invalid_policy
+                else "recipient_or_source_not_authorized",
+                "source_version": docket.current_version,
+                "policy_version": policy_version,
+                "retry_after": (now + timedelta(minutes=15)).isoformat(),
+            },
+        )
+    return invalid_policy
+
+
+def _reconcile_single_fallback(session, *, company_id, docket_id, creator_id, now, counts):
+    from caseops_api.services import private_retrieval
+
+    try:
+        private_retrieval.lock_private_authority_writer(session, company_id=company_id)
+        series = session.scalar(
+            select(IpPortfolioRenewalSeries).where(
+                IpPortfolioRenewalSeries.company_id == company_id,
+                IpPortfolioRenewalSeries.docket_id == docket_id,
+            )
+        )
+        membership = session.get(
+            CompanyMembership, series.recipient_membership_id if series else creator_id
+        )
+        context = SessionContext(
+            company=session.get(Company, company_id),
+            membership=membership,
+            user=membership.user,
+        )
+        counts["advanced"] += int(
+            advance_series(session, context=context, docket_id=docket_id, now=now)
+        )
+        session.commit()
+    except HTTPException as error:
+        session.rollback()
+        private_retrieval.lock_private_authority_writer(session, company_id=company_id)
+        docket = session.scalar(
+            select(IpDocketRecord)
+            .where(IpDocketRecord.company_id == company_id, IpDocketRecord.id == docket_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        series = session.scalar(
+            select(IpPortfolioRenewalSeries)
+            .where(
+                IpPortfolioRenewalSeries.company_id == company_id,
+                IpPortfolioRenewalSeries.docket_id == docket_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        invalid_policy = (
+            isinstance(error.detail, dict) and error.detail.get("code") == INVALID_POLICY
+        )
+        policy_version = (
+            session.scalar(
+                select(IpWorkspaceConfiguration.version).where(
+                    IpWorkspaceConfiguration.company_id == company_id
+                )
+            )
+            or 0
+        )
+        invalid_policy = _record_blocked_reconcile(
+            session,
+            company_id=company_id,
+            docket_id=docket_id,
+            creator_id=creator_id,
+            context=context,
+            docket=docket,
+            series=series,
+            policy_version=policy_version,
+            invalid_policy=invalid_policy,
+            now=now,
+        )
+        session.commit()
+        counts["blocked"] += 1
+        counts["invalid_policy"] += int(invalid_policy)
+    except Exception:
+        session.rollback()
+        raise
+
+
+def reconcile_renewal_series(session, *, limit=100, now=None, max_seconds=30):
+    """One bounded page; groups by tenant into bounded lock/commit chunks."""
     now = now or _now()
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -685,6 +1240,29 @@ def reconcile_renewal_series(session, *, limit=100, now=None, max_seconds=30):
     deadline = monotonic() + max_seconds
     if session.new or session.dirty or session.deleted:
         raise RuntimeError("Renewal reconciliation requires a clean, worker-owned session.")
+    due_threshold = (now.date() - timedelta(days=1)).isoformat()
+    raw_json = IpTrademarkParticularVersion.representation_json
+    has_raw_due = or_(
+        and_(
+            raw_json["portfolio_dates"]["renewal_due_date"]["origin"].as_string() == "manual",
+            raw_json["portfolio_dates"]["renewal_due_date"]["value"].as_string().is_not(None),
+        ),
+        raw_json["portfolio_import"]["renewal_due_date"].as_string().is_not(None),
+    )
+    due_window_match = (
+        case(
+            (IpPortfolioRenewalSeries.id.is_not(None), literal(1)),
+            (
+                has_raw_due,
+                case(
+                    (date_expression("renewal_due_date") >= due_threshold, literal(1)),
+                    else_=literal(0),
+                ),
+            ),
+            else_=literal(0),
+        )
+        == 1
+    )
     candidate = (
         select(
             IpDocketRecord.company_id,
@@ -735,14 +1313,7 @@ def reconcile_renewal_series(session, *, limit=100, now=None, max_seconds=30):
                 IpPortfolioRenewalSeries.policy_version
                 != func.coalesce(IpWorkspaceConfiguration.version, 0),
             ),
-            or_(
-                IpPortfolioRenewalSeries.id.is_not(None),
-                and_(
-                    date_expression("renewal_due_date").is_not(None),
-                    date_expression("renewal_due_date")
-                    >= (now.date() - timedelta(days=1)).isoformat(),
-                ),
-            ),
+            due_window_match,
             or_(
                 IpPortfolioRenewalSeries.id.is_(None),
                 IpPortfolioRenewalSeries.next_reminder_at <= now,
@@ -760,126 +1331,92 @@ def reconcile_renewal_series(session, *, limit=100, now=None, max_seconds=30):
     selected = list(session.execute(candidate))
     session.rollback()
     counts = {"examined": len(selected), "advanced": 0, "blocked": 0, "invalid_policy": 0}
+    grouped: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for company_id, docket_id, creator_id in selected:
+        grouped[company_id].append((docket_id, creator_id))
+
+    for company_id, company_items in grouped.items():
         if monotonic() >= deadline:
             break
-        try:
-            lock_private_authority_writer(session, company_id=company_id)
-            series = session.scalar(
-                select(IpPortfolioRenewalSeries).where(
-                    IpPortfolioRenewalSeries.company_id == company_id,
-                    IpPortfolioRenewalSeries.docket_id == docket_id,
-                )
-            )
-            membership = session.get(
-                CompanyMembership, series.recipient_membership_id if series else creator_id
-            )
-            context = SessionContext(
-                company=session.get(Company, company_id),
-                membership=membership,
-                user=membership.user,
-            )
-            counts["advanced"] += int(
-                advance_series(session, context=context, docket_id=docket_id, now=now)
-            )
-            session.commit()
-        except HTTPException as error:
-            session.rollback()
-            lock_private_authority_writer(session, company_id=company_id)
-            docket = session.scalar(
-                select(IpDocketRecord)
-                .where(IpDocketRecord.company_id == company_id, IpDocketRecord.id == docket_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            series = session.scalar(
-                select(IpPortfolioRenewalSeries)
-                .where(
-                    IpPortfolioRenewalSeries.company_id == company_id,
-                    IpPortfolioRenewalSeries.docket_id == docket_id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            invalid_policy = (
-                isinstance(error.detail, dict) and error.detail.get("code") == INVALID_POLICY
-            )
-            policy_version = (
-                session.scalar(
-                    select(IpWorkspaceConfiguration.version).where(
-                        IpWorkspaceConfiguration.company_id == company_id
+        for offset in range(0, len(company_items), RECONCILE_TENANT_CHUNK_SIZE):
+            if monotonic() >= deadline:
+                break
+            chunk = company_items[offset : offset + RECONCILE_TENANT_CHUNK_SIZE]
+            fallback_items: list[tuple[str, str]] = []
+            try:
+                batch = _load_reconcile_batch(session, company_id=company_id, items=chunk)
+                for docket_id, creator_id in chunk:
+                    if monotonic() >= deadline:
+                        break
+                    series = batch.series_by_docket.get(docket_id)
+                    actor_id = (
+                        series.recipient_membership_id if series is not None else creator_id
                     )
-                )
-                or 0
-            )
-            if series is None and docket is not None and not invalid_policy:
-                try:
-                    series = synchronize_series(
-                        session, context=context, docket_id=docket_id, now=now
-                    )
-                except HTTPException as policy_error:
+                    docket = batch.dockets.get(docket_id)
+                    accessible = batch.accessible_docket_ids_by_membership.get(actor_id, set())
                     if (
-                        not isinstance(policy_error.detail, dict)
-                        or policy_error.detail.get("code") != INVALID_POLICY
+                        docket is None
+                        or docket_id in batch.raced_docket_ids
+                        or not docket.is_active
+                        or docket.archived_by_matter_disposal
+                        or actor_id not in batch.authorized_membership_ids
+                        or docket_id not in accessible
                     ):
-                        raise
-                    invalid_policy = True
-            if series is None and docket is not None and invalid_policy:
-                version = _current(session, docket=docket)
-                due = current_dates(session, version=version, docket_id=docket_id)[
-                    "source_renewal_due_on"
-                ]
-                if due is not None:
-                    series = IpPortfolioRenewalSeries(
-                        company_id=company_id,
-                        docket_id=docket_id,
-                        source_version=docket.current_version,
-                        generation=1,
-                        due_on=due,
-                        start_on=month_start(due),
-                        recipient_membership_id=creator_id,
-                        policy_version=policy_version,
-                        policy_error=INVALID_POLICY,
-                        reconcile_after=now + timedelta(minutes=15),
+                        fallback_items.append((docket_id, creator_id))
+                        continue
+                    membership = batch.memberships[actor_id]
+                    context = SessionContext(
+                        company=batch.company,
+                        membership=membership,
+                        user=membership.user,
                     )
-                    session.add(series)
-            if series is not None:
-                _cancel(
+                    if (
+                        batch.policy_error is not None
+                        and isinstance(batch.policy_error.detail, dict)
+                        and batch.policy_error.detail.get("code") == INVALID_POLICY
+                    ):
+                        _record_blocked_reconcile(
+                            session,
+                            company_id=company_id,
+                            docket_id=docket_id,
+                            creator_id=creator_id,
+                            context=context,
+                            docket=docket,
+                            series=series,
+                            policy_version=batch.policy_version,
+                            invalid_policy=True,
+                            now=now,
+                            version=batch.versions_by_docket.get(docket_id),
+                            dates=batch.dates_by_docket.get(docket_id),
+                        )
+                        counts["blocked"] += 1
+                        counts["invalid_policy"] += 1
+                        continue
+                    try:
+                        with session.begin_nested():
+                            advanced = advance_series(
+                                session,
+                                context=context,
+                                docket_id=docket_id,
+                                now=now,
+                                _batch=batch,
+                            )
+                        counts["advanced"] += int(advanced)
+                    except HTTPException:
+                        fallback_items.append((docket_id, creator_id))
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            for docket_id, creator_id in fallback_items:
+                if monotonic() >= deadline:
+                    break
+                _reconcile_single_fallback(
                     session,
-                    series=series,
-                    reason="renewal_policy_invalid"
-                    if invalid_policy
-                    else "recipient_or_source_not_authorized",
+                    company_id=company_id,
+                    docket_id=docket_id,
+                    creator_id=creator_id,
                     now=now,
+                    counts=counts,
                 )
-                series.source_version = docket.current_version
-                series.policy_version = policy_version
-                series.policy_error = INVALID_POLICY if invalid_policy else None
-                series.reconcile_after = now + timedelta(minutes=15)
-            if docket is not None:
-                from caseops_api.services.audit import record_from_context
-
-                record_from_context(
-                    session,
-                    context,
-                    action="ip_renewal_tracker.reconcile_blocked",
-                    target_type="ip_renewal_tracker",
-                    target_id=f"{docket_id}:v{docket.current_version}:p{policy_version}",
-                    ip_docket_id=docket_id,
-                    result="failed" if invalid_policy else "denied",
-                    metadata={
-                        "reason": INVALID_POLICY
-                        if invalid_policy
-                        else "recipient_or_source_not_authorized",
-                        "source_version": docket.current_version,
-                        "policy_version": policy_version,
-                        "retry_after": (now + timedelta(minutes=15)).isoformat(),
-                    },
-                )
-            session.commit()
-            counts["blocked"] += 1
-            counts["invalid_policy"] += int(invalid_policy)
-        except Exception:
-            session.rollback()
-            raise
     return counts

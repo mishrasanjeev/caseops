@@ -163,6 +163,22 @@ run_bucket() {
   return 0
 }
 
+# GCE SWEEP START marker. run_sweep_en.sh, run_sweep_hc_all.sh and
+# run_repair_hc.sh source everything above this line for its settings and
+# helpers: they cut at the first line that carries the marker's three
+# words, so no line above this one may carry them.
+
+# 2026-12-08: retired until it is rewritten to read one bench folder at a
+# time (plan step HC-9). This sweep takes the first 2,000 files of a
+# court and year in the source's key order, which filled Bombay from the
+# Aurangabad bench and Karnataka from Dharwad, and it ingests before the
+# judgments already held are repaired. Nothing may start it by accident:
+# not a boot, not a watchdog reset, not an old copy of the startup script.
+if [[ "${CASEOPS_LEGACY_SWEEP:-}" != "run" ]]; then
+  echo "$(basename "$0"): retired; nothing started. See docs/runbooks/hc-repair-run.md." >&2
+  exit 64
+fi
+
 log "GCE SWEEP START (v2, per-bucket pipeline, floor=$FLOOR)"
 
 # Supreme Court: skip 2024 and 2025 (already ingested).
