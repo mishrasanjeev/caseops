@@ -116,6 +116,7 @@ COPY tests/e2e/support/prod-diagnostic-test.ts /app/tests/e2e/support/prod-diagn
 COPY tests/e2e/support/team-initial-read.ts /app/tests/e2e/support/team-initial-read.ts
 
 RUN node /opt/caseops/scripts/mobile/npm-tooling.mjs run build
+RUN rm -rf /app/apps/web/.next/cache
 
 # ---- runner -------------------------------------------------------
 FROM trusted-base AS runner

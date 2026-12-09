@@ -374,19 +374,31 @@ def create_shadow_private_generation(
 ) -> PrivateIndexGeneration:
     _lock_private_company(session, company_id=company_id)
     current = ensure_active_private_generation(session, company_id=company_id)
-    generations = list(
+    open_generations = list(
         session.scalars(
             select(PrivateIndexGeneration)
-            .where(PrivateIndexGeneration.company_id == company_id)
+            .where(
+                PrivateIndexGeneration.company_id == company_id,
+                PrivateIndexGeneration.state.in_(("active", "building", "ready")),
+            )
+            .order_by(PrivateIndexGeneration.id)
             .with_for_update()
             .execution_options(populate_existing=True)
         ).all()
     )
-    if any(row.state in {"building", "ready"} for row in generations):
+    if any(row.state in {"building", "ready"} for row in open_generations):
         raise PrivateRetrievalConcurrencyError("A private shadow generation is already open.")
+    max_generation_number = int(
+        session.scalar(
+            select(func.max(PrivateIndexGeneration.generation_number)).where(
+                PrivateIndexGeneration.company_id == company_id
+            )
+        )
+        or current.generation_number
+    )
     row = PrivateIndexGeneration(
         company_id=company_id,
-        generation_number=max(row.generation_number for row in generations) + 1,
+        generation_number=max_generation_number + 1,
         state="building",
         access_policy_generation=current.access_policy_generation,
         tombstone_generation=current.tombstone_generation,
@@ -437,20 +449,6 @@ def mark_private_generation_ready(
         raise PrivateRetrievalConcurrencyError(
             "A stale private rebuild cannot verify after an access or tombstone change."
         )
-    count = int(
-        session.scalar(
-            select(func.count(PrivateIndexProjection.id)).where(
-                PrivateIndexProjection.company_id == company_id,
-                PrivateIndexProjection.generation_id == generation_id,
-                PrivateIndexProjection.is_tombstoned.is_(False),
-            )
-        )
-        or 0
-    )
-    if count != expected_projection_count:
-        raise PrivateRetrievalInvariantError(
-            "Private generation projection count does not match its verification manifest."
-        )
     projection_hashes = list(
         session.scalars(
             select(PrivateIndexProjection.content_sha256)
@@ -462,6 +460,11 @@ def mark_private_generation_ready(
             .order_by(PrivateIndexProjection.id)
         ).all()
     )
+    count = len(projection_hashes)
+    if count != expected_projection_count:
+        raise PrivateRetrievalInvariantError(
+            "Private generation projection count does not match its verification manifest."
+        )
     row.expected_projection_count = expected_projection_count
     row.verified_projection_count = count
     row.verification_sha256 = hashlib.sha256(
@@ -484,7 +487,14 @@ def activate_private_generation(
     generations = list(
         session.scalars(
             select(PrivateIndexGeneration)
-            .where(PrivateIndexGeneration.company_id == company_id)
+            .where(
+                PrivateIndexGeneration.company_id == company_id,
+                or_(
+                    PrivateIndexGeneration.state.in_(("active", "ready")),
+                    PrivateIndexGeneration.id.in_((generation_id, expected_active_generation_id)),
+                ),
+            )
+            .order_by(PrivateIndexGeneration.id)
             .with_for_update()
             .execution_options(populate_existing=True)
         ).all()
@@ -1195,18 +1205,34 @@ def prefilter_private_projection_ids(
         # A punctuation-only or one-character query must not degrade into a
         # newest-row listing of otherwise private content.
         return ()
+    bounded = max(1, min(limit, MAX_PREFILTER_CANDIDATES))
+    order_by = (
+        PrivateIndexProjection.updated_at.desc(),
+        PrivateIndexProjection.id,
+    )
     if terms and require_lexical_match:
         lowered = func.lower(PrivateIndexProjection.content_text)
         statement = statement.where(or_(*(lowered.contains(term) for term in terms)))
-    bounded = max(1, min(limit, MAX_PREFILTER_CANDIDATES))
-    return tuple(
-        session.scalars(
-            statement.order_by(
-                PrivateIndexProjection.updated_at.desc(),
-                PrivateIndexProjection.id,
-            ).limit(bounded)
-        ).all()
-    )
+        return tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
+    if terms and not require_lexical_match:
+        # Hybrid lexical + recency candidate union: prevents older matching
+        # rows beyond the newest 200 projections from becoming invisible when
+        # query_embedding is supplied, while keeping recency slots for pure
+        # semantic paraphrases without lexical term overlap.
+        lowered = func.lower(PrivateIndexProjection.content_text)
+        lexical_cap = max(1, bounded // 2)
+        lexical_ids = tuple(
+            session.scalars(
+                statement.where(or_(*(lowered.contains(term) for term in terms)))
+                .order_by(*order_by)
+                .limit(lexical_cap)
+            ).all()
+        )
+        recent_ids = tuple(
+            session.scalars(statement.order_by(*order_by).limit(bounded)).all()
+        )
+        return tuple(dict.fromkeys((*lexical_ids, *recent_ids)))[:bounded]
+    return tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
 
 
 def _cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:

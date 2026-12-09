@@ -59,9 +59,16 @@ def _pin_nice_edition_date(monkeypatch: pytest.MonkeyPatch) -> None:
 # hands a polluted cache to the next test.
 @pytest.fixture(autouse=True)
 def _reset_settings_and_engine_caches_after_test() -> Generator[None]:
+    from caseops_api.services.embeddings import clear_voyage_client_cache
+    from caseops_api.services.gcp_metadata import clear_gcp_metadata_token_cache
+    from caseops_api.services.llm import clear_openai_client_cache
+
     yield
     get_settings.cache_clear()
     clear_engine_cache()
+    clear_gcp_metadata_token_cache()
+    clear_openai_client_cache()
+    clear_voyage_client_cache()
 
 
 # AQ-005 (2026-04-25): Postgres-backed validation. Tests carrying
@@ -120,11 +127,10 @@ def pg_engine():
 # Isolation is unchanged: each test still gets its own file, created fresh from
 # the template and deleted at teardown. Copying a few hundred KB is milliseconds
 # against ~25 seconds of migration replay.
-@pytest.fixture(scope="session")
-def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def _build_migrated_template_db(target: Path) -> None:
     from caseops_api.db.migrations import run_migrations
 
-    template = tmp_path_factory.mktemp("caseops-schema") / "template.db"
+    staged = target.with_name(f"{target.name}.{os.getpid()}.tmp")
     # monkeypatch is function-scoped, so the environment is saved and restored
     # by hand here rather than leaking session-wide.
     guarded = (
@@ -135,7 +141,7 @@ def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     )
     previous = {key: os.environ.get(key) for key in guarded}
     os.environ["CASEOPS_ENV"] = "local"
-    os.environ["CASEOPS_DATABASE_URL"] = f"sqlite+pysqlite:///{template.as_posix()}"
+    os.environ["CASEOPS_DATABASE_URL"] = f"sqlite+pysqlite:///{staged.as_posix()}"
     os.environ["CASEOPS_AUTH_SECRET"] = "test-secret-should-be-at-least-32-bytes"
     os.environ["CASEOPS_AUTO_MIGRATE"] = "true"
     get_settings.cache_clear()
@@ -151,9 +157,32 @@ def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
                 os.environ[key] = value
         get_settings.cache_clear()
 
-    if not template.exists():  # pragma: no cover - defensive
+    if not staged.exists():  # pragma: no cover - defensive
         raise RuntimeError("migrated template database was not created")
-    return template
+    os.replace(staged, target)
+
+
+@pytest.fixture(scope="session")
+def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    worker_id = os.environ.get("PYTEST_XDIST_WORKER")
+    local_template = tmp_path_factory.mktemp("caseops-schema") / "template.db"
+    if not worker_id or worker_id == "master":
+        _build_migrated_template_db(local_template)
+        return local_template
+
+    # Under pytest-xdist, build the migrated SQLite template once across workers
+    # using a file lock in the shared basetemp parent, then copy into each
+    # worker's private directory so workers stay fully isolated on disk.
+    from filelock import FileLock
+
+    shared_dir = tmp_path_factory.getbasetemp().parent / "caseops-schema-shared"
+    shared_dir.mkdir(parents=True, exist_ok=True)
+    shared_template = shared_dir / "template.db"
+    with FileLock(str(shared_dir / "template.db.lock")):
+        if not shared_template.exists():
+            _build_migrated_template_db(shared_template)
+    shutil.copyfile(shared_template, local_template)
+    return local_template
 
 
 @pytest.fixture

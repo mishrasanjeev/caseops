@@ -425,18 +425,23 @@ def _subscription_for_gate(session: Session, company: Company) -> BillingSubscri
 def _storage_used_bytes(session: Session, company_id: str) -> int:
     # A deleted matter document is retained and still occupies storage; count it
     # exactly as the upload quota (storage_governance._used_bytes) does.
-    matter_attachment_bytes = session.scalar(
+    matter_attachment_bytes = (
         select(func.coalesce(func.sum(MatterAttachment.size_bytes), 0))
         .join(Matter, Matter.id == MatterAttachment.matter_id)
         .where(Matter.company_id == company_id)
-        .execution_options(include_removed_matter_documents=True)
+        .scalar_subquery()
     )
-    standalone_notice_bytes = session.scalar(
-        select(func.coalesce(func.sum(CompanyNotice.size_bytes), 0)).where(
-            CompanyNotice.company_id == company_id
+    standalone_notice_bytes = (
+        select(func.coalesce(func.sum(CompanyNotice.size_bytes), 0))
+        .where(CompanyNotice.company_id == company_id)
+        .scalar_subquery()
+    )
+    total_bytes = session.scalar(
+        select(matter_attachment_bytes + standalone_notice_bytes).execution_options(
+            include_removed_matter_documents=True
         )
     )
-    return int(matter_attachment_bytes or 0) + int(standalone_notice_bytes or 0)
+    return int(total_bytes or 0)
 
 
 def _active_matter_count(session: Session, company_id: str) -> int:

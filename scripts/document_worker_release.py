@@ -9,9 +9,11 @@ import json
 import re
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib import parse as urllib_parse
 
 import scheduler_inventory as inventory
 from worker_stop_evidence import RETENTION, prove_stopped
@@ -23,6 +25,11 @@ PROTOCOL = "CASEOPS_DOCUMENT_WORKER_ADMISSION_PROTOCOL_VERSION"
 ADMISSION = "CASEOPS_DOCUMENT_WORKER_ADMISSION_ENABLED"
 REVISION = re.compile(r"caseops-api-[a-z0-9-]{1,63}")
 MAX_REVISIONS = 1000
+_REGION_NAME = re.compile(r"^[a-z0-9-]+$")
+_RESOURCE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+_REVISION_LIST_PAGE_SIZE = 100
+_REVISION_LIST_MAX_PAGES = 25
+_REVISION_LIST_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -93,7 +100,170 @@ def _require_ai_parity(api_env: dict, worker_env: dict) -> None:
         )
 
 
+def _validate_rest_segment(value: str, label: str, pattern: re.Pattern[str]) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise inventory.InventoryError(f"invalid {label} for Cloud Run REST call")
+    return value
+
+
+def _rest_list_revisions(
+    *,
+    project: str,
+    region: str,
+    service: str,
+    max_items: int,
+    timeout: float,
+) -> list[dict]:
+    _validate_rest_segment(region, "region", _REGION_NAME)
+    _validate_rest_segment(project, "project", _RESOURCE_NAME)
+    _validate_rest_segment(service, "service", _RESOURCE_NAME)
+    project_q = urllib_parse.quote(project, safe="")
+    base_url = (
+        f"https://{region}-run.googleapis.com/apis/serving.knative.dev/v1"
+        f"/namespaces/{project_q}/revisions"
+    )
+    access_token = inventory.get_access_token(timeout=timeout)
+    items: list[dict] = []
+    seen_tokens: set[str] = set()
+    continue_token: str | None = None
+    for _ in range(_REVISION_LIST_MAX_PAGES):
+        remaining = max_items - len(items)
+        if remaining <= 0:
+            break
+        params = {
+            "labelSelector": f"serving.knative.dev/service={service}",
+            "limit": str(min(_REVISION_LIST_PAGE_SIZE, remaining)),
+        }
+        if continue_token:
+            params["continue"] = continue_token
+        url = f"{base_url}?{urllib_parse.urlencode(params)}"
+        page = inventory._gcp_rest_request(
+            "GET",
+            url,
+            access_token=access_token,
+            timeout=timeout,
+            max_response_bytes=_REVISION_LIST_MAX_RESPONSE_BYTES,
+        )
+        if not isinstance(page, dict):
+            raise inventory.InventoryError("Cloud Run revision list returned invalid envelope")
+        raw_items = page.get("items")
+        if raw_items is None:
+            raw_items = []
+        if not isinstance(raw_items, list) or any(
+            not isinstance(row, dict) for row in raw_items
+        ):
+            raise inventory.InventoryError("Cloud Run revision list returned invalid items")
+        items.extend(raw_items)
+        if len(items) >= max_items:
+            break
+        metadata = page.get("metadata")
+        next_token = metadata.get("continue") if isinstance(metadata, dict) else None
+        if not next_token:
+            return items
+        if not isinstance(next_token, str) or next_token in seen_tokens:
+            raise inventory.InventoryError("Cloud Run revision list pagination token is invalid")
+        seen_tokens.add(next_token)
+        continue_token = next_token
+    else:
+        raise inventory.InventoryError("Cloud Run revision list pagination exceeded its bound")
+    return items
+
+
+def _call_run_v1_rest(
+    arguments: list[str], *, project: str, region: str, timeout: float
+) -> tuple[bool, object]:
+    """Fast-path read-only Cloud Run v1 describes/lists over HTTPS REST."""
+    if not _REGION_NAME.fullmatch(region) or not _RESOURCE_NAME.fullmatch(project):
+        return False, None
+    project_q = urllib_parse.quote(project, safe="")
+    if (
+        len(arguments) == 5
+        and arguments[:3] == ["run", "services", "describe"]
+        and arguments[4] == "--format=json"
+    ):
+        service = _validate_rest_segment(arguments[3], "service", _RESOURCE_NAME)
+        url = (
+            f"https://{region}-run.googleapis.com/apis/serving.knative.dev/v1"
+            f"/namespaces/{project_q}/services/{urllib_parse.quote(service, safe='')}"
+        )
+        token = inventory.get_access_token(timeout=timeout)
+        return True, inventory._gcp_rest_request("GET", url, access_token=token, timeout=timeout)
+    if (
+        len(arguments) == 5
+        and arguments[:3] == ["run", "revisions", "describe"]
+        and arguments[4] == "--format=json"
+    ):
+        revision = _validate_rest_segment(arguments[3], "revision", _RESOURCE_NAME)
+        url = (
+            f"https://{region}-run.googleapis.com/apis/serving.knative.dev/v1"
+            f"/namespaces/{project_q}/revisions/{urllib_parse.quote(revision, safe='')}"
+        )
+        token = inventory.get_access_token(timeout=timeout)
+        return True, inventory._gcp_rest_request("GET", url, access_token=token, timeout=timeout)
+    if arguments[:3] == ["run", "revisions", "list"] and "--filter" not in arguments:
+        service = None
+        max_items = MAX_REVISIONS + 1
+        idx = 3
+        while idx < len(arguments):
+            arg = arguments[idx]
+            if arg == "--service" and idx + 1 < len(arguments):
+                service = arguments[idx + 1]
+                idx += 2
+            elif arg.startswith("--service="):
+                service = arg.split("=", 1)[1]
+                idx += 1
+            elif arg.startswith("--limit="):
+                raw_limit = arg.split("=", 1)[1]
+                if not raw_limit.isdecimal() or int(raw_limit) < 1:
+                    return False, None
+                max_items = int(raw_limit)
+                idx += 1
+            elif arg.startswith("--format=json"):
+                idx += 1
+            else:
+                return False, None
+        if service:
+            return True, _rest_list_revisions(
+                project=project,
+                region=region,
+                service=service,
+                max_items=max_items,
+                timeout=timeout,
+            )
+    if (
+        len(arguments) == 5
+        and arguments[:3] == ["run", "jobs", "describe"]
+        and arguments[4] == "--format=json"
+    ):
+        job = _validate_rest_segment(arguments[3], "job", _RESOURCE_NAME)
+        url = (
+            f"https://{region}-run.googleapis.com/apis/run.googleapis.com/v1"
+            f"/namespaces/{project_q}/jobs/{urllib_parse.quote(job, safe='')}"
+        )
+        token = inventory.get_access_token(timeout=timeout)
+        return True, inventory._gcp_rest_request("GET", url, access_token=token, timeout=timeout)
+    if (
+        len(arguments) == 6
+        and arguments[:4] == ["run", "jobs", "executions", "describe"]
+        and arguments[5] == "--format=json"
+    ):
+        execution = _validate_rest_segment(arguments[4], "execution", _RESOURCE_NAME)
+        url = (
+            f"https://{region}-run.googleapis.com/apis/run.googleapis.com/v1"
+            f"/namespaces/{project_q}/executions/{urllib_parse.quote(execution, safe='')}"
+        )
+        token = inventory.get_access_token(timeout=timeout)
+        return True, inventory._gcp_rest_request("GET", url, access_token=token, timeout=timeout)
+    return False, None
+
+
 def _call(arguments: list[str], *, project: str, region: str, json_result=True, timeout=90):
+    if json_result:
+        handled, result = _call_run_v1_rest(
+            arguments, project=project, region=region, timeout=timeout
+        )
+        if handled:
+            return result
     return inventory.run_gcloud(
         [*arguments, "--project", project, "--region", region],
         expect_json=json_result,
@@ -319,7 +489,7 @@ def _worker(*, project: str, region: str, executor: Executor = DOCUMENT) -> tupl
     return container["image"], env
 
 
-def preflight(*, project: str, region: str, release_sha: str) -> dict:
+def _preflight_with_env(*, project: str, region: str, release_sha: str) -> tuple[dict, dict]:
     revision, _ = _service(project=project, region=region)
     image, env = _revision(revision, project=project, region=region)
     prior_sha = env.get("CASEOPS_RELEASE_SHA", "")
@@ -331,54 +501,130 @@ def preflight(*, project: str, region: str, release_sha: str) -> dict:
         raise inventory.InventoryError("API retirement inventory changed during preflight")
     if _service(project=project, region=region)[0] != revision:
         raise inventory.InventoryError("API routing changed during preflight")
-    return {
-        "schema_version": 1, "project": project, "region": region,
-        "release_sha": release_sha, "prior_revision": revision,
-        "prior_release_sha": prior_sha, "rollback_image": image,
-        "older_retired_revisions": older, "older_instance_stop_proof": older_stop_proof,
-    }
+    return (
+        {
+            "schema_version": 1, "project": project, "region": region,
+            "release_sha": release_sha, "prior_revision": revision,
+            "prior_release_sha": prior_sha, "rollback_image": image,
+            "older_retired_revisions": older, "older_instance_stop_proof": older_stop_proof,
+        },
+        env,
+    )
 
 
-def prepare(
-    *, project: str, region: str, release_sha: str, executor: Executor = DOCUMENT,
+def preflight(*, project: str, region: str, release_sha: str) -> dict:
+    capture, _ = _preflight_with_env(
+        project=project, region=region, release_sha=release_sha,
+    )
+    return capture
+
+
+def _prepare_executor_read_only(
+    executor: Executor, *, env: dict, project: str, region: str
 ) -> dict:
-    capture = preflight(project=project, region=region, release_sha=release_sha)
-    _, env = _revision(capture["prior_revision"], project=project, region=region)
     job_exists = inventory.run_job_exists(executor.job, project=project, region=region)
     scheduler_exists = inventory.scheduler_exists(
         executor.scheduler, project=project, location=region
     )
     if job_exists != scheduler_exists:
         raise inventory.InventoryError("document job and scheduler existence disagree")
+    prior_job_image = None
     if job_exists:
         prior_job_image, _ = _worker(project=project, region=region, executor=executor)
-        _call(
-            [
-                "run",
-                "jobs",
-                "update",
-                executor.job,
-                "--update-env-vars",
-                f"{executor.admission}=false",
-                "--quiet",
-            ],
-            project=project,
-            region=region,
-            json_result=False,
-        )
-        actual_image, actual_env = _worker(project=project, region=region, executor=executor)
-        if actual_image != prior_job_image or actual_env.get(executor.admission) != "false":
-            raise inventory.InventoryError(
-                "document admission disablement was not verified"
-            )
     elif env.get(executor.mode_key) == "cloud_run_job":
         raise inventory.InventoryError("independent API executor has no durable worker")
+    return {"job_exists": job_exists, "prior_job_image": prior_job_image}
+
+
+def _disable_executor_admission(
+    executor: Executor, *, prior_job_image: str, project: str, region: str
+) -> None:
+    _call(
+        [
+            "run",
+            "jobs",
+            "update",
+            executor.job,
+            "--update-env-vars",
+            f"{executor.admission}=false",
+            "--quiet",
+        ],
+        project=project,
+        region=region,
+        json_result=False,
+    )
+    actual_image, actual_env = _worker(project=project, region=region, executor=executor)
+    if actual_image != prior_job_image or actual_env.get(executor.admission) != "false":
+        raise inventory.InventoryError(
+            "document admission disablement was not verified"
+        )
+
+
+def _resolve_worker_names(worker_names: Sequence[str]) -> tuple[str, ...]:
+    names = tuple(worker_names)
+    if not names or len(names) != len(set(names)) or any(name not in EXECUTORS for name in names):
+        raise inventory.InventoryError("invalid worker batch selection")
+    return names
+
+
+def prepare(
+    *, project: str, region: str, release_sha: str, executor: Executor = DOCUMENT,
+) -> dict:
+    capture, env = _preflight_with_env(
+        project=project, region=region, release_sha=release_sha,
+    )
+    checked = _prepare_executor_read_only(executor, env=env, project=project, region=region)
+    if checked["job_exists"]:
+        _disable_executor_admission(
+            executor,
+            prior_job_image=checked["prior_job_image"],
+            project=project,
+            region=region,
+        )
     return {
         **capture,
         "executor": executor.job,
         "legacy_api_executor": env.get(executor.mode_key) != "cloud_run_job",
-        "worker_preexisting": job_exists,
+        "worker_preexisting": checked["job_exists"],
         "admission_disabled": True,
+    }
+
+
+def prepare_batch(
+    *, project: str, region: str, release_sha: str, worker_names: Sequence[str],
+) -> dict:
+    names = _resolve_worker_names(worker_names)
+    capture, env = _preflight_with_env(
+        project=project, region=region, release_sha=release_sha,
+    )
+    # Validate every worker's existence and protocol contract before mutating any job.
+    checked = {
+        name: _prepare_executor_read_only(
+            EXECUTORS[name], env=env, project=project, region=region,
+        )
+        for name in names
+    }
+    for name in names:
+        item = checked[name]
+        if item["job_exists"]:
+            _disable_executor_admission(
+                EXECUTORS[name],
+                prior_job_image=item["prior_job_image"],
+                project=project,
+                region=region,
+            )
+    return {
+        **capture,
+        "batch_schema_version": 1,
+        "workers": {
+            name: {
+                "executor": EXECUTORS[name].job,
+                "legacy_api_executor": env.get(EXECUTORS[name].mode_key) != "cloud_run_job",
+                "worker_preexisting": checked[name]["job_exists"],
+                "admission_disabled": True,
+            }
+            for name in names
+        },
     }
 
 
@@ -478,6 +724,149 @@ def activate(
         "instance_stop_proof": stop_proof,
         "worker_image": image,
         "admission_enabled": True,
+    }
+
+
+def activate_batch(
+    state: dict, *, project: str, region: str, release_sha: str, image: str,
+    worker_names: Sequence[str],
+) -> dict:
+    names = _resolve_worker_names(worker_names)
+    workers_state = state.get("workers")
+    if (
+        state.get("schema_version") != 1
+        or state.get("batch_schema_version") != 1
+        or state.get("project") != project
+        or state.get("region") != region
+        or state.get("release_sha") != release_sha
+        or not inventory.DIGEST_IMAGE.fullmatch(state.get("rollback_image", ""))
+        or not isinstance(workers_state, dict)
+        or set(workers_state) != set(names)
+    ):
+        raise inventory.InventoryError("document release capture is invalid or stale")
+    for name in names:
+        row = workers_state.get(name)
+        if (
+            not isinstance(row, dict)
+            or row.get("executor") != EXECUTORS[name].job
+            or row.get("admission_disabled") is not True
+        ):
+            raise inventory.InventoryError("document release capture is invalid or stale")
+
+    current, _ = _service(project=project, region=region)
+    current_image, env = _revision(current, project=project, region=region)
+    if (
+        current_image != image
+        or env.get("CASEOPS_RELEASE_SHA") != release_sha
+        or env.get("CASEOPS_GCP_PROJECT_ID") != project
+    ):
+        raise inventory.InventoryError(
+            "independent exact-release API executor is unverified"
+        )
+
+    prior = state.get("prior_revision", "")
+    # Validate every worker's API wiring, exact-image contract, AI parity and legacy
+    # state before running stop proof or mutating any worker.
+    for name in names:
+        executor = EXECUTORS[name]
+        if (
+            env.get(executor.mode_key) != "cloud_run_job"
+            or env.get(executor.target_key) != executor.job
+            or env.get(executor.region_key) != region
+        ):
+            raise inventory.InventoryError(
+                "independent exact-release API executor is unverified"
+            )
+        worker_image, worker_env = _worker(project=project, region=region, executor=executor)
+        if worker_image != image or worker_env.get(executor.admission) != "false":
+            raise inventory.InventoryError(
+                "replacement document worker is not disabled at the exact image"
+            )
+        if executor is AI:
+            _require_ai_parity(env, worker_env)
+        if prior == current and workers_state[name].get("legacy_api_executor") is True:
+            raise inventory.InventoryError("captured legacy executor is still serving")
+
+    if prior != current:
+        prior_image, prior_env = _revision(prior, project=project, region=region)
+        if prior_image != state["rollback_image"] or prior_env.get(
+            "CASEOPS_RELEASE_SHA"
+        ) != state.get("prior_release_sha"):
+            raise inventory.InventoryError("legacy API revision changed since capture")
+
+    retired = _retired_revision_inventory(current, project=project, region=region)
+    stop_proof = _stop_proof(
+        retired, project=project, region=region, native_required=prior,
+    )
+    if _retired_revision_inventory(current, project=project, region=region) != retired:
+        raise inventory.InventoryError(
+            "API retirement inventory changed during stop verification"
+        )
+    if _service(project=project, region=region)[0] != current:
+        raise inventory.InventoryError("API routing changed before document admission")
+
+    attempted: list[Executor] = []
+    try:
+        for name in names:
+            executor = EXECUTORS[name]
+            attempted.append(executor)
+            _call(
+                [
+                    "run",
+                    "jobs",
+                    "update",
+                    executor.job,
+                    "--update-env-vars",
+                    f"{executor.admission}=true",
+                    "--quiet",
+                ],
+                project=project,
+                region=region,
+                json_result=False,
+            )
+            actual_image, actual_env = _worker(project=project, region=region, executor=executor)
+            if actual_image != image or actual_env.get(executor.admission) != "true":
+                raise inventory.InventoryError("document admission readback failed")
+    except inventory.InventoryError:
+        for rollback_executor in reversed(attempted):
+            try:
+                _call(
+                    [
+                        "run",
+                        "jobs",
+                        "update",
+                        rollback_executor.job,
+                        "--update-env-vars",
+                        f"{rollback_executor.admission}=false",
+                        "--quiet",
+                    ],
+                    project=project,
+                    region=region,
+                    json_result=False,
+                )
+            except inventory.InventoryError as rollback_exc:
+                print(
+                    f"[worker-release] rollback failed for {rollback_executor.job}: "
+                    f"{rollback_exc}",
+                    file=sys.stderr,
+                )
+        raise
+
+    return {
+        **state,
+        "serving_revision": current,
+        "prior_revision_preserved": prior,
+        "instance_stop_proof": stop_proof,
+        "worker_image": image,
+        "admission_enabled": True,
+        "workers": {
+            name: {
+                **workers_state[name],
+                "worker_image": image,
+                "admission_enabled": True,
+            }
+            for name in names
+        },
     }
 
 
@@ -832,7 +1221,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--release-sha", required=True)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--image")
-    parser.add_argument("--worker", choices=tuple(EXECUTORS), default="document")
+    parser.add_argument("--worker", choices=tuple(EXECUTORS), default=None)
+    parser.add_argument("--workers", default=None)
     args = parser.parse_args(argv)
     try:
         canonical = inventory.load_inventory(inventory.DEFAULT_INVENTORY)
@@ -844,17 +1234,37 @@ def main(argv: list[str] | None = None) -> int:
             raise inventory.InventoryError(
                 "document rollout requires canonical production and exact SHA"
             )
+        if args.worker is not None and args.workers is not None:
+            raise inventory.InventoryError("use either --worker or --workers, not both")
+        worker_batch: tuple[str, ...] | None = None
+        if args.workers is not None:
+            worker_batch = _resolve_worker_names(
+                [part.strip() for part in args.workers.split(",") if part.strip()]
+            )
+        single_worker = args.worker or "document"
         if args.command == "preflight":
             receipt = preflight(
                 project=args.project, region=args.region, release_sha=args.release_sha,
             )
         elif args.command == "prepare":
-            receipt = prepare(
-                project=args.project, region=args.region, release_sha=args.release_sha,
-                executor=EXECUTORS[args.worker],
-            )
+            if worker_batch is not None:
+                receipt = prepare_batch(
+                    project=args.project,
+                    region=args.region,
+                    release_sha=args.release_sha,
+                    worker_names=worker_batch,
+                )
+            else:
+                receipt = prepare(
+                    project=args.project, region=args.region, release_sha=args.release_sha,
+                    executor=EXECUTORS[single_worker],
+                )
         elif args.command == "quiesce-qa":
-            if args.worker != "document" or not inventory.DIGEST_IMAGE.fullmatch(args.image or ""):
+            if (
+                worker_batch is not None
+                or single_worker != "document"
+                or not inventory.DIGEST_IMAGE.fullmatch(args.image or "")
+            ):
                 raise inventory.InventoryError("QA quiescence requires the immutable document image")
             receipt = quiesce_qa(
                 project=args.project, region=args.region, release_sha=args.release_sha,
@@ -868,14 +1278,24 @@ def main(argv: list[str] | None = None) -> int:
                     "activation requires captured state and immutable image"
                 )
             state = json.loads(args.state.read_text(encoding="utf-8"))
-            receipt = activate(
-                state,
-                project=args.project,
-                region=args.region,
-                release_sha=args.release_sha,
-                image=args.image,
-                executor=EXECUTORS[args.worker],
-            )
+            if worker_batch is not None:
+                receipt = activate_batch(
+                    state,
+                    project=args.project,
+                    region=args.region,
+                    release_sha=args.release_sha,
+                    image=args.image,
+                    worker_names=worker_batch,
+                )
+            else:
+                receipt = activate(
+                    state,
+                    project=args.project,
+                    region=args.region,
+                    release_sha=args.release_sha,
+                    image=args.image,
+                    executor=EXECUTORS[single_worker],
+                )
         print(json.dumps(receipt, indent=2, sort_keys=True))
         return 0
     except (inventory.InventoryError, OSError, ValueError, TypeError, KeyError) as exc:

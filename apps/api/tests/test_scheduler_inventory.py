@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
+import io
 import json
 import os
+import threading
 from pathlib import Path
+from urllib import error as urllib_error
+from urllib import parse as urllib_parse
 
 import pytest
 
@@ -16,6 +21,72 @@ SPEC.loader.exec_module(scheduler_inventory)
 INVENTORY_PATH = REPO_ROOT / "infra" / "cloudrun" / "scheduler-inventory.json"
 
 
+@pytest.fixture(autouse=True)
+def _reset_scheduler_token_cache() -> None:
+    scheduler_inventory.clear_access_token_cache()
+    yield
+    scheduler_inventory.clear_access_token_cache()
+
+
+def _v2_run_job_payload(
+    job: dict,
+    *,
+    image: str,
+    timeout_override: str | None = None,
+    command_override: list[str] | None = None,
+    omit_zero_retries: bool = False,
+    cpu_override: str | None = None,
+) -> dict:
+    bootstrap = job["bootstrap"]
+    env_rows: list[dict] = [
+        {"name": key, "value": value} for key, value in bootstrap["environment"].items()
+    ]
+    for key, ref in bootstrap["secrets"].items():
+        secret_name, version = ref.split(":", 1)
+        env_rows.append(
+            {
+                "name": key,
+                "valueSource": {"secretKeyRef": {"secret": secret_name, "version": version}},
+            }
+        )
+    task_template: dict = {
+        "containers": [
+            {
+                "image": image,
+                "command": (
+                    bootstrap["command"] if command_override is None else command_override
+                ),
+                "args": list(bootstrap["args"]),
+                "env": env_rows,
+                "resources": {
+                    "limits": {
+                        "cpu": bootstrap["cpu"] if cpu_override is None else cpu_override,
+                        "memory": bootstrap["memory"],
+                    }
+                },
+                "volumeMounts": [{"name": "cloudsql", "mountPath": "/cloudsql"}],
+            }
+        ],
+        "volumes": [
+            {
+                "name": "cloudsql",
+                "cloudSqlInstance": {
+                    "instances": [bootstrap["cloud_sql_instances"]],
+                },
+            }
+        ],
+        "serviceAccount": bootstrap["service_account"],
+        "timeout": (
+            f"{job['task_timeout_seconds']}s"
+            if timeout_override is None
+            else timeout_override
+        ),
+    }
+    if not (omit_zero_retries and bootstrap["max_retries"] == 0):
+        task_template["maxRetries"] = bootstrap["max_retries"]
+    return {"template": {"template": task_template}}
+
+
 def test_checked_in_inventory_is_complete_and_valid() -> None:
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
 
@@ -24,7 +95,7 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
     document_job = next(
         job for job in inventory["jobs"] if job["run_job_name"] == "caseops-document-processing"
     )
-    assert document_job["schedule"] == "* * * * *"
+    assert document_job["schedule"] == "*/5 * * * *"
     assert document_job["task_timeout_seconds"] == 600
     assert document_job["bootstrap"]["command"] == ["caseops-document-worker"]
     assert document_job["bootstrap"]["args"] == [
@@ -228,7 +299,7 @@ def test_execution_release_hold_disables_only_its_worker_admission(
 def test_court_worker_contract_is_bounded_and_contains_no_court_provider_secrets() -> None:
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
     job = next(row for row in inventory["jobs"] if row["run_job_name"] == "caseops-court-sync")
-    assert job["schedule"] == "* * * * *" and job["task_timeout_seconds"] == 600
+    assert job["schedule"] == "*/15 * * * *" and job["task_timeout_seconds"] == 600
     assert job["bootstrap"]["command"] == ["caseops-court-sync-worker"]
     assert job["bootstrap"]["args"] == ["--once", "--batch-size=3", "--skip-migrations"]
     assert job["bootstrap"]["max_retries"] == 0
@@ -242,7 +313,7 @@ def test_ai_worker_contract_is_bounded_and_mirrors_the_api_ai_configuration() ->
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
     job = next(row for row in inventory["jobs"] if row["run_job_name"] == "caseops-ai-jobs")
     # The 600 s task timeout bounds every execution so a release drain fits.
-    assert job["schedule"] == "* * * * *" and job["task_timeout_seconds"] == 600
+    assert job["schedule"] == "*/5 * * * *" and job["task_timeout_seconds"] == 600
     assert job["scheduler_name"] == "caseops-ai-jobs-cadence"
     assert job["bootstrap"]["command"] == ["caseops-ai-job-worker"]
     assert job["bootstrap"]["args"] == ["--once", "--batch-size=3", "--skip-migrations"]
@@ -371,22 +442,37 @@ def test_reconcile_converges_inventory_owned_timeout_and_scheduler_state(
     inventory["jobs"] = [enabled_job, authority_job]
     inventory["legacy_schedulers_to_pause"] = []
     expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
+    calls_lock = threading.Lock()
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        calls.append(arguments)
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            assert expect_json
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        assert access_token == "test-token"
+        with calls_lock:
+            calls.append((method, url, payload))
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": [], "etag": "etag-1"}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": url.split("/v2/", 1)[1]}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True, "response": payload}
+        if method == "GET" and "cloudscheduler.googleapis.com/v1/" in url:
+            name = url.rsplit("/", 1)[-1]
             return {
-                "state": (
-                    "ENABLED" if arguments[3] == authority_job["scheduler_name"] else "PAUSED"
-                )
+                "state": "ENABLED" if name == authority_job["scheduler_name"] else "PAUSED"
             }
-        return ""
+        if method == "PATCH" and "cloudscheduler.googleapis.com/v1/" in url:
+            name = url.split("?", 1)[0].rsplit("/", 1)[-1]
+            return {
+                "state": "ENABLED" if name == authority_job["scheduler_name"] else "PAUSED"
+            }
+        if method == "POST" and (url.endswith(":pause") or url.endswith(":resume")):
+            return {"state": "PAUSED" if url.endswith(":pause") else "ENABLED"}
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(scheduler_inventory, "scheduler_exists", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -400,29 +486,35 @@ def test_reconcile_converges_inventory_owned_timeout_and_scheduler_state(
         image=expected_image,
     )
 
-    update_calls = [call for call in calls if call[:3] == ["run", "jobs", "update"]]
-    authority_update = next(
-        call for call in update_calls if call[3] == "caseops-extract-authority-metadata"
+    patch_jobs = [
+        (url, payload)
+        for method, url, payload in calls
+        if method == "PATCH" and "run.googleapis.com/v2/" in url
+    ]
+    authority_patch = next(
+        payload for url, payload in patch_jobs if "caseops-extract-authority-metadata" in url
     )
-    enabled_update = next(call for call in update_calls if call[3] == enabled_job["run_job_name"])
-    assert authority_update[-2:] == ["--task-timeout", "43200s"]
-    assert enabled_update[enabled_update.index("--task-timeout") + 1] == "1800s"
-    assert (
-        "--args=-m,caseops_api.scripts.extract_authority_metadata,--concurrency,8"
-    ) in authority_update
-    assert "--args" not in authority_update
-    assert [
-        "scheduler",
-        "jobs",
-        "pause",
-        authority_job["scheduler_name"],
-    ] == next(call[:4] for call in calls if call[:3] == ["scheduler", "jobs", "pause"])
-    assert [
-        "scheduler",
-        "jobs",
-        "resume",
-        enabled_job["scheduler_name"],
-    ] == next(call[:4] for call in calls if call[:3] == ["scheduler", "jobs", "resume"])
+    enabled_patch = next(
+        payload for url, payload in patch_jobs if enabled_job["run_job_name"] in url
+    )
+    authority_task = authority_patch["template"]["template"]
+    enabled_task = enabled_patch["template"]["template"]
+    assert authority_task["timeout"] == "43200s"
+    assert enabled_task["timeout"] == "1800s"
+    assert authority_task["containers"][0]["args"] == [
+        "-m",
+        "caseops_api.scripts.extract_authority_metadata",
+        "--concurrency",
+        "8",
+    ]
+    assert any(
+        method == "POST" and url.endswith(f"/{authority_job['scheduler_name']}:pause")
+        for method, url, _ in calls
+    )
+    assert any(
+        method == "POST" and url.endswith(f"/{enabled_job['scheduler_name']}:resume")
+        for method, url, _ in calls
+    )
 
 
 def test_reconcile_converges_private_scheduler_retry_contract(monkeypatch) -> None:
@@ -435,18 +527,24 @@ def test_reconcile_converges_private_scheduler_retry_contract(monkeypatch) -> No
     inventory["jobs"] = [private_job]
     inventory["legacy_schedulers_to_pause"] = []
     expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        calls.append(arguments)
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            assert expect_json
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        calls.append((method, url, payload))
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": []}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": "existing"}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True}
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {"state": "ENABLED"}
-        return ""
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(scheduler_inventory, "scheduler_exists", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -460,22 +558,21 @@ def test_reconcile_converges_private_scheduler_retry_contract(monkeypatch) -> No
         image=expected_image,
     )
 
-    update = next(
-        call
-        for call in calls
-        if call[:4]
-        == [
-            "scheduler",
-            "jobs",
-            "update",
-            "http",
-        ]
+    sched_url, sched_payload = next(
+        (url, payload)
+        for method, url, payload in calls
+        if method == "PATCH" and "cloudscheduler.googleapis.com/v1/" in url
     )
-    assert update[update.index("--max-retry-attempts") + 1] == "5"
-    assert update[update.index("--max-retry-duration") + 1] == "900s"
-    assert update[update.index("--min-backoff") + 1] == "10s"
-    assert update[update.index("--max-backoff") + 1] == "300s"
-    assert update[update.index("--max-doublings") + 1] == "5"
+    query = urllib_parse.parse_qs(urllib_parse.urlparse(sched_url).query)
+    assert "retryConfig" in query["updateMask"][0].split(",")
+    assert sched_payload["retryConfig"] == {
+        "retryCount": 5,
+        "maxRetryDuration": "900s",
+        "minBackoffDuration": "10s",
+        "maxBackoffDuration": "300s",
+        "maxDoublings": 5,
+    }
+    assert base64.b64decode(sched_payload["httpTarget"]["body"]) == b"{}"
 
 
 @pytest.mark.parametrize(
@@ -499,22 +596,24 @@ def test_reconcile_transitions_scheduler_state_only_on_mismatch(
     )
     inventory["jobs"] = [job]
     inventory["legacy_schedulers_to_pause"] = []
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        calls.append(arguments)
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            assert expect_json
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        calls.append((method, url, payload))
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": []}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": "existing"}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True}
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {"state": current_state}
-        return ""
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(
-        scheduler_inventory,
-        "scheduler_exists",
-        lambda *_args, **_kwargs: True,
-    )
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -529,20 +628,15 @@ def test_reconcile_transitions_scheduler_state_only_on_mismatch(
     )
 
     state_calls = [
-        call
-        for call in calls
-        if call[:2] == ["scheduler", "jobs"] and call[2] in {"pause", "resume"}
+        url
+        for method, url, _ in calls
+        if method == "POST" and (url.endswith(":pause") or url.endswith(":resume"))
     ]
     if expected_action is None:
         assert state_calls == []
     else:
         assert len(state_calls) == 1
-        assert state_calls[0][:4] == [
-            "scheduler",
-            "jobs",
-            expected_action,
-            job["scheduler_name"],
-        ]
+        assert state_calls[0].endswith(f"/{job['scheduler_name']}:{expected_action}")
 
 
 def test_reconcile_requires_an_immutable_release_image() -> None:
@@ -565,22 +659,27 @@ def test_reconcile_bootstraps_a_missing_declared_run_job(monkeypatch) -> None:
     inventory["jobs"] = [watch_job]
     inventory["legacy_schedulers_to_pause"] = []
     expected_image = "registry.example/caseops-api@sha256:" + "c" * 64
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        calls.append(arguments)
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            assert expect_json
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        calls.append((method, url, payload))
+        if method == "GET" and allow_not_found:
+            return None
+        if method == "POST" and "run.googleapis.com/v2/" in url and ":setIamPolicy" not in url:
+            return {"name": "projects/p/locations/r/operations/op-1", "done": False}
+        if method == "GET" and "/operations/op-1" in url:
+            return {"name": "projects/p/locations/r/operations/op-1", "done": True, "response": {}}
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": []}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "POST" and "cloudscheduler.googleapis.com/v1/" in url:
             return {"state": "ENABLED"}
-        return ""
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: False)
-    monkeypatch.setattr(
-        scheduler_inventory,
-        "scheduler_exists",
-        lambda *_args, **_kwargs: False,
-    )
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
+    monkeypatch.setattr(scheduler_inventory.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -594,17 +693,28 @@ def test_reconcile_bootstraps_a_missing_declared_run_job(monkeypatch) -> None:
         image=expected_image,
     )
 
-    create = next(call for call in calls if call[:3] == ["run", "jobs", "create"])
-    assert create[3] == "caseops-ip-journal-watch"
-    assert create[create.index("--image") + 1] == expected_image
-    assert create[create.index("--command") + 1] == "caseops-ip-journal-watch"
-    assert "--args=" in create
-    assert create[create.index("--task-timeout") + 1] == "900s"
-    assert create[create.index("--max-retries") + 1] == "1"
-    assert (
-        "CASEOPS_DATABASE_URL=caseops-database-url:latest"
-        in create[create.index("--set-secrets") + 1]
+    create_url, create_payload = next(
+        (url, payload)
+        for method, url, payload in calls
+        if method == "POST" and "jobId=caseops-ip-journal-watch" in url
     )
+    assert create_url.endswith("/jobs?jobId=caseops-ip-journal-watch")
+    task = create_payload["template"]["template"]
+    assert create_payload["template"]["taskCount"] == 1
+    container = task["containers"][0]
+    assert container["image"] == expected_image
+    assert container["command"] == ["caseops-ip-journal-watch"]
+    assert container["args"] == []
+    assert task["timeout"] == "900s"
+    assert task["maxRetries"] == 1
+    assert any(
+        row.get("name") == "CASEOPS_DATABASE_URL"
+        and row.get("valueSource") == {
+            "secretKeyRef": {"secret": "caseops-database-url", "version": "latest"}
+        }
+        for row in container["env"]
+    )
+    assert any(method == "GET" and "/operations/op-1" in url for method, url, _ in calls)
 
 
 def test_reconcile_converges_an_existing_bootstrap_contract(monkeypatch) -> None:
@@ -614,18 +724,24 @@ def test_reconcile_converges_an_existing_bootstrap_contract(monkeypatch) -> None
     )
     inventory["jobs"] = [watch_job]
     inventory["legacy_schedulers_to_pause"] = []
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        calls.append(arguments)
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            assert expect_json
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        calls.append((method, url, payload))
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": []}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": "existing"}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True}
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {"state": "ENABLED"}
-        return ""
+        raise AssertionError((method, url))
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(scheduler_inventory, "scheduler_exists", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -639,11 +755,30 @@ def test_reconcile_converges_an_existing_bootstrap_contract(monkeypatch) -> None
         image="registry.example/caseops-api@sha256:" + "e" * 64,
     )
 
-    update = next(call for call in calls if call[:3] == ["run", "jobs", "update"])
-    assert update[3] == "caseops-ip-journal-watch"
-    assert "--set-env-vars" in update
-    assert "--set-secrets" in update
-    assert "--set-cloudsql-instances" in update
+    patch_url, patch_payload = next(
+        (url, payload)
+        for method, url, payload in calls
+        if method == "PATCH" and "caseops-ip-journal-watch" in url
+    )
+    query = urllib_parse.parse_qs(urllib_parse.urlparse(patch_url).query)
+    mask = set(query["updateMask"][0].split(","))
+    assert {
+        "template.template.containers",
+        "template.template.volumes",
+        "template.template.serviceAccount",
+        "template.template.maxRetries",
+        "template.template.timeout",
+    } <= mask
+    task = patch_payload["template"]["template"]
+    assert task["volumes"] == [
+        {
+            "name": "cloudsql",
+            "cloudSqlInstance": {"instances": ["perfect-period-305406:asia-south1:caseops-db"]},
+        }
+    ]
+    assert task["containers"][0]["volumeMounts"] == [
+        {"name": "cloudsql", "mountPath": "/cloudsql"}
+    ]
 
 
 def test_bootstrap_arguments_bind_leading_dash_values_to_gcloud_args_flag() -> None:
@@ -671,13 +806,16 @@ def test_reconcile_fails_closed_when_a_missing_job_has_no_bootstrap(monkeypatch)
     job.pop("bootstrap")
     inventory["jobs"] = [job]
     inventory["legacy_schedulers_to_pause"] = []
-    calls: list[list[str]] = []
-    monkeypatch.setattr(
-        scheduler_inventory,
-        "run_gcloud",
-        lambda arguments, **_kwargs: calls.append(arguments) or "",
-    )
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: False)
+    mutations: list[tuple[str, str]] = []
+
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        if method == "GET" and allow_not_found:
+            return None
+        mutations.append((method, url))
+        return {}
+
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
 
     with pytest.raises(scheduler_inventory.InventoryError, match="bootstrap contract"):
         scheduler_inventory.reconcile(
@@ -687,37 +825,53 @@ def test_reconcile_fails_closed_when_a_missing_job_has_no_bootstrap(monkeypatch)
             image="registry.example/caseops-api@sha256:" + "d" * 64,
         )
 
-    assert calls == []
+    assert mutations == []
 
 
-class _GcloudResult:
-    def __init__(self, returncode: int = 0, stdout: str = "", stderr: str = "") -> None:
-        self.returncode = returncode
-        self.stdout = stdout
-        self.stderr = stderr
-
-
-def _reconcile_through_exit_codes(
+def _reconcile_through_rest(
     monkeypatch,
     inventory: dict,
-    calls: list[list[str]],
+    calls: list[tuple[str, str, dict | None]],
     *,
     failing_invoker_job: str | None = None,
-) -> None:
-    """Drive reconcile through run_gcloud's real exit-code handling."""
+) -> list[list[str]]:
+    """Drive reconcile through the real REST client with mocked urllib opener."""
     desired_state = {job["scheduler_name"]: job["desired_state"] for job in inventory["jobs"]}
+    calls_lock = threading.Lock()
+    token_calls: list[list[str]] = []
 
-    def fake_invoke(arguments: list[str], *, timeout: float = 60) -> _GcloudResult:
-        calls.append(arguments)
-        if arguments[:4] == ["run", "jobs", "add-iam-policy-binding", failing_invoker_job]:
-            return _GcloudResult(1, stderr="PERMISSION_DENIED: invoker grant refused")
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
-            return _GcloudResult(stdout=json.dumps({"state": desired_state[arguments[3]]}))
-        return _GcloudResult()
+    def fake_gcloud(arguments: list[str], *, expect_json: bool = False, timeout: float = 60):
+        token_calls.append(arguments)
+        assert arguments == ["auth", "print-access-token"]
+        return "ya29.test-secret-token"
 
-    monkeypatch.setattr(scheduler_inventory, "_invoke_gcloud", fake_invoke)
-    monkeypatch.setattr(scheduler_inventory, "run_job_exists", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(scheduler_inventory, "scheduler_exists", lambda *_args, **_kwargs: True)
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        assert access_token == "ya29.test-secret-token"
+        with calls_lock:
+            calls.append((method, url, payload))
+        if (
+            failing_invoker_job
+            and method == "POST"
+            and f"/jobs/{failing_invoker_job}:setIamPolicy" in url
+        ):
+            raise scheduler_inventory.InventoryError(
+                "PERMISSION_DENIED: invoker grant refused"
+            )
+        if method == "GET" and ":getIamPolicy" in url:
+            return {"bindings": [], "etag": "e1"}
+        if method == "POST" and ":setIamPolicy" in url:
+            return payload["policy"]
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": "existing"}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True}
+        if "cloudscheduler.googleapis.com/v1/" in url:
+            name = url.split("?", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0]
+            return {"state": desired_state[name]}
+        raise AssertionError((method, url))
+
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     monkeypatch.setattr(
         scheduler_inventory,
         "inspect_live",
@@ -729,85 +883,71 @@ def _reconcile_through_exit_codes(
         region=inventory["location"],
         image="registry.example/caseops-api@sha256:" + "9" * 64,
     )
+    return token_calls
 
 
 def test_reconcile_grants_each_job_invoker_before_its_scheduler(monkeypatch) -> None:
-    # The inventory reconciler is the only scheduler/IAM writer; the retired
-    # infra/cloudrun/deploy.ps1 path used to carry this ordering as well.
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
     inventory["legacy_schedulers_to_pause"] = []
     member = f"serviceAccount:{inventory['invoker_service_account']}"
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
-    _reconcile_through_exit_codes(monkeypatch, inventory, calls)
+    token_calls = _reconcile_through_rest(monkeypatch, inventory, calls)
 
     assert len(inventory["jobs"]) == 13
+    assert token_calls == [["auth", "print-access-token"]]
     for job in inventory["jobs"]:
         run_job = job["run_job_name"]
         job_write = next(
             index
-            for index, call in enumerate(calls)
-            if call[:2] == ["run", "jobs"]
-            and call[2] in {"create", "update"}
-            and call[3] == run_job
+            for index, (method, url, _) in enumerate(calls)
+            if method in {"POST", "PATCH"}
+            and f"/jobs/{run_job}" in url
+            and "run.googleapis.com/v2/" in url
+            and ":setIamPolicy" not in url
         )
-        grant = calls.index(
-            [
-                "run",
-                "jobs",
-                "add-iam-policy-binding",
-                run_job,
-                "--member",
-                member,
-                "--role",
-                "roles/run.invoker",
-                "--region",
-                inventory["location"],
-                "--project",
-                inventory["production_project"],
-                "--quiet",
-            ]
+        grant_index, grant_payload = next(
+            (index, payload)
+            for index, (method, url, payload) in enumerate(calls)
+            if method == "POST" and url.endswith(f"/jobs/{run_job}:setIamPolicy")
         )
+        invoker_members = {
+            m
+            for binding in grant_payload["policy"]["bindings"]
+            if binding.get("role") == "roles/run.invoker" and not binding.get("condition")
+            for m in binding.get("members", [])
+        }
+        assert member in invoker_members
+        for account in job.get("additional_invoker_service_accounts", []):
+            assert f"serviceAccount:{account}" in invoker_members
         scheduler_write = next(
             index
-            for index, call in enumerate(calls)
-            if call[:2] == ["scheduler", "jobs"]
-            and call[2] in {"create", "update"}
-            and call[3:5] == ["http", job["scheduler_name"]]
+            for index, (method, url, _) in enumerate(calls)
+            if method in {"POST", "PATCH"}
+            and "cloudscheduler.googleapis.com/v1/" in url
+            and f"/jobs/{job['scheduler_name']}" in url
         )
-        assert job_write < grant < scheduler_write, run_job
-        for account in job.get("additional_invoker_service_accounts", []):
-            extra_grant = next(
-                index
-                for index, call in enumerate(calls)
-                if call[:4] == ["run", "jobs", "add-iam-policy-binding", run_job]
-                and call[call.index("--member") + 1] == f"serviceAccount:{account}"
-            )
-            assert job_write < extra_grant < scheduler_write
+        assert job_write < grant_index < scheduler_write, run_job
 
 
 def test_reconcile_stops_before_any_scheduler_write_when_an_invoker_grant_fails(
     monkeypatch,
 ) -> None:
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    inventory["jobs"] = [inventory["jobs"][0]]
     inventory["legacy_schedulers_to_pause"] = []
     first_job = inventory["jobs"][0]["run_job_name"]
-    calls: list[list[str]] = []
+    calls: list[tuple[str, str, dict | None]] = []
 
     with pytest.raises(scheduler_inventory.InventoryError, match="PERMISSION_DENIED"):
-        _reconcile_through_exit_codes(
+        _reconcile_through_rest(
             monkeypatch, inventory, calls, failing_invoker_job=first_job
         )
 
-    assert calls[-1][:4] == ["run", "jobs", "add-iam-policy-binding", first_job]
-    assert [
-        call[3]
-        for call in calls
-        if call[:2] == ["run", "jobs"] and call[2] in {"create", "update"}
-    ] == [first_job]
+    assert calls[-1][0] == "POST" and calls[-1][1].endswith(f"/jobs/{first_job}:setIamPolicy")
     assert not any(
-        call[:2] == ["scheduler", "jobs"] and call[2] in {"create", "update", "pause", "resume"}
-        for call in calls
+        method in {"POST", "PATCH"} and "cloudscheduler.googleapis.com/v1/" in url
+        for method, url, _ in calls
     )
 
 
@@ -985,9 +1125,9 @@ def test_execution_live_readback_requires_unconditional_runtime_invoker(
         binding["condition"] = {"expression": "false"}
     bindings = [] if condition == "missing" else [binding]
 
-    def fake_gcloud(arguments, *, expect_json=False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": job["desired_state"],
                 "schedule": job["schedule"],
@@ -1001,25 +1141,12 @@ def test_execution_live_readback_requires_unconditional_runtime_invoker(
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:3] == ["run", "jobs", "get-iam-policy"]:
+        if ":getIamPolicy" in url:
             return {"bindings": bindings}
-        assert arguments[:3] == ["run", "jobs", "describe"]
-        return {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "template": {
-                            "spec": {
-                                "containers": [{"image": expected_image}],
-                                "timeoutSeconds": 600,
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        return _v2_run_job_payload(job, image=expected_image)
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, _ = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1058,9 +1185,9 @@ def test_live_inspection_detects_identity_and_image_drift(monkeypatch) -> None:
     inventory["jobs"] = [inventory["jobs"][0]]
     expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": "ENABLED",
                 "schedule": "0 0 * * *",
@@ -1074,21 +1201,12 @@ def test_live_inspection_detects_identity_and_image_drift(monkeypatch) -> None:
                     "oauthToken": {"serviceAccountEmail": "wrong@example.test"},
                 },
             }
-        if arguments[:3] == ["run", "jobs", "describe"]:
-            return {
-                "spec": {
-                    "template": {
-                        "spec": {
-                            "template": {
-                                "spec": {"containers": [{"image": "registry/image:mutable"}]}
-                            }
-                        }
-                    }
-                }
-            }
-        return {"bindings": []}
+        if ":getIamPolicy" in url:
+            return {"bindings": []}
+        return _v2_run_job_payload(inventory["jobs"][0], image="registry/image:mutable")
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1112,9 +1230,9 @@ def test_live_inspection_detects_private_scheduler_retry_drift(monkeypatch) -> N
     inventory["jobs"] = [private_job]
     expected_image = "registry.example/caseops-api@sha256:" + "d" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": private_job["desired_state"],
                 "schedule": private_job["schedule"],
@@ -1129,24 +1247,19 @@ def test_live_inspection_detects_private_scheduler_retry_drift(monkeypatch) -> N
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:3] == ["run", "jobs", "describe"]:
+        if ":getIamPolicy" in url:
             return {
-                "spec": {
-                    "template": {
-                        "spec": {"template": {"spec": {"containers": [{"image": expected_image}]}}}
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
                     }
-                }
+                ]
             }
-        return {
-            "bindings": [
-                {
-                    "role": "roles/run.invoker",
-                    "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
-                }
-            ]
-        }
+        return _v2_run_job_payload(private_job, image=expected_image)
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1166,9 +1279,9 @@ def test_live_inspection_detects_bootstrap_contract_drift(monkeypatch) -> None:
     inventory["jobs"] = [watch_job]
     expected_image = "registry.example/caseops-api@sha256:" + "f" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": "ENABLED",
                 "schedule": watch_job["schedule"],
@@ -1182,73 +1295,21 @@ def test_live_inspection_detects_bootstrap_contract_drift(monkeypatch) -> None:
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:3] == ["run", "jobs", "describe"]:
-            bootstrap = watch_job["bootstrap"]
+        if ":getIamPolicy" in url:
             return {
-                "spec": {
-                    "template": {
-                        "metadata": {
-                            "annotations": {
-                                "run.googleapis.com/cloudsql-instances": bootstrap[
-                                    "cloud_sql_instances"
-                                ]
-                            }
-                        },
-                        "spec": {
-                            "template": {
-                                "spec": {
-                                    "containers": [
-                                        {
-                                            "image": expected_image,
-                                            "command": ["wrong-command"],
-                                            "args": bootstrap["args"],
-                                            "env": [
-                                                *[
-                                                    {"name": key, "value": value}
-                                                    for key, value in bootstrap[
-                                                        "environment"
-                                                    ].items()
-                                                ],
-                                                *[
-                                                    {
-                                                        "name": key,
-                                                        "valueFrom": {
-                                                            "secretKeyRef": {
-                                                                "name": value.split(":")[0],
-                                                                "key": value.split(":")[1],
-                                                            }
-                                                        },
-                                                    }
-                                                    for key, value in bootstrap["secrets"].items()
-                                                ],
-                                            ],
-                                            "resources": {
-                                                "limits": {
-                                                    "cpu": bootstrap["cpu"],
-                                                    "memory": bootstrap["memory"],
-                                                }
-                                            },
-                                        }
-                                    ],
-                                    "serviceAccountName": bootstrap["service_account"],
-                                    "maxRetries": bootstrap["max_retries"],
-                                    "timeoutSeconds": "900s",
-                                }
-                            }
-                        },
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
                     }
-                }
+                ]
             }
-        return {
-            "bindings": [
-                {
-                    "role": "roles/run.invoker",
-                    "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
-                }
-            ]
-        }
+        return _v2_run_job_payload(
+            watch_job, image=expected_image, command_override=["wrong-command"]
+        )
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1270,9 +1331,9 @@ def test_live_inspection_detects_authority_state_and_timeout_drift(monkeypatch) 
     inventory["jobs"] = [authority_job]
     expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": "ENABLED",
                 "schedule": authority_job["schedule"],
@@ -1286,31 +1347,21 @@ def test_live_inspection_detects_authority_state_and_timeout_drift(monkeypatch) 
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:3] == ["run", "jobs", "describe"]:
+        if ":getIamPolicy" in url:
             return {
-                "spec": {
-                    "template": {
-                        "spec": {
-                            "template": {
-                                "spec": {
-                                    "containers": [{"image": expected_image}],
-                                    "timeoutSeconds": "86400s",
-                                }
-                            }
-                        }
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
                     }
-                }
+                ]
             }
-        return {
-            "bindings": [
-                {
-                    "role": "roles/run.invoker",
-                    "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
-                }
-            ]
-        }
+        return _v2_run_job_payload(
+            authority_job, image=expected_image, timeout_override="86400s"
+        )
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1356,6 +1407,22 @@ def test_execution_summary_distinguishes_success_failure_and_missing() -> None:
         )["outcome"]
         == "failed"
     )
+    assert scheduler_inventory.summarize_execution(
+        [
+            {
+                "name": "projects/p/locations/r/jobs/j/executions/job-v2-ok",
+                "createTime": "2026-12-08T00:00:00Z",
+                "completionTime": "2026-12-08T00:01:00Z",
+                "conditions": [{"type": "Completed", "state": "CONDITION_SUCCEEDED"}],
+                "succeededCount": 1,
+            }
+        ]
+    ) == {
+        "name": "job-v2-ok",
+        "created_at": "2026-12-08T00:00:00Z",
+        "completed_at": "2026-12-08T00:01:00Z",
+        "outcome": "succeeded",
+    }
 
 
 def test_attempt_audit_requires_delivery_but_reports_workload_failure(monkeypatch) -> None:
@@ -1363,9 +1430,9 @@ def test_attempt_audit_requires_delivery_but_reports_workload_failure(monkeypatc
     inventory["jobs"] = [inventory["jobs"][0]]
     expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": "ENABLED",
                 "schedule": "0 0 * * *",
@@ -1381,34 +1448,29 @@ def test_attempt_audit_requires_delivery_but_reports_workload_failure(monkeypatc
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:4] == ["run", "jobs", "executions", "list"]:
-            return [
-                {
-                    "metadata": {"name": "execution-failed"},
-                    "status": {
-                        "conditions": [{"type": "Completed", "status": "False"}],
-                        "failedCount": 1,
-                    },
-                }
-            ]
-        if arguments[:3] == ["run", "jobs", "describe"]:
+        if "/executions?pageSize=1" in url:
             return {
-                "spec": {
-                    "template": {
-                        "spec": {"template": {"spec": {"containers": [{"image": expected_image}]}}}
+                "executions": [
+                    {
+                        "name": "projects/p/locations/r/jobs/j/executions/execution-failed",
+                        "conditions": [{"type": "Completed", "state": "CONDITION_FAILED"}],
+                        "failedCount": 1,
                     }
-                }
+                ]
             }
-        return {
-            "bindings": [
-                {
-                    "role": "roles/run.invoker",
-                    "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
-                }
-            ]
-        }
+        if ":getIamPolicy" in url:
+            return {
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
+                    }
+                ]
+            }
+        return _v2_run_job_payload(inventory["jobs"][0], image=expected_image)
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1432,9 +1494,9 @@ def test_attempt_audit_does_not_require_delivery_for_paused_scheduler(monkeypatc
     inventory["jobs"] = [authority_job]
     expected_image = "registry.example/caseops-api@sha256:" + "c" * 64
 
-    def fake_gcloud(arguments: list[str], *, expect_json: bool = False):
-        assert expect_json
-        if arguments[:3] == ["scheduler", "jobs", "describe"]:
+    def fake_rest(method, url, *, access_token, **_kwargs):
+        assert method == "GET" and access_token == "test-token"
+        if "cloudscheduler.googleapis.com/v1/" in url:
             return {
                 "state": "PAUSED",
                 "schedule": authority_job["schedule"],
@@ -1450,83 +1512,34 @@ def test_attempt_audit_does_not_require_delivery_for_paused_scheduler(monkeypatc
                     "oauthToken": {"serviceAccountEmail": inventory["invoker_service_account"]},
                 },
             }
-        if arguments[:4] == ["run", "jobs", "executions", "list"]:
-            return [
-                {
-                    "metadata": {"name": "authority-last-execution"},
-                    "status": {
-                        "conditions": [{"type": "Completed", "status": "False"}],
-                        "failedCount": 1,
-                    },
-                }
-            ]
-        if arguments[:3] == ["run", "jobs", "describe"]:
-            bootstrap = authority_job["bootstrap"]
+        if "/executions?pageSize=1" in url:
             return {
-                "spec": {
-                    "template": {
-                        "metadata": {
-                            "annotations": {
-                                "run.googleapis.com/cloudsql-instances": bootstrap[
-                                    "cloud_sql_instances"
-                                ]
-                            }
-                        },
-                        "spec": {
-                            "template": {
-                                "spec": {
-                                    "containers": [
-                                        {
-                                            "image": expected_image,
-                                            "command": bootstrap["command"],
-                                            "args": bootstrap["args"],
-                                            "env": [
-                                                *[
-                                                    {"name": key, "value": value}
-                                                    for key, value in bootstrap[
-                                                        "environment"
-                                                    ].items()
-                                                ],
-                                                *[
-                                                    {
-                                                        "name": key,
-                                                        "valueFrom": {
-                                                            "secretKeyRef": {
-                                                                "name": value.split(":")[0],
-                                                                "key": value.split(":")[1],
-                                                            }
-                                                        },
-                                                    }
-                                                    for key, value in bootstrap["secrets"].items()
-                                                ],
-                                            ],
-                                            "resources": {
-                                                "limits": {
-                                                    "cpu": bootstrap["cpu"],
-                                                    "memory": bootstrap["memory"],
-                                                }
-                                            },
-                                        }
-                                    ],
-                                    "serviceAccountName": bootstrap["service_account"],
-                                    "maxRetries": bootstrap["max_retries"],
-                                    "timeoutSeconds": "43200",
-                                }
-                            }
-                        },
+                "executions": [
+                    {
+                        "name": "projects/p/locations/r/jobs/j/executions/authority-last-execution",
+                        "conditions": [{"type": "Completed", "state": "CONDITION_FAILED"}],
+                        "failedCount": 1,
                     }
-                }
+                ]
             }
-        return {
-            "bindings": [
-                {
-                    "role": "roles/run.invoker",
-                    "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
-                }
-            ]
-        }
+        if ":getIamPolicy" in url:
+            return {
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
+                    }
+                ]
+            }
+        return _v2_run_job_payload(
+            authority_job,
+            image=expected_image,
+            omit_zero_retries=True,
+            cpu_override="2000m",
+        )
 
-    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
     errors, summary = scheduler_inventory.inspect_live(
         inventory,
         project=inventory["production_project"],
@@ -1540,3 +1553,196 @@ def test_attempt_audit_does_not_require_delivery_for_paused_scheduler(monkeypatc
     assert job_summary["scheduler_delivery"] == "not_required_paused"
     assert job_summary["latest_execution"]["name"] == "authority-last-execution"
     assert job_summary["latest_execution"]["outcome"] == "failed"
+
+
+def test_parallel_rest_reconcile_and_inspect_reuse_single_token_and_execute_concurrently(
+    monkeypatch,
+) -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    inventory["jobs"] = inventory["jobs"][:4]
+    inventory["legacy_schedulers_to_pause"] = ["caseops-case-tracking-poll-midnight"]
+    expected_image = "registry.example/caseops-api@sha256:" + "a" * 64
+    jobs_by_run = {job["run_job_name"]: job for job in inventory["jobs"]}
+    jobs_by_sched = {job["scheduler_name"]: job for job in inventory["jobs"]}
+
+    reconcile_barrier = threading.Barrier(4, timeout=5)
+    inspect_barrier = threading.Barrier(4, timeout=5)
+    token_calls: list[list[str]] = []
+    paused_legacy: list[str] = []
+
+    def fake_gcloud(arguments, **_kwargs):
+        token_calls.append(arguments)
+        return "ya29.cached-once-token"
+
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        assert access_token == "ya29.cached-once-token"
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            reconcile_barrier.wait()
+            return {"done": True}
+        if method == "GET" and ":getIamPolicy" in url:
+            run_name = url.split("/jobs/", 1)[1].split(":", 1)[0]
+            job = jobs_by_run[run_name]
+            members = [
+                f"serviceAccount:{inventory['invoker_service_account']}",
+                *(
+                    f"serviceAccount:{acc}"
+                    for acc in job.get("additional_invoker_service_accounts", [])
+                ),
+            ]
+            return {"bindings": [{"role": "roles/run.invoker", "members": members}]}
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            run_name = url.rsplit("/", 1)[-1]
+            if not allow_not_found:
+                inspect_barrier.wait()
+            return _v2_run_job_payload(
+                jobs_by_run[run_name], image=expected_image, omit_zero_retries=True
+            )
+        if method == "POST" and url.endswith(":pause"):
+            paused_legacy.append(url.rsplit("/", 1)[-1].split(":", 1)[0])
+            return {"state": "PAUSED"}
+        if "cloudscheduler.googleapis.com/v1/" in url:
+            sched_name = url.split("?", 1)[0].rsplit("/", 1)[-1]
+            if sched_name in jobs_by_sched:
+                job = jobs_by_sched[sched_name]
+                return {
+                    "state": job["desired_state"],
+                    "schedule": job["schedule"],
+                    "timeZone": job["time_zone"],
+                    "httpTarget": {
+                        "uri": scheduler_inventory.scheduler_uri(
+                            inventory["production_project"],
+                            inventory["location"],
+                            job["run_job_name"],
+                        ),
+                        "oauthToken": {
+                            "serviceAccountEmail": inventory["invoker_service_account"]
+                        },
+                    },
+                }
+            return {"state": "ENABLED"}
+        raise AssertionError((method, url))
+
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", fake_gcloud)
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
+
+    scheduler_inventory.reconcile(
+        inventory,
+        project=inventory["production_project"],
+        region=inventory["location"],
+        image=expected_image,
+    )
+    errors, summary = scheduler_inventory.inspect_live(
+        inventory,
+        project=inventory["production_project"],
+        region=inventory["location"],
+        expected_image=expected_image,
+    )
+
+    assert token_calls == [["auth", "print-access-token"]]
+    assert paused_legacy == ["caseops-case-tracking-poll-midnight"]
+    assert errors == []
+    assert [row["run_job"] for row in summary["jobs"]] == [
+        job["run_job_name"] for job in inventory["jobs"]
+    ]
+
+
+def test_parallel_reconcile_propagates_failure_and_never_pauses_legacy(monkeypatch) -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    inventory["jobs"] = inventory["jobs"][:4]
+    inventory["legacy_schedulers_to_pause"] = ["caseops-case-tracking-poll-midnight"]
+    failing_job = inventory["jobs"][2]["run_job_name"]
+    paused_legacy: list[str] = []
+
+    def fake_rest(method, url, *, access_token, payload=None, allow_not_found=False, **_kwargs):
+        if method == "POST" and url.endswith(":pause"):
+            paused_legacy.append(url)
+            return {"state": "PAUSED"}
+        if method == "PATCH" and f"/jobs/{failing_job}" in url:
+            return {"done": True, "error": {"code": 13, "message": "internal error"}}
+        if method == "GET" and ":getIamPolicy" in url:
+            return {
+                "bindings": [
+                    {
+                        "role": "roles/run.invoker",
+                        "members": [f"serviceAccount:{inventory['invoker_service_account']}"],
+                    }
+                ]
+            }
+        if method == "GET" and "run.googleapis.com/v2/" in url:
+            return {"name": "existing"}
+        if method == "PATCH" and "run.googleapis.com/v2/" in url:
+            return {"done": True}
+        if "cloudscheduler.googleapis.com/v1/" in url:
+            return {"state": "ENABLED"}
+        raise AssertionError((method, url))
+
+    monkeypatch.setattr(scheduler_inventory, "run_gcloud", lambda *_a, **_k: "test-token")
+    monkeypatch.setattr(scheduler_inventory, "_gcp_rest_request", fake_rest)
+
+    with pytest.raises(scheduler_inventory.InventoryError, match="Cloud Run job operation failed"):
+        scheduler_inventory.reconcile(
+            inventory,
+            project=inventory["production_project"],
+            region=inventory["location"],
+            image="registry.example/caseops-api@sha256:" + "a" * 64,
+        )
+
+    assert paused_legacy == []
+
+
+def test_gcp_rest_request_redacts_bearer_token_and_forbids_redirects(monkeypatch) -> None:
+    secret = "ya29.super-secret-token-value-12345"
+    captured: list = []
+
+    class Opener:
+        def open(self, req, timeout):
+            assert req.get_header("Authorization") == f"Bearer {secret}"
+            raise urllib_error.HTTPError(
+                req.full_url,
+                403,
+                "Forbidden",
+                {},
+                io.BytesIO(f"denied for Bearer {secret}".encode()),
+            )
+
+    def build(*handlers):
+        captured.extend(handlers)
+        return Opener()
+
+    monkeypatch.setattr(scheduler_inventory.urllib_request, "build_opener", build)
+    with pytest.raises(scheduler_inventory.InventoryError) as exc_info:
+        scheduler_inventory._gcp_rest_request(
+            "POST",
+            "https://run.googleapis.com/v2/projects/p/locations/r/jobs/j:setIamPolicy",
+            access_token=secret,
+            payload={"policy": {}},
+        )
+    assert "HTTP 403" in str(exc_info.value)
+    assert secret not in str(exc_info.value)
+    assert "ya29." not in str(exc_info.value)
+    assert isinstance(captured[0], scheduler_inventory.urllib_request.ProxyHandler)
+    assert captured[0].proxies == {}
+    with pytest.raises(scheduler_inventory.InventoryError, match="redirect is forbidden"):
+        captured[1].redirect_request(None, None, 302, "", {}, "https://attacker.invalid")
+
+
+def test_extract_run_job_contract_rejects_cross_project_secret_and_unmounted_sql() -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    job = inventory["jobs"][0]
+    project = inventory["production_project"]
+    payload = _v2_run_job_payload(job, image="registry.example/api@sha256:" + "a" * 64)
+    # Cross-project secret must never be normalized away.
+    for row in payload["template"]["template"]["containers"][0]["env"]:
+        if row["name"] == "CASEOPS_DATABASE_URL":
+            row["valueSource"]["secretKeyRef"]["secret"] = (
+                "projects/other-project/secrets/caseops-database-url"
+            )
+    # Removing the /cloudsql volumeMount must clear reported Cloud SQL attachment.
+    payload["template"]["template"]["containers"][0]["volumeMounts"] = []
+
+    contract = scheduler_inventory._extract_run_job_contract(payload, project=project)
+    assert (
+        contract["secrets"]["CASEOPS_DATABASE_URL"]
+        == "projects/other-project/secrets/caseops-database-url:latest"
+    )
+    assert contract["cloud_sql_instances"] == ""

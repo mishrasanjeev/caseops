@@ -30,27 +30,27 @@ BUILD_TOOL_SOURCES = {
         "d0cd141b0c322fded5dfad1d4645bb2fedfc05b7321fe1009469638190d59ef9",
     "license-policy/upstream/picomatch_4.0.7-caseops.1/CASEOPS-BACKPORT-NOTICE.txt":
         "f08d9841fdd1e143095de28a772896efb62122bf416e6172c49ab04f309c63e2",
-    "license-policy/upstream/picomatch_4.0.7-caseops.1/package.json":
+    "license-policy/upstream/picomatch_4.0.7-caseops.1/upstream-package.json":
         "6ca3e6f8fd2af0bbd7e9a84e7d28bada2be3431cea22bbf7033de9365c185424",
     "license-policy/upstream/glob_14.0.6/LICENSE.md":
         "a49c9ba464796f65b59fca3f1e6ca40912df1e859f575383223f7ec6c5baae09",
-    "license-policy/upstream/glob_14.0.6/package.json":
+    "license-policy/upstream/glob_14.0.6/upstream-package.json":
         "46065b223266140254eb17d347469ab824681beaa843516bc1e0008eec612157",
     "license-policy/upstream/minimatch_11.0.10/LICENSE.md":
         "2c7c5d22ed5a8ee968c64757710979afcd77438c48b4a265b94e615babd8a901",
-    "license-policy/upstream/minimatch_11.0.10/package.json":
+    "license-policy/upstream/minimatch_11.0.10/upstream-package.json":
         "61fb2aeeb35887e9235d34ac6826005ee347406b93cc859e16d223bfdd2c8cca",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md":
         "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json":
+    "license-policy/upstream/nonrecursive-glob-match_1.1.0/upstream-package.json":
         "8c5a050303b8ac93b506cbd1e67cc8e1a77b331b8fb16309581f4e4c97b20f60",
     "license-policy/upstream/brace-expansion_5.0.13/LICENSE":
         "9c63a23124d68cd30cd316a94a1a0bca34f032786df6df69fc4b5f136bac8d2e",
-    "license-policy/upstream/brace-expansion_5.0.13/package.json":
+    "license-policy/upstream/brace-expansion_5.0.13/upstream-package.json":
         "f3003567866767f2685b97136c99c47886a09be0b2d82ad9818b5b390cc38988",
     "license-policy/upstream/brace-expansion_5.0.13/brace-expansion-5.0.13.tgz":
         "015c8761629e59fc31f3a6e472a940f6d759fc8227e67882c399dfb9a703ae6e",
-    "license-policy/upstream/vite_8.2.6/package.json":
+    "license-policy/upstream/vite_8.2.6/upstream-package.json":
         "f1102d5b963ba5120abb1efbaceee5ae0dea89b4b1ed3d965c6bc9e77c965606",
     "license-policy/upstream/vite_8.2.6/LICENSE.md":
         "387dd7baa307083401a27c58c362c30832f5ba1dba84f10cc22c33401523f45c",
@@ -64,7 +64,7 @@ BUILD_TOOL_SOURCES = {
         "a21d6c8d3fc631198b97e57584697f7f9c37805c71c6cf9a12e4442b40394b88",
     "license-policy/upstream/undici_7.30.2/LICENSE":
         "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27",
-    "license-policy/upstream/undici_7.30.2/package.json":
+    "license-policy/upstream/undici_7.30.2/upstream-package.json":
         "f413840d65b1b99ea0993e161f31055b924bf5bc9a06d11e7a3fb1d1ba177bef",
 }
 
@@ -174,7 +174,7 @@ def test_runner_retains_public_notices_and_nonpublic_operator_materials():
 
 def test_shipped_upstream_inventory_equals_hash_bound_review_materials():
     record = json.loads((ROOT / REGISTRY).read_text(encoding="utf-8"))
-    assert len(record["packages"]) == 19
+    assert len(record["packages"]) == 18
     expected = {
         material["path"]: material["sha256"]
         for entry in record["packages"] for material in entry["materials"]
@@ -199,11 +199,11 @@ def test_shipped_upstream_inventory_equals_hash_bound_review_materials():
         relative = path.relative_to(ROOT).as_posix()
         assert relative in expected, "Undeclared operator material must not enter the image"
         actual.add(relative)
-        assert len(actual) <= 79
+        assert len(actual) <= 78
         assert path.stat().st_size <= 1024 * 1024
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected[relative]
     assert actual == set(expected)
-    assert len(actual) == 79
+    assert len(actual) == 78
     document_hash = hashlib.sha256((ROOT / REVIEW).read_bytes()).hexdigest()
     assert document_hash == record["review_document"]["sha256"]
 

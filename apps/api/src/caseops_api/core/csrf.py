@@ -151,21 +151,27 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 cookie_name=CONSOLE_CSRF_COOKIE,
                 header_name=CONSOLE_CSRF_HEADER,
             )
-        # Bearer-auth callers (SDKs, automation) carry their own
-        # secret; CSRF does not apply to them.
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.startswith("Bearer "):
-            return await call_next(request)
-
         # Codex H1: portal mutations use a separate cookie + header
-        # pair so the two surfaces don't collide. Route to the right
-        # gate based on path.
+        # pair so the two surfaces don't collide. Portal routes are
+        # cookie-only (never Bearer-authenticated), so enforce portal
+        # CSRF before any Bearer exemption.
         if request.url.path.startswith("/api/portal/"):
             return await self._check_pair(
                 request, call_next,
                 cookie_name=PORTAL_CSRF_COOKIE,
                 header_name=PORTAL_CSRF_HEADER,
             )
+        # Bearer-auth callers (SDKs, automation, Playwright/TestClient API calls)
+        # carry their own secret; CSRF does not apply to them. Because
+        # ``get_current_context`` authenticates strictly Bearer-first with ZERO
+        # fallback to ``caseops_session`` whenever a Bearer header is present,
+        # a forged cross-site request carrying a live session cookie plus a
+        # dummy Bearer header fails closed with 401 instead of authenticating
+        # via the cookie.
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer ") and auth_header[len("Bearer "):].strip():
+            return await call_next(request)
+
         return await self._check_pair(
             request, call_next,
             cookie_name=CSRF_COOKIE,

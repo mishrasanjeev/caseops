@@ -27,6 +27,7 @@ Usage::
     uv run caseops-eval-hnsw-recall --tenant <slug>
     uv run caseops-eval-hnsw-recall --tenant <slug> --sample-size 50 --k 10
     uv run caseops-eval-hnsw-recall --tenant <slug> --dry-run
+    uv run caseops-eval-hnsw-recall --tenant <slug> --court-name "Bombay High Court"
 
 No LLM tokens. No write to authority tables. Safe to re-run.
 """
@@ -167,8 +168,13 @@ def _sample_probes(
     seed: int,
     updated_since: datetime | None = None,
     updated_until: datetime | None = None,
+    court_names: frozenset[str] | None = None,
 ) -> tuple[list[_Probe], dict[str, int]]:
     """Return ``(probes, skip_reasons)``.
+
+    ``court_names`` samples only judgments stored under one of those court
+    names, so the rating is that court's. The search each probe runs is
+    still over the whole collection, as a lawyer's unfiltered search is.
 
     ``updated_since`` / ``updated_until`` (inclusive lower / exclusive
     upper) filter the candidate pool to docs whose ``updated_at`` falls
@@ -197,6 +203,8 @@ def _sample_probes(
         stmt = stmt.where(AuthorityDocument.updated_at >= updated_since)
     if updated_until is not None:
         stmt = stmt.where(AuthorityDocument.updated_at < updated_until)
+    if court_names:
+        stmt = stmt.where(AuthorityDocument.court_name.in_(sorted(court_names)))
     candidates = list(session.execute(stmt).all())
     if not candidates:
         return [], {}
@@ -345,6 +353,7 @@ def run(
     fail_on_miss: bool = False,
     updated_since: datetime | None = None,
     updated_until: datetime | None = None,
+    court_names: frozenset[str] | None = None,
 ) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -369,6 +378,7 @@ def run(
             probes, skip_reasons = _sample_probes(
                 session, sample_size=sample_size, seed=seed,
                 updated_since=updated_since, updated_until=updated_until,
+                court_names=court_names,
             )
             if expand_query and probes:
                 expanded: list[_Probe] = []
@@ -474,6 +484,14 @@ def main(argv: Iterable[str] | None = None) -> int:
             "this. Pair with --updated-since to slice an A/B window."
         ),
     )
+    parser.add_argument(
+        "--court-name", dest="court_names", action="append", default=None,
+        help=(
+            "Sample only judgments stored under this exact court_name (for "
+            "example 'Bombay High Court'), so the rating is that court's. "
+            "Repeat for several."
+        ),
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     def _parse_iso(v: str | None) -> datetime | None:
@@ -487,6 +505,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         fail_on_miss=args.fail_on_miss,
         updated_since=_parse_iso(args.updated_since),
         updated_until=_parse_iso(args.updated_until),
+        court_names=frozenset(args.court_names) if args.court_names else None,
     )
 
 
