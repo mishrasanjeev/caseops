@@ -8,6 +8,8 @@ on:
       - "package-lock.json"
       - "apps/mobile/**"
       - "apps/api/Dockerfile"
+      - "apps/api/src/caseops_api/api/routes/matters.py"
+      - "apps/api/src/caseops_api/services/matters.py"
       - "apps/web/Dockerfile"
       - "apps/web/package.json"
       - "apps/web/next.config.*"

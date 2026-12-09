@@ -294,8 +294,17 @@ def test_fresh_project_bootstrap_creates_the_release_contract(
     for resource in ('"image": "clamav/clamav:1.4"', '"cpu": "1"', '"memory": "1500Mi"'):
         assert resource in repair
     assert "|CASEOPS_CLAMAV_REQUIRED=true|" in release["api"]["--update-env-vars"]
+    assert (
+        "|CASEOPS_DB_POOL_SIZE=3|CASEOPS_DB_MAX_OVERFLOW=3|"
+        in release["api"]["--update-env-vars"]
+    )
 
     environment = _assignments(bootstrap["api"]["--set-env-vars"])
+    release_environment = _assignments(
+        release["api"]["--update-env-vars"].removeprefix("^|^"), separator="|"
+    )
+    for name in ("CASEOPS_DB_POOL_SIZE", "CASEOPS_DB_MAX_OVERFLOW"):
+        assert environment[name] == release_environment[name], name
     secrets = _assignments(bootstrap["api"]["--set-secrets"])
     assert not [name for name in environment if SENSITIVE_ENV.search(name)]
     assert {
@@ -320,6 +329,8 @@ def test_fresh_project_bootstrap_creates_the_release_contract(
     settings = Settings(_env_file=None)
     assert settings.env == "production"
     assert settings.auto_migrate is False
+    assert settings.db_pool_size == 3
+    assert settings.db_max_overflow == 3
     host, port, _timeout, required = virus_scan._config_from_env()
     assert (host, port, required) == ("127.0.0.1", 3310, True)
 

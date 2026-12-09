@@ -582,7 +582,7 @@ async def apply_current_company_matter_bulk_update(
     "/bulk-update/template",
     summary="Download the controlled existing-matter bulk-update template",
 )
-async def download_matter_bulk_update_template(
+def download_matter_bulk_update_template(
     context: MatterEditor,
     format: Literal["csv", "xlsx"] = Query(default="xlsx"),
 ) -> Response:

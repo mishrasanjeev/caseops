@@ -222,9 +222,9 @@ gcloud run deploy caseops-api \
   --service-account=$RUNTIME_SA@$GCP_PROJECT.iam.gserviceaccount.com \
   --add-cloudsql-instances=$SQL_CONN \
   --allow-unauthenticated \
-  --concurrency=1 \
-  --max=20 \
-  --max-instances=20 \
+  --concurrency=4 \
+  --max=12 \
+  --max-instances=12 \
   --min=4 \
   --min-instances=default \
   --timeout=120 \
@@ -243,6 +243,8 @@ CASEOPS_CLAMAV_HOST=127.0.0.1,\
 CASEOPS_CLAMAV_PORT=3310,\
 CASEOPS_CLAMAV_TIMEOUT_S=60,\
 CASEOPS_CLAMAV_REQUIRED=true,\
+CASEOPS_DB_POOL_SIZE=3,\
+CASEOPS_DB_MAX_OVERFLOW=3,\
 CASEOPS_DOCUMENT_STORAGE_BACKEND=gcs,\
 CASEOPS_DOCUMENT_STORAGE_GCS_BUCKET=$DOC_BUCKET,\
 CASEOPS_LLM_PROVIDER=openai,\
@@ -270,7 +272,9 @@ CASEOPS_EMBEDDING_API_KEY=caseops-voyage-api-key:latest" \
 
 This creates the same service contract that `scripts/deploy-prod.sh` redeploys
 on every release: request-based billing, startup CPU boost, both TCP startup
-probes, concurrency 1 and the service-level capacity below.
+probes, concurrency 4 with bounded DB pooling (`CASEOPS_DB_POOL_SIZE=3`,
+`CASEOPS_DB_MAX_OVERFLOW=3`, hard-capping API connections at `12 × 6 = 72`),
+and the service-level capacity below.
 `apps/api/tests/test_cloudrun_service_ownership.py` compares this command with
 the release script and loads its environment through the production settings
 validators. The release script, the scheduler inventory and
@@ -281,11 +285,13 @@ their project constants at a new project before using them there.
 
 The API minimum is service-level capacity that follows traffic. Keep
 `--min-instances=default`; setting a revision-level minimum can leave obsolete
-tagged revisions running after secret rotation. Four warm, concurrency-one API
-instances cover the bounded interactive read burst and keep an unrelated request
-responsive while another request is occupied. Production telemetry on 28 August
-2026 measured a 49.758-second queued request when a third read had to cold-start
-the API and ClamAV sidecar.
+tagged revisions running after secret rotation. Four warm API instances at
+concurrency 4 provide 16 warm request slots (48 at `--max=12`), covering burst
+interactive reads without triggering a ClamAV + API cold start while keeping
+per-instance DB pool headroom (`3 + 3 = 6 >= 4`) and total Cloud SQL demand
+(`12 × 6 = 72`) safely within `max_connections=100`. Production telemetry on
+28 August 2026 measured a 49.758-second queued request when a third read had
+to cold-start the API and ClamAV sidecar.
 
 ---
 
