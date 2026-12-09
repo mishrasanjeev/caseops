@@ -37,6 +37,7 @@ from caseops_api.services.authority_sources import (
     _pull_madras_high_court_operational_orders,
     _pull_telangana_high_court_judgments,
 )
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS, as_ordinary_judgment_text
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 
@@ -58,7 +59,7 @@ def _build_test_adapter() -> AuthoritySourceAdapter:
                     "Interim injunction and maintainability were examined in a "
                     "commercial dispute."
                 ),
-                document_text=(
+                document_text=as_ordinary_judgment_text(
                     "The Delhi High Court considered interim injunction principles, "
                     "maintainability, and urgency in a commercial arbitration petition. "
                     "The court also considered the Supreme Court record in "
@@ -80,7 +81,7 @@ def _build_test_adapter() -> AuthoritySourceAdapter:
                     "The Supreme Court order addressed interim protection and "
                     "balance of convenience."
                 ),
-                document_text=(
+                document_text=as_ordinary_judgment_text(
                     "The Supreme Court granted interim protection after considering "
                     "balance of convenience and prima facie merits."
                 ),
@@ -122,7 +123,7 @@ def _build_reference_bias_adapter() -> AuthoritySourceAdapter:
                     "Interim injunction maintainability urgency arbitration injunction "
                     "injunction."
                 ),
-                document_text=(
+                document_text=as_ordinary_judgment_text(
                     "Commercial arbitration interim injunction maintainability urgency "
                     "were discussed in detail, but not the exact case reference."
                 ),
@@ -139,7 +140,9 @@ def _build_reference_bias_adapter() -> AuthoritySourceAdapter:
                 source="reference_bias_source",
                 source_reference="https://official.example.test/exact-ref.pdf",
                 summary="Shorter summary, but the exact arbitration petition reference is present.",
-                document_text="ARB.P. 120/2026 was considered on maintainability.",
+                document_text=as_ordinary_judgment_text(
+                    "ARB.P. 120/2026 was considered on maintainability."
+                ),
             ),
         ]
         return AuthorityIngestResult(
@@ -213,7 +216,7 @@ def _seed_contextual_cheque_authority() -> str:
                 "the limitation question under Sections 138 and 142 of the "
                 "Negotiable Instruments Act."
             ),
-            extracted_char_count=260,
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         document.chunks = [
             AuthorityDocumentChunk(
@@ -261,7 +264,7 @@ def _seed_garbled_contextual_cheque_authority() -> str:
                 "$O ?J '>2> 380 :J $)2J* J!'>) /=, +> +/2J?(=2>) :J ?( "
                 "$!?( ! ?2J: 488 $O 477 .*J.:J. '>2> 420, 427 " * 3
             ),
-            extracted_char_count=240,
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         document.chunks = [
             AuthorityDocumentChunk(
@@ -310,7 +313,7 @@ def _seed_screenshot_garbled_contextual_cheque_authority() -> str:
                 "Section 138 cheque notice insufficient funds after 35 days. "
                 f"{garbled_chunk} {garbled_chunk}"
             ),
-            extracted_char_count=520,
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         document.chunks = [
             AuthorityDocumentChunk(
@@ -355,7 +358,7 @@ def _seed_madras_bail_authority() -> str:
                 "under BNSS section 483, parity with co-accused, and the "
                 "duration of custody before granting relief."
             ),
-            extracted_char_count=280,
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         document.chunks = [
             AuthorityDocumentChunk(

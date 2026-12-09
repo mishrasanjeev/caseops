@@ -45,6 +45,7 @@ import {
   uploadPortalKycDocument,
 } from "@/lib/api/portal";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalMatterDetailPage() {
   const params = useParams<{ id: string }>();
@@ -158,7 +159,7 @@ function OverviewCard({
         <CardTitle className="text-base">Status</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-        <Row label="Status" value={<Badge tone="brand">{matter.status}</Badge>} />
+        <Row label="Status" value={<Badge tone="brand">{codeLabel(matter.status, MATTER_STATUS_LABELS)}</Badge>} />
         <Row label="Practice area" value={matter.practice_area ?? "—"} />
         <Row
           label="Court"
@@ -353,7 +354,7 @@ function HearingsCard({ matterId }: { matterId: string }) {
                   <span className="text-sm font-medium text-[var(--color-ink)]">
                     {formatLegalDate(h.hearing_on)} · {h.purpose}
                   </span>
-                  <Badge tone="neutral">{h.status}</Badge>
+                  <Badge tone="neutral">{codeLabel(h.status)}</Badge>
                 </div>
                 <div className="text-xs text-[var(--color-mute)]">
                   {[h.forum_name, h.judge_name].filter(Boolean).join(" · ")}
@@ -452,7 +453,7 @@ function KycCard({ matterId }: { matterId: string }) {
               <option value="">Select a client…</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.kyc_status})
+                  {c.name} ({codeLabel(c.kyc_status)})
                 </option>
               ))}
             </select>
@@ -476,8 +477,7 @@ function KycCard({ matterId }: { matterId: string }) {
                   >
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="font-medium text-[var(--color-ink)]">
-                        {list.document_types.find((t) => t.value === doc.document_type)?.label ??
-                          doc.document_type}
+                        {list.document_types.find((t) => t.value === doc.document_type)?.label ?? codeLabel(doc.document_type)}
                         {doc.label ? `: ${doc.label}` : ""}
                       </span>
                       <span className="ml-2 text-xs text-[var(--color-mute)]">

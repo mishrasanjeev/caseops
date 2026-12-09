@@ -21,6 +21,7 @@ from caseops_api.services.source_actions import (
     is_official_source_reference,
     judge_appointment_source_verified,
 )
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 
@@ -45,7 +46,7 @@ def _seed_authority(source_reference: str) -> str:
             source_reference=source_reference,
             summary="Source access integration fixture.",
             document_text="Fixture text.",
-            extracted_char_count=13,
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         session.add(row)
         session.commit()

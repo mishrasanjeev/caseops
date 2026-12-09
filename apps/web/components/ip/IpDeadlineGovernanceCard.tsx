@@ -54,6 +54,7 @@ import {
   type GovernanceSubject,
   type RuleScopeId,
 } from "@/lib/ip/governance";
+import { codeLabel } from "@/lib/display-labels";
 
 const TODAY = todayLocalDateInput();
 const FORM_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3";
@@ -913,7 +914,7 @@ function RuleVersionRow({
     <div className="min-w-0 rounded-lg border border-[var(--color-line)] p-3 text-sm" data-testid={`ip-rule-version-${row.id}`}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="break-words font-semibold">{name}</span>
-        <Badge tone={row.status === "active" ? "success" : row.status === "candidate" ? "warning" : "neutral"}>{row.status}</Badge>
+        <Badge tone={row.status === "active" ? "success" : row.status === "candidate" ? "warning" : "neutral"}>{codeLabel(row.status)}</Badge>
         {selected ? <Badge tone="brand">Selected for company deadlines</Badge> : null}
       </div>
       <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
@@ -1123,13 +1124,13 @@ function RulePolicySection({
             <div className="break-words font-semibold">{versions[0] ? ruleScopeLabel(versions[0]) : null}{versions[0] ? ` · ${versions[0].jurisdiction}` : null}</div>
             <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
               {policy
-                ? `Selected: v${policy.active_rule_version} (${policy.active_rule_status}) · policy version ${policy.version} · updated by ${policy.updater_label_snapshot}`
+                ? `Selected: v${policy.active_rule_version} (${codeLabel(policy.active_rule_status)}) · policy version ${policy.version} · updated by ${policy.updater_label_snapshot}`
                 : "Not selected for company deadlines."}
               {policy?.auto_confirm_suspended_reason ? ` · auto-confirm suspended: ${policy.auto_confirm_suspended_reason}` : ""}
             </div>
             {policy && policy.active_rule_status !== "active" && !active ? (
               <p className="mt-1 break-words text-xs text-[var(--color-warn-text)]">
-                The selected version is {policy.active_rule_status}, so no deadline can use this rule until a new version is proposed and activated.
+                The selected version is {codeLabel(policy.active_rule_status)}, so no deadline can use this rule until a new version is proposed and activated.
               </p>
             ) : null}
             {needsSelection && active && selection.available ? (

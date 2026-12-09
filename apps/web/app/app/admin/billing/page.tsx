@@ -59,6 +59,7 @@ import {
   ratioPercent,
 } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel, enumLabel, INVOICE_STATUS_LABELS } from "@/lib/display-labels";
 
 function statusTone(status: string): "neutral" | "brand" | "success" | "warning" {
   if (["active", "paid", "manual_active", "completed", "succeeded"].includes(status)) {
@@ -414,7 +415,7 @@ export default function TenantBillingPage() {
             <CardContent className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={statusTone(current.subscription?.status ?? "none")}>
-                  {current.subscription?.status ?? "No subscription"}
+                  {enumLabel(current.subscription?.status) || "No subscription"}
                 </Badge>
                 <span className="text-sm font-medium text-[var(--color-ink)]">
                   {current.subscription?.plan_name ?? "No active plan"}
@@ -502,7 +503,7 @@ export default function TenantBillingPage() {
             <div className="text-sm text-[var(--color-ink-2)]">
               <span className="font-medium">{lastCheckout.id}</span> -{" "}
               {formatMoneyMinor(lastCheckout.total_amount_minor, lastCheckout.currency)} -{" "}
-              {lastCheckout.status}
+              {enumLabel(lastCheckout.status)}
             </div>
             <Button
               type="button"
@@ -701,7 +702,7 @@ export default function TenantBillingPage() {
                 {(invoicesQuery.data?.invoices ?? []).map((invoice) => (
                   <tr key={invoice.id} className="border-b border-[var(--color-line-2)]">
                     <td data-label="Invoice" className="py-3 pr-4 font-medium">{invoice.invoice_number}</td>
-                    <td data-label="Status" className="py-3 pr-4">{invoice.status}</td>
+                    <td data-label="Status" className="py-3 pr-4">{codeLabel(invoice.status, INVOICE_STATUS_LABELS)}</td>
                     <td data-label="Total" className="py-3 pr-4">
                       {formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}
                     </td>
@@ -818,7 +819,7 @@ export default function TenantBillingPage() {
                   <tr key={row.id} className="border-b border-[var(--color-line-2)]">
                     <td className="py-3 pr-4">{new Date(row.created_at).toLocaleDateString()}</td>
                     <td className="py-3 pr-4">{row.credit_bucket}</td>
-                    <td className="py-3 pr-4">{row.event_type}</td>
+                    <td className="py-3 pr-4">{enumLabel(row.event_type)}</td>
                     <td className="py-3 pr-4">{row.delta}</td>
                     <td className="py-3 pr-4">{row.balance_after}</td>
                   </tr>

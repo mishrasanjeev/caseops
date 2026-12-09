@@ -31,6 +31,7 @@ import {
   type PatentFamily, type PatentFamilyStatusScope, type PatentSource,
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const key = (id: string) => ["ip", "patent-application", id];
@@ -130,7 +131,7 @@ export function PatentApplicationDetail({ applicationId }: { applicationId: stri
       {area === "application" && !editing && !isHistory && canWrite && current.is_active
         && <Button variant="ghost" onClick={() => setEditing(true)}><Pencil size={16} />Edit application</Button>}
     </div>
-    {!current.is_active && <p role="status" className="text-sm capitalize">{current.lifecycle_status}. Application history and source documents are read-only.</p>}
+    {!current.is_active && <p role="status" className="text-sm capitalize">{codeLabel(current.lifecycle_status)}. Application history and source documents are read-only.</p>}
     {area === "lifecycle" ? <PatentRecordLifecycle record={current} canReview={canReview} />
       : area === "parties" ? <PatentParties record={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />
       : area === "priorities" ? <PatentPriorities record={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />
@@ -165,7 +166,7 @@ export function PatentApplicationDetail({ applicationId }: { applicationId: stri
                 <h3 className="font-semibold">Recorded identifiers</h3>
                 <ul className="divide-y divide-line" aria-label="Application identifiers">
                   {shown.facts.identifiers.map((identifier, index) => <li key={`${identifier.identifier_kind}:${index}`} className="min-w-0 space-y-1 py-3">
-                    <p className="text-sm capitalize text-mute">{identifier.identifier_kind}</p><p className="whitespace-pre-wrap break-words">{identifier.raw_value}</p>
+                    <p className="text-sm capitalize text-mute">{codeLabel(identifier.identifier_kind)}</p><p className="whitespace-pre-wrap break-words">{identifier.raw_value}</p>
                     {identifier.source.kind === "document_version" && <PatentSourceDownload source={identifier.source} />}
                   </li>)}
                 </ul>

@@ -30,6 +30,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import authorities, drafting
 from caseops_api.services import research_answers as service
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_postgres_validation import _ensure_migrations  # noqa: F401
 from tests.test_research_answers_20261124 import _answer, _ask, _Scripted, _seed_sources
@@ -201,7 +202,7 @@ def _seed() -> dict[str, str]:
                 document_text=text,
                 parties_json=json.dumps(parties),
                 sections_cited_json=json.dumps(cited),
-                extracted_char_count=len(text),
+                extracted_char_count=ORDINARY_JUDGMENT_CHARS,
                 retrieved_at=datetime(2026, 11, 1, tzinfo=UTC),
             )
             document.chunks = [

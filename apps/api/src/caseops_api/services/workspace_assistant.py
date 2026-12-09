@@ -89,6 +89,7 @@ from caseops_api.services.matter_access import (
     visible_matters_filter,
 )
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_ai_policy import (
     ResolvedAIPolicy,
@@ -322,6 +323,7 @@ def _resolve_scope_versions(
                 Client.company_id == company_id,
                 Client.id.in_(client_ids),
                 Client.is_active.is_(True),
+                visible_clients_filter(session, context=context),
             ).execution_options(populate_existing=True)
         ).all()
         resolved.update({("client", row.id): _resource_version(row) for row in rows})
@@ -826,6 +828,7 @@ def search_assistant_scopes(
             Client.company_id == company_id,
             Client.is_active.is_(True),
             Client.name.ilike(pattern, escape="\\"),
+            visible_clients_filter(session, context=context),
         )
         .order_by(Client.name.asc(), Client.id.asc())
         .limit(per_type_fetch)
@@ -1751,7 +1754,11 @@ def _sources_for_scopes(
     client_ids = grouped.get("client", set())
     if client_ids:
         rows = session.scalars(
-            select(Client).where(Client.company_id == context.company.id, Client.id.in_(client_ids))
+            select(Client).where(
+                Client.company_id == context.company.id,
+                Client.id.in_(client_ids),
+                visible_clients_filter(session, context=context),
+            )
         ).all()
         for row in rows:
             candidate = _source(

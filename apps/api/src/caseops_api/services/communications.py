@@ -139,10 +139,12 @@ def _named_client_id(
 ) -> str | None:
     """The optional client a communication names, resolved for this caller.
 
-    ``Communication.client_id`` is a plain foreign key to ``clients.id``, so
-    the id is never stored as sent. The shared loader answers a client of
+    The id is never stored as sent. The shared loader answers a client of
     another firm exactly like one that does not exist. Any client it returns
-    may be named, whether or not it is linked to the Matter.
+    may be named, whether or not it is linked to the Matter. The database key
+    ``fk_communications_client_company`` refuses another firm's client too,
+    but only when the row is written, which for an email is after it was
+    sent and would surface as a server error; this check comes first.
     """
     if client_id is None:
         return None

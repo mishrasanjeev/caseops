@@ -514,6 +514,36 @@ def test_quiescence_rejects_malformed_execution_after_one_observer(harness, muta
     assert_executions(state, 1)
 
 
+def test_quiescence_waits_when_initial_poll_omits_conditions_during_provisioning(
+    harness, monkeypatch
+):
+    module, state = harness
+    polls = [0]
+    slept: list[float] = []
+    monkeypatch.setattr(
+        module,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: float(sum(slept)),
+            sleep=lambda seconds: slept.append(seconds),
+        ),
+    )
+
+    def omit_first_conditions(row):
+        polls[0] += 1
+        if polls[0] == 1:
+            row["status"].pop("conditions", None)
+            row["status"].pop("succeededCount", None)
+            row["status"].pop("completionTime", None)
+
+    state["mutation"] = omit_first_conditions
+    receipt = invoke(module)
+    assert receipt["qa_queues_quiescent"] is True
+    assert polls[0] == 2
+    assert slept == [5]
+    assert_executions(state, 1)
+
+
 def test_quiescence_deadline_is_bounded_without_retrying_observer(harness, monkeypatch):
     module, state = harness
     elapsed = [0]

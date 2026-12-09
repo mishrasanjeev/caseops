@@ -6,12 +6,30 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { executeStorePackaging, pendingStoreExecution, admitTools, GATES, storeGatesFor,
-  executeAndroidQualification, pendingAndroidQualification, androidQualificationGates } from './store-packaging-execution.mjs';
+  executeAndroidQualification, pendingAndroidQualification, androidQualificationGates, consumeAndroidMaintainedStoreBundle, storeHostClockGo } from './store-packaging-execution.mjs';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { digest, gitSource } from './store-packaging-inputs.mjs';
 
 const repo = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+test('store transport transfers only the remaining original duration across independent monotonic clocks', () => {
+  const pid = 2233, sourceSha256 = 'a'.repeat(64), anchorNs = '800000000000000', now = 120000000000000n;
+  const ready = { kind: 'caseops-store-host-ready-v1', domain: 'PYTHON_MONOTONIC_NS', pid, anchorNs, sourceSha256 };
+  const raw = value => Buffer.from(JSON.stringify(value) + '\n'), request = { publicSyntheticRequest: true };
+  for (const duration of [1n, 1800000000000n]) {
+    const value = storeHostClockGo(raw(ready), pid, sourceSha256, now + duration, now, request);
+    assert.equal(value.pythonWorkEndNs, BigInt(anchorNs) + duration);
+    assert.deepEqual(JSON.parse(value.go), { kind: 'caseops-store-host-go-v1', domain: 'DURATION_NS', pid,
+      anchorNs, sourceSha256, remainingNs: String(duration), request });
+  }
+  for (const change of [{ pid: pid + 1 }, { sourceSha256: 'b'.repeat(64) }, { domain: 'NODE_HRTIME_NS' },
+    { kind: 'wrong' }, { anchorNs: '0' }, { anchorNs: true }, { extra: true }])
+    assert.throws(() => storeHostClockGo(raw({ ...ready, ...change }), pid, sourceSha256, now + 1n, now, request));
+  for (const [work, observation] of [[now, now], [now - 1n, now], [now + 1800000000001n, now], [false, now]])
+    assert.throws(() => storeHostClockGo(raw(ready), pid, sourceSha256, work, observation, request), /STORE_HOST_ORIGINAL_WORK_END/);
+  for (const bad of [Buffer.from(JSON.stringify(ready)), Buffer.concat([raw(ready), raw(ready)]), Buffer.from(' '.repeat(2049))])
+    assert.throws(() => storeHostClockGo(bad, pid, sourceSha256, now + 1n, now, request));
+});
 function fixture(t, { androidOnly = false, reservationDirectory } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caseops-store-execution-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -120,6 +138,58 @@ function fixture(t, { androidOnly = false, reservationDirectory } = {}) {
   return { base, root, save, make, adapter, answer, calls, reservations, source, gateValue, historyValue, allTools,
     reads: () => ({ signingReads, sourceReads }) };
 }
+function maintainedStoreFixture(f, attempt) {
+  const tools = JSON.parse(fs.readFileSync(attempt.q.tools.path)); tools.entries.python.version = '3.13.18';
+  const user = f.save('store-public-npm-user', '; CaseOps isolated public npm configuration.\n');
+  const global = f.save('store-public-npm-global', '; CaseOps isolated public npm configuration.\n');
+  const policy = f.save('store-public-host-policy', { synthetic: true });
+  tools.androidMaintainedSdk = { kind: 'caseops-android-maintained-store-v1', generationId: 'sdk16-434edefae20da6e1',
+    hostPolicy: { ...policy, sizeBytes: fs.statSync(policy.path).size },
+    npmUserConfig: { ...user, sizeBytes: fs.statSync(user.path).size }, npmGlobalConfig: { ...global, sizeBytes: fs.statSync(global.path).size } };
+  attempt.q.tools = f.save('store-maintained-tools', tools);
+  const gates = JSON.parse(fs.readFileSync(attempt.q.gates.path)); gates.inputBindings.toolsSha256 = attempt.q.tools.sha256;
+  attempt.q.gates = f.save('store-maintained-gates', gates);
+  const events = [], host = Object.freeze({ syntheticHost: true });
+  f.adapter.androidMaintainedSdk = {
+    admit: async () => { events.push('public-host-admitted'); return host; },
+    compose: (_host, command, environment) => ({ args: command.args, environment, pythonFlags: [] }),
+    close: async () => { events.push('host-closed'); return { closed: true, closedDescriptors: 641, reconciled: true, before: { complete: true, entries: 1846 }, after: { complete: true, entries: 1846 } }; },
+    bundle: async capability => {
+      events.push('bundle-capability'); assert.equal(f.reads().signingReads, 1);
+      const value = consumeAndroidMaintainedStoreBundle(capability);
+      assert.throws(() => consumeAndroidMaintainedStoreBundle(capability), /STORE_PRIVATE_ANDROID_BUNDLE_CAPABILITY/);
+      assert.ok(['android-store', 'android-qualification'].includes(value.purpose));
+      assert.equal(value.sourceSha, f.source.sourceSha); assert.equal(value.args[1], ':app:bundleRelease');
+      assert.ok(value.args.includes('--offline') && value.args.includes('-Pandroid.builder.sdkDownload=false'));
+      assert.equal(value.args[value.args.indexOf('-I') + 1], path.join(attempt.q.outputDirectory, 'store-signing.init.gradle'));
+      await value.execute({ env: {}, executionArgs: value.args, executable: path.join(f.root, 'apps/mobile/android/gradlew'), executableSha256: tools.generatedInputs[0].sha256 });
+      assert.equal(value.cleanup().complete, true);
+      return { receipt: { kind: 'SYNTHETIC_SDK_LEASE_NOT_NATIVE_ACCEPTANCE', completed: true } };
+    },
+  };
+  return { events, tools };
+}
+
+test('Android store bundle uses a private one-use capability after signing and preserves protected postflight', async t => {
+  const f = fixture(t), attempt = f.make('android'), { events } = maintainedStoreFixture(f, attempt);
+  const result = await executeStorePackaging(attempt.ref(), { root: f.root, adapter: f.adapter });
+  assert.equal(result.observed, true, JSON.stringify(result.originalFailure)); assert.equal(result.contractOnly, true);
+  assert.equal(result.maintainedSdk.completed, true); assert.equal(result.androidRuntime.complete, true);
+  assert.deepEqual(events, ['public-host-admitted', 'bundle-capability', 'host-closed']);
+  assert.ok(result.phases.every(phase => phase.status === 'passed')); assert.equal(result.uploaded, false);
+});
+test('Android store SDK capability remains unavailable when a required gate or signing admission fails', async t => {
+  const denied = fixture(t), first = denied.make('android'), firstScope = maintainedStoreFixture(denied, first);
+  const bad = JSON.parse(fs.readFileSync(first.q.gates.path)); bad.results.codeqlAlertVerdict = 'failed'; first.q.gates = denied.save('failed-sdk-gate', bad);
+  await assert.rejects(executeStorePackaging(first.ref(), { root: denied.root, adapter: denied.adapter }), /STORE_REQUIRED_GATE_FAILED/);
+  assert.deepEqual(firstScope.events, []); assert.equal(denied.reads().signingReads, 0); assert.deepEqual(fs.readdirSync(denied.reservations), []);
+  const stopped = fixture(t), second = stopped.make('android'), secondScope = maintainedStoreFixture(stopped, second);
+  stopped.adapter.signingAdmission = async () => { throw Error('STORE_SIGNER_REFUSED'); };
+  const result = await executeStorePackaging(second.ref(), { root: stopped.root, adapter: stopped.adapter });
+  assert.equal(result.observed, false); assert.equal(result.originalFailure.code, 'STORE_SIGNER_REFUSED');
+  assert.deepEqual(secondScope.events, ['public-host-admitted', 'host-closed']);
+  assert.equal(result.phases.find(phase => phase.name === 'artifact-postflight').status, 'unreached');
+});
 test('new CLI defaults to unarmed preparation and unknown modes never read a supplied input', () => {
   const normal = spawnSync(process.execPath, ['scripts/mobile/run-store-packaging.mjs'], { cwd: repo, encoding: 'utf8', timeout: 5000 });
   assert.equal(normal.status, 0); assert.equal(JSON.parse(normal.stdout).executionEnabled, false);

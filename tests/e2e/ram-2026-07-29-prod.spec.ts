@@ -4,6 +4,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+import { openSidebarGroup } from "./support/sidebar";
+
 const PROD_BASE_URL = process.env.PROD_BASE_URL ?? "https://caseops.ai";
 const COMPANY_SLUG = process.env.CASEOPS_RAM_PROD_SLUG ?? "legal";
 const TESTER_EMAIL =
@@ -50,6 +52,8 @@ test.describe("Ram 2026-07-29 deployed production regressions", () => {
     page,
   }) => {
     await signIn(page);
+    // Admin pages sit in the sidebar's Admin group, which starts closed.
+    await expect(await openSidebarGroup(page, "admin")).toHaveText("Admin");
     const desktopLink = page.getByRole("link", {
       name: "Judge aliases",
       exact: true,
@@ -63,6 +67,7 @@ test.describe("Ram 2026-07-29 deployed production regressions", () => {
     await page.goto(`${PROD_BASE_URL}/app`);
     await page.getByTestId("mobile-nav-trigger").click();
     const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+    await expect(await openSidebarGroup(drawer, "admin")).toHaveText("Admin");
     await expect(
       drawer.getByRole("link", { name: "Judge aliases", exact: true }),
     ).toBeVisible();

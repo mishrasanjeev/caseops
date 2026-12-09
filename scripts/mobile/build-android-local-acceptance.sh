@@ -119,6 +119,9 @@ NODE
 "$aapt" dump badging "$apk" >"$run/apk-badging.log" 2>"$run/apk-badging.stderr"
 "$apksigner" verify --verbose --print-certs "$apk" >"$run/apk-signing.log" 2>"$run/apk-signing.stderr"
 node "$proof" android-resources "$run/before.json" "$apk" "$aapt" "$run" "$run/android-resources.json" 2>&1 | tee "$run/resources.log"
+if [[ -n "${CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION:-}" ]]; then
+  node "$repo/scripts/mobile/android-apk-inspection.mjs" "$run" "$apk"
+else
 python3 - "$run" "$apk" <<'PY'
 import hashlib,json,pathlib,re,sys,zipfile
 root,apk=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2])
@@ -145,6 +148,7 @@ with zipfile.ZipFile(apk) as source:
     with (root/'apk-zip-inventory.json').open('x') as output:json.dump([{'name':e.filename,'length':e.file_size} for e in entries],output)
     with (root/'apk-abi.json').open('x') as output:json.dump({'schemaVersion':1,'abis':abis,'nativeLibraryCount':len(libraries),'elfClass':64,'elfMachine':183},output)
 PY
+fi
 node "$proof" android-zip "$run/android-resources.json" "$run/apk-zip-inventory.json" "$run/public-ca-from-apk.pem" "$run/before.json" "$apk" "$run/android-security.json" 2>&1 | tee "$run/zip.log"
 node - "$run" "$apk" "$proof" <<'NODE'
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');

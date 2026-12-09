@@ -19,6 +19,8 @@ function projectFiles(buffers) {
     return matches[0];
   };
   const files = new Map();
+  const compileOnly = inputs[5].match(/^  compileOnly\((?:kotlin\("gradle-plugin"\)|"org\.jetbrains\.kotlin:kotlin-gradle-plugin:[0-9.]+")\)$/gm);
+  assert.equal(compileOnly?.length, 1, 'NATIVE_KOTLIN_FIXTURE_COMPILE_ONLY_DECLARATION');
   files.set('settings.gradle.kts', 'pluginManagement { repositories { gradlePluginPortal(); mavenCentral() } }\n'
     + 'rootProject.name = "caseops-kotlin-declaration-regression"\n'
     + 'include(":rn-child", ":expo-autolinking", ":expo-core", ":expo-launcher", ":serialization-child")\n');
@@ -35,7 +37,8 @@ function projectFiles(buffers) {
     + ' }\n check(project(":serialization-child").plugins.hasPlugin("org.jetbrains.kotlin.plugin.serialization"))\n'
     + ' println("CASEOPS_KOTLIN_DECLARATION_REGRESSION_COMPLETE 5")\n} }\n');
   files.set('rn-child/build.gradle.kts', 'plugins { alias(libs.plugins.kotlin.jvm) }\n');
-  files.set('expo-autolinking/build.gradle.kts', 'plugins { ' + literal(1, 'jvm') + ' }\n');
+  files.set('expo-autolinking/build.gradle.kts', 'plugins { ' + literal(1, 'jvm') + ' }\n'
+    + 'dependencies { ' + compileOnly[0].trim() + ' }\n');
   files.set('expo-core/build.gradle.kts', 'plugins { ' + literal(4, 'jvm') + ' }\n');
   files.set('expo-launcher/build.gradle.kts', 'plugins { ' + literal(3, 'jvm') + ' }\n');
   files.set('serialization-child/build.gradle.kts', 'plugins { kotlin("jvm") version "2.4.20"; '

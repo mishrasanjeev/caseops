@@ -41,6 +41,7 @@ import {
   voidMatterInvoiceDraft,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import type { WorkspaceInvoice, WorkspaceTimeEntry } from "@/lib/api/workspace-types";
 
@@ -220,8 +221,8 @@ export default function MatterBillingPage() {
     .reduce((acc, t) => acc + t.duration_minutes, 0);
   const resolvedRates = data.time_entries
     .filter((entry) => entry.billable && entry.rate_amount_minor)
-    .map((entry) => `${formatHourlyRate(entry)} (${entry.rate_source ?? "configured"})`);
-  const rateSummary = [...new Set(resolvedRates)].slice(0, 3).join(", ") || "No resolved rates yet";
+    .map((entry) => `${formatHourlyRate(entry)} (${codeLabel(entry.rate_source) || "configured"})`);
+  const rateSummary = [...new Set(resolvedRates)].slice(0, 3).join(", ") || "No rates applied yet";
 
   return (
     <div className="flex flex-col gap-5">
@@ -235,7 +236,7 @@ export default function MatterBillingPage() {
       <Card>
         <CardHeader>
           <CardTitle>Billing setup</CardTitle>
-          <CardDescription>Applied law-firm profile and resolved matter rates.</CardDescription>
+          <CardDescription>The billing profile and hourly rates used for this matter.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm md:grid-cols-2">
           <div>

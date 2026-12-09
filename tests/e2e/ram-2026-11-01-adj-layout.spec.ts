@@ -29,6 +29,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { createRecordalFixture } from "./support/iplf058b";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { commitImportThroughUi, uploadImportThroughUi } from "./support/ip-portfolio-import";
 import {
   addLocalColleague, expectNoPageOverflow, json, markPositive, prepareTester, seedLocalSaasInvoice, stamp,
@@ -208,7 +209,7 @@ async function voidAndDispose(page: Page, rt: TesterRuntime, matterId: string, i
   await page.getByTestId(`invoice-void-confirm-${invoiceId}`).click();
   expect((await json<{ status: string }>(await voided, "Void the QA draft")).status).toBe("void");
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  await page.getByTestId("matter-dispose-trigger").click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill("ADJ-13 invoice layout check complete; retiring the QA Matter.");
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");

@@ -23,6 +23,7 @@ import {
   reprocessPlatformProviderEvent,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 function providerTone(status: string | undefined): "neutral" | "brand" | "success" | "warning" {
   if (status === "processed") return "success";
@@ -141,7 +142,7 @@ export default function PlatformProviderEventsPage() {
                       <td className="py-3 pr-4">{event.provider_order_id ?? "-"}</td>
                       <td className="py-3 pr-4">
                         <Badge tone={providerTone(event.processing_status)}>
-                          {event.processing_status ?? "unknown"}
+                          {codeLabel(event.processing_status) || "unknown"}
                         </Badge>
                       </td>
                       <td className="py-3 pr-4">

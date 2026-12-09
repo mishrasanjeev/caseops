@@ -66,6 +66,7 @@ import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
 import { externalHref, internalAppHref } from "@/lib/safe-href";
+import { codeLabel, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-mute)]";
@@ -1310,7 +1311,7 @@ function ReminderPanel({ workspace, docket, canWrite }: { workspace: IpForeignAs
     <Field label="Channels" wide><div className="flex min-w-0 flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={inApp} onChange={(event) => setInApp(event.target.checked)} />In app</label><label className="flex items-center gap-2"><input type="checkbox" checked={email} onChange={(event) => setEmail(event.target.checked)} />Email</label></div></Field>
     <div className="flex min-w-0 md:col-span-2 xl:col-span-4"><Button className="w-full sm:w-auto" type="submit" disabled={schedule.isPending || !canWrite || workspace.instruction.status !== "dispatched" || workspace.acknowledgement_status !== "outstanding" || (!inApp && !email) || !parsedOffsets.ok || Boolean(escalationError)}>{schedule.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}Schedule reminders</Button></div>
   </form></CardContent></Card>
-  <div className="grid min-w-0 gap-2 sm:grid-cols-2">{workspace.reminders.map((row) => <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-sm"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold">{row.event_type.includes("overdue") ? <AlertTriangle className="h-4 w-4 text-amber-700" /> : <MailCheck className="h-4 w-4" />}{readable(row.event_type)}</span><Status value={row.status} /></div><p className="mt-2 break-words text-xs text-[var(--color-mute)]">{row.channel} · {row.scheduled_for ? DATE.format(new Date(row.scheduled_for)) : "No schedule"}</p></div>)}</div>
+  <div className="grid min-w-0 gap-2 sm:grid-cols-2">{workspace.reminders.map((row) => <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-sm"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold">{row.event_type.includes("overdue") ? <AlertTriangle className="h-4 w-4 text-amber-700" /> : <MailCheck className="h-4 w-4" />}{readable(row.event_type)}</span><Status value={row.status} /></div><p className="mt-2 break-words text-xs text-[var(--color-mute)]">{codeLabel(row.channel, NOTIFICATION_CHANNEL_LABELS)} · {row.scheduled_for ? DATE.format(new Date(row.scheduled_for)) : "No schedule"}</p></div>)}</div>
   {!workspace.reminders.length ? <EmptyState title="No reminders scheduled" description="" /> : null}</div>;
 }
 

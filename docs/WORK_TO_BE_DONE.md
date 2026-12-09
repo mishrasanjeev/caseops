@@ -4561,6 +4561,30 @@ production acceptance remain pending. Existing Android version 3 went live Novem
 17; Managed publishing now holds future updates. Historical private-only status
 entries describe earlier dates. See [contract, evidence and remaining gates](mobile/NATIVE_LOGIN_SIMPLIFICATION_2026-11-22.md).
 
+2026-12-08 Android store-toolchain follow-up: **Inconclusive; release NO-GO.**
+J20/M22, US-MOB-01/02/08. The maintained SDK's fixed local-acceptance task did
+not authorize the canonical store executor's offline `:app:bundleRelease`.
+The isolated candidate adds only that exact task through the existing store
+executor, protected signing boundary, SDK lease and owned Python process
+transport. It retains the 15 release/14 qualification gates, private one-use
+issuance, all nine Node trust outputs, isolated Python startup and the original
+1800-second work plus 30-second cleanup ends. Complete component coverage is
+72 Node cases and 42 protected-host Python cases; these are source/protocol
+proof, not an actual SDK build, signed AAB, native 83-case acceptance or Play
+submission. Original interrupted/failed component reports remain retained.
+See [scope and remaining acceptance](mobile/ANDROID_STORE_PURPOSE_2026-12-08.md).
+
+2026-12-08 CI follow-up: **Inconclusive; release NO-GO.** PR761's actual
+Mobile job failed in stale SDK-owner protocol fixtures after its Node gates
+passed. Its separate CodeQL verdict reports 22 annotations after all three
+analysis jobs completed. The isolated repair retains those reports, fixes
+descriptor acquisition/registration failure paths, preserves primary cleanup
+errors and exact native inventories, and reconciles the shared iOS entry and
+APK inspector source pins. Contract tests and the passing harmless protected
+transport constructor do not establish a current APK, AAB, native83 result or
+Play submission. Replacement complete source/fixture gates and the separate
+hosted alert verdict remain required before release acceptance.
+
 2026-11-23 PR645 dependency-release follow-up: the actual hosted licence scan
 selected Vite's development-only Nanoid copy for a production identity. Preserve
 that failed report and the strict installed-path guard. The host producer now

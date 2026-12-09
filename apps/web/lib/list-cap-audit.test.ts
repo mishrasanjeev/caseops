@@ -67,6 +67,16 @@ function findListCaps(text: string): Hit[] {
 // Each entry names the exact trimmed source line and why the cap is acceptable.
 const REVIEWED: Array<{ file: string; code: string; reason: string }> = [
   {
+    file: "components/app/WorkspaceSearch.tsx",
+    code: "const shownPages = pageMatches.slice(0, PER_GROUP);",
+    reason: "Search results window: the group states 'First 5 of N shown' and typing more reaches every page.",
+  },
+  {
+    file: "components/app/WorkspaceSearch.tsx",
+    code: "const shownClients = clientMatches.slice(0, PER_GROUP);",
+    reason: "Search results window: the group states 'First 5 of N shown' and typing more reaches every client.",
+  },
+  {
     file: "app/app/calendar/page.tsx",
     code: "const showCount = events.slice(0, 3);",
     reason: "Month cell summary: states +N more and the day dialog lists every event.",
@@ -100,6 +110,11 @@ const REVIEWED: Array<{ file: string; code: string; reason: string }> = [
     file: "app/app/matters/[id]/page.tsx",
     code: "const activeTasks = openTasks.slice(0, 5);",
     reason: "Overview summary: states 'Showing N of M open tasks' and links to the Tasks tab.",
+  },
+  {
+    file: "app/app/matters/[id]/page.tsx",
+    code: "const latestDocuments = allDocuments.slice(0, 3);",
+    reason: "Overview summary: states 'Showing N of M documents' and links to the Documents tab.",
   },
   {
     file: "app/app/matters/[id]/page.tsx",

@@ -2472,7 +2472,7 @@ def test_authority_exact_name_prefilter_matches_party_tokens_on_postgres(pg_engi
                 "bench_name, ingested_at, created_at, updated_at) "
                 "VALUES (:id, 'pg-test', 'pg-test-adapter', 'Delhi High Court', "
                 "'high_court', 'judgment', 'Acme Logistics v Kumar', :key, "
-                "'Summary', 7, :parties, 'Commercial Bench', :ts, :ts, :ts)"
+                "'Summary', 12000, :parties, 'Commercial Bench', :ts, :ts, :ts)"
             ),
             {
                 "id": doc_id,

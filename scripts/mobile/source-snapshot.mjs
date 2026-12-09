@@ -90,6 +90,8 @@ export function sourceSnapshot(root = fileURLToPath(new URL('../../', import.met
     'scripts/mobile/fixtures/android-dependency-security/controls.groovy',
     'scripts/mobile/fixtures/android-kotlin-declarations',
     'scripts/mobile/android-maintained-sdk.mjs', 'scripts/mobile/android-maintained-sdk.test.mjs', 'scripts/mobile/android-maintained-sdk-generations.json', 'scripts/mobile/android-maintained-sdk-owner.py',
+    'scripts/mobile/android-maintained-sdk-supervisor.mjs', 'scripts/mobile/verify-maintained-sdk-cleanup.py', 'scripts/mobile/maintained-sdk-producer',
+    'scripts/mobile/android-apk-inspection.mjs', 'scripts/mobile/inspect-android-local-apk.py',
     'scripts/mobile/host-platform-trust.py', 'scripts/mobile/fixtures/host-platform-trust/HostPlatformTrust.java',
     'scripts/mobile/generate-app-icons.mjs',
     'scripts/mobile/build-ios-simulator-acceptance.sh', 'scripts/mobile/source-snapshot.mjs',

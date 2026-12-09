@@ -1237,13 +1237,19 @@ def test_deploy_prod_fences_rule_governance_and_verifies_exact_traffic() -> None
 
 
 def test_deploy_prod_preserves_single_request_instances_with_scale_headroom() -> None:
-    """A stalled request must leave a warm slot while handlers stay sync."""
+    """Bounded concurrency (4) and DB pool sizing (3+3) cap Cloud SQL connections."""
 
     script = _read_repo_text("scripts/deploy-prod.sh")
     runbook = _read_repo_text("docs/GCP_DEPLOY.md")
 
-    assert "API_CONCURRENCY=1" in script
-    assert 'API_MAX_INSTANCES="${API_MAX_INSTANCES:-20}"' in script
+    assert "API_CONCURRENCY=4" in script
+    assert "API_DB_POOL_SIZE=3" in script
+    assert "API_DB_MAX_OVERFLOW=3" in script
+    assert (
+        "CASEOPS_DB_POOL_SIZE=${API_DB_POOL_SIZE}|CASEOPS_DB_MAX_OVERFLOW=${API_DB_MAX_OVERFLOW}"
+        in script
+    )
+    assert 'API_MAX_INSTANCES="${API_MAX_INSTANCES:-12}"' in script
     assert '--max "${API_MAX_INSTANCES}"' in script
     assert '--max-instances "${API_MAX_INSTANCES}"' in script
     # Warm capacity is service-level only; a revision-level minimum kept
@@ -1251,6 +1257,11 @@ def test_deploy_prod_preserves_single_request_instances_with_scale_headroom() ->
     assert "API_MIN_INSTANCES=4" in script
     assert '--min "${API_MIN_INSTANCES}" \\\n  --min-instances default' in script
     assert 'str(annotations.get("run.googleapis.com/minScale")) != expected_min' in script
+    assert "--concurrency=4" in runbook
+    assert "--max=12" in runbook
+    assert "--max-instances=12" in runbook
+    assert "CASEOPS_DB_POOL_SIZE=3" in runbook
+    assert "CASEOPS_DB_MAX_OVERFLOW=3" in runbook
     assert "--min=4" in runbook
     assert "--min-instances=default" in runbook
     assert "--min-instances=0" not in runbook
@@ -2960,10 +2971,12 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
   FAKE_SARVAM_FLAG='true'
   FAKE_TRANSLATION_LOCATION='us-central1'
   FAKE_SERVICE_MIN='4'
-  FAKE_SERVICE_MAX='20'
-  FAKE_REVISION_MAX='20'
-  FAKE_CONCURRENCY='1'
+  FAKE_SERVICE_MAX='12'
+  FAKE_REVISION_MAX='12'
+  FAKE_CONCURRENCY='4'
   FAKE_TIMEOUT='120'
+  FAKE_DB_POOL_SIZE='3'
+  FAKE_DB_MAX_OVERFLOW='3'
   # The live service on 2026-09-27: no cpu-throttling annotation (request-based
   # billing is the default) and startup-cpu-boost "true".
   FAKE_BILLING_ANNOTATION=''
@@ -3031,6 +3044,10 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     FAKE_CPU_BOOST_ANNOTATION=''
   elif [[ "${FAKE_TRAFFIC_MODE}" == "concurrency-drift" ]]; then
     FAKE_CONCURRENCY='80'
+  elif [[ "${FAKE_TRAFFIC_MODE}" == "db-pool-size-drift" ]]; then
+    FAKE_DB_POOL_SIZE='5'
+  elif [[ "${FAKE_TRAFFIC_MODE}" == "db-max-overflow-drift" ]]; then
+    FAKE_DB_MAX_OVERFLOW='10'
   elif [[ "${FAKE_TRAFFIC_MODE}" == "timeout-drift" ]]; then
     FAKE_TIMEOUT='300'
   elif [[ "${FAKE_TRAFFIC_MODE}" == "service-max-drift" ]]; then
@@ -3135,6 +3152,8 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     '{"name":"CASEOPS_GOOGLE_TRANSLATION_ENABLED","value":"true"},' \
     '{"name":"CASEOPS_GOOGLE_TRANSLATION_LOCATION","value":"' \
     "${FAKE_TRANSLATION_LOCATION}" '"},' \
+    '{"name":"CASEOPS_DB_POOL_SIZE","value":"' "${FAKE_DB_POOL_SIZE}" '"},' \
+    '{"name":"CASEOPS_DB_MAX_OVERFLOW","value":"' "${FAKE_DB_MAX_OVERFLOW}" '"},' \
     '{"name":"CASEOPS_SARVAM_API_KEY",' \
     '"valueFrom":{"secretKeyRef":{"key":"latest","name":"' \
     "${FAKE_SARVAM_SECRET}" '"}}},' \
@@ -3775,9 +3794,9 @@ def test_deploy_prod_executes_the_complete_two_container_api_contract(tmp_path: 
     assert len(api_deploys) == 1
     service, api, clamav = api_deploys[0].split(" --container ")
     assert {
-        "--concurrency 1",
-        "--max 20",
-        "--max-instances 20",
+        "--concurrency 4",
+        "--max 12",
+        "--max-instances 12",
         "--min 4",
         "--min-instances default",
         "--timeout 120s",
@@ -3796,6 +3815,7 @@ def test_deploy_prod_executes_the_complete_two_container_api_contract(tmp_path: 
         "timeoutSeconds=1,failureThreshold=120 "
     ) in api
     assert "|CASEOPS_CLAMAV_REQUIRED=true|" in api
+    assert "|CASEOPS_DB_POOL_SIZE=3|CASEOPS_DB_MAX_OVERFLOW=3|" in api
     assert api.endswith(" --cpu 2 --memory 4Gi")
     assert clamav == (
         "clamav --image clamav/clamav:1.4 --startup-probe tcpSocket.port=3310,"
@@ -3968,6 +3988,8 @@ _API_RUNTIME_CONTRACT_ERRORS = {
     "cpu-boost-drift": "startup CPU boost is not enabled",
     "cpu-boost-missing": "startup CPU boost is not enabled",
     "concurrency-drift": "containerConcurrency does not match API_CONCURRENCY",
+    "db-pool-size-drift": "CASEOPS_DB_POOL_SIZE is missing or stale",
+    "db-max-overflow-drift": "CASEOPS_DB_MAX_OVERFLOW is missing or stale",
     "timeout-drift": "request timeout does not match API_TIMEOUT_SECONDS",
     "service-max-drift": "service-level maximum capacity does not match API_MAX_INSTANCES",
     "revision-max-drift": "revision-level maximum capacity does not match API_MAX_INSTANCES",

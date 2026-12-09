@@ -43,7 +43,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          # Full history so `git diff "$BASE_SHA...$HEAD_SHA"` always has the
+          # merge base on pull requests (numeric 0 is falsy in GHA ternary
+          # expressions, so conditional depth expressions fail closed to 1).
+          fetch-depth: 0
 
       - name: Classify changed repository paths
         id: filter
@@ -771,6 +774,49 @@ jobs:
           NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
           NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
         run: npm run test:coverage --workspace @caseops/web
+      # Report-only (#729). Times one cold App metadata collection, the same `--list` that the
+      # source-inventory constructor runs under its 15 s bound, with its own empty transform
+      # cache. It runs after the Vitest gate, so it cannot warm it. It never fails the job and
+      # never retries. The gate's files are already in the OS cache, so the time it reports
+      # is a lower bound for the gate's own first cold collection.
+      - name: Report cold App metadata collection time (report-only, #729)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
+          SSL_CERT_FILE: ${{ steps.node_trust.outputs.SSL_CERT_FILE }}
+          SSL_CERT_DIR: ${{ steps.node_trust.outputs.SSL_CERT_DIR }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_FILE: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_FILE }}
+          CASEOPS_HOST_NODE_TRUST_POLICY_SHA256: ${{ steps.node_trust.outputs.CASEOPS_HOST_NODE_TRUST_POLICY_SHA256 }}
+          NPM_CONFIG_USERCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_USERCONFIG }}
+          NPM_CONFIG_GLOBALCONFIG: ${{ steps.node_trust.outputs.NPM_CONFIG_GLOBALCONFIG }}
+          NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
+          NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
+          CI: "1"
+          CASEOPS_EXPECTED_RELEASE_SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          CASEOPS_RELEASE_SHA: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          CASEOPS_WEB_BASE_URL: http://127.0.0.1:3100
+        run: |
+          $env:PWTEST_CACHE_DIR = Join-Path $env:RUNNER_TEMP "cold-app-list-$([guid]::NewGuid().ToString('N'))"
+          $listing = Join-Path $env:RUNNER_TEMP "cold-app-list.json"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          & node node_modules/@playwright/test/cli.js test --config=playwright.app.config.ts --list --reporter=json 1> $listing 2> $null
+          $exit = $LASTEXITCODE
+          $watch.Stop()
+          function Measure-ListedRows($suite) {
+            $rows = 0
+            foreach ($spec in @($suite.specs)) { if ($spec) { $rows += @($spec.tests).Count } }
+            foreach ($child in @($suite.suites)) { if ($child) { $rows += Measure-ListedRows $child } }
+            $rows
+          }
+          $rows = 'unreadable'
+          try { $rows = (@((Get-Content -Raw $listing | ConvertFrom-Json).suites) | ForEach-Object { Measure-ListedRows $_ } | Measure-Object -Sum).Sum } catch { }
+          $line = "Cold App metadata collection: $($watch.ElapsedMilliseconds) ms against the 15000 ms bound; exit $exit; $rows listed rows."
+          Write-Host $line
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $line
+          Remove-Item -Recurse -Force -Path $env:PWTEST_CACHE_DIR -ErrorAction SilentlyContinue
       - name: Upload web coverage report
         if: always()
         uses: actions/upload-artifact@v4

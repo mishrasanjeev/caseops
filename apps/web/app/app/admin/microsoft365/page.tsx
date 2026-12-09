@@ -23,6 +23,7 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import type { Microsoft365ReadinessTestResponse } from "@/lib/api/schemas";
 import { microsoft365ClientIdError, microsoft365TenantIdError } from "@/lib/microsoft365-setup";
+import { enumLabel } from "@/lib/display-labels";
 
 const ENTRA_ADMIN_CENTER = "https://entra.microsoft.com/";
 
@@ -158,7 +159,7 @@ export default function Microsoft365AdminPage() {
                 {config.enabled ? "enabled" : "disabled"}
               </Badge>
               <Badge tone={config.last_test_status === "passed" ? "success" : "neutral"}>
-                test {config.last_test_status}
+                Test: {enumLabel(config.last_test_status)}
               </Badge>
               <Badge tone="neutral">{config.connection_count} accounts</Badge>
             </CardContent>

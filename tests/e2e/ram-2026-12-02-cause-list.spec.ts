@@ -24,6 +24,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 
 import { compact, proveBillingPdf } from "./support/billing-pdf-proof";
+import { openMatterLifecycle } from "./support/matter-menu";
 import {
   addLocalColleague, expectNoPageOverflow, json, markPositive, prepareTester, stamp, type TesterRuntime,
 } from "./support/ram-bugs4";
@@ -116,16 +117,22 @@ async function previewForDay(page: Page, rt: TesterRuntime, day: string, include
   await filters.getByLabel("From", { exact: true }).fill(day);
   await filters.getByLabel("To", { exact: true }).fill(day);
   if (includeDisposed) await filters.getByRole("checkbox", { name: "Include disposed" }).check();
-  const previewed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/cause-lists/preview");
+  // The page asks for tomorrow's list by itself on arrival, so wait for the
+  // answer to this day's request with this choice of disposed matters, not for
+  // the first preview that comes back.
+  const previewed = page.waitForResponse(r => {
+    if (new URL(r.url()).pathname !== "/api/cause-lists/preview" || r.request().method() !== "POST") return false;
+    const asked = r.request().postDataJSON() as
+      { date_from?: string; date_to?: string; include_disposed?: boolean } | null;
+    return asked?.date_from === day && asked?.date_to === day && Boolean(asked?.include_disposed) === includeDisposed;
+  });
   await page.getByRole("button", { name: /Preview/ }).click();
   return (await json<{ rows: CauseRow[] }>(await previewed, "Preview the cause list")).rows;
 }
 
 async function disposeThroughUi(page: Page, rt: TesterRuntime, matterId: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  const trigger = page.getByTestId("matter-dispose-trigger");
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill("BUG-004 cause list journey complete; retiring the synthetic QA matter.");
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");

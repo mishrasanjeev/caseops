@@ -40,7 +40,10 @@ async function assertSavedPolicy(card: Locator, policy: { offsets_hours: number[
   recipient_membership_ids: string[] }, source: string, recipientLabel: string) {
   await expect(card.getByText(`Source: ${source}`, { exact: true })).toBeVisible();
   await expect(card.getByText(`Reminder offsets: ${policy.offsets_hours.join(", ")} hours`, { exact: true })).toBeVisible();
-  await expect(card.getByText(`Channels: ${policy.channels.join(", ")}`, { exact: true })).toBeVisible();
+  // The card names each channel in words; the saved policy holds the codes.
+  const words: Record<string, string> = { email: "Email", in_app: "In-app" };
+  const channelWords = policy.channels.map((channel) => words[channel] ?? channel);
+  await expect(card.getByText(`Channels: ${channelWords.join(", ")}`, { exact: true })).toBeVisible();
   await expect(card.getByTestId("ip-hearing-policy-recipients")).toHaveAttribute(
     "data-recipient-membership-ids", policy.recipient_membership_ids.join(","),
   );
@@ -81,6 +84,53 @@ async function deliverOwnLocalReceipt(workspace: Ip15Workspace, docketId: string
       IP17_COMPANY: workspace.actor.company.id, IP17_SLUG: workspace.actor.company.slug, IP17_MEMBER: workspace.actor.membership.id,
       IP17_DOCKET: docketId, IP17_SOURCE: sourceId, IP17_INTENT: intentId, PYTHONPATH: path.join(repoRoot, "apps/api/src") } });
   expect(result.status, "Exact local in-app owner dispatch failed; private process output omitted.").toBe(0);
+}
+
+type StagedRenewalImport = {
+  apiOrigin: string;
+  companyId: string;
+  alertDocketId: string;
+  sourceId: string;
+  intentId: string;
+  mark: string;
+  due: string;
+};
+
+let preStagedPhoneRenewal: StagedRenewalImport | null = null;
+
+async function createFreshRenewalImport(
+  request: APIRequestContext,
+  workspace: Ip15Workspace,
+  tag: string,
+): Promise<StagedRenewalImport> {
+  // A fresh import yields an immediate current-source alert independently of
+  // the workspace's daily delivery time. No legal date/source is certified.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone,
+    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(today.find(item => item.type === type)!.value);
+  const due = new Date(Date.UTC(part("year"), part("month") - 1, part("day") + 1)).toISOString().slice(0, 10);
+  const mark = `Synthetic IP17 renewal ${tag}`;
+  const preview = await json(await request.post(`${workspace.api.origin}/api/ip/imports/upload`, { headers: workspace.headers,
+    multipart: { file: { name: `ip17-${tag}.csv`, mimeType: "text/csv",
+      buffer: Buffer.from(`Trademark,Application Number,Applicant,Class,Renewal Date,Internal Remarks\n${mark},IP17-${tag},Synthetic IP17 owner,9,${due},private import remark\n`) } } }), 201);
+  const imported = await json(await request.post(`${workspace.api.origin}/api/ip/imports/${preview.job.id}/commit`, { headers: workspace.headers,
+    data: { preview_token: preview.job.preview_token, idempotency_key: `ip17-${tag}` } }));
+  expect(imported.job.committed_rows).toBe(1);
+  const alertDocketId = imported.rows[0].created_docket_id as string;
+  const alertDocket = await json(await request.get(`${workspace.api.origin}/api/ip/dockets/${alertDocketId}`, { headers: workspace.headers }));
+  const sourceId = alertDocket.current_particulars.id as string;
+  const admin = await json(await request.get(`${workspace.api.origin}/api/admin/notifications`, { headers: workspace.headers, params: { limit: 200 } }));
+  const matches = admin.intents.filter((row: { source_id: string; event_type: string }) => row.source_id === sourceId && row.event_type === "renewal_source_date_1month");
+  expect(matches).toHaveLength(1);
+  return {
+    apiOrigin: workspace.api.origin,
+    companyId: workspace.actor.company.id,
+    alertDocketId,
+    sourceId,
+    intentId: matches[0].id as string,
+    mark,
+    due,
+  };
 }
 
 for (const width of [1280, 393]) {
@@ -153,30 +203,27 @@ for (const width of [1280, 393]) {
     test.setTimeout(540_000);
     const workspace = await prepareIp15Workspace(page, request, baseURL, width);
 
-    // A fresh import yields an immediate current-source alert independently of
-    // the workspace's daily delivery time. No legal date/source is certified.
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: workspace.timezone,
-      year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-    const part = (type: Intl.DateTimeFormatPartTypes) => Number(today.find(item => item.type === type)!.value);
-    const due = new Date(Date.UTC(part("year"), part("month") - 1, part("day") + 1)).toISOString().slice(0, 10);
-    const mark = `Synthetic IP17 renewal ${workspace.run}`;
-    const preview = await json(await request.post(`${workspace.api.origin}/api/ip/imports/upload`, { headers: workspace.headers,
-      multipart: { file: { name: `ip17-${workspace.run}.csv`, mimeType: "text/csv",
-        buffer: Buffer.from(`Trademark,Application Number,Applicant,Class,Renewal Date,Internal Remarks\n${mark},IP17-${workspace.run},Synthetic IP17 owner,9,${due},private import remark\n`) } } }), 201);
-    const imported = await json(await request.post(`${workspace.api.origin}/api/ip/imports/${preview.job.id}/commit`, { headers: workspace.headers,
-      data: { preview_token: preview.job.preview_token, idempotency_key: `ip17-${workspace.run}` } }));
-    expect(imported.job.committed_rows).toBe(1);
-    const alertDocketId = imported.rows[0].created_docket_id as string;
-    const alertDocket = await json(await request.get(`${workspace.api.origin}/api/ip/dockets/${alertDocketId}`, { headers: workspace.headers }));
-    const sourceId = alertDocket.current_particulars.id;
-    const admin = await json(await request.get(`${workspace.api.origin}/api/admin/notifications`, { headers: workspace.headers, params: { limit: 200 } }));
-    const matches = admin.intents.filter((row: { source_id: string; event_type: string }) => row.source_id === sourceId && row.event_type === "renewal_source_date_1month");
-    expect(matches).toHaveLength(1);
-    if (workspace.local) await deliverOwnLocalReceipt(workspace, alertDocketId, sourceId, matches[0].id);
+    // In production, pre-stage the independent 393px renewal CSV import right
+    // after 1280px commits so one ordinary 5-minute Cloud Scheduler tick
+    // delivers both independent intents instead of blocking twice.
+    let staged: StagedRenewalImport;
+    if (!workspace.local && width === 393 && preStagedPhoneRenewal
+      && preStagedPhoneRenewal.apiOrigin === workspace.api.origin
+      && preStagedPhoneRenewal.companyId === workspace.actor.company.id) {
+      staged = preStagedPhoneRenewal;
+      preStagedPhoneRenewal = null;
+    } else {
+      staged = await createFreshRenewalImport(request, workspace, workspace.run);
+      if (!workspace.local && width === 1280) {
+        preStagedPhoneRenewal = await createFreshRenewalImport(request, workspace, `${workspace.run}-393`);
+      }
+    }
+    const { alertDocketId, sourceId, intentId, mark, due } = staged;
+    if (workspace.local) await deliverOwnLocalReceipt(workspace, alertDocketId, sourceId, intentId);
     const list = async (dismissed = false) => json(await request.get(`${workspace.api.origin}/api/in-app-notifications`, {
       headers: workspace.headers, params: { docket_id: alertDocketId, dismissed: String(dismissed) },
     }));
-    await expect.poll(async () => (await list()).items.length, { timeout: workspace.local ? 15_000 : 420_000, intervals: [1000, 5000, 10_000],
+    await expect.poll(async () => (await list()).items.length, { timeout: workspace.local ? 15_000 : 420_000, intervals: [1000, 2000, 5000],
       message: "A current recipient alert requires an actual ordinary delivered in-app receipt." }).toBeGreaterThan(0);
     const notes = (await list()).items;
     const receipt = notes.find((row: { body: string | null }) => row.body?.includes(mark));

@@ -22,6 +22,7 @@ import { fetchSpecialistContracts, fetchSpecialistObservations, fetchSpecialistR
   type SpecialistContract, type SpecialistObservation, type SpecialistRecord } from "@/lib/api/ip-specialist";
 import { useCapability } from "@/lib/capabilities";
 import { SpecialistWorkflows } from "@/components/ip/SpecialistWorkflows";
+import { codeLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const label = (value: string) => value.replaceAll("_", " ");
@@ -54,7 +55,7 @@ export function SpecialistIndex() {
     {records.isError ? <QueryErrorState title="Could not load specialist records" error={records.error} onRetry={records.refetch} /> : records.isPending ? <p role="status">Loading records...</p> : <>
       <ul aria-label="Specialist records" className="divide-y divide-line border-y border-line">{records.data.records.map((row) => <li key={row.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
         <Link href={`/app/ip/specialist/${row.id}`} className="min-w-0 flex-1 basis-64 break-words font-medium text-brand-700 hover:underline">{row.title}</Link>
-        <span className="text-sm capitalize">{row.lifecycle_status} / Version {row.version}</span></li>)}</ul>
+        <span className="text-sm capitalize">{codeLabel(row.lifecycle_status)} / Version {row.version}</span></li>)}</ul>
       {records.data.records.length === 0 && <p className="text-sm text-mute">No accessible specialist records on this page.</p>}
       <div className="flex min-w-0 flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => setCursor(undefined)}><ArrowLeft size={16} />First page</Button>
         <Button variant="ghost" disabled={!records.data.next_cursor} onClick={() => setCursor(records.data.next_cursor ?? undefined)}>Next page<ArrowRight size={16} /></Button></div>
@@ -139,7 +140,7 @@ export function SpecialistDetail({ recordId }: { recordId: string }) {
   return <div className="flex min-w-0 flex-col gap-5">
     <Link href="/app/ip/specialist" className="inline-flex w-fit items-center gap-2 text-sm"><ArrowLeft size={16} />Specialist IP</Link>
     <PageHeader title={current.facts.title} className="[&>div:first-child]:min-w-0 [&_h1]:[overflow-wrap:anywhere]" actions={<Badge tone="neutral"><LockKeyhole size={12} />Restricted</Badge>} />
-    <p className="text-sm capitalize">{label(current.facts.details.domain)} / {current.lifecycle_status} / Version {current.version}</p>
+    <p className="text-sm capitalize">{label(current.facts.details.domain)} / {codeLabel(current.lifecycle_status)} / Version {current.version}</p>
     <div role="tablist" aria-label="Specialist work areas" className="flex min-w-0 flex-wrap gap-2 border-b border-line pb-3">{["intake", ...(["design", "copyright", "licensing"].includes(current.facts.details.domain) ? ["workflows"] : []), "evidence", "lifecycle"].map((tab) => <Button key={tab} role="tab" aria-selected={area === tab} variant={area === tab ? "secondary" : "ghost"} onClick={() => { setArea(tab); setEditing(false); }}><FileText size={16} />{label(tab)}</Button>)}</div>
     {contracts.isError && <QueryErrorState title="Could not load domain contract" error={contracts.error} onRetry={contracts.refetch} />}
     {area === "intake" && <section className="min-w-0 space-y-4">
@@ -255,7 +256,7 @@ function SpecialistLifecycle({ record, canReview, onSaved }: { record: Specialis
     onSuccess: async (result) => { await onSaved({ ...record, lifecycle_version: result.lifecycle_version, lifecycle_status: result.status, is_active: result.is_active });
       preview.reset(); setConfirmed(false); setAcknowledged([]); } });
   return <section className="min-w-0 space-y-4"><h2 className="text-lg font-semibold">Record lifecycle</h2>
-    <p className="capitalize">{record.lifecycle_status} / Lifecycle version {record.lifecycle_version}</p>
+    <p className="capitalize">{codeLabel(record.lifecycle_status)} / Lifecycle version {record.lifecycle_version}</p>
     {canReview && <form className="min-w-0 space-y-4" onSubmit={(event) => { event.preventDefault(); preview.mutate(); }}>
       <fieldset disabled={preview.isPending || apply.isPending} className="min-w-0 space-y-4">
         <div><Label htmlFor="specialist-effective">Effective date and time</Label><Input id="specialist-effective" type="datetime-local" required value={effective} onChange={(event) => setEffective(event.target.value)} /></div>
@@ -264,7 +265,7 @@ function SpecialistLifecycle({ record, canReview, onSaved }: { record: Specialis
         <Button type="submit" variant="secondary"><Eye size={16} />{record.is_active ? "Preview closure" : "Preview reopening"}</Button>
       </fieldset></form>}
     {preview.isError && <p role="alert">{errors(preview.error)}</p>}
-    {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4"><p className="capitalize">{reviewed.result.from_status} to {reviewed.result.to_status}</p>
+    {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4"><p className="capitalize">{codeLabel(reviewed.result.from_status)} to {codeLabel(reviewed.result.to_status)}</p>
       <ul>{reviewed.result.impacts.map((row, index) => <li key={`${row.record_id}:${index}`} className="break-words">{label(row.impact_kind)}: {label(row.current_state)} to {label(row.proposed_outcome)}</li>)}</ul>
       {reviewed.result.blocker_codes.map((code) => <label className="flex items-start gap-2" key={code}><input type="checkbox" checked={acknowledged.includes(code)} onChange={(event) => { setConfirmed(false); setAcknowledged((old) => event.target.checked ? [...old, code] : old.filter((value) => value !== code)); }} />Reviewed exception: {label(code)}</label>)}
       <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />I confirm this lifecycle change and its recorded impacts.</label>

@@ -4,6 +4,7 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 import { localTransportHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 import { apiBaseUrl, apiPort, e2eEnv, repoRoot } from "./tests/e2e/support/env";
 
 const browserExecutableCandidates = [
@@ -21,6 +22,7 @@ const webPort = process.env.CASEOPS_E2E_WEB_PORT ?? "3100";
 
 export default defineConfig({
   testDir: path.join("tests", "e2e"),
+  build: { external: RUN_ONLY_BODY_FILES },
   // This production-only acceptance owns real QA credentials and exact-release
   // gates. It runs only through its dedicated config/workflow, never app CI.
   testIgnore: /iplf-027b-a0-quiescence-2026-08-14-prod\.spec\.ts$/,
@@ -105,6 +107,22 @@ export default defineConfig({
     // Aishwarya workbook 2026-12-03 (reported in nova-legal; production runs
     // as the test-legal tester): every row, desktop and phone.
     /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+    // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
+    /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+    // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.
+    /ux-rework-2026-12-05-navigation\.spec\.ts$/,
+    // UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header.
+    /ux-rework-2026-12-05-matter\.spec\.ts$/,
+    // UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start.
+    /ux-rework-2026-12-05-forms\.spec\.ts$/,
+    // UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces.
+    /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+    // UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages
+    /ux-rework-2026-12-05-followups\.spec\.ts$/,
+    // UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast) and its keyboard focus outline.
+    /ux-rework-2026-12-05-toast-contrast\.spec\.ts$/,
+    // UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card
+    /ux-rework-2026-12-06-closing\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -205,6 +223,13 @@ export default defineConfig({
         /nova-2026-11-27-matter\.spec\.ts$/,
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+        /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+        /ux-rework-2026-12-05-navigation\.spec\.ts$/,
+        /ux-rework-2026-12-05-matter\.spec\.ts$/,
+        /ux-rework-2026-12-05-forms\.spec\.ts$/,
+        /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+        /ux-rework-2026-12-05-followups\.spec\.ts$/,
+        /ux-rework-2026-12-06-closing\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

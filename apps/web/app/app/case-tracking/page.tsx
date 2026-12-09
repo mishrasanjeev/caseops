@@ -60,6 +60,7 @@ import {
 } from "@/lib/api/case-tracking-matter-resolution";
 import { matterCaseIdentityGapMessage } from "@/lib/case-tracking-identity-gap";
 import { apiOrExternalHref } from "@/lib/safe-href";
+import { codeLabel } from "@/lib/display-labels";
 
 // Bookmark search and paging run on the server (Nov 27 workbook, row 6): a
 // bookmark on a page the browser has not loaded is still found, and the count
@@ -901,7 +902,7 @@ function BookmarkRow({
         <Badge tone="neutral">
           Refresh cost {tracking.refresh_currency} {(tracking.refresh_cost_minor / 100).toFixed(2)}
         </Badge>
-        {tracking.response_class ? <Badge tone="neutral">{tracking.response_class}</Badge> : null}
+        {tracking.response_class ? <Badge tone="neutral">{codeLabel(tracking.response_class)}</Badge> : null}
       </div>
       {tracking.last_error || tracking.manual_refresh_disabled_reason ? (
         <p className="text-xs text-amber-800" role="status">
@@ -925,7 +926,7 @@ function UpdateRow({ update }: { update: CaseTrackingUpdateRecord }) {
         <div>
           <p className="text-sm font-medium text-[var(--color-ink)]">{update.title}</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
-            <Badge tone="brand">{update.update_type}</Badge>
+            <Badge tone="brand">{codeLabel(update.update_type)}</Badge>
             <Badge tone="neutral">AI summary for lawyer review</Badge>
           </div>
         </div>

@@ -59,6 +59,12 @@ export type WorkspaceHearing = {
   hearing_on?: string | null;
   scheduled_for?: string | null;
   listing_date?: string | null;
+  // Time of day is separate from the day and present only when recorded:
+  // `exact` carries `hearing_time` ("HH:MM:SS"), `session` a label.
+  time_status?: "exact" | "session" | "time_not_published" | null;
+  hearing_time?: string | null;
+  session_label?: string | null;
+  timezone?: string | null;
   hearing_type?: string | null;
   purpose?: string | null;
   forum_name?: string | null;

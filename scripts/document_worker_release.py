@@ -1143,6 +1143,16 @@ def quiesce_qa(*, project: str, region: str, release_sha: str, image: str) -> di
             )
         )
         status = _qa_object(execution.get("status"))
+        if "conditions" not in status:
+            # Cloud Run omits the empty repeated `conditions` field for the
+            # first ~1s while a freshly launched `--async` execution provisions.
+            if any(
+                status.get(key) not in (None, 0)
+                for key in ("succeededCount", "failedCount", "cancelledCount", "completionTime")
+            ):
+                raise inventory.InventoryError("QA quiescence execution outcome metadata is invalid")
+            time.sleep(min(5, max(0, deadline - time.monotonic())))
+            continue
         outcomes = status.get("conditions")
         if not isinstance(outcomes, list) or any(not isinstance(row, dict) for row in outcomes):
             raise inventory.InventoryError("QA quiescence execution outcome metadata is invalid")

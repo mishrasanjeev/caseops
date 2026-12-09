@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 
+import { revealMatterTab } from "./support/matter-tabs";
 import { disposeMatter } from "./support/retire-records";
 
 const PROD_BASE_URL =
@@ -141,13 +142,10 @@ test.describe("Hari 2026-07-02 deployed fixes", () => {
     const { matterId, matterCode } = await createMatter(page);
     try {
       await page.goto(`${PROD_BASE_URL}/app/matters/${matterId}`);
-      const cockpitTabs = page.getByRole("navigation", {
-        name: /Matter cockpit tabs/i,
-      });
-      await expect(
-        cockpitTabs.getByRole("link", { name: "Notices", exact: true }),
-      ).toBeVisible();
-      await cockpitTabs.getByRole("link", { name: "Notices", exact: true }).click();
+      // Notices sits under More in the matter tabs.
+      const noticesTab = await revealMatterTab(page, "Notices");
+      await expect(noticesTab).toBeVisible();
+      await noticesTab.click();
       await page.waitForURL(/\/notices$/);
       await expect(
         page.getByRole("heading", { name: "Notices", exact: true }),

@@ -218,6 +218,20 @@ _AUDIT_CHANGE_SUFFIXES = (
     "transitioned",
     "reviewed",
 )
+# Exact partition of positive suffix patterns so normalizing "_" -> "." for the
+# shared verbs never changes matching semantics for dot-only or underscore-only
+# patterns (such as ".saved_to_matter" or "_transitioned").
+_AUDIT_CHANGE_SHARED = tuple(
+    verb
+    for verb in _AUDIT_CHANGE_VERBS
+    if verb in _AUDIT_CHANGE_SUFFIXES and "." not in verb and "_" not in verb
+)
+_AUDIT_CHANGE_DOT_ONLY = tuple(
+    verb for verb in _AUDIT_CHANGE_VERBS if verb not in _AUDIT_CHANGE_SHARED
+)
+_AUDIT_CHANGE_UNDERSCORE_ONLY = tuple(
+    suffix for suffix in _AUDIT_CHANGE_SUFFIXES if suffix not in _AUDIT_CHANGE_SHARED
+)
 # Whole words of an action (split on "." and "_"): "review" is not "view",
 # "research" is not "search" and "reopened" is not "opened".
 _AUDIT_EXCLUDED_WORDS = (
@@ -1755,31 +1769,30 @@ def _audit_change_filter():
     # Whole words only: a word counts when "." or "_" (or the start or end of
     # the action) sits on both sides of it, so "review" never matches the
     # excluded "view", "research" never matches "search" and "reopened" never
-    # matches "opened". Only read-proven SQL functions are used (lower and
-    # concatenation), so the ask's read-only transaction stays releasable.
-    # autoescape keeps "_" literal in the LIKE patterns.
-    words = literal(".") + func.lower(AuditEvent.action) + literal(".")
+    # matches "opened". Normalizing "_" -> "." with read-proven func.replace()
+    # collapses the 12 shared dot/underscore suffixes (24 -> 12 LIKEs) and all
+    # 20 four-delimiter exclusions (80 -> 20 LIKEs) from 124 -> 52 predicates
+    # with identical whole-word semantics on both SQLite and PostgreSQL.
+    # autoescape keeps "_" literal in dot-only/underscore-only LIKE patterns.
+    normalized_action = func.replace(AuditEvent.action, "_", ".")
+    words = literal(".") + func.lower(normalized_action) + literal(".")
     return and_(
         or_(
             *(
+                normalized_action.endswith(f".{verb}", autoescape=True)
+                for verb in _AUDIT_CHANGE_SHARED
+            ),
+            *(
                 AuditEvent.action.endswith(f".{verb}", autoescape=True)
-                for verb in _AUDIT_CHANGE_VERBS
+                for verb in _AUDIT_CHANGE_DOT_ONLY
             ),
             *(
                 AuditEvent.action.endswith(f"_{suffix}", autoescape=True)
-                for suffix in _AUDIT_CHANGE_SUFFIXES
+                for suffix in _AUDIT_CHANGE_UNDERSCORE_ONLY
             ),
         ),
         *(
-            not_(
-                or_(
-                    *(
-                        words.contains(f"{left}{word}{right}", autoescape=True)
-                        for left in "._"
-                        for right in "._"
-                    )
-                )
-            )
+            not_(words.contains(f".{word}.", autoescape=True))
             for word in _AUDIT_EXCLUDED_WORDS
         ),
     )

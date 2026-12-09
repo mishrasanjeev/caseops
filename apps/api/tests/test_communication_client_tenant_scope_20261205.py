@@ -2,7 +2,7 @@
 
 Found by code review on 5 December 2026. Both writers of
 ``Communication.client_id`` (log a communication, send an email) stored the
-id from the request unchecked. The column is a plain foreign key to
+id from the request unchecked. The column was a plain foreign key to
 ``clients.id``, so a signed-in user of one firm could save a row that points
 at another firm's client, and "saved" against "foreign-key failure" told the
 caller whether a client id existed anywhere. The send path also delivered the
@@ -13,6 +13,15 @@ loader (``client_access.get_client_model``); a client outside the firm is
 answered exactly like one that does not exist, before anything is sent, and no
 row is written. Any client of the firm may be named, linked to the Matter or
 not, and the field stays optional.
+
+Under that check sits a database key (migration 20261205_0001,
+``fk_communications_client_company``): the column now references
+``clients (id, company_id)``, so a writer that skips the service is refused by
+the database itself. The last test here states that on the application's own
+SQLite engine; ``test_communication_client_firm_key_migration_20261205.py``
+repeats it on PostgreSQL, covers the migration, and keeps the reader checks
+for a cross-firm row on the schema before the key, where production can still
+hold one.
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_email_templates import _create_matter, _create_template, _preview_message
@@ -34,7 +44,9 @@ SOURCE = Path(__file__).resolve().parents[1] / "src" / "caseops_api"
 
 # Read-only audit for rows the unchecked writers may already have stored: a
 # communication whose client belongs to a different firm than the row itself.
-# Plain SQL so the same statement can be run by hand on PostgreSQL.
+# Plain SQL so the same statement can be run by hand on PostgreSQL. Migration
+# 20261205_0001 refuses to add the firm key while this returns a row; its test
+# runs this statement against such a row on the schema before the key.
 CROSS_FIRM_COMMUNICATION_CLIENTS_SQL = """
 SELECT c.id AS communication_id,
        c.company_id AS communication_company_id,
@@ -358,7 +370,8 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
     ``_named_client_id``. A new writer that sets the column, or one that goes
     back to the request value, fails here until it resolves the id the same
     way. Attribute assignment on a loaded row is outside what this can see;
-    there is none today.
+    there is none today, and the database key refuses a cross-firm value
+    from such a writer (last test of this module).
     """
     passed: dict[str, list[str]] = {}
     for path in sorted(SOURCE.rglob("*.py")):
@@ -386,68 +399,78 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
     assert assigned == ["_named_client_id", "_named_client_id"]
 
 
-def test_audit_query_finds_a_stored_cross_firm_row_and_its_readers_show_no_client(
+def test_the_database_refuses_another_firms_client_whoever_writes_the_row(
     client: TestClient, firms: SimpleNamespace,
 ) -> None:
-    """The state the unchecked writers could leave behind, written directly.
+    """The key under the service check, exercised without the service.
 
-    The audit query must find exactly that row. No reader resolves
-    ``client_id`` to a client record; the three surfaces exercised here are
-    firm A's list and timeline, which return the id firm A supplied and
-    nothing of firm B's client, and firm B's client profile, which shows
-    nothing of firm A's row.
+    Before migration 20261205_0001 the first insert below was stored: the
+    column referenced ``clients.id`` alone, and this test's earlier form wrote
+    that row to show what the audit query finds. At this migration the state
+    cannot be written, so the rejection is the assertion. Every statement runs
+    on the application's own engine, which turns SQLite's foreign keys on; the
+    migration test repeats them on PostgreSQL. A database not yet migrated can
+    still hold such a row (the migration refuses to run while it does), so the
+    audit and reader checks for it now run on the schema before the key, in
+    ``test_communication_client_firm_key_migration_20261205.py``.
     """
     from caseops_api.db.models import Communication
     from caseops_api.db.session import get_session_factory
 
     own = _create_client(client, firms.headers_a, "Firm A Client")
+
+    def row(client_id: str | None, subject: str) -> Communication:
+        return Communication(
+            company_id=firms.company_a,
+            matter_id=firms.matter,
+            client_id=client_id,
+            channel="note",
+            subject=subject,
+            body="Written without the service.",
+        )
+
     with get_session_factory()() as session:
-        rows = [
-            Communication(
-                company_id=firms.company_a,
-                matter_id=firms.matter,
-                client_id=client_id,
-                channel="note",
-                subject=subject,
-                body="Stored before the writers checked the client.",
-            )
-            for client_id, subject in (
-                (firms.foreign_client, "points across firms"),
-                (own, "own client"),
-                (None, "no client"),
-            )
-        ]
-        session.add_all(rows)
+        kept = [row(own, "own client"), row(None, "no client")]
+        session.add_all(kept)
         session.commit()
-        crossing = rows[0].id
-        found = session.execute(text(CROSS_FIRM_COMMUNICATION_CLIENTS_SQL)).mappings().all()
+        own_row, bare_row = (item.id for item in kept)
 
-    assert [dict(row) | {"created_at": None} for row in found] == [
-        {
-            "communication_id": crossing,
-            "communication_company_id": firms.company_a,
-            "matter_id": firms.matter,
-            "client_id": firms.foreign_client,
-            "client_company_id": firms.company_b,
-            "created_by_membership_id": None,
-            "created_at": None,
-        }
-    ]
+        # A direct insert.
+        session.add(row(firms.foreign_client, "points across firms"))
+        with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
+            session.commit()
+        session.rollback()
 
+        # A direct update, as a statement and as an edit of a loaded row.
+        with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
+            session.execute(
+                update(Communication)
+                .where(Communication.id == own_row)
+                .values(client_id=firms.foreign_client)
+            )
+        session.rollback()
+        loaded = session.get(Communication, bare_row)
+        loaded.client_id = firms.foreign_client
+        with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
+            session.commit()
+        session.rollback()
+
+        # The same client is fine for its own firm, so the firm is what failed.
+        of_firm_b = Communication(
+            company_id=firms.company_b,
+            client_id=firms.foreign_client,
+            channel="note",
+            body="Firm B's own note.",
+        )
+        session.add(of_firm_b)
+        session.commit()
+
+        assert session.execute(text(CROSS_FIRM_COMMUNICATION_CLIENTS_SQL)).all() == []
+
+    assert sorted(_stored(firms.company_a), key=lambda item: item[1] or "") == sorted(
+        [(own_row, own), (bare_row, None)], key=lambda item: item[1] or ""
+    )
+    assert [client_id for _, client_id in _stored(firms.company_b)] == [firms.foreign_client]
     listing = client.get(firms.path, headers=firms.headers_a)
-    timeline = client.get(f"{firms.path}/timeline", headers=firms.headers_a)
-    assert listing.status_code == timeline.status_code == 200
-    assert len(listing.json()["communications"]) == 3
-    for response in (listing, timeline):
-        assert FOREIGN_CLIENT_NAME not in response.text
-        assert FOREIGN_CLIENT_EMAIL not in response.text
-    # Firm A cannot turn the id into a record, and firm B's own client page
-    # and Matter surface show nothing of firm A's communication.
-    assert client.get(
-        f"/api/clients/{firms.foreign_client}", headers=firms.headers_a,
-    ).status_code == 404
-    assert client.get(firms.path, headers=firms.headers_b).status_code == 404
-    profile = client.get(f"/api/clients/{firms.foreign_client}", headers=firms.headers_b)
-    assert profile.status_code == 200, profile.text
-    assert "points across firms" not in profile.text
-    assert crossing not in profile.text
+    assert listing.status_code == 200, listing.text
+    assert sorted(item["client_id"] or "" for item in listing.json()["communications"]) == ["", own]

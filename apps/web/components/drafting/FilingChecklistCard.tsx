@@ -17,6 +17,7 @@ import {
   type FilingChecklistResponse,
   fetchFilingChecklist,
 } from "@/lib/api/endpoints";
+import { codeLabel } from "@/lib/display-labels";
 
 type Props = {
   matterId: string;
@@ -137,7 +138,7 @@ function ChecklistBody({ data }: { data: FilingChecklistResponse }) {
                   {finding.satisfied ? (
                     <span className="text-[var(--color-mute)]">
                       {" "}
-                      satisfied from {finding.source ?? "matter metadata"}
+                      satisfied from {codeLabel(finding.source) || "matter details"}
                     </span>
                   ) : (
                     <span className="text-amber-800"> needs review</span>

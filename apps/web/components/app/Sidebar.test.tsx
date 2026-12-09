@@ -13,7 +13,14 @@ vi.mock("@/lib/capabilities", () => ({
   useRole: () => roleMock(),
 }));
 
-import { APP_NAV, SIDEBAR_COLLAPSED_STORAGE_KEY, SidebarBody } from "@/components/app/Sidebar";
+import { APP_NAV, SIDEBAR_EXPANDED_STORAGE_KEY, SidebarBody } from "@/components/app/Sidebar";
+
+/** Open every group that starts closed, as a user would by clicking its header. */
+function openAllGroups() {
+  for (const toggle of screen.queryAllByTestId(/^sidebar-group-/)) {
+    if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+  }
+}
 
 describe("SidebarBody resolved capability navigation", () => {
   beforeEach(() => {
@@ -27,9 +34,14 @@ describe("SidebarBody resolved capability navigation", () => {
     resolvedMock.mockReturnValue([]);
     canMock.mockReturnValue(true);
 
-    render(<SidebarBody pathname="/app" />);
+    const { container } = render(<SidebarBody pathname="/app" />);
 
-    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+    // A closed group hides its links from everyone, so the proof is that the
+    // Admin group and its link are not rendered at all, while More is.
+    expect(screen.getByTestId("sidebar-group-more")).toBeInTheDocument();
+    expect(screen.queryByTestId("sidebar-group-admin")).toBeNull();
+    expect(container.querySelector('a[href="/app/admin"]')).toBeNull();
+    expect(container.querySelector('a[href="/app/hearings"]')).not.toBeNull();
   });
 
   it("shows admin navigation when server-resolved capabilities allow a custom-role viewer", () => {
@@ -38,6 +50,7 @@ describe("SidebarBody resolved capability navigation", () => {
     canMock.mockReturnValue(false);
 
     render(<SidebarBody pathname="/app" />);
+    openAllGroups();
 
     expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute(
       "href",
@@ -195,8 +208,10 @@ describe("SidebarBody resolved capability navigation", () => {
   });
 });
 
-// Nov 24 workbook row 3: every sidebar group expands and collapses its pages.
-describe("SidebarBody collapsible groups", () => {
+// Nov 24 workbook row 3: a sidebar group expands and collapses its pages.
+// UX rework rule R1 (4 Dec 2026): the primary links are always in view and
+// every other group starts closed, so at most nine choices show at once.
+describe("SidebarBody primary links and collapsible groups", () => {
   beforeEach(() => {
     window.localStorage.clear();
     roleMock.mockReturnValue("owner");
@@ -204,61 +219,120 @@ describe("SidebarBody collapsible groups", () => {
     canMock.mockReturnValue(true);
   });
 
-  it("gives every group a disclosure that hides and shows exactly its pages", () => {
+  it("shows the eight primary links without a header and keeps every other group closed", () => {
+    render(<SidebarBody pathname="/app" />);
+
+    const primary = screen.getByTestId("sidebar-primary");
+    expect([...primary.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
+      "/app",
+      "/app/today",
+      "/app/matters",
+      "/app/calendar",
+      "/app/notices",
+      "/app/research",
+      "/app/drafting",
+      "/app/clients",
+    ]);
+    expect(screen.queryByTestId("sidebar-group-primary")).toBeNull();
+    for (const key of ["ip", "more", "admin"]) {
+      expect(screen.getByTestId(`sidebar-group-${key}`)).toHaveAttribute("aria-expanded", "false");
+    }
+    // Nothing from a closed group is offered: an owner with every capability
+    // sees eight links, not forty-six.
+    expect(screen.getAllByRole("link").filter((link) => link.getAttribute("href")?.startsWith("/app")))
+      .toHaveLength(8);
+    expect(screen.queryByRole("link", { name: "Hearings" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Trademark renewals" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Billing" })).toBeNull();
+  });
+
+  it("keeps every destination: each one is a primary link or inside exactly one group", () => {
+    render(<SidebarBody pathname="/app" />);
+    openAllGroups();
+    for (const item of APP_NAV) {
+      expect(screen.getAllByRole("link", { name: item.label }).length, item.label).toBeGreaterThan(0);
+    }
+  });
+
+  it("gives every other group a disclosure that shows and hides exactly its pages", () => {
     render(<SidebarBody pathname="/app/matters" />);
     const groups = new Map<string, string[]>();
     for (const item of APP_NAV) groups.set(item.section, [...(groups.get(item.section) ?? []), item.label]);
+    groups.delete("primary");
+    expect([...groups.keys()].sort()).toEqual(["admin", "ip", "more"]);
     for (const [key, labels] of groups) {
       const toggle = screen.getByTestId(`sidebar-group-${key}`);
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
       const list = document.getElementById(toggle.getAttribute("aria-controls")!);
       expect(list).not.toBeNull();
-      fireEvent.click(toggle);
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
       for (const label of labels) {
         expect(screen.queryByRole("link", { name: label })).toBeNull();
       }
       fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
       for (const label of labels) {
         expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThan(0);
       }
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
     }
   });
 
-  it("shows Home and Today under Overview", () => {
-    render(<SidebarBody pathname="/app" />);
-    const toggle = screen.getByTestId("sidebar-group-overview");
-    expect(toggle).toHaveTextContent("Overview");
-    const list = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-    expect([...list.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
-      "/app",
-      "/app/today",
-    ]);
-  });
-
-  it("remembers collapsed groups and reopens the group of the page being opened", () => {
+  it("remembers groups a person opened, and shows the current page's group only while on it", () => {
     const first = render(<SidebarBody pathname="/app" />);
-    fireEvent.click(screen.getByTestId("sidebar-group-schedule"));
-    fireEvent.click(screen.getByTestId("sidebar-group-intel"));
-    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)!)).toEqual([
-      "schedule",
-      "intel",
-    ]);
+    fireEvent.click(screen.getByTestId("sidebar-group-more"));
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)!)).toEqual(["more"]);
     first.unmount();
 
     const second = render(<SidebarBody pathname="/app" />);
-    expect(screen.getByTestId("sidebar-group-schedule")).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: "Hearings" })).toBeNull();
-    second.rerender(<SidebarBody pathname="/app/hearings" />);
-    expect(screen.getByTestId("sidebar-group-schedule")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: "Hearings" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByTestId("sidebar-group-intel")).toHaveAttribute("aria-expanded", "false");
-    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)!)).toEqual(["intel"]);
+    expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Hearings" })).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
+
+    // Opening a page inside a closed group shows that group, without
+    // remembering it: leaving the page closes it again.
+    second.rerender(<SidebarBody pathname="/app/ip/renewals" />);
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Trademark renewals" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)!)).toEqual(["more"]);
+    second.rerender(<SidebarBody pathname="/app/matters" />);
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "true");
+
+    // A person can close the group they are in, and open it again to keep it.
+    second.rerender(<SidebarBody pathname="/app/ip/renewals" />);
+    fireEvent.click(screen.getByTestId("sidebar-group-ip"));
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)!)).toEqual(["more"]);
+    fireEvent.click(screen.getByTestId("sidebar-group-ip"));
+    expect(JSON.parse(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)!)).toEqual([
+      "more",
+      "ip",
+    ]);
+    second.rerender(<SidebarBody pathname="/app/matters" />);
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows the current page's group open on the first render, so the page link is never hidden", () => {
+    render(<SidebarBody pathname="/app/admin/judge-aliases" />);
+    expect(screen.getByTestId("sidebar-group-admin")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Judge aliases" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "false");
+    expect(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY)).toBeNull();
   });
 
   it("ignores unreadable or unknown stored groups", () => {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, "not json");
+    window.localStorage.setItem(SIDEBAR_EXPANDED_STORAGE_KEY, "not json");
+    const first = render(<SidebarBody pathname="/app" />);
+    expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "false");
+    first.unmount();
+
+    window.localStorage.setItem(SIDEBAR_EXPANDED_STORAGE_KEY, JSON.stringify(["casework", "more"]));
     render(<SidebarBody pathname="/app" />);
-    expect(screen.getByTestId("sidebar-group-casework")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { type UseInfiniteQueryResult, type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Calendar, CalendarCheck, Gavel } from "lucide-react";
+import { Calendar, CalendarCheck, Filter, Gavel } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -26,6 +27,7 @@ import {
 import type { Matter, MatterHearingFollowUp } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, toLocalCalendarDate } from "@/lib/dates";
+import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
 // Past listing dates are not a bucket here: the "Past listing date" follow-up
 // queue owns them (Aishwarya 2026-12-03 row 2). A second, client-computed past
@@ -91,6 +93,9 @@ function bucketFor(hearingDate: string, today: Date): BucketKey | null {
 export default function AllHearingsPage() {
   const canSyncOutlook = useCapability("calendar:sync");
   const [exactDate, setExactDate] = useState("");
+  // Below 1024 px the hearings come first and the date filter opens from a
+  // button; at 1024 px and wider it is always shown, whatever this says.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const hearingsQuery = useQuery({
     queryKey: ["matters", "hearing-portfolio", exactDate || "all"],
     queryFn: () =>
@@ -128,13 +133,27 @@ export default function AllHearingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ScheduleViews current="hearings" />
       <PageHeader
         eyebrow="Hearings"
         title="Hearings across your portfolio"
         description="Every open matter with a scheduled hearing, bucketed by urgency. Open a matter to run court-sync or generate a hearing pack."
       />
 
-      <Card>
+      <div className="lg:hidden">
+        <Button
+          type="button"
+          variant="outline"
+          aria-expanded={filtersOpen}
+          aria-controls="hearing-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+          data-testid="hearing-filters-toggle"
+        >
+          <Filter className="h-4 w-4" aria-hidden />
+          {exactDate ? "Filters (1)" : "Filters"}
+        </Button>
+      </div>
+      <Card id="hearing-filters" className={filtersOpen ? undefined : "max-lg:hidden"}>
         <CardHeader>
           <CardTitle as="h2" className="text-base">
             Date filter
@@ -156,17 +175,19 @@ export default function AllHearingsPage() {
               Clear date
             </Button>
           ) : null}
-          {hearingsQuery.data ? (
-            <div className="pb-2 text-sm text-[var(--color-mute)]">
-              {hearingsQuery.data.total_count} {exactDate ? "matching" : "upcoming"} hearing
-              {hearingsQuery.data.total_count === 1 ? "" : "s"}
-              {hearingsQuery.data.truncated
-                ? `; showing first ${hearingsQuery.data.limit}`
-                : ""}
-            </div>
-          ) : null}
         </CardContent>
       </Card>
+      {/* Outside the card above: on a narrow screen that card is closed until
+          Filters is pressed, and a list cut off at its limit must still say so. */}
+      {hearingsQuery.data ? (
+        <p className="text-sm text-[var(--color-mute)]" data-testid="hearings-count">
+          {hearingsQuery.data.total_count} {exactDate ? "matching" : "upcoming"} hearing
+          {hearingsQuery.data.total_count === 1 ? "" : "s"}
+          {hearingsQuery.data.truncated
+            ? `; showing first ${hearingsQuery.data.limit}`
+            : ""}
+        </p>
+      ) : null}
 
       {!exactDate && showFollowUp ? (
         <section className="grid gap-4 lg:grid-cols-2" aria-label="Hearing date follow-up">
@@ -207,7 +228,14 @@ export default function AllHearingsPage() {
           description={
             exactDate
               ? "Choose another date or clear the filter to see the full hearing portfolio."
-              : "Add a next-hearing date to any matter and it will show up here bucketed by urgency. Matters whose listing date has passed are under Past listing date."
+              : "A matter's next hearing appears here once its date is recorded on the matter."
+          }
+          action={
+            exactDate ? undefined : (
+              <Button href="/app/matters" variant="outline" size="sm" data-testid="hearings-empty-open-matters">
+                Open Matters
+              </Button>
+            )
           }
         />
       ) : exactDate ? (
@@ -375,7 +403,7 @@ function HearingRow({
           {matter.title}
         </div>
         <div className="truncate text-xs text-[var(--color-mute)]">
-          {matter.court_name ?? matter.forum_level ?? matter.matter_code}
+          {matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code)}
           {matter.judge_name ? ` · ${matter.judge_name}` : ""}
         </div>
       </div>

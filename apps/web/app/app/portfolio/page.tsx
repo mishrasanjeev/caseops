@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -18,6 +19,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { fetchMatterPortfolioHealth } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
+import { useCapability } from "@/lib/capabilities";
+import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 
 type Bucket = { key: string | null; count: number };
 
@@ -27,6 +30,7 @@ type Bucket = { key: string | null; count: number };
  * book showed wrong totals with no sign of a cap (B4-ADJ-03).
  */
 export default function PortfolioPage() {
+  const canCreateMatter = useCapability("matters:create");
   const healthQuery = useQuery({
     queryKey: ["matters", "portfolio-health"],
     queryFn: fetchMatterPortfolioHealth,
@@ -55,8 +59,15 @@ export default function PortfolioPage() {
       ) : health.total_visible_count === 0 ? (
         <EmptyState
           icon={PanelsTopLeft}
-          title="No matters yet"
-          description="Create your first matter to populate the portfolio view. Matters behind an ethical wall are not counted."
+          title="No matters to show"
+          description="The portfolio counts the matters you can open, and there are none yet."
+          action={
+            canCreateMatter ? (
+              <Button href={NEW_MATTER_LINK} size="sm">
+                New matter
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -69,7 +80,7 @@ export default function PortfolioPage() {
             <KpiCard
               label="In intake"
               value={health.intake_matters_count}
-              hint="Awaiting kickoff"
+              hint="Not yet started"
             />
             <KpiCard
               label="Hearings this week"

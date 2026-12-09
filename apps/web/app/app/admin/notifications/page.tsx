@@ -60,6 +60,11 @@ import {
 import { isApiErrorShape } from "@/lib/api/config";
 import type { Matter, NotificationRuleRecord } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import {
+  codeLabel,
+  NOTIFICATION_CHANNEL_LABELS,
+  NOTIFICATION_STATUS_LABELS,
+} from "@/lib/display-labels";
 
 type StatusFilter = "all" | HearingReminderStatus;
 
@@ -547,14 +552,14 @@ export default function AdminNotificationsPage() {
                 >
                   <div className="min-w-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Badge tone={deliveryTone(intent.status)}>{intent.status}</Badge>
+                      <Badge tone={deliveryTone(intent.status)}>{codeLabel(intent.status, NOTIFICATION_STATUS_LABELS)}</Badge>
                       {intent.critical ? <Badge tone="warning">critical</Badge> : null}
                       <span className="break-words text-sm font-medium text-[var(--color-ink)]">
                         {intent.event_type.replaceAll("_", " ")}
                       </span>
                     </div>
                     <p className="mt-1 break-all text-xs text-[var(--color-mute)]">
-                      {intent.channel} · {intent.destination ?? "No external destination"} ·
+                      {codeLabel(intent.channel, NOTIFICATION_CHANNEL_LABELS)} · {intent.destination ?? "No external destination"} ·
                       destination v{intent.destination_version}
                     </p>
                   </div>
@@ -627,10 +632,10 @@ export default function AdminNotificationsPage() {
                   >
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <Badge tone={deliveryTone(intent.status)}>{intent.status}</Badge>
+                        <Badge tone={deliveryTone(intent.status)}>{codeLabel(intent.status, NOTIFICATION_STATUS_LABELS)}</Badge>
                         {intent.critical ? <Badge tone="warning">critical</Badge> : null}
                         <span className="break-all text-xs text-[var(--color-mute)]">
-                          {intent.channel} · destination v{intent.destination_version}
+                          {codeLabel(intent.channel, NOTIFICATION_CHANNEL_LABELS)} · destination v{intent.destination_version}
                         </span>
                       </div>
                       <p className="mt-1 break-words text-xs text-[var(--color-mute)]">
@@ -876,7 +881,7 @@ function KpiCard({
   value: number;
 }) {
   return (
-    <Card>
+    <Card data-testid={`notification-kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}>
       <CardContent className="flex items-start gap-3 py-4">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-bg)] text-[var(--color-ink-3)]">
           <Icon className="h-5 w-5" aria-hidden />
@@ -904,12 +909,12 @@ function ReminderRow({
     <li className="flex items-start justify-between gap-3 py-3">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={statusTone(r.status)}>{r.status}</Badge>
+          <Badge tone={statusTone(r.status)}>{codeLabel(r.status, NOTIFICATION_STATUS_LABELS)}</Badge>
           {r.delivery_status ? (
-            <Badge tone={deliveryTone(r.delivery_status)}>{r.delivery_status}</Badge>
+            <Badge tone={deliveryTone(r.delivery_status)}>{codeLabel(r.delivery_status, NOTIFICATION_STATUS_LABELS)}</Badge>
           ) : null}
           <span className="text-xs text-[var(--color-mute)]">
-            {r.channel}
+            {codeLabel(r.channel, NOTIFICATION_CHANNEL_LABELS)}
           </span>
           <span className="text-xs text-[var(--color-mute)]">
             · {r.recipient_email ?? "no recipient"}

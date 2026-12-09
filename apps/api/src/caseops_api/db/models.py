@@ -10696,6 +10696,11 @@ class AuthorityDocument(Base):
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     document_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     extracted_char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The language tag the source's file name carries ("en", "hin", "pun",
+    # ...), lower-cased; NULL when the name carries none. A default search
+    # leaves out a tag other than "en"
+    # (services/authority_search_defaults.py).
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Layer 2 structured extraction — JSON blobs populated by the
     # OpenAI extraction model structured-extraction pass. ``structured_version`` tracks
     # which pipeline revision produced the payload so a future prompt
@@ -14357,6 +14362,21 @@ class Communication(Base):
             "external_message_id",
             name="uq_communications_message_scope",
         ),
+        # The client must belong to the communication's own firm; the
+        # database refuses another firm's client whoever writes the row.
+        # Deleting a client a communication names is refused. Not SET NULL:
+        # with this key a plain SET NULL would also clear company_id, and
+        # SQLite has no column-list form. NO ACTION rather than RESTRICT:
+        # both refuse that delete, but NO ACTION checks at the end of the
+        # statement, so deleting a whole firm cascades on SQLite whatever
+        # order its tables were created in.
+        ForeignKeyConstraint(
+            ["client_id", "company_id"],
+            ["clients.id", "clients.company_id"],
+            name="fk_communications_client_company",
+            ondelete="NO ACTION",
+        ),
+        Index("ix_communications_company_client", "company_id", "client_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -14370,11 +14390,7 @@ class Communication(Base):
         nullable=True,
         index=True,
     )
-    client_id: Mapped[str | None] = mapped_column(
-        ForeignKey("clients.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     direction: Mapped[str] = mapped_column(
         String(12),
         nullable=False,

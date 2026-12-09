@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
 import { listRecipientNotifications, updateRecipientNotification, type RecipientNotification } from "@/lib/api/in-app-notifications";
+import { codeLabel } from "@/lib/display-labels";
 
 export function InAppNotificationCenter({ docketId, membershipId }: { docketId: string; membershipId: string | null }) {
   const client = useQueryClient();
@@ -46,7 +47,7 @@ export function InAppNotificationCenter({ docketId, membershipId }: { docketId: 
         {(query.isError ? [] : query.data?.items ?? []).map((note) => <li key={note.id} data-testid={`in-app-notification-${note.id}`} className="min-w-0 py-3">
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
             <h4 className="min-w-0 break-words text-sm font-semibold">{note.title}</h4>
-            <span className="text-xs">{note.status}</span>
+            <span className="text-xs">{codeLabel(note.status)}</span>
           </div>
           {note.body ? <p className="mt-1 whitespace-pre-wrap break-words text-sm" data-testid={`in-app-notification-body-${note.id}`}>{note.body}</p> : null}
           <div className="mt-2 flex flex-wrap items-center gap-2">

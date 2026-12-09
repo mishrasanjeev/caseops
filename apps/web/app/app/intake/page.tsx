@@ -9,6 +9,7 @@ import {
 import {
   AlertTriangle,
   ArrowUpRight,
+  Filter,
   CheckCircle2,
   Inbox,
   Loader2,
@@ -16,7 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -34,6 +35,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { enumLabel } from "@/lib/display-labels";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -114,6 +116,16 @@ export default function IntakePage() {
     filter === "all"
       ? allRequests
       : allRequests.filter((r) => r.status === filter);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersToggleWrapRef = useRef<HTMLDivElement>(null);
+  // Choosing a status answers with the queue, so on a phone the tiles close
+  // and focus goes to the Filters button, not to the top of the page. On a
+  // laptop the button is not shown, cannot take focus, and nothing moves.
+  function chooseFilter(next: typeof filter) {
+    setFilter(next);
+    setFiltersOpen(false);
+    filtersToggleWrapRef.current?.querySelector("button")?.focus();
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -128,16 +140,35 @@ export default function IntakePage() {
         <EmptyState
           icon={Inbox}
           title="You don't have access to intake"
-          description="Ask a workspace admin to grant the intake:submit capability."
+          description="Ask a workspace admin for access to intake."
         />
       ) : (
         <>
-          <section className="grid gap-3 md:grid-cols-5">
+          {/* Below 1024 px the queue comes first and the status tiles open
+              from this button. At 1024 px and wider the button is not shown
+              and the tiles always are. */}
+          <div className="lg:hidden" ref={filtersToggleWrapRef}>
+            <Button
+              type="button"
+              variant="outline"
+              aria-expanded={filtersOpen}
+              aria-controls="intake-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
+              data-testid="intake-filters-toggle"
+            >
+              <Filter className="h-4 w-4" aria-hidden />
+              {filter === "all" ? "Filters" : "Filters (1)"}
+            </Button>
+          </div>
+          <section
+            id="intake-filters"
+            className={`${filtersOpen ? "grid" : "hidden lg:grid"} gap-3 md:grid-cols-5`}
+          >
             <StatusTile
               label="All"
-              value={requests.length}
+              value={allRequests.length}
               active={filter === "all"}
-              onClick={() => setFilter("all")}
+              onClick={() => chooseFilter("all")}
             />
             {STATUS_ORDER.map((key) => (
               <StatusTile
@@ -145,7 +176,7 @@ export default function IntakePage() {
                 label={STATUS_LABEL[key]}
                 value={counts[key]}
                 active={filter === key}
-                onClick={() => setFilter(key)}
+                onClick={() => chooseFilter(key)}
               />
             ))}
           </section>
@@ -289,7 +320,7 @@ function IntakeRow({
             <span
               className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium capitalize ${priorityColor[request.priority]}`}
             >
-              {request.priority}
+              {enumLabel(request.priority)}
             </span>
             <span className="text-[var(--color-mute)] capitalize">
               {request.category.replace(/_/g, " ")}

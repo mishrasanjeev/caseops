@@ -23,6 +23,8 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { revealMatterTab } from "./support/matter-tabs";
+import { openNewMatterDetails } from "./support/new-matter";
 import { json, prepareTester, stamp, type TesterRuntime } from "./support/ram-bugs4";
 import { OFF_ISSUE_JUDGMENT_TITLE, seedLocalResearchSources } from "./support/research-local-sources";
 import { disposeMatter } from "./support/retire-records";
@@ -184,6 +186,7 @@ test("BUG-004 a vague question asks for detail without a matter and is researche
     await dialog.getByLabel("Title", { exact: true }).fill(stamp(`Bugs6 cheque matter ${nonce}`));
     await dialog.getByLabel("Matter code", { exact: true }).fill(`BUGS6-${nonce}`);
     await dialog.getByLabel("Practice area", { exact: true }).fill("Criminal");
+    await openNewMatterDetails(dialog);
     await dialog.getByLabel("Description", { exact: true })
       .fill("The client's cheque was dishonoured for insufficient funds and a demand notice was served.");
     const created = page.waitForResponse((r) => r.request().method() === "POST"
@@ -193,7 +196,11 @@ test("BUG-004 a vague question asks for detail without a matter and is researche
 
     await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
     // The matter's own Research tab, not the sidebar's workspace-wide Research.
-    await page.locator(`a[href*="/app/research?tab=answer&matter=${encodeURIComponent(matterId)}"]`).first().click();
+    // It sits under More in the matter tabs.
+    const researchTab = await revealMatterTab(page, "Research");
+    await expect(researchTab).toHaveAttribute(
+      "href", `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`);
+    await researchTab.click();
     await expect(page).toHaveURL(new RegExp(`matter=${matterId}`));
     await expect(page.getByTestId("research-context-matter")).toBeVisible();
     await page.getByLabel("Legal question").fill(VAGUE_QUESTION);

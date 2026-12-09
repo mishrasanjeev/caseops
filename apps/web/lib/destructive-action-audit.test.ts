@@ -154,7 +154,7 @@ const ALLOWED: Record<string, Exception> = {
     paths: 1,
   },
   "components/assistant/WorkspaceAssistant.tsx::archiveAssistantSession": {
-    reason: "Clear scope archives and closes the conversation; it stays in the conversation list and opens again with one click, so nothing is lost.",
+    reason: "Clear scope archives and closes the conversation; it moves to Earlier conversations, where it can still be read, downloaded and continued as a new conversation with the same records, so nothing is lost.",
     evidence: "Clear scope",
     paths: 1,
   },

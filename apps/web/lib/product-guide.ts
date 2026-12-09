@@ -2,13 +2,9 @@ import catalogProjection from "@/lib/product-guide.generated.json";
 
 import type { Capability } from "@/lib/capabilities";
 
-export type ProductGuideNavigationGroup =
-  | "overview"
-  | "schedule"
-  | "casework"
-  | "ip"
-  | "intel"
-  | "admin";
+// "primary" is the short list every user sees in the sidebar; the other
+// groups open on request (UX rework rule R1).
+export type ProductGuideNavigationGroup = "primary" | "ip" | "more" | "admin";
 
 export type ProductGuideSection = {
   id: string;

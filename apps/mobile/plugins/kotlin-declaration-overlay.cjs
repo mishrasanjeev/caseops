@@ -85,6 +85,17 @@ const policy = {
       "from": "kotlin(\"jvm\") version \"2.2.21\"",
       "to": "kotlin(\"jvm\") version \"2.4.20\"",
       "fixture": "5-original.txt"
+    },
+    {
+      "package": "expo-modules-autolinking",
+      "relative": "android/expo-gradle-plugin/expo-autolinking-plugin/build.gradle.kts",
+      "beforeSha256": "25cdcc2d9487d6a51183459b348e241ea78d1629fde396c3bb5776e81c405250",
+      "afterSha256": "97ed216c7c8cc53d5b7bccaf5a24bafa5038ca8f06e6cef9da21602967f6e9d8",
+      "beforeSize": 1418,
+      "afterSize": 1445,
+      "from": "compileOnly(kotlin(\"gradle-plugin\"))",
+      "to": "compileOnly(\"org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20\")",
+      "fixture": "6-original.txt"
     }
   ],
   "onlyVersionDeclarationsChanged": true,
@@ -108,7 +119,7 @@ function bindNamed(opened, named, code) {
 }
 
 // The installation/prebuild owner must exclude all other consumers of these
-// node_modules. All five inputs are admitted before the first replacement.
+// node_modules. All six inputs are admitted before the first replacement.
 function applyKotlinDeclarations(projectRoot) {
   const started = performance.now(), end = started + 5000;
   let observations = 0, bytesRead = 0, primary;

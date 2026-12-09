@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/config";
 
 const {
+  capabilities,
   routerPushMock,
   routerReplaceMock,
   signOutMock,
   toastErrorMock,
   toastSuccessMock,
 } = vi.hoisted(() => ({
+  capabilities: { current: ["workspace:admin"] as string[] },
   routerPushMock: vi.fn(),
   routerReplaceMock: vi.fn(),
   signOutMock: vi.fn(),
@@ -30,6 +32,11 @@ vi.mock("@/components/app/Sidebar", () => ({
   SidebarBody: () => null,
 }));
 
+// The search box has its own tests (WorkspaceSearch.test.tsx).
+vi.mock("@/components/app/WorkspaceSearch", () => ({
+  WorkspaceSearch: () => null,
+}));
+
 vi.mock("@/lib/use-session", () => ({
   useSession: () => ({
     context: {
@@ -38,6 +45,8 @@ vi.mock("@/lib/use-session", () => ({
         email: "asha@aster.example",
         full_name: "Asha Legal",
       },
+      membership: { role: "owner" },
+      capabilities: capabilities.current,
     },
     signOut: signOutMock,
   }),
@@ -59,7 +68,39 @@ describe("Topbar", () => {
     signOutMock.mockReset();
     toastErrorMock.mockReset();
     toastSuccessMock.mockReset();
+    capabilities.current = ["workspace:admin"];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  it("offers notifications, the user guide and admin under the user's name, named as in the sidebar", async () => {
+    const user = userEvent.setup();
+    render(<Topbar />);
+    await user.click(screen.getByRole("button", { name: "Open user menu" }));
+
+    expect(await screen.findByRole("menuitem", { name: "Notifications" })).toHaveAttribute(
+      "href",
+      "/app/notification-preferences",
+    );
+    expect(screen.getByRole("menuitem", { name: "User guide" })).toHaveAttribute("href", "/app/guide");
+    expect(screen.getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/app/admin");
+    // One action that changes anything; the rest are plain links.
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
+      "Notifications",
+      "User guide",
+      "Admin",
+      "Sign out",
+    ]);
+  });
+
+  it("does not offer the admin shortcut to a person who cannot open Admin", async () => {
+    capabilities.current = [];
+    const user = userEvent.setup();
+    render(<Topbar />);
+    await user.click(screen.getByRole("button", { name: "Open user menu" }));
+
+    expect(await screen.findByRole("menuitem", { name: "User guide" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
+    expect(screen.queryByTestId("user-menu-admin")).toBeNull();
   });
 
   it("does not report success when server logout is rejected", async () => {

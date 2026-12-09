@@ -25,7 +25,8 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster position="top-right" richColors closeButton />
+      {/* Light theme named outright: app/globals.css sets the notice colours for it. */}
+      <Toaster theme="light" position="top-right" richColors closeButton />
     </QueryClientProvider>
   );
 }

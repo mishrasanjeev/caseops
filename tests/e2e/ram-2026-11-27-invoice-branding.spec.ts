@@ -32,6 +32,7 @@ import {
 import {
   expectNoPageOverflow, expectOnScreen, json, markPositive, prepareTester, stamp, type TesterRuntime,
 } from "./support/ram-bugs4";
+import { openMatterLifecycle } from "./support/matter-menu";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "default", retries: 0 });
@@ -106,9 +107,7 @@ async function createQaMatterThroughUi(page: Page, rt: TesterRuntime): Promise<{
 
 async function disposeQaMatterThroughUi(page: Page, rt: TesterRuntime, matterId: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  const trigger = page.getByTestId("matter-dispose-trigger");
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill("ENH-001 invoice branding journey complete; retiring the synthetic QA matter.");
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");

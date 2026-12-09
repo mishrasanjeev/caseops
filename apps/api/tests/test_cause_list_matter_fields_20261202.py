@@ -191,6 +191,25 @@ def test_lawyer_precedence_filter_and_sort_follow_one_rule(client: TestClient) -
     assert ordered == sorted(ordered)
 
 
+def test_preview_only_reads(client: TestClient) -> None:
+    """The cause-list page asks for a preview as it opens (5 December 2026), and
+    the production sidebar check lets that one POST through its block on
+    writes. Both rest on the preview only reading. An audit entry is the write
+    most likely to be added to it one day, so that is what this watches."""
+    boot = _bootstrap(client, "readonly")
+    token = str(boot["access_token"])
+    matter = _matter(client, token, "RO-1", court_forum_number="3")
+    _hearing(client, token, matter["id"])
+
+    def audit_ids() -> list[str]:
+        with get_session_factory()() as session:
+            return sorted(str(value) for value in session.scalars(select(AuditEvent.id)))
+
+    before = audit_ids()
+    assert len(_preview(client, token)) == 1
+    assert audit_ids() == before
+
+
 def test_cancelled_hearings_are_not_listed(client: TestClient) -> None:
     boot = _bootstrap(client, "cancelled")
     token = str(boot["access_token"])

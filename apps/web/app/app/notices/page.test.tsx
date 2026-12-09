@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NoticeRecord } from "@/lib/api/notices";
@@ -557,6 +557,44 @@ describe("centralized notice management", () => {
       "2026-07-10T09:00:00Z",
     );
     expect(order).toEqual(["create", "upload"]);
+  });
+
+  // Owner decision, 5 December 2026: below 1024 px the search box stays and
+  // the other filters open from a button. jsdom applies no stylesheet, so this
+  // pins the classes that do the hiding; the browser spec proves what is seen.
+  it("keeps Search on screen and puts the other filters behind a Filters button below 1024 px", async () => {
+    mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+    render(withClient(<NoticesPage />));
+    expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+
+    const toggle = screen.getByTestId("notice-filters-toggle");
+    const cell = (label: string) => screen.getByLabelText(label).closest("[class*='flex-col']") as HTMLElement;
+    const behind = ["Filter by status", "Filter by owner", "Due from", "Due to"].map(cell);
+    const picker = screen.getByLabelText("Filter by matter").closest("[data-testid='matter-picker']") as HTMLElement;
+    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
+    // Search is never behind the button.
+    expect(screen.getByLabelText("Search").closest(".max-lg\\:hidden")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const element of [...behind, picker]) expect(element).not.toHaveClass("max-lg:hidden");
+
+    // The count is the filters in force other than the search words.
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
+    expect(toggle).toHaveAccessibleName("Filters");
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Closed" } });
+    fireEvent.change(screen.getByLabelText("Due from"), { target: { value: "2026-08-01" } });
+    expect(toggle).toHaveAccessibleName("Filters (2)");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAccessibleName("Filters (2)");
+    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(toggle).toHaveAccessibleName("Filters");
   });
 
   it("searches and filters the register by direction, status, matter, owner, and due date", async () => {
@@ -1278,6 +1316,147 @@ describe("centralized notice management", () => {
     expect(updateNoticeMock.mock.calls[1][0]).toBe("second");
     expect(updateNoticeMock.mock.calls[1][1]).toMatchObject({ subject: "Income tax demand", allow_duplicate: true });
     await waitFor(() => expect(screen.queryByTestId("create-notice-dialog")).toBeNull());
+  });
+
+  // The search box sends people here by two links, and the page may already be open.
+  // Each is rendered in StrictMode, which runs every effect twice: a link must
+  // still be answered once.
+  it("opens the New notice form from ?new=1 once, and takes the marker out of the address", async () => {
+    window.history.pushState({}, "", "/app/notices?new=1&x=1");
+    try {
+      mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+      render(<StrictMode>{withClient(<NoticesPage />)}</StrictMode>);
+      const dialog = await screen.findByTestId("create-notice-dialog");
+      expect(within(dialog).getByLabelText("Subject")).toHaveValue("");
+      expect(window.location.pathname + window.location.search).toBe("/app/notices?x=1");
+      expect(getNoticeMock).not.toHaveBeenCalled();
+      // Closed, it stays closed: nothing asks for it a second time.
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByTestId("create-notice-dialog")).toBeNull());
+      expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.queryByTestId("create-notice-dialog")).toBeNull();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("does not open the New notice form from ?new=1 for a person the server would refuse", async () => {
+    window.history.pushState({}, "", "/app/notices?new=1");
+    try {
+      // May edit notices, may not add one: the form's own save needs documents:upload.
+      useCapabilityMock.mockImplementation((capability: string) => capability === "documents:manage");
+      mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+      render(withClient(<NoticesPage />));
+      expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.queryByTestId("create-notice-dialog")).toBeNull();
+      expect(window.location.pathname + window.location.search).toBe("/app/notices");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  const PICKED = "5e17a000-0000-4000-8000-000000000007";
+  const TWIN = "5e17a000-0000-4000-8000-000000000008";
+  const sent = (overrides: Partial<NoticeRecord>) => notice({
+    direction: "sent", received_on: null, sent_on: "2026-07-12", reply_required: false, reply_due_on: null,
+    ...overrides,
+  });
+
+  it("shows the notice named by ?find= first and marked, on its own tab, among others of the same subject", async () => {
+    window.history.pushState({}, "", `/app/notices?find=${PICKED}`);
+    try {
+      const wanted = sent({ id: PICKED, subject: "Outbound response", authority: "Registrar" });
+      mockNoticeRegister([
+        notice({ id: "alpha", subject: "Alpha demand" }),
+        // The same tab as the notice picked, so its absence proves the search narrowed the register.
+        sent({ id: "other-sent", subject: "Unrelated dispatch" }),
+        // The same subject as the notice picked, and listed before it by the server.
+        sent({ id: TWIN, subject: "Outbound response", authority: "Tribunal" }),
+        wanted,
+      ]);
+      getNoticeMock.mockResolvedValue(wanted);
+      render(<StrictMode>{withClient(<NoticesPage />)}</StrictMode>);
+
+      await waitFor(() => expect(screen.getByTestId("notices-sent-tab")).toHaveAttribute("aria-selected", "true"));
+      expect(screen.getByLabelText("Search")).toHaveValue("Outbound response");
+      const mark = await screen.findByTestId("notice-opened-from-search");
+      const rows = screen.getAllByTestId(/^notice-row-/);
+      expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([`notice-row-${PICKED}`, `notice-row-${TWIN}`]);
+      expect(rows[0]).toContainElement(mark);
+      expect(rows[0]).toHaveAttribute("aria-current", "true");
+      expect(rows[1]).not.toHaveAttribute("aria-current");
+      expect(screen.queryByText("Unrelated dispatch")).not.toBeInTheDocument();
+      // Read once, although every effect ran twice.
+      expect(getNoticeMock).toHaveBeenCalledExactlyOnceWith(PICKED);
+      // The row itself is shown; nothing is opened for editing.
+      expect(screen.queryByTestId("create-notice-dialog")).toBeNull();
+      expect(window.location.pathname + window.location.search).toBe("/app/notices");
+
+      // Searching for something else is the person's own search: the mark goes.
+      fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Unrelated" } });
+      expect(await screen.findByText("Unrelated dispatch")).toBeInTheDocument();
+      expect(screen.queryByTestId("notice-opened-from-search")).toBeNull();
+      expect(screen.queryByTestId(`notice-row-${PICKED}`)).toBeNull();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("still shows the notice picked when the server's search does not return it", async () => {
+    window.history.pushState({}, "", `/app/notices?find=${PICKED}`);
+    try {
+      // A subject copied from a PDF: the server's lower-casing does not match it to itself.
+      const wanted = notice({ id: PICKED, subject: "Notice of \uFB01nal hearing" });
+      listNoticesMock.mockImplementation(async (params: { query?: string } = {}) => ({
+        notices: params.query ? [] : [wanted], total: params.query ? 0 : 1, next_cursor: null,
+      }));
+      getNoticeMock.mockResolvedValue(wanted);
+      render(withClient(<NoticesPage />));
+
+      const row = await screen.findByTestId(`notice-row-${PICKED}`);
+      expect(within(row).getByTestId("notice-opened-from-search")).toHaveTextContent("Opened from search");
+      expect(screen.getByLabelText("Search")).toHaveValue("Notice of \uFB01nal hearing");
+      expect(screen.queryByText("No notices match these filters")).not.toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("says so when the notice a link names cannot be found, and leaves the register as it was", async () => {
+    const gone = "5e17a000-0000-4000-8000-00000000dead";
+    window.history.pushState({}, "", `/app/notices?find=${gone}`);
+    try {
+      const { ApiError } = await import("@/lib/api/config");
+      mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+      getNoticeMock.mockRejectedValue(new ApiError(404, "Notice not found.", null));
+      const { toast } = await import("sonner");
+      render(withClient(<NoticesPage />));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Notice not found."));
+      expect(getNoticeMock).toHaveBeenCalledExactlyOnceWith(gone);
+      expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.getByLabelText("Search")).toHaveValue("");
+      expect(screen.getByTestId("notices-received-tab")).toHaveAttribute("aria-selected", "true");
+      expect(screen.queryByTestId("notice-opened-from-search")).toBeNull();
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
+  it("never sends the server a ?find= value that is not shaped like a notice id", async () => {
+    // "upload-policy" and "owners" are other addresses under the same path.
+    window.history.pushState({}, "", "/app/notices?find=upload-policy");
+    try {
+      mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+      const { toast } = await import("sonner");
+      render(withClient(<NoticesPage />));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Notice not found."));
+      expect(getNoticeMock).not.toHaveBeenCalled();
+      expect(window.location.pathname + window.location.search).toBe("/app/notices");
+      expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.getByTestId("notices-received-tab")).toHaveAttribute("aria-selected", "true");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 
   it("opens the notice named by ?notice= (the matter Notices duplicate link)", async () => {

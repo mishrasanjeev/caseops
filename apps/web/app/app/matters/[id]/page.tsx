@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { CounselRecommendationsCard } from "@/components/app/CounselRecommendationsCard";
@@ -19,7 +19,6 @@ import { ClientPicker } from "@/components/clients/ClientPicker";
 import { BenchStrategyPanel } from "@/components/matter/BenchStrategyPanel";
 import { ConflictCheckCard } from "@/components/matters/ConflictCheckCard";
 import { MatterClientsCard, useMatterClients } from "@/components/matters/MatterClientsCard";
-import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
 import { MatterForumCard } from "@/components/matters/MatterForumCard";
 import { MatterTagsSection } from "@/components/matters/MatterTagsSection";
 import { NextActionCard } from "@/components/matters/NextActionCard";
@@ -50,7 +49,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, hearingTimeLabel, isCalendarDate } from "@/lib/dates";
 import {
   claimAmountInputValue,
   claimCurrencyOptions,
@@ -59,13 +58,15 @@ import {
 } from "@/lib/matter-claim";
 import { normalizeMatterCodeInput } from "@/lib/matter-code";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 
 function formatDate(
   value: string | null | undefined,
   withTime = false,
 ): string {
   if (!value) return "—";
-  if (!withTime) {
+  // A bare calendar day never gains a time of day, whatever the caller asks.
+  if (!withTime || isCalendarDate(value)) {
     return formatLegalDate(value, {
       day: "2-digit",
       month: "short",
@@ -368,7 +369,6 @@ export default function MatterOverviewPage() {
   const { data } = useMatterWorkspace(params.id);
   const canEditMatter = useCapability("matters:edit");
   const canEditClients = useCapability("clients:edit");
-  const canArchiveMatter = useCapability("matters:archive");
   const matterClients = useMatterClients(params.id, Boolean(data));
   const primaryClient =
     matterClients.data?.clients.find((client) => client.is_primary) ?? null;
@@ -464,6 +464,20 @@ export default function MatterOverviewPage() {
     },
   });
 
+  // Dispose matter is in the matter's menu in the header, outside this page.
+  // A disposed matter cannot be edited, so an edit left open ends with it.
+  const matterStatus = data?.matter.status;
+  // The exception is a save the server has just refused as stale: reloading
+  // then shows the matter disposed by someone else, and the message saying why
+  // the save failed must stay until the person cancels.
+  useEffect(() => {
+    if (matterStatus !== "disposed") return;
+    if (matterEditConcurrencyError) return;
+    setIsEditingMatter(false);
+    setMatterDraft(null);
+    setMatterEditBase(null);
+  }, [matterStatus, matterEditConcurrencyError]);
+
   if (!data) return null;
 
   // Overview summaries: each card states "N of M" and links to its full tab.
@@ -476,6 +490,9 @@ export default function MatterOverviewPage() {
     .filter((h) => h.hearing_on || h.scheduled_for || h.listing_date);
   const upcomingHearings = scheduledHearings.slice(0, 4);
   const latestOrder = data.court_orders[0];
+  // Newest first, as the server sends them; removed documents are not sent.
+  const allDocuments = data.attachments ?? [];
+  const latestDocuments = allDocuments.slice(0, 3);
 
   function beginMatterEdit(matter: Matter) {
     // Freeze both the comparison record and OCC token for the lifetime of the
@@ -491,6 +508,12 @@ export default function MatterOverviewPage() {
     setMatterDraft((current) => (current ? { ...current, ...patch } : current));
   }
 
+  // Open tasks and the last order appear only when there are some, so the
+  // hearings card takes whatever width of the row they leave.
+  const cardsBesideHearings = (activeTasks.length > 0 ? 1 : 0) + (latestOrder ? 1 : 0);
+  const hearingsSpan =
+    cardsBesideHearings === 0 ? "lg:col-span-3" : cardsBesideHearings === 1 ? "lg:col-span-2" : "";
+
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       {/* PG-004 follow-up (2026-05-01) — single highest-priority
@@ -503,6 +526,208 @@ export default function MatterOverviewPage() {
           onLoadSettled={() => advanceSupportSequence(data.matter.id, 1)}
         />
       </div>
+
+      {/* The working cards come first (UX rework Phase 3): what is listed
+          next, what is open, what the court last ordered. The summary and
+          the analysis cards follow. */}
+      {/* Upcoming hearings: when there are some, show the next four.
+          When empty, show a dedicated empty-state card with a "+ Add
+          hearing" CTA — BUG-019/025 durable closure (workflow-as-fix,
+          not UX-as-fix). The empty-state card is bounded to this row
+          and renders ONLY here, so populated matters stay clean per
+          BUG-011's invariant. */}
+      {upcomingHearings.length > 0 ? (
+        <Card className={hearingsSpan}>
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle>Upcoming hearings</CardTitle>
+              <CardDescription>Next four on the calendar.</CardDescription>
+            </div>
+            {data.matter.status !== "disposed" ? (
+              <ScheduleHearingDialog matterId={params.id} />
+            ) : null}
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-3">
+              {upcomingHearings.map((h) => (
+                <li
+                  key={h.id}
+                  className="flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                >
+                  <div className="flex flex-col">
+                    <span className="text-sm font-medium text-[var(--color-ink)]">
+                      {codeLabel(h.hearing_type) || "Hearing"}
+                    </span>
+                    <span
+                      className="text-xs text-[var(--color-mute)]"
+                      data-testid={`matter-overview-hearing-when-${h.id}`}
+                    >
+                      {[
+                        formatDate(h.hearing_on ?? h.scheduled_for ?? h.listing_date),
+                        hearingTimeLabel(h),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                  <StatusBadge status={h.status ?? "pending"} />
+                </li>
+              ))}
+            </ul>
+            <OverviewSummaryCount
+              shown={upcomingHearings.length}
+              total={scheduledHearings.length}
+              noun="upcoming hearings"
+              href={`/app/matters/${params.id}/hearings`}
+              linkLabel="View all hearings"
+              testId="matter-overview-hearings-count"
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className={hearingsSpan} data-testid="matter-overview-no-hearings">
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle>Upcoming hearings</CardTitle>
+              <CardDescription>
+                {data.matter.status === "disposed"
+                  ? "No hearings are scheduled on this matter."
+                  : "No hearings scheduled yet — add one to populate the calendar and unlock the hearing-pack workflow."}
+              </CardDescription>
+            </div>
+            {data.matter.status !== "disposed" ? (
+              <ScheduleHearingDialog
+                matterId={params.id}
+                triggerLabel="Add hearing"
+              />
+            ) : null}
+          </CardHeader>
+        </Card>
+      )}
+
+      {/* BUG-011: Open tasks card only renders when there ARE tasks —
+          there's no task-creation UI on the overview today, so an
+          always-visible empty card reads as a broken promise. */}
+      {activeTasks.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Open tasks</CardTitle>
+            <CardDescription>Across this matter.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-3">
+              {activeTasks.map((task) => (
+                <li
+                  key={task.id}
+                  className="flex flex-col gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-medium text-[var(--color-ink)]">
+                      {task.title}
+                    </span>
+                    <StatusBadge status={task.status} />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
+                    <span>{task.owner_name ?? "Unassigned"}</span>
+                    <span>
+                      {task.due_on ? formatDate(task.due_on) : "No due date"}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <OverviewSummaryCount
+              shown={activeTasks.length}
+              total={openTasks.length}
+              noun="open tasks"
+              href={`/app/matters/${params.id}/tasks`}
+              linkLabel="View all tasks"
+              testId="matter-overview-tasks-count"
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* BUG-011 (Hari 2026-04-22 reopen): hide the "Last court order"
+          card on matters with no order yet, mirroring the Open tasks
+          treatment. The empty state with "Go to court sync" CTA reads
+          as a broken promise on a fresh matter — court sync only
+          works for adapter-backed courts (Delhi, Bombay, Karnataka,
+          Madras) and only after a court_name is set, which most
+          fresh matters don't have. When an order exists we render the
+          card; otherwise we keep the overview lean. */}
+      {latestOrder ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Last court order</CardTitle>
+            <CardDescription>
+              Most recent imported or attached order.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-1.5">
+              <div className="text-xs font-medium uppercase tracking-wider text-[var(--color-mute-2)]">
+                {formatDate(latestOrder.order_date)}
+              </div>
+              <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                {latestOrder.title ?? "Order"}
+              </h3>
+              {latestOrder.summary ? (
+                <p className="line-clamp-4 text-sm text-[var(--color-mute)]">
+                  {latestOrder.summary}
+                </p>
+              ) : null}
+              <OrderBadges order={latestOrder} />
+              {latestOrder.source ? (
+                <span className="mt-1 inline-flex w-fit items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[var(--color-mute)]">
+                  {codeLabel(latestOrder.source)}
+                </span>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* The three most recent documents. Shown only when the matter has
+          documents, and across the full row, so it never leaves a gap
+          beside the cards above and below it. */}
+      {latestDocuments.length > 0 ? (
+        <Card className="lg:col-span-3" data-testid="matter-overview-documents">
+          <CardHeader>
+            <CardTitle>Latest documents</CardTitle>
+            <CardDescription>The most recent uploads on this matter.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="grid gap-3 sm:grid-cols-3">
+              {latestDocuments.map((doc) => (
+                <li
+                  key={doc.id}
+                  className="min-w-0 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                >
+                  <Link
+                    href={`/app/matters/${params.id}/documents/${doc.id}/view`}
+                    className="block truncate text-sm font-medium text-[var(--color-ink)] underline-offset-2 hover:underline"
+                    title={doc.original_filename ?? doc.filename ?? undefined}
+                  >
+                    {doc.original_filename ?? doc.filename ?? "Document"}
+                  </Link>
+                  <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                    Added {formatDate(doc.created_at)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <OverviewSummaryCount
+              shown={latestDocuments.length}
+              total={allDocuments.length}
+              noun="documents"
+              href={`/app/matters/${params.id}/documents`}
+              linkLabel="View all documents"
+              testId="matter-overview-documents-count"
+            />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <MatterIpLinksPanel
         matterId={data.matter.id}
@@ -519,22 +744,6 @@ export default function MatterOverviewPage() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {canArchiveMatter ? (
-              <MatterLifecycleDialog
-                matter={data.matter as Matter}
-                onChanged={async () => {
-                  setIsEditingMatter(false);
-                  setMatterDraft(null);
-                  setMatterEditBase(null);
-                  await queryClient.invalidateQueries({
-                    queryKey: ["matters", params.id, "workspace"],
-                  });
-                  await queryClient.invalidateQueries({
-                    queryKey: ["matters"],
-                  });
-                }}
-              />
-            ) : null}
             {canEditMatter && data.matter.status !== "disposed" ? (
               <Button
                 type="button"
@@ -599,8 +808,10 @@ export default function MatterOverviewPage() {
                   </p>
                   <p className="mt-1 text-xs leading-5">
                     {matterEditConcurrencyError} Your stale values were not
-                    applied. Cancel and reopen the editor to use the latest
-                    record.
+                    applied.{" "}
+                    {data.matter.status === "disposed"
+                      ? `The matter is now ${DISPOSED_MATTER_LABEL} and cannot be edited. Cancel to close this form.`
+                      : "Cancel and reopen the editor to use the latest record."}
                   </p>
                 </div>
               ) : null}
@@ -1082,158 +1293,6 @@ export default function MatterOverviewPage() {
         onLoadSettled={() => advanceSupportSequence(data.matter.id, 4)}
       />
 
-      {/* BUG-011 (Hari 2026-04-22 reopen): hide the "Last court order"
-          card on matters with no order yet, mirroring the Open tasks
-          treatment. The empty state with "Go to court sync" CTA reads
-          as a broken promise on a fresh matter — court sync only
-          works for adapter-backed courts (Delhi, Bombay, Karnataka,
-          Madras) and only after a court_name is set, which most
-          fresh matters don't have. When an order exists we render the
-          card; otherwise we keep the overview lean. */}
-      {latestOrder ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Last court order</CardTitle>
-            <CardDescription>
-              Most recent imported or attached order.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-1.5">
-              <div className="text-xs font-medium uppercase tracking-wider text-[var(--color-mute-2)]">
-                {formatDate(latestOrder.order_date)}
-              </div>
-              <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                {latestOrder.title ?? "Order"}
-              </h3>
-              {latestOrder.summary ? (
-                <p className="line-clamp-4 text-sm text-[var(--color-mute)]">
-                  {latestOrder.summary}
-                </p>
-              ) : null}
-              <OrderBadges order={latestOrder} />
-              {latestOrder.source ? (
-                <span className="mt-1 inline-flex w-fit items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[var(--color-mute)]">
-                  {latestOrder.source}
-                </span>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {/* BUG-011: Open tasks card only renders when there ARE tasks —
-          there's no task-creation UI on the overview today, so an
-          always-visible empty card reads as a broken promise. */}
-      {activeTasks.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Open tasks</CardTitle>
-            <CardDescription>Across this matter.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
-              {activeTasks.map((task) => (
-                <li
-                  key={task.id}
-                  className="flex flex-col gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {task.title}
-                    </span>
-                    <StatusBadge status={task.status} />
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-[var(--color-mute)]">
-                    <span>{task.owner_name ?? "Unassigned"}</span>
-                    <span>
-                      {task.due_on ? formatDate(task.due_on) : "No due date"}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <OverviewSummaryCount
-              shown={activeTasks.length}
-              total={openTasks.length}
-              noun="open tasks"
-              href={`/app/matters/${params.id}/tasks`}
-              linkLabel="View all tasks"
-              testId="matter-overview-tasks-count"
-            />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {/* Upcoming hearings: when there are some, show the next four.
-          When empty, show a dedicated empty-state card with a "+ Add
-          hearing" CTA — BUG-019/025 durable closure (workflow-as-fix,
-          not UX-as-fix). The empty-state card is bounded to this row
-          and renders ONLY here, so populated matters stay clean per
-          BUG-011's invariant. */}
-      {upcomingHearings.length > 0 ? (
-        <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-            <div>
-              <CardTitle>Upcoming hearings</CardTitle>
-              <CardDescription>Next four on the calendar.</CardDescription>
-            </div>
-            {data.matter.status !== "disposed" ? (
-              <ScheduleHearingDialog matterId={params.id} />
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
-              {upcomingHearings.map((h) => (
-                <li
-                  key={h.id}
-                  className="flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
-                >
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {h.hearing_type ?? "Hearing"}
-                    </span>
-                    <span className="text-xs text-[var(--color-mute)]">
-                      {formatDate(
-                        h.hearing_on ?? h.scheduled_for ?? h.listing_date,
-                        true,
-                      )}
-                    </span>
-                  </div>
-                  <StatusBadge status={h.status ?? "pending"} />
-                </li>
-              ))}
-            </ul>
-            <OverviewSummaryCount
-              shown={upcomingHearings.length}
-              total={scheduledHearings.length}
-              noun="upcoming hearings"
-              href={`/app/matters/${params.id}/hearings`}
-              linkLabel="View all hearings"
-              testId="matter-overview-hearings-count"
-            />
-          </CardContent>
-        </Card>
-      ) : (
-        <Card data-testid="matter-overview-no-hearings">
-          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-            <div>
-              <CardTitle>Upcoming hearings</CardTitle>
-              <CardDescription>
-                No hearings scheduled yet — add one to populate the calendar and
-                unlock the hearing-pack workflow.
-              </CardDescription>
-            </div>
-            {data.matter.status !== "disposed" ? (
-              <ScheduleHearingDialog
-                matterId={params.id}
-                triggerLabel="Add hearing"
-              />
-            ) : null}
-          </CardHeader>
-        </Card>
-      )}
-
       <Card className="lg:col-span-3">
         <CardHeader className="flex-row items-center justify-between gap-4">
           <div>
@@ -1274,7 +1333,7 @@ export default function MatterOverviewPage() {
                     </p>
                   ) : null}
                   <p className="mt-0.5 text-xs text-[var(--color-mute-2)]">
-                    {event.actor_name ?? "system"} · {event.event_type}
+                    {event.actor_name ?? "CaseOps (automatic)"}
                   </p>
                 </li>
               ))}

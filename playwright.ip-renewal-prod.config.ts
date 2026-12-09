@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 export default defineConfig({
   testDir: "tests/e2e",
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: /iplf-037b-renewal-2026-08-22-prod\.spec\.ts$/,
   timeout: 300_000,
   expect: { timeout: 15_000 },

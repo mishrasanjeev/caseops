@@ -43,15 +43,15 @@ Every public claim is classified as one of: live, review-first, provider-gated, 
 
 - Intake queue to matter creation
 - Matter cockpit with Overview, Timeline, Tasks & Deadlines, Documents, Notices, Drafts, Hearings, AI Recommendations, Strategy Plan, Predictive Intelligence, Intelligence Review, Knowledge Graph, Statutes, Communications, Billing, and Matter Audit
-- Lifecycle terminology uses **Dispose** in the UI and **disposed** in API responses for completed matters
+- A completed matter reads **Disposed** in the UI; the action that completes it is **Dispose**; API responses use **disposed**
 - Legacy **closed** input is normalized to **disposed** during the compatibility window
 - Server-side roles, capabilities, and matter access restrictions enforce tenant-private access on route/query/write boundaries
 - Next-hearing provenance records source, source reference, actor, old date, new date, reason, timestamp, manual lock, and conflict suggestions
 
 ### 1a. Sign-in and password reset
 
-- /sign-in includes a visible "Forgot password?" link that preserves typed workspace slug and email in encoded query parameters
-- /account/forgot-password accepts company slug and work email, validates them client-side, and always shows generic anti-enumeration success copy
+- /sign-in includes a visible "Forgot password?" link that preserves typed workspace address and email in encoded query parameters
+- /account/forgot-password accepts workspace address and work email, validates them client-side, and always shows generic anti-enumeration success copy
 - /api/auth/password-reset/start is public, rate-limited, and returns the same public shape for known and unknown accounts in production-like environments
 - Reset links point to /account/reset-password?token=..., are single-use, expire after 60 minutes, and never contain or email a raw password
 - Reset completion stores the new session through the existing auth response/cookie path and revokes older sessions for that membership

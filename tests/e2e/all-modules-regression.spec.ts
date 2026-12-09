@@ -281,10 +281,13 @@ test.describe.serial("All modules and critical court operations", () => {
       .locator("label", { hasText: /^Source/ })
       .locator("select")
       .selectOption("cause_list_entries");
+    // The page asks for tomorrow's list by itself on arrival; wait for the
+    // answer to the request this test makes, which names its own source.
     const previewResponse = page.waitForResponse(
       (candidate) =>
         candidate.url().endsWith("/api/cause-lists/preview") &&
-        candidate.request().method() === "POST",
+        candidate.request().method() === "POST" &&
+        (candidate.request().postDataJSON() as { source?: string } | null)?.source === "cause_list_entries",
     );
     await page.getByRole("button", { name: /^Preview$/ }).click();
     expect((await previewResponse).status()).toBe(200);

@@ -177,7 +177,7 @@ export default function OutsideCounselPage() {
           title="No counsel on panel yet"
           description={
             canManage
-              ? "Add the first outside counsel. You can log assignments and spend against them as they engage on matters."
+              ? "Add the first outside counsel to log assignments and spend against them."
               : "A team member with outside-counsel management access can add counsel to the panel."
           }
           action={canManage ? <NewCounselDialog /> : undefined}

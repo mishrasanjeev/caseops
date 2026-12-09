@@ -46,4 +46,11 @@ describe("TeamsAdminPage", () => {
     await waitFor(() => expect(listTeamsMock).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/No teams yet/i)).toBeInTheDocument();
   });
+
+  it("tells a person who cannot manage teams whom to ask, in words and not as a capability name", async () => {
+    useCapabilityMock.mockImplementation(() => false);
+    render(withClient(<TeamsAdminPage />));
+    expect(await screen.findByText("Ask a workspace owner for access to manage teams.")).toBeVisible();
+    expect(document.body).not.toHaveTextContent("teams:manage");
+  });
 });

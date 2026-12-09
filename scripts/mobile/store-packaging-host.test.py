@@ -89,6 +89,62 @@ class StoreHostControls(unittest.TestCase):
         target.write_bytes(body or Path(M.__file__).with_name("store_process_owner.py").read_bytes())
         return directory, target
 
+    def test_sdk_python_startup_is_exact_and_private_cache_is_not_an_ambient_exemption(self):
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o500)
+        flags = ["-I", "-B", "-S", "-X", "pycache_prefix=" + str(cache)]
+        accepted = SimpleNamespace(version_info=(3, 13, 18), flags=SimpleNamespace(isolated=1, no_site=1),
+                                   dont_write_bytecode=True, pycache_prefix=str(cache), orig_argv=["python", *flags, "-c", "pass"])
+        with patch.dict(M.os.environ, {"CASEOPS_STORE_PYTHON_STARTUP": json.dumps(flags)}), patch.object(M, "sys", accepted):
+            self.assertEqual(M.python_startup_flags(), flags)
+            for key, changed in (("version_info", (3, 13, 17)), ("dont_write_bytecode", False),
+                                 ("pycache_prefix", str(self.root)), ("orig_argv", ["python", "-c", "pass"])):
+                with self.subTest(field=key), patch.object(accepted, key, changed):
+                    with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_STARTUP_IDENTITY"):
+                        M.python_startup_flags()
+            cache.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_PRIVATE_CACHE"):
+                M.python_startup_flags()
+            cache.chmod(0o500)
+        for bad in ([], ["-I", "-B", "-S"], ["-I", "-B", "-S", "-X", "arbitrary=/foreign"]):
+            with patch.dict(M.os.environ, {"CASEOPS_STORE_PYTHON_STARTUP": json.dumps(bad)}):
+                with self.assertRaisesRegex(ValueError, "PACKAGING_PYTHON_STARTUP_FLAGS"):
+                    M.python_startup_flags()
+
+    def test_sdk_original_work_and_cleanup_deadlines_reach_the_existing_owner_without_reset(self):
+        original = time.monotonic_ns() + 2000000000
+        observed = []
+        class Group(ProtocolOnlyGroup):
+            def __init__(self, proc, argv, cwd, **kwargs):
+                observed.append((list(argv), kwargs["deadline"]))
+                super().__init__(proc, argv, cwd, **kwargs)
+            def sample(self, deadline):
+                observed.append(deadline)
+                return super().sample(deadline)
+        cache = self.root / "cache"
+        cache.mkdir(mode=0o500)
+        flags = ["-I", "-B", "-S", "-X", "pycache_prefix=" + str(cache)]
+        with patch.object(M, "python_startup_flags", return_value=flags), patch.dict(M.__dict__, {"__caseops_store_work_end_ns__": original}):
+            result = M.run(self.q(timeoutSeconds=10), {"OwnedGroup": Group})
+        self.assertEqual(result["exitCode"], 0)
+        self.assertTrue(result["cleanup"]["complete"])
+        self.assertEqual(result["originalWorkEndNs"], str(original))
+        self.assertEqual(observed[0][0][1:6], flags)
+        self.assertLessEqual(observed[0][1], (original + 30000000000) / 1000000000)
+        self.assertTrue(all(deadline <= original / 1000000000 for deadline in observed[1:]))
+        for value in (None, True, time.monotonic_ns() - 1, time.monotonic_ns() + 1801000000000):
+            with self.subTest(value=value), patch.object(M, "python_startup_flags", return_value=flags), \
+                    patch.dict(M.__dict__, {"__caseops_store_work_end_ns__": value}), patch.object(M.subprocess, "Popen") as dispatch:
+                with self.assertRaisesRegex(ValueError, "PACKAGING_ORIGINAL_WORK_END_REQUIRED"):
+                    M.run(self.q(), {"OwnedGroup": Group})
+                dispatch.assert_not_called()
+        for value in (1, 999, 1000, 800000000000000):
+            converted = M.deadline_seconds(value)
+            numerator, denominator = converted.as_integer_ratio()
+            self.assertLessEqual(numerator * 1000000000, value * denominator)
+        with self.assertRaisesRegex(ValueError, "PACKAGING_DEADLINE_ROUNDING"):
+            M.deadline_seconds(999999999999999999999999999999)
+
     def test_anonymous_source_is_seekable_same_owned_fd_and_closes(self):
         source = b"class PublicSyntheticSource {}\n"
         held = M.source_descriptor(source, str(self.root))
@@ -470,6 +526,57 @@ class ProcessOwnerIdentityControls(unittest.TestCase):
                     self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
                 self.assertEqual(backend.signals,[])
 
+    def test_observed_own_group_transition_requires_exact_lifetime_and_known_members(self):
+        def prepared():
+            before,process,backend,end = self.fixture()
+            group = self.owner['OwnedGroup'](process,before['argv'],self.root,deadline=end,backend=backend)
+            child = dict(before,pid=424243,ppid=process.pid,
+                         createdUtc='2026-11-30T00:00:00.000003Z')
+            backend.values[child['pid']] = child
+            group.sample(end)
+            return before,process,backend,end,group,child['pid']
+        before,process,backend,end,group,pid = prepared()
+        backend.values[pid]['pgid'] = pid
+        current = group.sample(end)
+        self.assertEqual(current[pid]['pgid'],pid)
+        self.assertEqual(group.records[pid]['pgid'],process.pid)
+        self.assertEqual(group.group_migrations[pid]['pgid'],pid)
+        self.assertEqual(group.sample(end)[pid]['pgid'],pid)
+        backend.values[pid]['pgid'] = process.pid
+        with self.assertRaisesRegex(self.owner['OwnershipError'],'OWNED_PROCESS_IDENTITY_CHANGED'):
+            group.sample(end)
+        self.assertEqual(backend.signals,[])
+        for variant in ('root','foreign-group','birth','uid','pid','foreign-parent',
+                        'unknown-member','changed-known-member','fresh-unknown-member'):
+            with self.subTest(variant=variant):
+                before,process,backend,end,group,pid = prepared()
+                if variant=='changed-known-member':
+                    backend.values[424244] = dict(before,pid=424244,ppid=pid,
+                        createdUtc='2026-11-30T00:00:00.000004Z')
+                    group.sample(end)
+                backend.values[pid]['pgid'] = pid
+                code = 'OWNED_PROCESS_IDENTITY_CHANGED'
+                if variant=='root':backend.values[process.pid]['pgid']=pid
+                elif variant=='foreign-group':backend.values[pid]['pgid']=999999
+                elif variant=='birth':backend.values[pid]['createdUtc']='2026-11-30T00:00:00.000005Z'
+                elif variant=='uid':backend.values[pid]['uid']=502
+                elif variant=='pid':backend.values[pid]['pid']=424245
+                elif variant=='foreign-parent':
+                    backend.values[pid]['ppid']=999999;code='OWNED_PROCESS_ANCESTRY_CHANGED'
+                elif variant=='unknown-member':
+                    backend.extra[424244]={'pid':424244,'ppid':pid,'pgid':pid}
+                    code='OWNED_GROUP_TRANSITION_HAS_UNOBSERVED_MEMBER'
+                elif variant=='changed-known-member':backend.values[424244]['pgid']=pid
+                rows=backend.snapshot(end)
+                if variant=='fresh-unknown-member':
+                    original=backend.snapshot
+                    backend.snapshot=lambda deadline: original(deadline) | {424244:{'pid':424244,'ppid':pid,'pgid':pid}}
+                    code='OWNED_GROUP_TRANSITION_HAS_UNOBSERVED_MEMBER'
+                with self.assertRaisesRegex(self.owner['OwnershipError'],code):
+                    group._admit_snapshot(rows,end)
+                self.assertEqual(group.group_migrations,{})
+                self.assertEqual(backend.signals,[])
+
     def test_foreign_ancestry_and_pid_reuse_remain_unadmitted(self):
         for parent in (1,999999):
             with self.subTest(parent=parent):
@@ -502,6 +609,92 @@ class ProcessOwnerIdentityControls(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'darwin','actual MacBackend/Bash identity proof requires macOS')
 class ProcessOwnerMacControls(unittest.TestCase):
+    def test_real_observed_descendant_can_form_its_own_process_group(self):
+        import select
+        owner = M.owner_module()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            started = time.monotonic();body_end = started+10;cleanup_end = started+20
+            child_source = ('import json,os,sys\nprint("READY",flush=True)\n'
+                            'command=sys.stdin.readline()\nif command!="GO\\n": sys.exit(64)\n'
+                            'os.setpgid(0,0)\n'
+                            'print(json.dumps({"pid":os.getpid(),"pgid":os.getpgrp()}),flush=True)\n'
+                            'sys.stdin.readline()\n')
+            source = ('import json,os,signal,subprocess,sys\n'
+                      'child=subprocess.Popen([sys.executable,"-I","-B","-S","-c",sys.argv[1]],'
+                      'stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)\n'
+                      'ready=child.stdout.readline()\nif ready!="READY\\n": sys.exit(65)\n'
+                      'def stop(*_):\n child.wait(timeout=8)\n sys.exit(0)\n'
+                      'signal.signal(signal.SIGTERM,stop)\n'
+                      'print(json.dumps({"root":os.getpid(),"child":child.pid}),flush=True)\n'
+                      'command=sys.stdin.readline()\nif command!="GO\\n": sys.exit(66)\n'
+                      'child.stdin.write("GO\\n"); child.stdin.flush()\n'
+                      'ack=child.stdout.readline()\nprint(ack,end="",flush=True)\n'
+                      'command=sys.stdin.readline()\nif command!="EXIT\\n": sys.exit(67)\n'
+                      'child.stdin.write("EXIT\\n"); child.stdin.flush()\nchild.wait(timeout=8)\n')
+            argv = [sys.executable,'-I','-B','-S','-c',source,child_source]
+            process = subprocess.Popen(argv,cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                env={'PATH':'/usr/bin:/bin','HOME':str(root),'LANG':'C','LC_ALL':'C'},start_new_session=True)
+            group = None;primary = None;cleanup = None;close_errors = [];before = after = None
+            def line():
+                result = bytearray()
+                for _ in range(128):
+                    remaining = body_end-time.monotonic()
+                    self.assertGreater(remaining,0)
+                    ready,_,_ = select.select([process.stdout.fileno()],[],[],min(.1,remaining))
+                    if not ready:continue
+                    part = os.read(process.stdout.fileno(),256)
+                    self.assertTrue(part)
+                    result.extend(part)
+                    self.assertLessEqual(len(result),1024)
+                    if result.endswith(b'\n'):return json.loads(result)
+                raise AssertionError('PUBLIC_GROUP_ACK_BOUND')
+            try:
+                os.set_blocking(process.stdout.fileno(),False)
+                ready = line()
+                self.assertEqual(ready['root'],process.pid)
+                group = owner['OwnedGroup'](process,argv,str(root),deadline=body_end)
+                observed = group.sample(body_end)
+                before = dict(observed[ready['child']])
+                print(json.dumps({'kind':'caseops-public-process-group-fixture-ready','rootPid':process.pid,'childPid':ready['child']},separators=(',',':')))
+                self.assertEqual(before['pgid'],process.pid)
+                process.stdin.write(b'GO\n');process.stdin.flush()
+                changed = line()
+                self.assertEqual(changed,{'pid':ready['child'],'pgid':ready['child']})
+                after = group.backend.identity(ready['child'],body_end)
+                for key in ('pid','uid','createdUtc'):self.assertEqual(before[key],after[key])
+                self.assertFalse(owner['same_process'](before,after))
+                observed = group.sample(body_end)
+                self.assertEqual(observed[ready['child']]['pgid'],ready['child'])
+                self.assertEqual(group.records[ready['child']]['pgid'],process.pid)
+            except BaseException as error:
+                primary = error
+                raise
+            finally:
+                if primary is not None and process.poll() is None:
+                    try:
+                        process.stdin.write(b'EXIT\n');process.stdin.flush()
+                        process.wait(timeout=max(.001,cleanup_end-time.monotonic()))
+                    except BaseException as error:
+                        primary.add_note('Separate public process-group fixture release: '+type(error).__name__)
+                cleanup, close_errors = finish_public_process_transition(process, group, cleanup_end, primary, 'process-group')
+            self.assertEqual(close_errors,[])
+            self.assertTrue(cleanup['complete'])
+            self.assertTrue(cleanup['rootReaped'])
+            self.assertEqual(cleanup['processGroupTransitions'],[{
+                'pid':before['pid'],'fromPgid':before['pgid'],'toPgid':after['pgid'],
+                'uid':before['uid'],'createdUtc':before['createdUtc']}])
+            self.assertEqual({value['pid']:value['pgid'] for value in cleanup['ownedIdentities']},
+                             {process.pid:process.pid,before['pid']:before['pgid']})
+            self.assertEqual({x['pgid'] for x in cleanup['signals']},{process.pid,ready['child']})
+            self.assertTrue(all(x['signal']=='SIGTERM' for x in cleanup['signals']))
+            self.assertEqual(process.returncode,0)
+            fresh = group.backend.snapshot(cleanup_end)
+            self.assertFalse(any(row['pgid'] in (process.pid,ready['child']) for row in fresh.values()))
+            print(json.dumps({'kind':'caseops-real-descendant-process-group-regression',
+                'before':owner['public_identity'](before),'after':owner['public_identity'](after),
+                'bothOriginalAndMigratedGroupsAbsent':True,'cleanup':cleanup},separators=(',',':')))
+
     def test_real_bash_directory_transition_keeps_admitted_lifetime_identity(self):
         import select
         owner = M.owner_module()
@@ -548,6 +741,67 @@ class ProcessOwnerMacControls(unittest.TestCase):
                 observed = group.sample(body_end)
                 self.assertEqual(observed[process.pid]['cwd'],str(second))
                 self.assertEqual(group.records[process.pid]['cwd'],str(first))
+                # Context names may be unlinked without changing the admitted
+                # kernel lifetime. Strict declared-root admission is separate.
+                for expected_argv, expected_cwd in (
+                        (argv, root/'missing-cwd'),
+                        ([str(root/'missing-executable'), *argv[1:]], second)):
+                    refused = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                    with self.assertRaises(FileNotFoundError):
+                        owner['OwnedGroup'].__init__(refused,process,expected_argv,
+                            str(expected_cwd),deadline=body_end,backend=group.backend)
+                    self.assertEqual(refused.records,{})
+                alias = root/'cwd-alias'
+                alias.symlink_to(second,target_is_directory=True)
+                alias_group = owner['OwnedGroup'](process,argv,str(alias),
+                    deadline=body_end,backend=group.backend)
+                self.assertEqual(alias_group.records[process.pid]['cwd'],str(second))
+                alias.unlink()
+                # Simulate ONLY the kernel's observational image pathname;
+                # this is not an actual unlink of an executable image.
+                image = root/'unlinked-image-context'
+                self.assertFalse(image.exists())
+                actual_pidpath = group.backend.lib.proc_pidpath
+                def missing_image(pid, buffer, size):
+                    self.assertEqual(pid,process.pid)
+                    self.assertGreater(actual_pidpath(pid,buffer,size),0)
+                    encoded = os.fsencode(image)+b'\0'
+                    self.assertLessEqual(len(encoded),size)
+                    owner['ctypes'].memmove(buffer,encoded,len(encoded))
+                    return len(encoded)
+                with patch.object(group.backend.lib,'proc_pidpath',side_effect=missing_image):
+                    image_context = group.sample(body_end)[process.pid]
+                    self.assertEqual(image_context['executable'],str(image))
+                    self.assertEqual(image_context['cwd'],str(second))
+                    self.assertEqual(image_context['argv'],after['argv'])
+                    for key in owner['_STABLE']:
+                        self.assertEqual(before[key],image_context[key])
+                    refused_image = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                    with self.assertRaises(FileNotFoundError):
+                        owner['OwnedGroup'].__init__(refused_image,process,
+                            [str(image),*argv[1:]],str(second),deadline=body_end,
+                            backend=group.backend)
+                    self.assertEqual(refused_image.records,{})
+                restored = group.sample(body_end)[process.pid]
+                self.assertEqual(restored['executable'],after['executable'])
+                self.assertEqual(group.records[process.pid]['executable'],before['executable'])
+                second.rmdir()
+                self.assertFalse(second.exists())
+                self.assertIsNone(process.poll())
+                with self.assertRaises(FileNotFoundError):
+                    second.resolve(strict=True)
+                unlinked = group.sample(body_end)[process.pid]
+                self.assertEqual(unlinked['cwd'],str(second))
+                self.assertEqual(unlinked['executable'],after['executable'])
+                self.assertEqual(unlinked['argv'],after['argv'])
+                for key in owner['_STABLE']:
+                    self.assertEqual(before[key],unlinked[key])
+                self.assertEqual(group.records[process.pid]['cwd'],str(first))
+                refused = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                with self.assertRaises(FileNotFoundError):
+                    owner['OwnedGroup'].__init__(refused,process,argv,str(second),
+                        deadline=body_end,backend=group.backend)
+                self.assertEqual(refused.records,{})
                 process.stdin.write(b'EXIT\n');process.stdin.flush()
                 exit_code = process.wait(timeout=max(.001,body_end-time.monotonic()))
                 self.assertEqual(exit_code,0)
@@ -563,7 +817,8 @@ class ProcessOwnerMacControls(unittest.TestCase):
             self.assertEqual(process.returncode,0)
             print(json.dumps({'kind':'caseops-real-bash-cwd-lifetime-regression','legacyRejected':True,
                 'before':owner['public_identity'](before),'after':owner['public_identity'](after),
-                'newMonitorAccepted':True,'naturalExit':process.returncode,'cleanup':cleanup},separators=(',',':')))
+                'newMonitorAccepted':True,'unlinkedCwdAccepted':True,'simulatedImageContextAccepted':True,
+                'declaredMissingRootsRefused':True,'naturalExit':process.returncode,'cleanup':cleanup},separators=(',',':')))
 
 
     def test_real_exec_transition_keeps_kernel_lifetime_identity(self):
@@ -724,11 +979,12 @@ class CleanupControlFlowTests(unittest.TestCase):
                         def source(name, raw):
                             return {'ref': {'path': str(Path(root)/'scripts/mobile'/name), 'sha256': hashlib.sha256(raw).hexdigest(), 'sizeBytes': len(raw)},
                                     'base64': base64.b64encode(raw).decode('ascii')}
-                        config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                        config = {'kind':'caseops-maintained-owner-config-v1','clockDomain':'NODE_HRTIME_NS','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
                                   'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
                                   'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
-                                  'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
-                        inputs = [config, {'kind':'clock'}, {'kind':'go','generationId':'public-generation'}]
+                                  'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'},'observer':None}
+                        clock = {'kind':'clock','domain':'NODE_HRTIME_NS','nodeBeforeNs':str(end-1_000_000_000)}
+                        inputs = [config, clock, {'kind':'go','generationId':'public-generation'}]
                         process = SimpleNamespace(pid=424242, poll=lambda:0)
                         class Group:
                             def __init__(self, actual, argv, cwd, **_kwargs):
@@ -745,7 +1001,13 @@ class CleanupControlFlowTests(unittest.TestCase):
                                 return {'complete':True,'rootReaped':True}
                         def receive(deadline):
                             deadlines.append(deadline)
-                            if inputs:return inputs.pop(0)
+                            if inputs:
+                                value = inputs.pop(0)
+                                if value.get('kind') == 'go':
+                                    self.assertEqual(messages[-1]['kind'],'caseops-maintained-owner-clock-v1')
+                                    value.update(domain='PYTHON_MONOTONIC_NS',nodeBeforeNs=clock['nodeBeforeNs'],
+                                                 pythonAnchorNs=messages[-1]['pythonAnchorNs'],workEndNs=str(end),hardEndNs=str(end+30_000_000_000))
+                                return value
                             events.append('ack')
                             self.assertEqual(messages[-1]['kind'],'caseops-maintained-owner-result-v1')
                             if ack == 'missing':raise ack_error
@@ -793,12 +1055,13 @@ class CleanupControlFlowTests(unittest.TestCase):
                 events, messages, deadlines = [], [], []
                 primary = cleanup_error = None
                 end = time.monotonic_ns()+1_000_000_000
-                config = {'kind':'caseops-maintained-owner-config-v1','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
+                config = {'kind':'caseops-maintained-owner-config-v1','clockDomain':'NODE_HRTIME_NS','workEndNs':str(end),'hardEndNs':str(end+30_000_000_000),
                           'generationId':'public-generation','processOwner':source('store_process_owner.py',b'pass\n'),
                           'wrapper':source('build-android-local-acceptance.sh',b'exit 0\n'),
-                          'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'}}
+                          'env':{'CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION':'public-generation'},'observer':None}
                 release = {'kind':'release','passed':False}
-                inputs = [config, release] if cancellation == 'clock' else [config, {'kind':'clock'}, release]
+                clock = {'kind':'clock','domain':'NODE_HRTIME_NS','nodeBeforeNs':str(end-1_000_000_000)}
+                inputs = [config, release] if cancellation == 'clock' else [config, clock, release]
                 with patch.dict(owner.__dict__, {**bindings, 'SOURCE_ROOT':root}):
                     with self.assertRaises(owner.OwnerRefusal) as caught:
                         owner.main()
@@ -810,7 +1073,7 @@ class CleanupControlFlowTests(unittest.TestCase):
                 self.assertEqual(events, expected_kinds)
                 self.assertEqual(inputs, [])
                 self.assertEqual(len(deadlines), 2 if cancellation == 'clock' else 3)
-                self.assertEqual(deadlines[-1], end)
+                self.assertEqual(deadlines[-1], deadlines[0]+15_000_000_000)
                 self.assertIsNone(messages[-1]['targetPid'])
                 self.assertIsNone(messages[-1]['targetPgid'])
                 self.assertIsNone(messages[-1]['body'])

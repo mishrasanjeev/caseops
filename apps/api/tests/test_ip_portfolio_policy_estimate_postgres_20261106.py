@@ -93,9 +93,14 @@ def _retain_revoked_policy_rows(connection):
         )
 
 
-def _portfolio_rescans(client, monkeypatch, record_property, requests, prepare=None, bodies=None):
+def _portfolio_rescans(
+    client, monkeypatch, record_property, requests, prepare=None, bodies=None, readers=None
+):
     _clock(monkeypatch, datetime(2026, 11, 6, 4, tzinfo=UTC))
     actor = _seed(client)
+    # Request label -> headers of a reader other than the owner. The hook runs
+    # before the statistics are taken, so it may also add records by the API.
+    other_readers = readers(client, actor) if readers is not None else {}
     engine = get_engine()
     with engine.begin() as connection:
         _retain_revoked_policy_rows(connection)
@@ -118,7 +123,9 @@ def _portfolio_rescans(client, monkeypatch, record_property, requests, prepare=N
         for label, (path, params) in requests.items():
             active["label"] = label
             started = perf_counter()
-            response = client.get(path, headers=actor["headers"], params=params)
+            response = client.get(
+                path, headers=other_readers.get(label, actor["headers"]), params=params
+            )
             timings[label] = round(perf_counter() - started, 3)
             active["label"] = None
             assert response.status_code == 200, response.text

@@ -481,7 +481,182 @@ describe("MatterHearingsPage", () => {
     render(withClient(<MatterHearingsPage />));
 
     expect(await screen.findByTestId("hearing-outlook-sync-h-sync")).toBeInTheDocument();
-    expect(await screen.findByText(/synced/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Outlook: Synced · last synced /)).toBeInTheDocument();
+  });
+
+  // UX rework Phase 1. Production showed "delete_pending · Oct 09, 01:21 AM ·
+  // Google Calendar sync failed." under a "Sync to Outlook" button: sync
+  // records were keyed by hearing alone and any connection counted as Outlook.
+  describe("calendar sync status is shown under its own calendar", () => {
+    const connection = (id: string, provider: string, status = "connected") => ({
+      id,
+      company_id: "c1",
+      membership_id: "mem-1",
+      provider,
+      provider_account_id: `acct-${id}`,
+      display_email: "owner@firm.in",
+      status,
+      last_synced_at: "2026-05-07T10:00:00Z",
+      created_at: "2026-05-07T09:00:00Z",
+      updated_at: "2026-05-07T10:00:00Z",
+    });
+    const syncRecord = (
+      id: string,
+      connectionId: string,
+      status: string,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      company_id: "c1",
+      calendar_connection_id: connectionId,
+      source_type: "matter_hearing",
+      source_id: "h-cal",
+      provider_event_id: `remote-${id}`,
+      sync_status: status,
+      last_error: null,
+      last_synced_at: null,
+      created_at: "2026-05-07T09:00:00Z",
+      updated_at: "2026-05-07T10:00:00Z",
+      ...overrides,
+    });
+    const showHearing = () => {
+      useCapabilityMock.mockImplementation((cap: string) => cap === "calendar:sync");
+      workspaceData.current = {
+        ...(workspaceData.current as { matter: unknown }),
+        hearings: [
+          { id: "h-cal", hearing_on: "2026-06-10", purpose: "Arguments", status: "scheduled" },
+        ],
+        court_orders: [],
+        cause_list_entries: [],
+      } as unknown;
+    };
+
+    it("keeps a Google Calendar record away from the Outlook button and never prints its stored status", async () => {
+      showHearing();
+      fetchCalendarSyncStatusMock.mockResolvedValue({
+        provider_available: true,
+        durable_automation: "blocked_pending_provider_approval",
+        connections: [connection("conn-g", "google_calendar")],
+        syncs: [
+          syncRecord("sync-g", "conn-g", "delete_pending", {
+            last_error: "Google Calendar sync failed.",
+          }),
+        ],
+      });
+
+      render(withClient(<MatterHearingsPage />));
+
+      const google = await screen.findByTestId("hearing-calendar-sync-google_calendar-h-cal");
+      expect(google).toHaveTextContent(
+        "Google Calendar: Waiting to be removed from the calendar · Google Calendar sync failed.",
+      );
+      expect(within(google).getByRole("link", { name: "Open Calendar" })).toHaveAttribute(
+        "href",
+        "/app/calendar",
+      );
+      // No Outlook connection: the Outlook action is Connect, not Sync.
+      expect(screen.getByTestId("hearing-outlook-connect-h-cal")).toBeInTheDocument();
+      expect(screen.queryByTestId("hearing-outlook-sync-h-cal")).not.toBeInTheDocument();
+      expect(screen.queryByText(/delete_pending/)).not.toBeInTheDocument();
+    });
+
+    it("shows each calendar's own record when both are connected", async () => {
+      showHearing();
+      fetchCalendarSyncStatusMock.mockResolvedValue({
+        provider_available: true,
+        durable_automation: "blocked_pending_provider_approval",
+        // One record per connection and hearing: two colleagues' Outlook
+        // accounts, and a Google Calendar.
+        connections: [
+          connection("conn-o1", "outlook"),
+          connection("conn-o2", "outlook"),
+          connection("conn-g", "google_calendar"),
+        ],
+        syncs: [
+          syncRecord("sync-g", "conn-g", "failed", {
+            last_error: "Google Calendar sync failed.",
+            updated_at: "2026-05-08T10:00:00Z",
+          }),
+          syncRecord("sync-o-old", "conn-o1", "failed", {
+            last_error: "Outlook sync failed.",
+            updated_at: "2026-05-06T10:00:00Z",
+          }),
+          syncRecord("sync-o-new", "conn-o2", "synced", { updated_at: "2026-05-07T12:00:00Z" }),
+        ],
+      });
+
+      render(withClient(<MatterHearingsPage />));
+
+      expect(await screen.findByTestId("hearing-outlook-sync-h-cal")).toBeInTheDocument();
+      const outlook = screen.getByText(/^Outlook:/);
+      // The newest Outlook record, whatever order the list arrives in.
+      expect(outlook).toHaveTextContent("Outlook: Synced");
+      expect(outlook).not.toHaveTextContent(/Google|failed/i);
+      expect(screen.getByTestId("hearing-calendar-sync-google_calendar-h-cal")).toHaveTextContent(
+        "Google Calendar: Sync failed · Google Calendar sync failed.",
+      );
+    });
+
+    it("offers Connect, not Sync, when the only Outlook account is disconnected, and keeps its record visible", async () => {
+      showHearing();
+      fetchCalendarSyncStatusMock.mockResolvedValue({
+        provider_available: true,
+        durable_automation: "blocked_pending_provider_approval",
+        // Disconnecting keeps the connection as revoked and moves its
+        // records to delete_pending; a manual sync would be refused.
+        connections: [connection("conn-o", "outlook", "revoked")],
+        syncs: [syncRecord("sync-o", "conn-o", "delete_pending")],
+      });
+
+      render(withClient(<MatterHearingsPage />));
+
+      // The record arrives with the sync status; wait for it before judging the action.
+      const outlook = await screen.findByTestId("hearing-calendar-sync-outlook-h-cal");
+      expect(outlook).toHaveTextContent("Outlook: Waiting to be removed from the calendar");
+      expect(screen.getByTestId("hearing-outlook-connect-h-cal")).toBeInTheDocument();
+      expect(screen.queryByTestId("hearing-outlook-sync-h-cal")).not.toBeInTheDocument();
+      // Nothing failed, so there is nothing to repair.
+      expect(within(outlook).queryByRole("link", { name: "Open Calendar" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/delete_pending/)).not.toBeInTheDocument();
+    });
+
+    it("says in words why a new hearing date was held for review", async () => {
+      showHearing();
+      fetchCalendarSyncStatusMock.mockResolvedValue({
+        provider_available: true,
+        durable_automation: "blocked_pending_provider_approval",
+        connections: [],
+        syncs: [],
+      });
+      fetchNextHearingHistoryMock.mockResolvedValue({
+        history: [],
+        suggestions: [
+          {
+            id: "sug-1",
+            company_id: "company-1",
+            matter_id: "m1",
+            suggested_date: "2026-07-01",
+            existing_date: "2026-06-15",
+            source: "cause_list",
+            source_ref_type: "cause_list",
+            source_ref_id: "entry-1",
+            confidence_label: "medium",
+            reason: "future_date_conflict",
+            status: "pending",
+            decided_by_membership_id: null,
+            decided_at: null,
+            created_at: "2026-06-01T10:00:00Z",
+          },
+        ],
+      });
+
+      render(withClient(<MatterHearingsPage />));
+
+      expect(
+        await screen.findByText("Cause list - a different upcoming date is already set"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/future_date_conflict/)).not.toBeInTheDocument();
+    });
   });
 
   it("BUG-044 (Hari 2026-05-11): renders Connect Outlook link, NOT Sync, when there is no Outlook connection", async () => {
@@ -1331,9 +1506,9 @@ describe("MatterHearingsPage", () => {
     render(withClient(<MatterHearingsPage />));
 
     const run = await screen.findByTestId("matter-compliance-run-upload");
-    expect(run).toHaveTextContent(
-      "text_extraction_pending",
-    );
+    // In a lawyer's words, never the stored code.
+    expect(run).toHaveTextContent("No readable text has been found in this document yet");
+    expect(run).not.toHaveTextContent("text_extraction_pending");
 
     await userEvent.click(
       screen.getByTestId("matter-compliance-process-att-order"),

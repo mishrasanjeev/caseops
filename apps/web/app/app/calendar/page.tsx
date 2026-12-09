@@ -24,6 +24,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { CappedList } from "@/components/ui/CappedList";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -66,6 +67,7 @@ import {
   yearQuarters,
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
+import { hearingTimeLabel } from "@/lib/dates";
 
 import { YearView } from "./YearView";
 
@@ -80,12 +82,6 @@ function parseViewMode(value: string | null): ViewMode {
 // whole-year range that the API refuses.
 const YEAR_RANGE_ACTION_REASON =
   "Sync covers up to 92 days. Switch to Month, Week or Day to sync that range.";
-
-function hearingTimeLabel(event: CalendarEventRecord): string | null {
-  if (event.hearing_time) return `${event.hearing_time.slice(0, 5)} ${event.timezone ?? ""}`.trim();
-  if (event.time_status === "session" && event.session_label) return event.session_label;
-  return null;
-}
 
 function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -127,6 +123,18 @@ function candidateStatusLabel(status: EmailInvitationCandidateRecord["status"]):
       return status;
   }
 }
+
+// What is missing is a server setting, which a lawyer cannot act on and need
+// not read by name (rule R2). The names are shown to an admin on
+// Admin > Integrations; this page says only that setup is not finished.
+const SETUP_NOT_FINISHED = {
+  outlook: "Outlook setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+  google: "Google Calendar setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+  gmail: "Gmail setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+} as const;
+// Shown with or without the Gmail line above, so it stands on its own.
+const GMAIL_IMPORT_NOT_SET_UP =
+  "Automatic Gmail import is not set up yet. A workspace admin can see what is missing under Admin, Integrations.";
 
 export default function CalendarPage() {
   // View and date live in the URL (?view=year&date=2026-01-15) so a reload
@@ -346,7 +354,7 @@ export default function CalendarPage() {
       setGmailMessage(
         result.watch_started
           ? "Gmail webhook watch started."
-          : `Gmail webhook config missing: ${result.missing_config_names.join(", ")}`,
+          : "Automatic Gmail import could not start: Gmail setup is not finished on this server.",
       );
       void queryClient.invalidateQueries({ queryKey: ["mailbox", "gmail", "status"] });
     },
@@ -441,8 +449,6 @@ export default function CalendarPage() {
   const gmailWebhookConfigured = gmailStatusQuery.isSuccess && (gmailStatus?.webhook_configured ?? false);
   const gmailMissingConfigNames =
     gmailStatus?.missing_config_names ?? [];
-  const gmailMissingWebhookConfigNames =
-    gmailStatus?.missing_webhook_config_names ?? [];
   const connectedOutlookConnection =
     outlookConnections.find((connection) => connection.status === "connected") ?? null;
   const connectedGoogleConnection =
@@ -474,12 +480,18 @@ export default function CalendarPage() {
   return (
     <div className="flex flex-col gap-5">
       <OAuthCallbackNotice area="calendar" />
+      {/* Below 768 px the switcher sits close to the title and the title's
+          one-line description is left out, so the Year view still opens with
+          January on the first screen of a phone (ENH-017). */}
+      <div className="-mb-3 md:mb-0">
+        <ScheduleViews current="calendar" />
+      </div>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
             Calendar
           </h1>
-          <p className="mt-1 text-xs text-[var(--color-mute)]">
+          <p className="mt-1 hidden text-xs text-[var(--color-mute)] md:block">
             Hearings, task due dates, and deadlines across all matters in
             this workspace.
           </p>
@@ -647,23 +659,14 @@ export default function CalendarPage() {
             {view === "day" ? `on ${label}` : view === "week" ? `in the week of ${label}` : `in ${label}`}
           </div>
           <div className="text-xs text-[var(--color-mute)]">
-            The calendar populates from hearings, tasks, and deadlines
-            attached to your matters. Schedule a hearing on any
-            matter — it will appear here within seconds.
+            Hearings, tasks and deadlines recorded on your matters appear here.
           </div>
+          {/* One link. There were two, both to Matters. */}
           <div className="flex flex-wrap gap-3">
             <Link
               href="/app/matters"
-              data-testid="calendar-empty-cta-schedule"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] underline-offset-4 hover:underline"
-            >
-              Schedule a hearing
-              <ChevronRight className="h-3 w-3" aria-hidden />
-            </Link>
-            <Link
-              href="/app/matters"
               data-testid="calendar-empty-cta-open-matters"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink-2)] underline-offset-4 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] underline-offset-4 hover:underline"
             >
               Open Matters
               <ChevronRight className="h-3 w-3" aria-hidden />
@@ -766,8 +769,7 @@ export default function CalendarPage() {
               ) : connectionsQuery.isError ? (
                 "Outlook connection status is unavailable."
               ) : connectionsQuery.data?.provider_available === false ? (
-                connectionsQuery.data.unavailable_reason ??
-                "Microsoft Graph configuration required."
+                "Outlook is not set up on this server yet."
               ) : connectedOutlookConnection ? (
                 <>
                   Connected as{" "}
@@ -833,7 +835,7 @@ export default function CalendarPage() {
                 className="mt-2 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-provider-config-status"
               >
-                Missing Outlook config: {missingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.outlook}
               </div>
             ) : null}
             {conflictSummary ? (
@@ -1064,7 +1066,7 @@ export default function CalendarPage() {
               ) : syncStatusQuery.isError || !googleProviderConfig ? (
                 "Google Calendar readiness is unavailable."
               ) : !googleConfigured ? (
-                "Google Calendar OAuth is not configured. The authenticated .ics export remains available as a one-time download."
+                "Google Calendar is not set up on this server yet. You can still download the calendar file once and import it."
               ) : connectedGoogleConnection ? (
                 <>
                   Connected as{" "}
@@ -1084,7 +1086,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-google-provider-config-status"
               >
-                Missing Google config: {googleMissingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.google}
               </div>
             ) : null}
             {googleMessage ? (
@@ -1182,7 +1184,7 @@ export default function CalendarPage() {
               ) : gmailStatusQuery.isError ? (
                 "Gmail readiness is unavailable."
               ) : !gmailConfigured ? (
-                "Gmail OAuth is not configured. Imported email candidates remain available from manual imports."
+                "Gmail is not set up on this server yet. Messages imported by hand are still listed."
               ) : connectedGmailConnection ? (
                 <>
                   Connected as {connectedGmailConnection.display_email ?? "Gmail account"}
@@ -1206,7 +1208,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-gmail-provider-config-status"
               >
-                Missing Gmail config: {gmailMissingConfigNames.join(", ")}
+                {SETUP_NOT_FINISHED.gmail}
               </div>
             ) : null}
             {gmailStatusQuery.isSuccess && !gmailWebhookConfigured ? (
@@ -1214,7 +1216,7 @@ export default function CalendarPage() {
                 className="mt-1 text-xs text-[var(--color-mute)]"
                 data-testid="calendar-gmail-webhook-config-status"
               >
-                Gmail webhook blocked: {gmailMissingWebhookConfigNames.join(", ")}
+                {GMAIL_IMPORT_NOT_SET_UP}
               </div>
             ) : null}
             {gmailMessage ? (

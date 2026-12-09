@@ -23,6 +23,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import type { Matter } from "@/lib/api/schemas";
+import { codeLabel } from "@/lib/display-labels";
 
 // The accept validator (services/calendar_event_candidates.py) files an event
 // only on a Matter the reviewer can open and that can still take work.
@@ -138,7 +139,7 @@ export default function CalendarConflictsPage() {
                     <span className="text-sm font-semibold text-[var(--color-ink)]">
                       {row.title}
                     </span>
-                    <Badge tone={tone(row.status)}>{row.status}</Badge>
+                    <Badge tone={tone(row.status)}>{codeLabel(row.status)}</Badge>
                     <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
                   </div>
                   <div className="mt-1 text-xs text-[var(--color-mute)]">

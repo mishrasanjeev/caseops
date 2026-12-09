@@ -106,6 +106,49 @@ describe("HearingsPage (portfolio aggregate)", () => {
     expect(await screen.findByTestId("hearings-sync-affordance")).toBeInTheDocument();
   });
 
+  // 6 December 2026: below 1024 px the hearings come first and the date filter
+  // opens from a button. jsdom applies no stylesheet, so this pins the classes
+  // that do the hiding; the browser spec proves what is seen.
+  it("keeps the total and the cut-off notice outside the filter card, which is closed on a narrow screen", async () => {
+    fetchMatterHearingPortfolioMock.mockResolvedValue({
+      company_id: "company-1", matters: [], total_count: 730, limit: 500, truncated: true, date: null,
+    });
+    render(withClient(<HearingsPage />));
+    const count = await screen.findByTestId("hearings-count");
+    expect(count).toHaveTextContent("730 upcoming hearings; showing first 500");
+    const card = document.getElementById("hearing-filters") as HTMLElement;
+    expect(card).toHaveClass("max-lg:hidden");
+    expect(card).not.toContainElement(count);
+    expect(count.closest(".max-lg\\:hidden, .lg\\:hidden, .hidden")).toBeNull();
+  });
+
+  it("puts the date filter behind a Filters button below 1024 px and counts a chosen date", async () => {
+    const user = userEvent.setup();
+    fetchMatterHearingPortfolioMock.mockResolvedValue({
+      company_id: "company-1", matters: [], total_count: 0, limit: 500, truncated: false, date: null,
+    });
+    render(withClient(<HearingsPage />));
+
+    const toggle = screen.getByTestId("hearing-filters-toggle");
+    const card = document.getElementById("hearing-filters") as HTMLElement;
+    expect(card).toContainElement(screen.getByLabelText("Exact hearing date"));
+    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "hearing-filters");
+    expect(card).toHaveClass("max-lg:hidden");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(card).not.toHaveClass("max-lg:hidden");
+    await user.type(screen.getByLabelText("Exact hearing date"), "2026-10-05");
+    expect(toggle).toHaveAccessibleName("Filters (1)");
+    // Choosing a date does not close the filter under the person's hands.
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("button", { name: "Clear date" }));
+    expect(toggle).toHaveAccessibleName("Filters");
+  });
+
   it("loads only the selected exact hearing date", async () => {
     const user = userEvent.setup();
     fetchMatterHearingPortfolioMock.mockResolvedValue({
@@ -328,5 +371,20 @@ describe("HearingsPage (portfolio aggregate)", () => {
     expect(
       await screen.findByText(/Could not load hearings/i),
     ).toBeInTheDocument();
+  });
+
+  it("with no hearing, says in one sentence what appears here and gives one way on; a date that finds nothing gives none", async () => {
+    const user = userEvent.setup();
+    fetchMatterHearingPortfolioMock.mockResolvedValue({
+      company_id: "company-1", matters: [], total_count: 0, limit: 500, truncated: false, date: null,
+    });
+    render(withClient(<HearingsPage />));
+    expect(await screen.findByText("No upcoming hearings")).toBeVisible();
+    expect(screen.getByText("A matter's next hearing appears here once its date is recorded on the matter.")).toBeVisible();
+    expect(screen.getByTestId("hearings-empty-open-matters")).toHaveAttribute("href", "/app/matters");
+
+    await user.type(screen.getByLabelText("Exact hearing date"), "2026-10-05");
+    expect(await screen.findByText("No hearings on this date")).toBeVisible();
+    expect(screen.queryByTestId("hearings-empty-open-matters")).not.toBeInTheDocument();
   });
 });

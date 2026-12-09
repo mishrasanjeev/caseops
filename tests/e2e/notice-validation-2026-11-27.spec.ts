@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./support/cost-controls";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { e2eEnv } from "./support/env";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { json, signIn, stamp, type TesterCredentials } from "./support/ram-bugs4";
@@ -125,7 +126,7 @@ async function createMatterThroughUi(page: Page, rt: Runtime, title: string, cod
 
 async function disposeMatter(page: Page, rt: Runtime, matterId: string, journey: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  await page.getByTestId("matter-dispose-trigger").click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill(`${journey} retires its own test matter.`);
   const disposed = page.waitForResponse((r) => r.request().method() === "PATCH"
     && new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status`);

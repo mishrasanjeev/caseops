@@ -40,6 +40,7 @@ import {
   type IpRenewalWorkflow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const DATE = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -365,7 +366,7 @@ function RenewalWorkspace({ row, canWrite }: { row: IpRenewalWorkflow; canWrite:
             {row.state_reconciliation_required ? (
               <div className="sm:col-span-2 flex gap-2 border-l-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                The calendar is in {row.calendar_phase}; record the corresponding workflow transition.
+                The calendar is in {codeLabel(row.calendar_phase)}; record the corresponding workflow transition.
               </div>
             ) : null}
           </CardContent>

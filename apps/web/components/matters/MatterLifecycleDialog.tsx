@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -27,12 +27,26 @@ export function MatterLifecycleDialog({
   matter,
   onChanged,
   compact = false,
+  open: openFromOutside,
+  onOpenChange,
+  returnFocusTo,
 }: {
   matter: Pick<Matter, "id" | "matter_code" | "status" | "updated_at">;
   onChanged: (matter: Matter) => void | Promise<void>;
   compact?: boolean;
+  /**
+   * With `onOpenChange` the dialog is opened from outside (the matter's
+   * actions menu) and draws no button of its own.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when the dialog closes, when its opener is gone by then. */
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const openedFromOutside = onOpenChange !== undefined;
+  const open = openedFromOutside ? Boolean(openFromOutside) : ownOpen;
+  const setOpen = openedFromOutside ? onOpenChange : setOwnOpen;
   const [reason, setReason] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const isReopen = matter.status === "disposed";
@@ -90,28 +104,38 @@ export function MatterLifecycleDialog({
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!matter.updated_at}
-          title={
-            matter.updated_at
-              ? undefined
-              : "Refresh this matter before changing its lifecycle."
-          }
-          data-testid={isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"}
-        >
-          {isReopen ? (
-            <ArchiveRestore className="h-4 w-4" aria-hidden />
-          ) : (
-            <Archive className="h-4 w-4" aria-hidden />
-          )}
-          {compact ? (isReopen ? "Reopen" : "Dispose") : actionLabel}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
+      {openedFromOutside ? null : (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!matter.updated_at}
+            title={
+              matter.updated_at
+                ? undefined
+                : "Refresh this matter before changing its lifecycle."
+            }
+            data-testid={isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"}
+          >
+            {isReopen ? (
+              <ArchiveRestore className="h-4 w-4" aria-hidden />
+            ) : (
+              <Archive className="h-4 w-4" aria-hidden />
+            )}
+            {compact ? (isReopen ? "Reopen" : "Dispose") : actionLabel}
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          // The menu item that opened this is gone once the menu shuts; put
+          // focus back on the menu's button instead of losing it to the page.
+          if (!returnFocusTo?.current) return;
+          event.preventDefault();
+          returnFocusTo.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{actionLabel}</DialogTitle>
           <DialogDescription>

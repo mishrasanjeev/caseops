@@ -277,44 +277,56 @@ test("row 2 Today and Next action open the exact task and deadline", async ({ pa
 });
 
 // Row 3 (nova-legal): every sidebar group expands and collapses its pages.
+// Since the 4 December 2026 navigation rework the daily links are always in
+// view with no header, and every other group starts closed.
 for (const phone of [false, true]) {
   test(`${phone ? "[mobile] " : ""}row 3 sidebar groups expand and collapse`, async ({ page, request, baseURL }) => {
     const rt = await runtimeFor("nova", baseURL, request);
     await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1365, height: 900 });
     await openWorkspace(page, rt, "/app");
-    await page.evaluate(() => window.localStorage.removeItem("caseops.sidebar.collapsed-groups"));
+    await page.evaluate(() => window.localStorage.removeItem("caseops.sidebar.expanded-groups"));
     await page.reload();
     if (phone) await page.getByTestId("mobile-nav-trigger").click();
     const nav = phone ? page.getByRole("dialog") : page.getByRole("complementary", { name: "Primary navigation" });
     const toggles = nav.locator('[data-testid^="sidebar-group-"]');
     // count() does not wait: let the groups render after the reload first.
-    await expect(nav.getByTestId("sidebar-group-overview")).toBeVisible();
+    const more = nav.getByTestId("sidebar-group-more");
+    await expect(more).toBeVisible();
+    // The daily links come first, are always in view and stay a short list.
+    const daily = await nav.getByTestId("sidebar-primary").getByRole("link").allInnerTexts();
+    expect(daily.slice(0, 7)).toEqual(["Home", "Today", "Matters", "Calendar", "Notices", "Research", "Drafting"]);
+    expect(daily.length, "At most eight daily links").toBeLessThanOrEqual(8);
     const count = await toggles.count();
-    expect(count, "Every visible group has a disclosure").toBeGreaterThanOrEqual(4);
-    const overview = nav.getByTestId("sidebar-group-overview");
-    const overviewList = nav.locator(`#${await overview.getAttribute("aria-controls")}`);
-    await expect(overviewList.getByRole("link")).toHaveText(["Home", "Today"]);
+    expect(count, "Every other group has a disclosure").toBeGreaterThanOrEqual(2);
     for (let index = 0; index < count; index += 1) {
       const toggle = toggles.nth(index);
       const list = nav.locator(`#${await toggle.getAttribute("aria-controls")}`);
-      const links = await list.getByRole("link").count();
+      const links = await list.locator("a[href]").count();
       expect(links, "A group lists at least one page").toBeGreaterThan(0);
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(list).toBeHidden();
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       await expect(list.getByRole("link")).toHaveCount(links);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(list).toBeHidden();
     }
     if (!phone) {
-      await nav.getByTestId("sidebar-group-schedule").click();
+      const stored = () => page.evaluate(() => window.localStorage.getItem("caseops.sidebar.expanded-groups"));
+      // An opened group is remembered across a reload; so is closing it again.
+      await more.click();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
       await page.reload();
-      await expect(nav.getByTestId("sidebar-group-schedule")).toHaveAttribute("aria-expanded", "false");
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await more.click();
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      expect(await stored()).toBe("[]");
+      // Opening a page inside a closed group opens that group.
       await page.goto(`${rt.web.origin}/app/hearings`);
-      await expect(nav.getByTestId("sidebar-group-schedule")).toHaveAttribute("aria-expanded", "true");
+      await expect(more).toHaveAttribute("aria-expanded", "true");
       await expect(nav.getByRole("link", { name: "Hearings" })).toHaveAttribute("aria-current", "page");
-      await page.evaluate(() => window.localStorage.removeItem("caseops.sidebar.collapsed-groups"));
+      await page.evaluate(() => window.localStorage.removeItem("caseops.sidebar.expanded-groups"));
     }
   });
 }

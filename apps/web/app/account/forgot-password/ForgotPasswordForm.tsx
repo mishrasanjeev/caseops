@@ -26,8 +26,8 @@ const schema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .min(2, "Enter your company slug.")
-    .max(80, "Company slug must be 80 characters or fewer.")
+    .min(2, "Enter your workspace address.")
+    .max(80, "Workspace address must be 80 characters or fewer.")
     .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only."),
   email: z
     .string()
@@ -125,24 +125,6 @@ export function ForgotPasswordForm() {
               ) : null}
 
               <FieldGroup
-                id="company-slug"
-                label="Company slug"
-                error={form.formState.errors.companySlug?.message}
-              >
-                {({ invalid, describedBy }) => (
-                  <Input
-                    id="company-slug"
-                    autoComplete="organization"
-                    placeholder="aster-legal"
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={describedBy}
-                    data-testid="forgot-password-company-slug"
-                    {...form.register("companySlug")}
-                  />
-                )}
-              </FieldGroup>
-
-              <FieldGroup
                 id="email"
                 label="Work email"
                 error={form.formState.errors.email?.message}
@@ -157,6 +139,24 @@ export function ForgotPasswordForm() {
                     aria-describedby={describedBy}
                     data-testid="forgot-password-email"
                     {...form.register("email")}
+                  />
+                )}
+              </FieldGroup>
+
+              <FieldGroup
+                id="company-slug"
+                label="Workspace address"
+                error={form.formState.errors.companySlug?.message}
+              >
+                {({ invalid, describedBy }) => (
+                  <Input
+                    id="company-slug"
+                    autoComplete="organization"
+                    placeholder="aster-legal"
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={describedBy}
+                    data-testid="forgot-password-company-slug"
+                    {...form.register("companySlug")}
                   />
                 )}
               </FieldGroup>

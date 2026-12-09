@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -423,6 +423,93 @@ const novaDec03Cases = [
 ] as const;
 const novaDec03Keys = new Set(novaDec03Cases.map(([project, titles]) => JSON.stringify([project, titles])));
 const isNovaDec03 = (row: Case) => row.file.startsWith("aishwarya-2026-12-03-");
+// UX rework Phase 1 (4 Dec 2026): loopback proof for the hearing-day and
+// calendar-sync defects. Three desktop cases and one phone case, all local-only.
+const uxDec04File = "ux-rework-2026-12-04-hearings.spec.ts";
+const uxDec04Cases = [
+  ["app-chromium", "UX-P1 [local-only] a hearing entered with only a date shows no time of day, and a recorded time is shown as recorded"],
+  ["app-chromium", "UX-P1 [local-only] a Google Calendar record shows under Google Calendar in words, never under Sync to Outlook"],
+  ["app-chromium", "UX-P1 [local-only] Sync to Outlook works while Outlook is connected and is replaced by Connect once it is disconnected"],
+  ["app-mobile", "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone without sideways scroll"],
+] as const;
+const uxDec04Keys = new Set(uxDec04Cases.map(([project, title]) => JSON.stringify([project, [uxDec04File, title]])));
+const isUxDec04 = (row: Case) => row.file === uxDec04File;
+// UX rework Phase 2 (5 Dec 2026): loopback proof for the regrouped sidebar, the
+// landing page and the search box. Five desktop cases and one phone case, all local-only.
+const uxDec05File = "ux-rework-2026-12-05-navigation.spec.ts";
+const uxDec05Cases = [
+  ["app-chromium", "[local-only] the sidebar shows the daily links and keeps every other page one group away"],
+  ["app-chromium", "[local-only] a group opened for the current page closes again on leaving, unless the person opened it"],
+  ["app-chromium", "[local-only] the landing page leads with the work waiting and the user menu holds the personal pages"],
+  ["app-chromium", "[local-only] the search box finds a page, a matter and a client, and Enter still opens Research"],
+  ["app-chromium", "[local-only] the search box never shows a matter the person is walled from"],
+  ["app-mobile", "[mobile][local-only] the phone drawer shows the daily links, opens a group, and search fits the screen"],
+] as const;
+const uxDec05Keys = new Set(uxDec05Cases.map(([project, title]) => JSON.stringify([project, [uxDec05File, title]])));
+const isUxDec05 = (row: Case) => row.file === uxDec05File;
+// UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header. All local-only.
+const uxDec05bFile = "ux-rework-2026-12-05-matter.spec.ts";
+const uxDec05bCases = [
+  ["app-chromium", "[local-only] a matter shows six tabs and More on one row at 1024 px, and the rest are one click away"],
+  ["app-chromium", "[local-only] every earlier matter tab address still opens its page and marks its tab"],
+  ["app-chromium", "[local-only] the overview and the Hearings tab put the working cards first"],
+  ["app-mobile", "[mobile][local-only] on a phone the matter facts are one compact card and no tab is off screen"],
+] as const;
+const uxDec05bKeys = new Set(uxDec05bCases.map(([project, title]) => JSON.stringify([project, [uxDec05bFile, title]])));
+const isUxDec05b = (row: Case) => row.file === uxDec05bFile;
+// UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start. All local-only.
+const uxDec05cFile = "ux-rework-2026-12-05-forms.spec.ts";
+const uxDec05cCases = [
+  ["app-chromium", "[local-only] New matter is created from the short form, and the optional fields under More details are saved"],
+  ["app-chromium", "[local-only] the Cause list opens with tomorrow's list already shown"],
+  ["app-chromium", "[local-only] Admin matter billing takes tax rates as percentages and stores them unchanged"],
+  ["app-chromium", "[local-only] Ask Workspace starts over the whole workspace in one click"],
+  ["app-mobile", "[mobile][local-only] New matter on a phone: the short form fits and More details opens in place"],
+] as const;
+const uxDec05cKeys = new Set(uxDec05cCases.map(([project, title]) => JSON.stringify([project, [uxDec05cFile, title]])));
+const isUxDec05c = (row: Case) => row.file === uxDec05cFile;
+// UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces. All local-only.
+const uxDec05dFile = "ux-rework-2026-12-05-first-run.spec.ts";
+const uxDec05dCases = [
+  ["app-chromium", "[local-only] a new workspace lands on three first steps and reaches its first matter in one click"],
+  ["app-chromium", "[local-only] sign-in asks for the work email first and for a workspace address, in plain words"],
+  ["app-chromium", "[local-only] the surfaces this rework changed have no serious accessibility violation, with their menus open"],
+  ["app-mobile", "[mobile][local-only] on a phone the first steps, the drawer and a matter have no serious accessibility violation"],
+] as const;
+const uxDec05dKeys = new Set(uxDec05dCases.map(([project, title]) => JSON.stringify([project, [uxDec05dFile, title]])));
+const isUxDec05d = (row: Case) => row.file === uxDec05dFile;
+// UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages All local-only.
+const uxDec05eFile = "ux-rework-2026-12-05-followups.spec.ts";
+const uxDec05eCases = [
+  ["app-chromium", "[local-only] an ethical wall also keeps the client from the walled colleague, on Clients, in search and by address"],
+  ["app-chromium", "[local-only] Ask Workspace keeps a cleared conversation under Earlier conversations, and it opens to read only"],
+  ["app-chromium", "[local-only] on a tablet the Matters and Notices filters open from a Filters button, and a laptop is unchanged"],
+  ["app-chromium", "[local-only] the search box offers New matter and opens the form, also from the Matters page itself"],
+  ["app-chromium", "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"],
+  ["app-chromium", "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"],
+  ["app-mobile", "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"],
+] as const;
+const uxDec05eKeys = new Set(uxDec05eCases.map(([project, title]) => JSON.stringify([project, [uxDec05eFile, title]])));
+const isUxDec05e = (row: Case) => row.file === uxDec05eFile;
+// UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast) and its keyboard focus outline. Local-only.
+const uxDec05fFile = "ux-rework-2026-12-05-toast-contrast.spec.ts";
+const uxDec05fCases = [
+  ["app-chromium", "[local-only] every kind of notice keeps its text at 4.5:1 or better, the coloured kinds on house colours"],
+  ["app-chromium", "[local-only] a notice, its close button and its action button show the house focus outline from the keyboard"],
+] as const;
+const uxDec05fKeys = new Set(uxDec05fCases.map(([project, title]) => JSON.stringify([project, [uxDec05fFile, title]])));
+const isUxDec05f = (row: Case) => row.file === uxDec05fFile;
+// UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card All local-only.
+const uxDec06File = "ux-rework-2026-12-06-closing.spec.ts";
+const uxDec06Cases = [
+  ["app-chromium", "[local-only] the search box finds a notice and opens the Notices page on it, and offers New notice"],
+  ["app-chromium", "[local-only] on a tablet the Hearings date filter and the Intake tiles open from a Filters button"],
+  ["app-chromium", "[local-only] an empty page says what appears there and gives one button to add the first one"],
+  ["app-chromium", "[local-only] the matter Overview shows the three latest documents and opens one"],
+  ["app-mobile", "[mobile][local-only] on a phone the Hearings and Intake filters are behind Filters and nothing runs off the screen"],
+] as const;
+const uxDec06Keys = new Set(uxDec06Cases.map(([project, title]) => JSON.stringify([project, [uxDec06File, title]])));
+const isUxDec06 = (row: Case) => row.file === uxDec06File;
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -470,7 +557,24 @@ function hasEagerSchemaModule(stderr: string): boolean {
   });
 }
 
-function collectAppProject(project?: keyof typeof appSourceProjects, execute: MetadataConstructor = spawnSync): Case[] {
+type AppMetadataRetainer = (project: keyof typeof appSourceProjects | undefined,
+  result: ReturnType<MetadataConstructor>, elapsedMs: number, nativeConstructor: boolean) => void;
+const retainAppMetadata: AppMetadataRetainer = (project, result, elapsedMs, nativeConstructor) => {
+  const parent = path.join(root, "test-results/frontend-scheduling");
+  mkdirSync(parent, { recursive: true });
+  const directory = mkdtempSync(path.join(parent, "app-metadata-"));
+  const error = result.error as NodeJS.ErrnoException | undefined;
+  writeFileSync(path.join(directory, "transport.json"), JSON.stringify({
+    kind: nativeConstructor ? "actual-app-metadata-native-constructor" : "controlled-app-metadata-constructor",
+    nativeConstructor, project: project ?? "all",
+    constructorBudgetMs: 15_000, elapsedMs, status: result.status,
+    error: error ? { name: error.name, message: error.message, code: error.code } : null,
+    stdout: result.stdout, stderr: result.stderr,
+  }), { flag: "wx", mode: 0o600 });
+};
+
+function collectAppProject(project?: keyof typeof appSourceProjects, execute: MetadataConstructor = spawnSync,
+  retain: AppMetadataRetainer = retainAppMetadata): Case[] {
   // The retained774-case baseline is checked apart from the old eight plus two B5 additions.
   // Keep the15s constructor/20s hooks and units. The
   // established production collector above keeps its literal8s bound unchanged.
@@ -486,12 +590,19 @@ function collectAppProject(project?: keyof typeof appSourceProjects, execute: Me
     NOTICE_QA_OWNER_PASSWORD: "fixture-only-not-used",
   });
   const selected = project ? [`--project=${project}`] : [];
+  const started = performance.now();
   const result = execute(process.execPath, [
     path.join(root, "node_modules/@playwright/test/cli.js"), "test",
     "--config=playwright.app.config.ts", "--list", "--reporter=json", ...selected,
   ], { cwd: root, env, encoding: "utf8", timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const elapsedMs = performance.now() - started;
+  let retentionError: unknown;
+  try { retain(project, result, elapsedMs, execute === spawnSync); } catch (error) { retentionError = error; }
+  // Preserve the original constructor failure as primary if diagnostic storage also fails.
+  if (retentionError) console.error("[App metadata] diagnostic persistence failed", retentionError instanceof Error ? retentionError.name : "UnknownError");
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
+  expect(retentionError, "Native metadata transport diagnostic must be retained").toBeUndefined();
   expect(hasEagerSchemaModule(result.stderr), "App metadata must defer runtime application schemas").toBe(false);
   const native = JSON.parse(result.stdout) as {
     errors: unknown[]; suites: NativeSuite[];
@@ -550,6 +661,14 @@ describe("complete independent App CI project inventory", () => {
   let dec02: Case[];
   let ramDec02: Case[];
   let novaDec03: Case[];
+  let uxDec04: Case[];
+  let uxDec05: Case[];
+  let uxDec05b: Case[];
+  let uxDec05c: Case[];
+  let uxDec05d: Case[];
+  let uxDec05e: Case[];
+  let uxDec05f: Case[];
+  let uxDec06: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -570,10 +689,18 @@ describe("complete independent App CI project inventory", () => {
     dec02 = all.filter(isDec02);
     ramDec02 = all.filter(isRamDec02);
     novaDec03 = all.filter(isNovaDec03);
+    uxDec04 = all.filter(isUxDec04);
+    uxDec05 = all.filter(isUxDec05);
+    uxDec05b = all.filter(isUxDec05b);
+    uxDec05c = all.filter(isUxDec05c);
+    uxDec05d = all.filter(isUxDec05d);
+    uxDec05e = all.filter(isUxDec05e);
+    uxDec05f = all.filter(isUxDec05f);
+    uxDec06 = all.filter(isUxDec06);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row));
+      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -610,7 +737,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row),
+          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -661,10 +788,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f, ...uxDec06];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 844, "app-mobile": 87 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 874, "app-mobile": 94 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -753,6 +880,70 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(novaDec03.map(row => row.id)).size).toBe(novaDec03Cases.length);
     expect(novaDec03.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(novaDec03.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 6 });
+  });
+
+  it("requires every exact UX rework Dec04 identity outside the prior cohorts", () => {
+    expect(uxDec04.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec04Keys].sort());
+    expect(new Set(uxDec04.map(row => row.id)).size).toBe(uxDec04Cases.length);
+    expect(uxDec04.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec04.map(row => row.project))).toEqual({ "app-chromium": 3, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05 identity outside the prior cohorts", () => {
+    expect(uxDec05.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05Keys].sort());
+    expect(new Set(uxDec05.map(row => row.id)).size).toBe(uxDec05Cases.length);
+    expect(uxDec05.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05.map(row => row.project))).toEqual({ "app-chromium": 5, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05b identity outside the prior cohorts", () => {
+    expect(uxDec05b.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05bKeys].sort());
+    expect(new Set(uxDec05b.map(row => row.id)).size).toBe(uxDec05bCases.length);
+    expect(uxDec05b.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05b.map(row => row.project))).toEqual({ "app-chromium": 3, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05c identity outside the prior cohorts", () => {
+    expect(uxDec05c.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05cKeys].sort());
+    expect(new Set(uxDec05c.map(row => row.id)).size).toBe(uxDec05cCases.length);
+    expect(uxDec05c.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05c.map(row => row.project))).toEqual({ "app-chromium": 4, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05d identity outside the prior cohorts", () => {
+    expect(uxDec05d.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05dKeys].sort());
+    expect(new Set(uxDec05d.map(row => row.id)).size).toBe(uxDec05dCases.length);
+    expect(uxDec05d.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05d.map(row => row.project))).toEqual({ "app-chromium": 3, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05e identity outside the prior cohorts", () => {
+    expect(uxDec05e.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05eKeys].sort());
+    expect(new Set(uxDec05e.map(row => row.id)).size).toBe(uxDec05eCases.length);
+    expect(uxDec05e.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05e.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 1 });
+  });
+
+  it("requires every exact UX rework Dec05f identity outside the prior cohorts", () => {
+    expect(uxDec05f.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec05fKeys].sort());
+    expect(new Set(uxDec05f.map(row => row.id)).size).toBe(uxDec05fCases.length);
+    expect(uxDec05f.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec05f.map(row => row.project))).toEqual({ "app-chromium": 2 });
+  });
+
+  it("requires every exact UX rework Dec06 identity outside the prior cohorts", () => {
+    expect(uxDec06.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec06Keys].sort());
+    expect(new Set(uxDec06.map(row => row.id)).size).toBe(uxDec06Cases.length);
+    expect(uxDec06.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec06.map(row => row.project))).toEqual({ "app-chromium": 4, "app-mobile": 1 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
@@ -847,14 +1038,18 @@ describe("App metadata constructor and source-order controls", () => {
   it.each(["timeout", "nonzero"] as const)(
     "rejects native App discovery %s without retry or accepting a JSON prefix", failure => {
       let calls = 0;
+      let nativeResult: ReturnType<MetadataConstructor> | undefined;
+      const captured: { project: keyof typeof appSourceProjects | undefined; result: ReturnType<MetadataConstructor>; elapsedMs: number; nativeConstructor: boolean }[] = [];
+      const retained = path.join(root, "test-results/frontend-scheduling");
+      const before = new Set(existsSync(retained) ? readdirSync(retained) : []);
       const execute: MetadataConstructor = (_command, args, options) => {
         calls++;
         expect(args).toContain("--list");
         expect(options.timeout).toBe(15_000);
-        return {
+        return nativeResult = {
           error: failure === "timeout" ? Object.assign(new Error("bounded native discovery"), { code: "ETIMEDOUT" }) : undefined,
           status: failure === "timeout" ? null : 1,
-          stderr: "",
+          stderr: 'MODULE 1234: load "/owned/last-cold-import.cjs" for module "runner"',
           // A valid prefix must never turn an incomplete constructor into
           // an accepted empty inventory, even if its schema would parse.
           stdout: JSON.stringify({ errors: [], suites: [], config: { projects:
@@ -862,8 +1057,35 @@ describe("App metadata constructor and source-order controls", () => {
           } }),
         };
       };
-      expect(() => collectAppProject(undefined, execute)).toThrow();
+      expect(() => collectAppProject(undefined, execute, (project, result, elapsedMs, nativeConstructor) => {
+        captured.push({ project, result, elapsedMs, nativeConstructor });
+        retainAppMetadata(project, result, elapsedMs, nativeConstructor);
+      })).toThrow();
       expect(calls).toBe(1);
+      expect(captured).toHaveLength(1);
+      expect(captured[0].result).toBe(nativeResult);
+      expect(captured[0].result.error).toBe(nativeResult?.error);
+      expect(captured[0].result.stdout).toBe(nativeResult?.stdout);
+      expect(captured[0].result.stderr).toBe(nativeResult?.stderr);
+      expect(captured[0].elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(captured[0].nativeConstructor).toBe(false);
+      const written = readdirSync(retained).filter(name => name.startsWith("app-metadata-") && !before.has(name));
+      expect(written).toHaveLength(1);
+      const artifact = JSON.parse(readFileSync(path.join(retained, written[0], "transport.json"), "utf8"));
+      expect(artifact.kind).toBe("controlled-app-metadata-constructor");
+      expect(artifact.nativeConstructor).toBe(false);
+      expect(artifact.constructorBudgetMs).toBe(15_000);
+      expect(artifact.status).toBe(nativeResult?.status);
+      expect(artifact.error?.code ?? null).toBe(failure === "timeout" ? "ETIMEDOUT" : null);
+      expect(artifact.stdout).toBe(nativeResult?.stdout);
+      expect(artifact.stderr).toBe(nativeResult?.stderr);
+      let refusalCalls = 0;
+      let originalFailure: unknown;
+      try {
+        collectAppProject(undefined, () => { refusalCalls++; return nativeResult!; }, () => { throw new Error("diagnostic fixture sink refused"); });
+      } catch (error) { originalFailure = error; }
+      expect(refusalCalls).toBe(1);
+      expect((originalFailure as { actual?: unknown }).actual).toBe(failure === "timeout" ? nativeResult?.error : 1);
     },
   );
 

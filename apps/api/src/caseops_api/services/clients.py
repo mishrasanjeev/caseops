@@ -51,6 +51,7 @@ from caseops_api.services.client_kyc_documents import (
 )
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
 _ALLOWED_TYPES = {t.value for t in ClientType}
@@ -374,7 +375,10 @@ def list_clients(
 ) -> ClientListResponse:
     stmt = (
         select(Client)
-        .where(Client.company_id == context.company.id)
+        .where(
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
+        )
         .order_by(Client.is_active.desc(), func.lower(Client.name))
     )
     clients = list(session.scalars(stmt))
@@ -617,7 +621,11 @@ def resolve_linkable_client(
     the same clients (404 outside the tenant, 409 when archived).
     """
     client = session.scalar(
-        select(Client).where(Client.id == client_id, Client.company_id == context.company.id)
+        select(Client).where(
+            Client.id == client_id,
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
+        )
     )
     if client is None:
         raise _client_not_found()
@@ -837,7 +845,9 @@ def assign_client_to_matter(
     # consulted, as it was before archived clients were refused.
     if session.scalar(
         select(Client.id).where(
-            Client.id == payload.client_id, Client.company_id == context.company.id,
+            Client.id == payload.client_id,
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
         )
     ) is None:
         raise _client_not_found()
@@ -881,7 +891,11 @@ def remove_client_from_matter(
     )
     matter = _load_visible_matter(session, context=context, matter_id=matter_id)
     client = session.scalar(
-        select(Client).where(Client.id == client_id, Client.company_id == context.company.id)
+        select(Client).where(
+            Client.id == client_id,
+            Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
+        )
     )
     if client is None:
         raise _client_not_found()

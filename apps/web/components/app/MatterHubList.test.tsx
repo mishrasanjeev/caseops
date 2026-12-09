@@ -91,4 +91,24 @@ describe("MatterHubList (B4-ADJ-03)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Create a matter to start drafting.")).toBeVisible();
   });
+
+  it("shows the one button when there is no matter at all, and never beside a search that found nothing", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    render(withClient(
+      <MatterHubList
+        scope="test-hub"
+        testIdPrefix="test-hub"
+        hrefFor={(row) => `/app/matters/${row.id}/drafts`}
+        emptyIcon={FileSignature}
+        noMattersText="Create a matter to start drafting."
+        noMattersAction={<a href="/app/matters?new=1">New matter</a>}
+      />,
+    ));
+    expect(await screen.findByRole("link", { name: "New matter" })).toBeVisible();
+    // Not "No matters yet": the firm may have many that this person cannot open.
+    expect(screen.getByText("No matters to show")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Search matters"), { target: { value: "zzqx" } });
+    expect(await screen.findByText("No matter matches", undefined, { timeout: 5_000 })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "New matter" })).not.toBeInTheDocument();
+  });
 });

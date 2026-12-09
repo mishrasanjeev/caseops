@@ -23,6 +23,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 
 import { disposeQaMatterThroughUi, stampedCode } from "./support/ram-2026-12-02";
+import { openNewMatterDetails } from "./support/new-matter";
 import { expectNoPageOverflow, json, markPositive, prepareTester, stamp, type TesterRuntime } from "./support/ram-bugs4";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
@@ -52,6 +53,8 @@ async function createMatter(page: Page, rt: TesterRuntime, label: string, prefix
   await dialog.getByLabel("Practice area").fill("Commercial");
   await dialog.getByLabel("Client name").fill("Synthetic QA client");
   await dialog.getByLabel("Opposing party").fill("Synthetic QA respondent");
+  // Next hearing date and Status are under More details.
+  await openNewMatterDetails(dialog);
   await dialog.getByTestId("new-matter-next-hearing-on").fill(hearingOn);
   if (status !== "Active") {
     await dialog.getByTestId("new-matter-status").click();

@@ -41,18 +41,31 @@ const BILLING_MODES: ReadonlyArray<{ value: BillingMode; label: string }> = [
 // BUG-016: GST, tax rates, terms and billing mode were create-only, so a
 // profile saved with GST off and 47-day terms could not be corrected here.
 // Bounds mirror MatterBillingProfileUpdateRequest.
+// Tax rates are typed as percentages ("9", "12.5") and stored as basis
+// points, which is the unit the API and the invoice arithmetic use. A person
+// filling in a GST rate thinks in per cent, not in hundredths of one.
 const POLICY_LIMITS = {
-  cgst_rate_bps: { label: "CGST bps", max: 10000 },
-  sgst_rate_bps: { label: "SGST bps", max: 10000 },
-  igst_rate_bps: { label: "IGST bps", max: 10000 },
-  payment_terms_days: { label: "Payment terms (days)", max: 365 },
+  cgst_rate_bps: { label: "CGST (%)", max: 100, percent: true },
+  sgst_rate_bps: { label: "SGST (%)", max: 100, percent: true },
+  igst_rate_bps: { label: "IGST (%)", max: 100, percent: true },
+  payment_terms_days: { label: "Payment terms (days)", max: 365, percent: false },
 } as const;
 type PolicyField = keyof typeof POLICY_LIMITS;
 
-function wholeNumberError(field: PolicyField, value: string): string | null {
-  const { label, max } = POLICY_LIMITS[field];
-  if (!/^\d+$/.test(value.trim())) return `${label} must be a whole number.`;
-  if (Number(value) > max) return `${label} must be ${max} or less.`;
+const percentFromBps = (bps: number): string => String(bps / 100);
+const bpsFromPercent = (percent: string): number => Math.round(Number(percent.trim() || "0") * 100);
+
+function policyValueError(field: PolicyField, value: string): string | null {
+  const { label, max, percent } = POLICY_LIMITS[field];
+  const typed = value.trim();
+  if (percent) {
+    if (!/^\d+(\.\d{1,2})?$/.test(typed)) {
+      return `${label} must be a number with at most two decimals, such as 9 or 12.5.`;
+    }
+  } else if (!/^\d+$/.test(typed)) {
+    return `${label} must be a whole number.`;
+  }
+  if (Number(typed) > max) return `${label} must be ${max} or less.`;
   return null;
 }
 
@@ -69,9 +82,9 @@ export default function AdminMatterBillingPage() {
   const [sac, setSac] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("");
   const [gstStateCode, setGstStateCode] = useState("");
-  const [igstBps, setIgstBps] = useState("1800");
-  const [cgstBps, setCgstBps] = useState("900");
-  const [sgstBps, setSgstBps] = useState("900");
+  const [igstPercent, setIgstPercent] = useState("18");
+  const [cgstPercent, setCgstPercent] = useState("9");
+  const [sgstPercent, setSgstPercent] = useState("9");
   const [gstApplicable, setGstApplicable] = useState(true);
   const [paymentTermsDays, setPaymentTermsDays] = useState("30");
   const [billingMode, setBillingMode] = useState<BillingMode>("hourly");
@@ -110,9 +123,9 @@ export default function AdminMatterBillingPage() {
       setSac(profile.default_sac_hsn ?? "");
       setPlaceOfSupply(profile.default_place_of_supply ?? "");
       setGstStateCode(profile.gstin_state_code ?? "");
-      setIgstBps(String(profile.igst_rate_bps));
-      setCgstBps(String(profile.cgst_rate_bps));
-      setSgstBps(String(profile.sgst_rate_bps));
+      setIgstPercent(percentFromBps(profile.igst_rate_bps));
+      setCgstPercent(percentFromBps(profile.cgst_rate_bps));
+      setSgstPercent(percentFromBps(profile.sgst_rate_bps));
       setGstApplicable(profile.gst_applicable);
       setPaymentTermsDays(String(profile.payment_terms_days));
       setBillingMode(profile.billing_mode as BillingMode);
@@ -132,10 +145,10 @@ export default function AdminMatterBillingPage() {
     default_sac_hsn: sac || null,
     gst_applicable: gstApplicable,
     gstin_state_code: gstStateCode || null,
-    cgst_rate_bps: Number(cgstBps),
-    sgst_rate_bps: Number(sgstBps),
-    igst_rate_bps: Number(igstBps || "0"),
-    tax_rate_bps: Number(igstBps || "0"),
+    cgst_rate_bps: bpsFromPercent(cgstPercent),
+    sgst_rate_bps: bpsFromPercent(sgstPercent),
+    igst_rate_bps: bpsFromPercent(igstPercent),
+    tax_rate_bps: bpsFromPercent(igstPercent),
     invoice_prefix: prefix,
     next_invoice_sequence: 1,
     payment_terms_days: Number(paymentTermsDays),
@@ -209,12 +222,12 @@ export default function AdminMatterBillingPage() {
   });
   const saveProfile = () => {
     const values: Record<PolicyField, string> = {
-      cgst_rate_bps: cgstBps, sgst_rate_bps: sgstBps, igst_rate_bps: igstBps,
+      cgst_rate_bps: cgstPercent, sgst_rate_bps: sgstPercent, igst_rate_bps: igstPercent,
       payment_terms_days: paymentTermsDays,
     };
     const errors: Record<string, string> = {};
     for (const field of Object.keys(values) as PolicyField[]) {
-      const error = wholeNumberError(field, values[field]);
+      const error = policyValueError(field, values[field]);
       if (error) errors[field] = error;
     }
     setFieldErrors(errors);
@@ -338,14 +351,14 @@ export default function AdminMatterBillingPage() {
                 ))}
               </select>
             </Field>
-            <Field label="CGST bps" error={fieldErrors.cgst_rate_bps} errorId="matter-billing-cgst_rate_bps-error">
-              <Input value={cgstBps} inputMode="numeric" {...errorProps("cgst_rate_bps")} onChange={(event) => setCgstBps(event.target.value)} />
+            <Field label="CGST (%)" error={fieldErrors.cgst_rate_bps} errorId="matter-billing-cgst_rate_bps-error">
+              <Input value={cgstPercent} inputMode="decimal" {...errorProps("cgst_rate_bps")} onChange={(event) => setCgstPercent(event.target.value)} />
             </Field>
-            <Field label="SGST bps" error={fieldErrors.sgst_rate_bps} errorId="matter-billing-sgst_rate_bps-error">
-              <Input value={sgstBps} inputMode="numeric" {...errorProps("sgst_rate_bps")} onChange={(event) => setSgstBps(event.target.value)} />
+            <Field label="SGST (%)" error={fieldErrors.sgst_rate_bps} errorId="matter-billing-sgst_rate_bps-error">
+              <Input value={sgstPercent} inputMode="decimal" {...errorProps("sgst_rate_bps")} onChange={(event) => setSgstPercent(event.target.value)} />
             </Field>
-            <Field label="IGST bps" error={fieldErrors.igst_rate_bps} errorId="matter-billing-igst_rate_bps-error">
-              <Input value={igstBps} inputMode="numeric" {...errorProps("igst_rate_bps")} onChange={(event) => setIgstBps(event.target.value)} />
+            <Field label="IGST (%)" error={fieldErrors.igst_rate_bps} errorId="matter-billing-igst_rate_bps-error">
+              <Input value={igstPercent} inputMode="decimal" {...errorProps("igst_rate_bps")} onChange={(event) => setIgstPercent(event.target.value)} />
             </Field>
             <Field label="Payment terms (days)" error={fieldErrors.payment_terms_days} errorId="matter-billing-payment_terms_days-error">
               <Input value={paymentTermsDays} inputMode="numeric" {...errorProps("payment_terms_days")} onChange={(event) => setPaymentTermsDays(event.target.value)} />

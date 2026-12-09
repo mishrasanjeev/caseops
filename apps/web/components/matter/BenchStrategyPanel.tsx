@@ -130,10 +130,10 @@ export function BenchStrategyPanel({
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             <span>
-              We don&apos;t have enough indexed decisions for this
-              matter&apos;s bench to surface meaningful patterns yet.
-              Either no listing has been resolved, or the bench&apos;s
-              decisions haven&apos;t been ingested + Layer-2 enriched.
+              There are not enough decisions on record for this
+              matter&apos;s bench to show patterns yet. Either the bench
+              for the next listing is not known, or its decisions are not
+              in the research library yet.
             </span>
           </div>
         ) : null}
@@ -224,7 +224,7 @@ export function BenchStrategyPanel({
         ) : null}
 
         <div
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-[10px] leading-snug text-[var(--color-mute-2)]"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-[10px] leading-snug text-[var(--color-mute)]"
           data-testid="bench-strategy-disclaimer"
         >
           <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />

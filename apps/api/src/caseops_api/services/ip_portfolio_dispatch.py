@@ -14,8 +14,10 @@ import time
 import httpx
 from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from caseops_api.core.settings import get_settings, is_non_local_env
+from caseops_api.db.session import session_uses_sqlite
 from caseops_api.services.gcp_metadata import fetch_gcp_metadata_access_token
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 
@@ -43,6 +45,13 @@ def require_portfolio_export_dispatch_ready() -> None:
     raise HTTPException(status_code=503, detail="Portfolio export processing is not configured.")
 
 
+def _release_export_admission_session(session: Session) -> None:
+    require_read_only_upload_session(
+        session, detail="Export admission must be committed before dispatch."
+    )
+    session.rollback()
+
+
 async def dispatch_portfolio_export(
     *,
     session: Session,
@@ -52,10 +61,10 @@ async def dispatch_portfolio_export(
     from caseops_api.services.ip_portfolio_workflow import run_portfolio_export_job
 
     require_portfolio_export_dispatch_ready()
-    require_read_only_upload_session(
-        session, detail="Export admission must be committed before dispatch."
-    )
-    session.rollback()
+    if session_uses_sqlite(session):
+        _release_export_admission_session(session)
+    else:
+        await run_in_threadpool(_release_export_admission_session, session)
     settings = get_settings()
     if settings.portfolio_export_dispatch_mode == "local_background":
         background_tasks.add_task(run_portfolio_export_job, job_id)

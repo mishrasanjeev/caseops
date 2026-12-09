@@ -79,6 +79,7 @@ import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { exportColumns, phaseLabel, portfolioStatus, recordStatusLabel, sourceStatusIsAhead } from "@/lib/ip/portfolio-status";
+import { codeLabel } from "@/lib/display-labels";
 
 const COLUMN_OPTIONS = [
   ["mark", "Mark"],
@@ -1101,7 +1102,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
           {row.source_renewal_due_on ? (
             <span className="mt-1 block text-xs text-[var(--color-warning-700)]">
               Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{row.source_renewal_due_on}</time>
-              <span className="block">Alert: {row.source_renewal_alert_status ?? "not scheduled"}</span>
+              <span className="block">Alert: {codeLabel(row.source_renewal_alert_status) || "not scheduled"}</span>
               {row.source_renewal_alert_status === "delivered" && row.source_renewal_alert_body ? (
                 <details className="mt-2 min-w-0 text-[var(--color-ink)]">
                   <summary className="cursor-pointer text-xs font-medium">Renewal alert</summary>
@@ -1126,7 +1127,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
     case "registry_sync":
       return (
         <Badge tone={row.registry_sync_state === "current" ? "success" : "warning"}>
-          {row.registry_sync_state}
+          {codeLabel(row.registry_sync_state)}
         </Badge>
       );
     case "created_at":
@@ -1182,7 +1183,7 @@ function ExportQueue({
             <div className="min-w-0">
               <span className="font-mono text-xs">{job.id.slice(0, 8)}</span>
               <span className="ml-2 text-[var(--color-mute)]">
-                {job.status === "completed" ? `${job.row_count ?? 0} rows` : job.status}
+                {job.status === "completed" ? `${job.row_count ?? 0} rows` : codeLabel(job.status)}
               </span>
               {job.error ? <span className="ml-2 text-red-700">{job.error}</span> : null}
             </div>

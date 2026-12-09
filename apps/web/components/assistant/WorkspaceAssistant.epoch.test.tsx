@@ -248,7 +248,14 @@ describe("WorkspaceAssistant asynchronous epoch isolation", () => {
     for (const mock of Object.values(api)) mock.mockReset();
     unmockedRequest.mockClear();
     blobRequest.mockReset();
-    api.listAssistantSessions.mockResolvedValue({ items: [SESSION_A, SESSION_B], limit: 25, offset: 0, has_more: false, total: 2 });
+    // The working list holds both conversations; nothing has been cleared yet.
+    api.listAssistantSessions.mockImplementation(async (options) => ({
+      items: options?.status === "archived" ? [] : [SESSION_A, SESSION_B],
+      limit: 25,
+      offset: 0,
+      has_more: false,
+      total: options?.status === "archived" ? 0 : 2,
+    }));
     api.getAssistantSession.mockImplementation(async (id) => {
       if (id === SESSION_A.id) return SESSION_A;
       if (id === SESSION_B.id) return SESSION_B;

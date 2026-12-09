@@ -1,0 +1,117 @@
+{
+  "kind": "CASEOPS_SDK16_SOURCE_NOTICE_MEMBERSHIP",
+  "producerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
+  "original54BytesUnchanged": false,
+  "original72StageImmutable": true,
+  "fullTexts": [
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/java/NOTICE.md",
+      "sha256": "e0ae2fd3b4f9ffd384cb2777dcd0162de678f8ffd80440b55887d5858d1c8c14",
+      "sizeBytes": 1141
+    },
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/licenses/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "sizeBytes": 11358
+    },
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/licenses/ProGuardCORE-9.1.1-Apache-2.0-LICENSE.txt",
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+      "sizeBytes": 10173
+    },
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/licenses/NOTICE-EXPECTED-FRAME-ADAPTER02.txt",
+      "sha256": "4ea55f2139243b30471720804370bf2637dda9bd1d2ab4978bb8df2450d4a8c4",
+      "sizeBytes": 1026
+    },
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/licenses/Shadow-9.3.2-publisher.pom",
+      "sha256": "fb63ae25f6475b7d907d1d2a2f7b6db9c316b6ef7caa0f3def592a34453f7231",
+      "sizeBytes": 3324
+    },
+    {
+      "name": "scripts/mobile/maintained-sdk-producer/NOTICES-CURRENT.md",
+      "sha256": "41ef9cfd6cf4d1b93b577bcafba5a53d5cfe2b9a523110760c313335f874e46b",
+      "sizeBytes": 2554
+    }
+  ],
+  "authority": {
+    "shadowSourceArchive": {
+      "sha256": "3406f782917a88ee6aeb8c75590120b4682a7bc78d197a3b3a169178a8f0ebd8",
+      "sourceProof": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/kotlin2420-shadow932-standard-packaging-source-01/proof.json",
+        "sha256": "7fae7da63a11d59d77858edae6f2c2429950764261180ffd55fe546b0ff7a677",
+        "sizeBytes": 4962
+      },
+      "publisherPom": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/kotlin2420-shadow932-standard-packaging-source-01/shadow-gradle-plugin-9.3.2.pom",
+        "sha256": "fb63ae25f6475b7d907d1d2a2f7b6db9c316b6ef7caa0f3def592a34453f7231",
+        "sizeBytes": 3324
+      },
+      "licenseAndNoticeMembersAbsent": true
+    },
+    "core911": {
+      "commit": "38f2a86445a5a6fc5cafd39a3fb86ed7ce6379fa",
+      "sourceAuthority": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-proguard742-preverification-source-01/source-authority-proof.json",
+        "sha256": "0feead5740b1d0240b0fb95e07fe85e96f8efc3ff61c9fe1f847e6dca92434b8",
+        "sizeBytes": 7165
+      },
+      "licenseHash": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+    },
+    "core940": {
+      "commit": "8eac61c9208fbe16e63648271d3564d3f97e7ab1",
+      "sourceReceipts": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/root-proguard710-metadata-source-20261129-01/core940-source-http-receipts-01.json",
+        "sha256": "fa8cb08c54cea26e3862966e25e6811ad92ee7073c6966ad32fcaf8fea21d673",
+        "sizeBytes": 2777
+      },
+      "copyright": "2002-2022 Guardsquare NV",
+      "license": "Apache-2.0"
+    },
+    "fullApacheTextExtraction": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/final-ios-native-preparation-20261130-01/sdk72-licence-peer-DATA01/Apache-2.0-native-ZipFile-extraction-actual01.json",
+      "sha256": "0dfe12a45d66678f0f16d3f5a99fe693b33683253a7c657748cfbd0e84c90adb",
+      "sizeBytes": 1952
+    }
+  },
+  "existingInventories": {
+    "finitePolicySha256": "9ba78a878d30c16f570ec6ab9707c9a1598976bd9bd9296ff91dcd3f7176cd10",
+    "artifactNoticePolicyChanged": false,
+    "npmLicensePolicyChanged": false,
+    "scope": "First-party Java/Python producer source accompaniment; no npm dependency, binary package or existing public/app notice replaced",
+    "sourceClosure": "G includes these exact accompanying paths. H source-snapshot/copy inventories must include complete maintained-sdk-producer directory before expensive Gradle/app freeze."
+  },
+  "currentScope": {
+    "producerQualification": false,
+    "installedData": false,
+    "freshSecurityAudit": false,
+    "gradleConsumption": false,
+    "APKOrAAB": false
+  },
+  "historicalSdk16ProducerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "currentSourceDerivative": {
+    "changedPortableRoles": [
+      "io",
+      "provider",
+      "archive",
+      "wire",
+      "consumer"
+    ],
+    "sourceCount": 54,
+    "sourceBytes": 856611,
+    "historicalOriginal54Catalogue": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources/historical/source-catalogue-b6.json",
+      "sha256": "aec8d2a4726a70c009fc80693a72142c3c29cc9a9dd29d7dd2f2f7668aff7b3a",
+      "sizeBytes": 107310
+    },
+    "producerQualification": false,
+    "installedGenerationModified": false,
+    "upstreamNoticeBodiesChanged": false
+  },
+  "historicalSdk16Scope": {
+    "producerQualification": true,
+    "installedData": true,
+    "notRelabeledAsCurrentDerivative": true
+  }
+}

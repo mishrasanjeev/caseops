@@ -59,7 +59,7 @@ TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
 _TOKEN_TTL_SECONDS = 2700.0
 _SECRET_TEXT = re.compile(r"(?i)bearer\s+\S+|ya29\.[0-9A-Za-z._~+/=-]+")
 _TOKEN_LOCK = threading.Lock()
-_CACHED_TOKEN: tuple[str, float] | None = None
+_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 _PRINT_LOCK = threading.Lock()
 
 
@@ -78,9 +78,8 @@ class _NoRedirect(urllib_request.HTTPRedirectHandler):
 
 def clear_access_token_cache() -> None:
     """Clear the process-level access token cache (primarily for unit tests)."""
-    global _CACHED_TOKEN
     with _TOKEN_LOCK:
-        _CACHED_TOKEN = None
+        _TOKEN_CACHE.clear()
 
 
 def _validate_access_token(token: object) -> str:
@@ -94,18 +93,14 @@ def _validate_access_token(token: object) -> str:
 
 def get_access_token(*, timeout: float = 60.0, force_refresh: bool = False) -> str:
     """Fetch and cache an OAuth access token once per process for GCP REST calls."""
-    global _CACHED_TOKEN
     with _TOKEN_LOCK:
-        if (
-            not force_refresh
-            and _CACHED_TOKEN is not None
-            and time.monotonic() < _CACHED_TOKEN[1]
-        ):
-            return _CACHED_TOKEN[0]
+        cached = _TOKEN_CACHE.get("default")
+        if not force_refresh and cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
         token = _validate_access_token(
             run_gcloud(["auth", "print-access-token"], timeout=timeout)
         )
-        _CACHED_TOKEN = (token, time.monotonic() + _TOKEN_TTL_SECONDS)
+        _TOKEN_CACHE["default"] = (token, time.monotonic() + _TOKEN_TTL_SECONDS)
         return token
 
 
@@ -1410,7 +1405,7 @@ def reconcile(
             abort_event.set()
             raise
 
-    first_error: BaseException | None = None
+    first_error: Exception | None = None
     if worker_count == 1:
         for job in jobs:
             run_job_reconcile(job)
@@ -1420,7 +1415,7 @@ def reconcile(
             for future in futures:
                 try:
                     future.result()
-                except BaseException as exc:
+                except Exception as exc:
                     if first_error is None:
                         first_error = exc
         if first_error is not None:
@@ -2079,41 +2074,34 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
     required = {
         "Resolve exact production release",
         "Prod Playwright (tester)",
-        "Prod Playwright (tester-catalog)",
-        "Prod Playwright (tester-index)",
-        "Prod Playwright (test-legal-write-oct13-a)",
-        "Prod Playwright (test-legal-write-oct13-b)",
-        "Prod Playwright (batch3)",
-        "Prod Playwright (batch4)",
-        "Prod Playwright (batch5)",
-        "Prod Playwright (uday-nov29)",
-        "Prod Playwright (nov27-a)",
-        "Prod Playwright (nov27-b)",
-        "Prod Playwright (ram-dec02)",
-        "Prod Playwright (nova-dec03)",
+        "Prod Playwright (public-pages)",
         "Prod Playwright (test-legal-readonly)",
+        "Prod Playwright (tester-catalog)",
         "Prod Playwright (legacy)",
         "Prod Playwright (supporting)",
         "Prod Playwright (patent-statute)",
-        "Prod Playwright (public-pages)",
+        "Prod Playwright (test-legal-core)",
+        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-recent)",
+        "Prod Playwright (nova-dec03)",
         "Record exact-release evidence",
     }
     if not isinstance(jobs, list):
         raise InventoryError("prod-verify job evidence is missing")
     role_by_name = {name: name for name in required}
-    # Admit only these reviewed one-value matrix display shapes. The retired
-    # combined Oct13 job is not a substitute for any current required role.
+    # Admit only these reviewed one-value matrix display shapes. Retired
+    # unsplit or superseded job names are never substitutes for current roles.
     role_by_name.update({
-        "Prod Playwright (tester-index) (tester-index)": "Prod Playwright (tester-index)",
-        "Prod Playwright (test-legal-write-oct13-a) (test-legal-write-oct13-a)":
-        "Prod Playwright (test-legal-write-oct13-a)",
-        "Prod Playwright (test-legal-write-oct13-b) (test-legal-write-oct13-b)":
-        "Prod Playwright (test-legal-write-oct13-b)",
-        "Prod Playwright (batch3) (batch3)": "Prod Playwright (batch3)",
-        "Prod Playwright (batch4) (batch4)": "Prod Playwright (batch4)",
-        "Prod Playwright (batch5) (batch5)": "Prod Playwright (batch5)",
-        "Prod Playwright (uday-nov29) (uday-nov29)": "Prod Playwright (uday-nov29)",
-        "Prod Playwright (ram-dec02) (ram-dec02)": "Prod Playwright (ram-dec02)",
+        "Prod Playwright (tester) (tester)": "Prod Playwright (tester)",
+        "Prod Playwright (public-pages) (public-pages)": "Prod Playwright (public-pages)",
+        "Prod Playwright (test-legal-readonly) (test-legal-readonly)":
+        "Prod Playwright (test-legal-readonly)",
+        "Prod Playwright (test-legal-core) (test-legal-core)":
+        "Prod Playwright (test-legal-core)",
+        "Prod Playwright (test-legal-batches) (test-legal-batches)":
+        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-recent) (test-legal-recent)":
+        "Prod Playwright (test-legal-recent)",
         "Prod Playwright (nova-dec03) (nova-dec03)": "Prod Playwright (nova-dec03)",
     })
     completed: list[datetime] = []

@@ -11,12 +11,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from caseops_api.db.models import (
+    Client,
     Company,
     CompanyMembership,
     EthicalWall,
     IpDocketRecord,
     Matter,
     MatterAccessGrant,
+    MatterClientAssignment,
     MembershipRole,
     Team,
     TeamMembership,
@@ -130,6 +132,64 @@ def visible_matters_filter(
         team_scoping=_team_scoping_clause(context.company.id),
         now=statement_time if statement_time is not None else datetime.now(UTC),
     )
+
+
+def visible_clients_filter(
+    session: Session,
+    *,
+    context: SessionContext,
+    statement_time: ColumnElement[datetime] | None = None,
+) -> Any:
+    """Return a ``where(...)`` clause for a ``Client`` query that keeps a
+    client out of sight of a member an ethical wall is meant to keep away.
+
+    A client is a firm-wide record, but that the firm acts for a client can be
+    the very thing a wall protects. The rule (owner decision, 5 December
+    2026): a member who is walled from at least one of a client's Matters and
+    can open none of that client's Matters does not see the client. A member
+    who can open another of the client's Matters already knows the client,
+    and a client hidden only by a restriction or by team scoping, with no
+    wall, stays visible. The owner sees every client, as with Matters.
+
+    Every reader that names a client to a firm member, or lets one be picked,
+    composes this one clause; ``tests/test_client_wall_visibility_20261205.py``
+    lists them and the readers that are exempt, with the reason for each.
+    """
+    if statement_time is not None and (
+        not isinstance(statement_time, ColumnElement)
+        or not isinstance(statement_time.type, DateTime)
+    ):
+        raise TypeError("Client policy statement time must be a typed DateTime expression.")
+    if _is_owner(context):
+        return and_(True)
+    now = statement_time if statement_time is not None else datetime.now(UTC)
+    membership_id = context.membership.id
+    walled_matter = (
+        select(MatterClientAssignment.id)
+        .join(EthicalWall, EthicalWall.matter_id == MatterClientAssignment.matter_id)
+        .where(
+            MatterClientAssignment.client_id == Client.id,
+            _wall_subject_filter(membership_id),
+            _active_wall_window(now),
+        )
+        .correlate_except(MatterClientAssignment, EthicalWall)
+    )
+    open_matter = (
+        select(MatterClientAssignment.id)
+        .join(Matter, Matter.id == MatterClientAssignment.matter_id)
+        .where(
+            MatterClientAssignment.client_id == Client.id,
+            Matter.company_id == Client.company_id,
+            _matter_visibility_predicate(
+                membership_id=membership_id,
+                owner=False,
+                team_scoping=_team_scoping_clause(context.company.id),
+                now=now,
+            ),
+        )
+        .correlate_except(MatterClientAssignment, Matter)
+    )
+    return or_(~exists(walled_matter), exists(open_matter))
 
 
 def _team_scoping_clause(company_id: Any) -> Any:

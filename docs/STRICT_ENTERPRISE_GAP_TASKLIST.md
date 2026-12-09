@@ -30,6 +30,70 @@ production database, so a migration on `main` that production has not applied
 can break any run there; and the sweeps' first-files-in-key-order reading,
 which filled Bombay from the Aurangabad bench, is replaced by plan step HC-9.
 
+## December 7 - cold App metadata collection outgrows its Windows bound (#729)
+
+**Partially implemented.** The foundation and the first 2 of 209 App specs are
+converted on `fix/app-list-run-only-bodies-20261207`, proven locally. What
+remains:
+- 207 specs to convert (57 more specs outside the App project are also
+  pending: 55 at the top level and 2 under `smoke/`);
+- a hosted cold-collection timing proof;
+- the release owner's review of the plan's decisions 2-4 and of the
+  report-only hosted timing step, in #733 comments 7477019262 and
+  7477574441.
+
+The gate is the Windows web job's `collectAppProject()` in
+`apps/web/lib/prod-tester-source-inventory.test.ts`. It spawns a cold
+`playwright test --list` of the App project under a 15 s bound. On a fresh
+hosted runner that is Playwright's first Babel compile of every App spec. #729
+attempt 1 hit `ETIMEDOUT` there. Measured on this workstation:
+- a cold `--list` takes 10.3 s median and a warm one about 2.6 s;
+- Babel accounts for 42% of a cold run;
+- the cost scales with spec bytes (2.99 MB across 209 specs).
+
+The bound, the retries, the prewarming policy and the eager-schema check stay
+unchanged. The repair is in the sources: a converted spec keeps only
+declarations, and its test and hook bodies live in a sibling `// @ts-check`
+CommonJS `<spec>.body.cjs` that loads when a test runs.
+
+The bodies are kept out of Playwright's transform (`build.external`). That is
+deliberate: Playwright never registers a source map for a module first
+compiled inside a worker, so lazily loaded TypeScript reports compiled failure
+lines. A lazily loaded body was reported at 24:29 for an assertion at 14:18.
+
+Guards (`apps/web/lib/e2e-run-only-bodies.test.ts`, G1-G5):
+- forwarding-only callbacks;
+- checked CommonJS bodies with exact exports;
+- `build.external` on every root config under `tests/e2e`;
+- spec-side loading of every TypeScript helper a body requires;
+- an exact pending list (`tests/e2e/run-only-bodies-pending.txt`) that new
+  specs may not join.
+
+Each guard has planted-violation cases. Author rules are in
+`tests/e2e/README.md`.
+
+Evidence (`C:\cw\diag729-evidence`, each folder with `SHA256SUMS`):
+- Upper bound (`lazy-body-prototype`): stubbing every body cut the cold
+  `--list` from 10.3 s to 3.7 s. Converting the top 100 specs by bytes gives
+  6.1 s. The 931-row listing was identical in every sample.
+- Mechanism (`external-cjs-proof`): a failure in an external body reports its
+  exact line and column, with a code frame. A TypeScript helper required lazily
+  from a body still misreports (9:29 against the real 4:18).
+- Conversion pilot (`conversion-pilot`):
+  - The codemod and the structural-equivalence checker convert real specs with
+    no manual items. Planted logic changes are each detected.
+  - Running against unreachable servers gives the same statuses and the same
+    helper failure locations as the original. Without the spec-side helper
+    import, a helper failure is reported at 24:14 against the real 40:14.
+- This branch, against main `662e6d67a`: the native listing keeps 931 rows with
+  identical identities in order. Only the 11 converted declarations move line.
+  No body loads during `--list`, `typecheck:e2e` passes with `checkJs`, and the
+  equivalence checker finds 15 of 15 items identical.
+- The guard reads repository files at run time and imports nothing outside
+  `apps/web`, so the web image's builder inputs are unchanged. The Python
+  contracts that read the changed files pass. On Windows, three that read
+  `ci.yml` need UTF-8 mode; they fail the same way on main.
+
 ## December 7 - conversation pagination CI render boundary
 
 **Partially implemented** in the isolated Codex test-only candidate. J14/M14,
@@ -7249,6 +7313,26 @@ production acceptance remain pending. Existing Android version 3 went live Novem
 entries describe earlier dates. See [contract, evidence and remaining gates](mobile/NATIVE_LOGIN_SIMPLIFICATION_2026-11-22.md).
 
 
+2026-12-08 Android store-toolchain follow-up: J20/M22, US-MOB-01/02/08 remain
+**Partially implemented; Inconclusive; release NO-GO**. An isolated candidate
+adds the exact offline release bundle purpose to the existing maintained SDK
+lease and canonical protected store transport. It preserves all release gates,
+signing admission, source/signer/version bindings, nine Node trust outputs and
+the original work/cleanup ends. Complete component checks cover 72 Node and
+42 protected-host Python cases; they do not establish an actual SDK build,
+signed AAB, complete native acceptance or store submission. See
+[scope, retained failures and remaining acceptance](mobile/ANDROID_STORE_PURPOSE_2026-12-08.md).
+
+2026-12-08 CI follow-up: J20/M22, US-MOB-01/02/08 remain **Partially
+implemented; Inconclusive; release NO-GO**. The actual PR761 Mobile failure
+and separate 22-annotation CodeQL failure are retained. Repairs cover stale
+owner-protocol fixtures, descriptor registration/cleanup failure paths and the
+complete shared-host source-pin chain. All original caps, negative guards and
+release gates stay required. A harmless actual store transport check passed
+at its dated candidate; it provides no APK/AAB, native83 or submission credit.
+Complete replacement gates, actual native builds/tests and store receipts are
+still required.
+
 ## November 23 - Matter Documents OCR & Translate (EH-OCRT-01..04)
 
 New paid-provider surface. Statuses are separate for what is in code and what is
@@ -7622,15 +7706,70 @@ log row.
   to a client record. The Matter communications list returns the id only; the
   timeline, client portal, workspace assistant and IP modules do not read the
   column.
-- **Existing rows (Missing):** the read-only audit query in that test module
-  (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) has not been run on production. It
-  cannot find emails sent with an unknown id (no row was written; look for 5xx
-  on `POST /api/matters/{id}/communications/send-email` in request logs) or
-  rows already cleared by `ON DELETE SET NULL`.
-- **Database backstop (Missing):** the column has no firm-scoped foreign key.
-  `clients` already carries `uq_clients_id_company`, and the patent-family
-  table uses `(client_id, company_id)`; the same constraint on
-  `communications` needs a migration, after the audit comes back clean.
+- **Existing rows (audit run, none found):** the read-only audit query in that
+  test module (`CROSS_FIRM_COMMUNICATION_CLIENTS_SQL`) was run on production
+  on 6 December 2026 at 01:29Z: 0 cross-firm rows, 0 rows with any client.
+  The migration below has nothing to refuse today; it still refuses, with
+  their ids, any such row written before the release that ships it, and the
+  owner must then decide on each one. The audit cannot find emails sent with
+  an unknown id (no row was written; look for 5xx on
+  `POST /api/matters/{id}/communications/send-email` in request logs, which
+  have not been checked) or rows already cleared by `ON DELETE SET NULL`.
+- **Database backstop (Implemented in code, not deployed):** migration
+  `20261205_0001` replaces the single-column key with
+  `fk_communications_client_company`, `(client_id, company_id)` referencing
+  `clients (id, company_id)`, and adds the support index
+  `ix_communications_company_client`. The database now refuses a
+  communication that names another firm's client whoever writes the row
+  (import, script, future service or hand-run SQL), and refuses moving the
+  row or the client to another firm.
+  - The migration first finds every row the new key would reject (a client
+    of another firm, or on SQLite one that no longer exists) and fails with
+    their ids if any exist. It writes, moves and clears no row. Downgrade
+    refuses (restore-forward).
+  - **Locks (PostgreSQL):** `clients` and `communications` are locked
+    ACCESS EXCLUSIVE before any other statement, `clients` first. Reads and
+    writes of both tables wait for one index build and one key validation,
+    bounded by the 5 s lock and 60 s statement budgets. Locking
+    `communications` first and `clients` only later, to drop the old key,
+    deadlocked with a request that reads a client and then writes a
+    communication; a forced-interleaving test reproduced that deadlock and
+    now passes.
+  - **Old code during the release window:** code released before the
+    migration runs against it unchanged, but it stores `client_id`
+    unchecked, so a request naming another firm's client now fails at the
+    insert instead of being stored; on send-email the message has already
+    gone out.
+  - **Delete behaviour changed from SET NULL to NO ACTION**: deleting a
+    client that a communication names is refused, where the old key silently
+    cleared the link. A composite key with plain SET NULL would also clear
+    `company_id` (NOT NULL). PostgreSQL 15+ has `SET NULL (client_id)`, and
+    CI, compose and Cloud SQL all run PostgreSQL 17, but SQLite rejects that
+    form and SQLAlchemy cannot compile it for SQLite, so the local schema and
+    every `create_all` would need a second, dialect-specific shape. NO
+    ACTION rather than RESTRICT (which `ip_patent_families` and `ip_parties`
+    use): both refuse that delete, but RESTRICT checks immediately, so on
+    SQLite a SQL delete of a whole firm fails whenever `communications` was
+    created before `clients`; NO ACTION checks at the end of the statement
+    and the firm delete cascades in either order. No application path
+    hard-deletes a client (removal is an archive) or a firm. An ORM
+    `session.delete(company)` would delete its clients one by one before the
+    company and is refused while a communication names one. A future
+    hard-delete of clients must decide what happens to their communications
+    first.
+  - Proof, as direct database statements:
+    `apps/api/tests/test_communication_client_firm_key_migration_20261205.py`
+    (SQLite and PostgreSQL 17: refusal while a cross-firm row exists, insert
+    and update rejected, both sides pinned to their firm, client delete
+    refused, firm delete cascades, columns, defaults, indexes and a
+    referencing row kept, downgrade refused; PostgreSQL: the lock
+    interleaving; SQLite: the table rebuild refuses to run with foreign keys
+    enforced; the current application on the schema before the key, where
+    the audit finds a stored cross-firm row, the readers show nothing of the
+    other firm and the migration refuses) and the last test of
+    `test_communication_client_tenant_scope_20261205.py` (the application's
+    own SQLite engine; it fails on the commit before the key). Not run on a
+    deployed build.
 
 Recorded by Sanjeev Kumar.
 
@@ -7775,3 +7914,50 @@ three test rows named "Synthetic QA Court" in `authority_documents`.
   test judges need the same decision.
 
 Recorded by Sanjeev Kumar.
+
+### EH-NATIVE-RELEASE-REGISTRATION-01 — SDK descriptor handoffs and scan findings
+
+- **Status:** Partially implemented. **Release verdict:** NO-GO until the
+  successor's hosted analyses and independent alert verdict pass, and native
+  Android qualification, production packaging and submission finish.
+- **Finding:** CodeQL run `48285124816` analyzed app revision
+  `b6b78deaee70585fe385a2e56acf69552bc2cc66` and reported 40 open Python
+  findings (16 warnings, 24 notes). All three analysis jobs succeeded;
+  successful execution did not clear those findings. The existing 48
+  dismissals were preserved.
+- **Reproduction and repair:** a refused descriptor-registration append left
+  a real SDK producer input descriptor open before the outer owner could
+  register it. The narrow handoff contexts now close an unregistered
+  descriptor on every exception, while retaining ownership when a callback
+  inserts it and then raises. Input/output validation, deadlines, source
+  bounds, and final ownership checks remain. The entry cleanup recorder was
+  moved outside the lexical `finally` without changing its exception-selection
+  contract; the provider still refuses a suppressed failed body. Immutable
+  deletion now also follows Python's attribute-error protocol, preserving the
+  original refusal catches and labels. PostgreSQL's imported pytest cases are
+  explicitly exported, rather than removed as apparently unused imports.
+- **Focused proof:** `scripts/mobile/verify-maintained-sdk-cleanup.py` ran the
+  complete ten-case matrix and all 18 selected/compiled sources, with zero
+  failures, skips, cancellations or publication errors. The affected
+  `android-maintained-sdk.test.mjs` module passed all 34 cases. The complete
+  `store-packaging-host.test.py` module passed all 44 cases with pinned
+  Python 3.13.18, Node 24.22.3 and Git 2.39.0. Earlier mixed-runtime failures
+  remain retained. The original descriptor-leak reproduction and the closed
+  source packet are retained under
+  `codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/` (packet SHA-256
+  `38b2aabd60be65185665211c2441baa0c66c0102cb900d167e2122e435602134`).
+- **Scope boundary:** current producer-source hashes and notice inventories
+  were reconciled separately from historical producer qualification. Installed
+  SDK16, historical accepted receipts, all original resource budgets, and the
+  frozen B6 checkout used by the active native app run remain unchanged.
+  These focused results are not a new producer-generation qualification,
+  full 57-view SDK acceptance, native app-suite completion, signed AAB,
+  Google Play upload, or production login verdict.
+- **Follow-up scan:** run `48295043036` processed all three languages against
+  `12be4bab04134d218144b1c1dd50377fdecd05f0`. The release-ref census confirms
+  all 40 original findings fixed and the 48 historical dismissals unchanged.
+  One new finding, `1060`, identifies the existing `pytestmark` omitted from
+  the PostgreSQL shim's explicit export list. Exporting that existing marker
+  preserves its value and pytest discovery; the follow-up scanner verdict is
+  still pending. No optional producer-fixture changes were added in response
+  to an unmeasured unused-binding hypothesis.

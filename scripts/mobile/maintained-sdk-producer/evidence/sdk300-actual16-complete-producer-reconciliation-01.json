@@ -1,0 +1,1059 @@
+{
+  "kind": "SDK300_ACTUAL16_COMPLETE_PRODUCER_RECONCILIATION",
+  "passed": true,
+  "refs": {
+    "outer": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/terminal.json",
+      "sha256": "2826f580f893e824056f7c8c9767b75882eb325af9800c46ca922448aeaa2dfe",
+      "sizeBytes": 31739
+    },
+    "owner": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/terminal.json",
+      "sha256": "f895a28f4fb77ee777550e8bc6a8470b78dd9b7d6736fd26c328ab278174ac44",
+      "sizeBytes": 39187
+    },
+    "assembly": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/assembly.log",
+      "sha256": "845bb4811e6aacfd0f48ea4fe48870119a12e09d5fa56c1038f7ef59b1114308",
+      "sizeBytes": 28380
+    },
+    "publishedResult": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/sdk300-qualified-two-set-result.json",
+      "sha256": "648bd9262bf377730a9578c464397fc13658a983b8a86e6de6b98d952153a4d9",
+      "sizeBytes": 36450
+    },
+    "ordinary": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/ordinary-1254-and-three-red-proof.json",
+      "sha256": "fd4fb52489be26ee6019c37a3abc98bf0d9c9ebc5a99b4bd2e905da38b0df7ac",
+      "sizeBytes": 2042
+    },
+    "compiled": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/trusted-compiled-class-inventory.json",
+      "sha256": "7f16d4db467b00f266ae46f9ef18b0f8ec2817bafaf629f770717a6f674f8b7d",
+      "sizeBytes": 50420
+    },
+    "reservation": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/parent-tail-reservation.json",
+      "sha256": "69f0bd1db03c87855949e12d8c4d0a524e382a23042a1ceffdcfffd468c2fe90",
+      "sizeBytes": 601
+    },
+    "request": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/active-sdk300-request.json",
+      "sha256": "34547c2e9b73986999cb5e428f2ed7703b004330cf3baecb5f282b76bb7f7f31",
+      "sizeBytes": 56140
+    },
+    "rootHeld": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-root-held-actual16.json",
+      "sha256": "d4bfb1d4f42afbf4f241eaa8bfc5fa33c490c5484f500dc3b4ea84ee74527cdd",
+      "sizeBytes": 1101
+    },
+    "wire": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/source-wire-extent.json",
+      "sha256": "10d8e3f048899d8de0cf7c9265a3c973295819245d57949bd6fdc9e80b09a7ee",
+      "sizeBytes": 144
+    },
+    "metadata:set-0/SDK-SOURCE-PROVENANCE.json": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/SDK-SOURCE-PROVENANCE.json",
+      "sha256": "e6101239f9c2ffee278ba36660d44637bdc8cd0bab6aec4fd3f28753c37709f4",
+      "sizeBytes": 3890
+    },
+    "metadata:set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+      "sha256": "1e6ee29b5347b052d764cc35778c1e72445f1282a8239803fe55f16b3abe73a2",
+      "sizeBytes": 3252
+    },
+    "metadata:set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+      "sha256": "bdee872e53f890f15c9ffc72a06c00b367d0cfaa7559805d05c6d08d8c42f92f",
+      "sizeBytes": 14400
+    },
+    "metadata:set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+      "sha256": "19ff3ddc2a4ffa22f17d07a66942edc2c753d5377b10820f1d4b84b2ce24947d",
+      "sizeBytes": 11448
+    },
+    "metadata:set-1/SDK-SOURCE-PROVENANCE.json": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/SDK-SOURCE-PROVENANCE.json",
+      "sha256": "e6101239f9c2ffee278ba36660d44637bdc8cd0bab6aec4fd3f28753c37709f4",
+      "sizeBytes": 3890
+    },
+    "metadata:set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+      "sha256": "1e6ee29b5347b052d764cc35778c1e72445f1282a8239803fe55f16b3abe73a2",
+      "sizeBytes": 3252
+    },
+    "metadata:set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+      "sha256": "bdee872e53f890f15c9ffc72a06c00b367d0cfaa7559805d05c6d08d8c42f92f",
+      "sizeBytes": 14400
+    },
+    "metadata:set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+      "sha256": "19ff3ddc2a4ffa22f17d07a66942edc2c753d5377b10820f1d4b84b2ce24947d",
+      "sizeBytes": 11448
+    }
+  },
+  "sourceClosure": {
+    "portableFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+    "sourceCount": 54,
+    "javaSourceCount": 47,
+    "pythonSourceCount": 7,
+    "sourceBytes": 855794,
+    "freshCompiledClassCount": 213,
+    "uniqueClassNames": true,
+    "sourceAndCompiledIdentitySeparate": true
+  },
+  "nativeOrdinary": {
+    "assertions": 1254,
+    "families": 27,
+    "allMarkers": [
+      "CASEOPS_ORDINARY_CORE_FIXTURES_PASSED assertions=164",
+      "CASEOPS_EXPECTED_REFERENCE_FIXTURES_PASSED assertions=48",
+      "CASEOPS_EXPECTED_LIST_CAPACITY_FIXTURES_PASSED assertions=61",
+      "CASEOPS_EXPECTED_CLASS_SIGNATURE_FIXTURES_PASSED assertions=39",
+      "CASEOPS_EXPECTED_GENERIC_ARGUMENT_FIXTURES_PASSED assertions=54",
+      "CASEOPS_MISMATCH_INVENTORY_FIXTURES_PASSED assertions=9",
+      "CASEOPS_EXPECTED_COMPLETE_HEADER_FIXTURES_PASSED assertions=80",
+      "CASEOPS_DIAGNOSTIC_BUDGET_FIXTURES_PASSED assertions=10",
+      "CASEOPS_FIRST_ROLE_PAIR_FIXTURES_PASSED assertions=10",
+      "CASEOPS_EXPECTED_PROGRAM_STACK_JOIN_FIXTURES_PASSED assertions=30",
+      "CASEOPS_EXPECTED_MIN_DEBUG_FIXTURES_PASSED assertions=40",
+      "CASEOPS_COMPILER_SEMANTIC_DIAGNOSTIC_FIXTURES_PASSED assertions=19",
+      "CASEOPS_EXPECTED_SOURCE_REFERENCE_HIERARCHY_FIXTURES_PASSED assertions=54",
+      "CASEOPS_EXPECTED_SOURCE_REFERENCE_FIXTURES_PASSED assertions=39",
+      "CASEOPS_EXPECTED_INTERFACE_SORT_FIXTURES_PASSED assertions=38",
+      "CASEOPS_EXPECTED_MIN_INNER_NAME_FIXTURES_PASSED assertions=30",
+      "CASEOPS_EXPECTED_FRAME_ZERO_FIXTURES_PASSED assertions=18",
+      "CASEOPS_EXPECTED_SOURCE_REACHING_DEFINITIONS_FIXTURES_PASSED assertions=58",
+      "CASEOPS_EXPECTED_COMPLETED_SOURCE_FIXTURES_PASSED assertions=26",
+      "CASEOPS_EXPECTED_COMPLETED_LOCAL_FIXTURES_PASSED assertions=25",
+      "CASEOPS_EXPECTED_MIN_INTERFACE_SORT_FIXTURES_PASSED assertions=24",
+      "CASEOPS_EXPECTED_PUBLISHED_COMPILER_INPUT_FIXTURES_PASSED assertions=57",
+      "CASEOPS_EXPECTED_PUBLISHED_ARCHIVE_FIXTURES_PASSED assertions=49",
+      "CASEOPS_EXPECTED_QUALIFIED_MIN21_INPUT_FIXTURES_PASSED assertions=57",
+      "CASEOPS_EXPECTED_QUALIFIED_MIN21_PROJECTION_FIXTURES_PASSED assertions=63",
+      "CASEOPS_EXACT_PROGUARD_FIXTURES_PASSED assertions=128",
+      "CASEOPS_EXPECTED_SDK_ORIGIN_CONTEXT_FIXTURES_PASSED assertions=24"
+    ],
+    "threeGenuinePrefixReds": true,
+    "bootstrapRegistries": 2,
+    "sdkArtifacts": 0
+  },
+  "phases": [
+    {
+      "name": "javac",
+      "actualExit": 0,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 11927,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.04671887500444427,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    },
+    {
+      "name": "red-ExpectedClassSignatureBeforeFixRegression",
+      "actualExit": 1,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 11942,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.04776454099919647,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    },
+    {
+      "name": "red-ExpectedGenericArgumentBeforeFixRegression",
+      "actualExit": 1,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 11957,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.04822412499925122,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    },
+    {
+      "name": "red-ExpectedCompleteHeaderBeforeFixRegression",
+      "actualExit": 1,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 11973,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.046877250002580695,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    },
+    {
+      "name": "fixture-SdkOrdinaryFixtures",
+      "actualExit": 0,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 11988,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.051086292005493306,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    },
+    {
+      "name": "assembly",
+      "actualExit": 0,
+      "abort": null,
+      "originalException": null,
+      "cleanupException": null,
+      "cleanup": {
+        "pgid": 12003,
+        "signals": [],
+        "leaderReaped": true,
+        "actualGroupAbsent": true,
+        "seconds": 0.04105837499082554,
+        "absoluteDeadlineExceeded": false,
+        "inventoryErrors": [],
+        "lateObservations": []
+      },
+      "closeErrors": []
+    }
+  ],
+  "allThreeOrigins": {
+    "kgp": {
+      "entries": 2023,
+      "verifiedEntries": 2023,
+      "classes": 2019,
+      "exactRawEntries": 2023,
+      "inputSha256": "6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed",
+      "authoritySha256": "ac606ea58e589204b7bb993f255e2cb851e0e54caf8eeb12bb9f28250e5985ae",
+      "completeProofInventorySha256": "dec330b256b330a6a05e139697be0af7ab3ec7dcfa38426c6924dd8869b8f616",
+      "sealed": true
+    },
+    "projectCompiler": {
+      "entries": 806,
+      "verifiedEntries": 806,
+      "classes": 806,
+      "exactRawEntries": 806,
+      "inputSha256": "cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8",
+      "authoritySha256": "267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce",
+      "completeProofInventorySha256": "a3e3a96f0be3b7b7e2bd18710320c716af698b68489676458b814552ad8f1f17",
+      "sealed": true
+    },
+    "gradleCompilerMin": {
+      "entries": 806,
+      "verifiedEntries": 806,
+      "classes": 806,
+      "exactRawEntries": 0,
+      "inputSha256": "a1ec6f59c95c319d6a0e531c6d67afcd4b782c5108e8b8d0b21cc871e834bcca",
+      "authoritySha256": "733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75",
+      "completeProofInventorySha256": "666f8832c487217d112d1d2b7ef5acc2584aa57aff04089b6d97e5f0baf29cb9",
+      "sealed": true
+    }
+  },
+  "qualifiedCatalogReservations": {
+    "projectCompiler": {
+      "supplierSha256": "038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa",
+      "projectionSha256": "267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce",
+      "expectedCount": 806,
+      "chargedBytes": 2940154,
+      "chargedMembers": 806
+    },
+    "gradleCompilerMin": {
+      "supplierSha256": "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02",
+      "projectionSha256": "733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75",
+      "expectedCount": 806,
+      "chargedBytes": 3250771,
+      "chargedMembers": 806
+    }
+  },
+  "planSha256": {
+    "kgp": "247309b6eb0027ab42036d11883fc9817e6b198a93f731bfb6ddf5689e1b75cd",
+    "projectCompiler": "2769f053bed1fa98217e0783b6023fdf50667f2be54573645a0c16e574002199",
+    "gradleCompilerMin": "0edf43a20325c1480b891c1aa863a4767c1ff8b2fc1daf5b0a8b521fb3910897"
+  },
+  "threePlansClosed": true,
+  "cleanJavaExit": true,
+  "twoIndependentGenerations": {
+    "outputs": [
+      {
+        "kgp": {
+          "name": "maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+          "size": 30331246,
+          "unixMode": 33024,
+          "sha512": "eaae42f1fa70cd3464f384adcc854d17505bc310f683c0842195b6aab0c906ee4c1fc2437c08c14e694ee3fcec8bd2133d413fc3784e26350269ef8481122968",
+          "sha256": "c4c46234e2278149cd97a91261d3342c4c603d353ae06d8007ccc7940b5a14ad",
+          "sha1": "05c6acd3f0a4d95e8150f8a4197d1568f899cd74",
+          "md5": "71e08854716d5efd3f102d23ef814776"
+        },
+        "projectCompiler": {
+          "name": "maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+          "size": 59872947,
+          "unixMode": 33024,
+          "sha512": "830c861e0509ff047a49940f46dae94e973f6bcacc39f97f0730592159e8befa007c918df3bc111ee086ef2ef842adbc43fe913953e7af08b05b2cd1b5f30a63",
+          "sha256": "342bb47ed8b17e24a3d0e672d02442563f2177e78a376ece9994039cf155fff2",
+          "sha1": "8e6a2d31a287e47b4d63104ad9ca6fa4d32c9db4",
+          "md5": "896d8b0c01463e7f33d696d49f8fd6c9"
+        },
+        "gradleCompilerMin": {
+          "name": "artifacts/gradleCompilerMin.jar",
+          "size": 48649604,
+          "unixMode": 33024,
+          "sha512": "19c46f6db4f8c16a15d5f2bf10b2718d6874069e62a83f984b05e8e82606f8d5d871bcaefb10e9a852caf1d39280271d77cce932c1fcc6312f4dc49393905dd9",
+          "sha256": "6ee7e1bc38c3002b706a20ebcdeaf2ffb937baa74813153505b75a7dcad78f9b",
+          "sha1": "2723116cdfd6703792827536f49c6e37f36339dd",
+          "md5": "0ba52b2a856158b3677b5444e1d8eb0e"
+        },
+        "distribution": {
+          "name": "artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+          "size": 136829066,
+          "unixMode": 33024,
+          "sha512": "8c962e2b0c2005e572e040c00ca89d1171077812edbe4d87287dba0108ffda3985f2f6bfc87fcc94d24ce3e1a43fb624cc7bb5c9c3734d8c901ded3c222d55b9",
+          "sha256": "4c1d17679473fe5b290000e999a7ae0e5ee7df054b53ead0470c8674f10dedbf",
+          "sha1": "2133c8ee75359649e4d39ecc48c28ba880cb7b99",
+          "md5": "28976523ba64ac87c46ae4c406e2e9e4"
+        }
+      },
+      {
+        "kgp": {
+          "name": "maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+          "size": 30331246,
+          "unixMode": 33024,
+          "sha512": "eaae42f1fa70cd3464f384adcc854d17505bc310f683c0842195b6aab0c906ee4c1fc2437c08c14e694ee3fcec8bd2133d413fc3784e26350269ef8481122968",
+          "sha256": "c4c46234e2278149cd97a91261d3342c4c603d353ae06d8007ccc7940b5a14ad",
+          "sha1": "05c6acd3f0a4d95e8150f8a4197d1568f899cd74",
+          "md5": "71e08854716d5efd3f102d23ef814776"
+        },
+        "projectCompiler": {
+          "name": "maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+          "size": 59872947,
+          "unixMode": 33024,
+          "sha512": "830c861e0509ff047a49940f46dae94e973f6bcacc39f97f0730592159e8befa007c918df3bc111ee086ef2ef842adbc43fe913953e7af08b05b2cd1b5f30a63",
+          "sha256": "342bb47ed8b17e24a3d0e672d02442563f2177e78a376ece9994039cf155fff2",
+          "sha1": "8e6a2d31a287e47b4d63104ad9ca6fa4d32c9db4",
+          "md5": "896d8b0c01463e7f33d696d49f8fd6c9"
+        },
+        "gradleCompilerMin": {
+          "name": "artifacts/gradleCompilerMin.jar",
+          "size": 48649604,
+          "unixMode": 33024,
+          "sha512": "19c46f6db4f8c16a15d5f2bf10b2718d6874069e62a83f984b05e8e82606f8d5d871bcaefb10e9a852caf1d39280271d77cce932c1fcc6312f4dc49393905dd9",
+          "sha256": "6ee7e1bc38c3002b706a20ebcdeaf2ffb937baa74813153505b75a7dcad78f9b",
+          "sha1": "2723116cdfd6703792827536f49c6e37f36339dd",
+          "md5": "0ba52b2a856158b3677b5444e1d8eb0e"
+        },
+        "distribution": {
+          "name": "artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+          "size": 136829066,
+          "unixMode": 33024,
+          "sha512": "8c962e2b0c2005e572e040c00ca89d1171077812edbe4d87287dba0108ffda3985f2f6bfc87fcc94d24ce3e1a43fb624cc7bb5c9c3734d8c901ded3c222d55b9",
+          "sha256": "4c1d17679473fe5b290000e999a7ae0e5ee7df054b53ead0470c8674f10dedbf",
+          "sha1": "2133c8ee75359649e4d39ecc48c28ba880cb7b99",
+          "md5": "28976523ba64ac87c46ae4c406e2e9e4"
+        }
+      }
+    ],
+    "allFourHashesSizesAndModesEqual": true,
+    "independentFileInodes": true,
+    "sixRoleWritesPlusTwoDistributionWrites": true
+  },
+  "directGradleGuava": {
+    "oldJarRemoved": "gradle-9.9.2/lib/guava-33.7.2-jre.jar",
+    "newJar": {
+      "name": "gradle-9.9.2/lib/guava-33.8.0-jre.jar",
+      "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161",
+      "sizeBytes": 3070217,
+      "unixMode": 33188
+    },
+    "propertiesSha256": "c85f61c372458efd8009be6e856bf56a6c22c1de54cec731c90f569c02c67b9f",
+    "changedMembers": 3,
+    "wholeOfficialZipVerifiedBeforeDistribution": true
+  },
+  "publication": {
+    "scope": "Native producer verified 17 files/23 directories; bounded independent review hashes only small metadata files, not another SDK binary sweep",
+    "namespace": {
+      "complete": true,
+      "uniqueFiles": 17,
+      "uniqueDirectories": 23,
+      "bothNamespaceAndFinalMetadataObservationsPassed": true
+    },
+    "lateDirectories": {
+      "complete": true,
+      "uniqueDirectories": 23,
+      "lateDirectoryMetadataPassed": true
+    },
+    "lateInputs": {
+      "complete": true,
+      "uniqueDescriptors": 28
+    },
+    "artifactMetadataOnly": [
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/java-stderr.log",
+        "name": "java-stderr.log",
+        "frame": [
+          "16777232",
+          "98069372",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "0",
+          "1796087110218770698",
+          "1796087110218792781"
+        ],
+        "sizeBytes": 0
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/SDK-SOURCE-PROVENANCE.json",
+        "name": "set-0/SDK-SOURCE-PROVENANCE.json",
+        "frame": [
+          "16777232",
+          "98069454",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "3890",
+          "1796087194675423229",
+          "1796087194675423229"
+        ],
+        "sizeBytes": 3890
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+        "name": "set-0/artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+        "frame": [
+          "16777232",
+          "98069446",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "136829066",
+          "1796087189408238355",
+          "1796087189408238355"
+        ],
+        "sizeBytes": 136829066
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/artifacts/gradleCompilerMin.jar",
+        "name": "set-0/artifacts/gradleCompilerMin.jar",
+        "frame": [
+          "16777232",
+          "98069431",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "48649604",
+          "1796087172613447250",
+          "1796087172613447250"
+        ],
+        "sizeBytes": 48649604
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+        "name": "set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+        "frame": [
+          "16777232",
+          "98069409",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "59872947",
+          "1796087145786941486",
+          "1796087145786941486"
+        ],
+        "sizeBytes": 59872947
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+        "name": "set-0/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+        "frame": [
+          "16777232",
+          "98069453",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "3252",
+          "1796087194675119305",
+          "1796087194675119305"
+        ],
+        "sizeBytes": 3252
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+        "name": "set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+        "frame": [
+          "16777232",
+          "98069384",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "30331246",
+          "1796087128271638588",
+          "1796087128271638588"
+        ],
+        "sizeBytes": 30331246
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+        "name": "set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+        "frame": [
+          "16777232",
+          "98069452",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "14400",
+          "1796087194673685563",
+          "1796087194673685563"
+        ],
+        "sizeBytes": 14400
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+        "name": "set-0/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+        "frame": [
+          "16777232",
+          "98069451",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "11448",
+          "1796087194671333507",
+          "1796087194671333507"
+        ],
+        "sizeBytes": 11448
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/SDK-SOURCE-PROVENANCE.json",
+        "name": "set-1/SDK-SOURCE-PROVENANCE.json",
+        "frame": [
+          "16777232",
+          "98069458",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "3890",
+          "1796087194683007241",
+          "1796087194683007241"
+        ],
+        "sizeBytes": 3890
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+        "name": "set-1/artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip",
+        "frame": [
+          "16777232",
+          "98069449",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "136829066",
+          "1796087192886823382",
+          "1796087192886823382"
+        ],
+        "sizeBytes": 136829066
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/artifacts/gradleCompilerMin.jar",
+        "name": "set-1/artifacts/gradleCompilerMin.jar",
+        "frame": [
+          "16777232",
+          "98069438",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "48649604",
+          "1796087182990372280",
+          "1796087182990372280"
+        ],
+        "sizeBytes": 48649604
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+        "name": "set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.jar",
+        "frame": [
+          "16777232",
+          "98069423",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "59872947",
+          "1796087159701141281",
+          "1796087159701141281"
+        ],
+        "sizeBytes": 59872947
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+        "name": "set-1/maven/com/caseops/compat/kotlin/kotlin-compiler-embeddable-caseops-guava33_8-r1/2.4.20/kotlin-compiler-embeddable-caseops-guava33_8-r1-2.4.20.pom",
+        "frame": [
+          "16777232",
+          "98069457",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "3252",
+          "1796087194682727485",
+          "1796087194682727485"
+        ],
+        "sizeBytes": 3252
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+        "name": "set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.jar",
+        "frame": [
+          "16777232",
+          "98069395",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "30331246",
+          "1796087134885410168",
+          "1796087134885410168"
+        ],
+        "sizeBytes": 30331246
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+        "name": "set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.module",
+        "frame": [
+          "16777232",
+          "98069456",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "14400",
+          "1796087194681352286",
+          "1796087194681352286"
+        ],
+        "sizeBytes": 14400
+      },
+      {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/artifacts/set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+        "name": "set-1/maven/com/caseops/compat/kotlin/kotlin-gradle-plugin-caseops-guava33_8-r1/2.4.20/kotlin-gradle-plugin-caseops-guava33_8-r1-2.4.20.pom",
+        "frame": [
+          "16777232",
+          "98069455",
+          "33024",
+          "501",
+          "20",
+          "1",
+          "11448",
+          "1796087194679176526",
+          "1796087194679176526"
+        ],
+        "sizeBytes": 11448
+      }
+    ],
+    "independentReviewGlobalFinalAfterAllWalks": true,
+    "metadataIdenticalAcrossGenerations": true,
+    "sourceProvenance": {
+      "derivationSha256": "a889fa1cc2234385e78a9202ec1ff9cdee1b385c31dc6b97c807dfe5574e449d",
+      "directDistributionOverride": {
+        "allOtherMemberPayloadsKeepExact": true,
+        "changes": [
+          {
+            "action": "REMOVE_EXACT",
+            "expectedOutput": null,
+            "preimage": {
+              "name": "gradle-9.9.2/lib/guava-33.7.2-jre.jar",
+              "sha256": "b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c",
+              "sizeBytes": 3057659,
+              "unixMode": 33188
+            },
+            "replacementSourceRole": null
+          },
+          {
+            "action": "ADD_EXACT_PATCHED",
+            "expectedOutput": {
+              "name": "gradle-9.9.2/lib/guava-33.8.0-jre.jar",
+              "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161",
+              "sizeBytes": 3070217,
+              "unixMode": 33188
+            },
+            "preimage": null,
+            "replacementSourceRole": "patchedGuava"
+          },
+          {
+            "action": "REPLACE_TWO_PROPERTY_VALUES",
+            "expectedOutput": {
+              "name": "gradle-9.9.2/lib/guava.properties",
+              "sha256": "c85f61c372458efd8009be6e856bf56a6c22c1de54cec731c90f569c02c67b9f",
+              "sizeBytes": 127,
+              "unixMode": 33188
+            },
+            "preimage": {
+              "name": "gradle-9.9.2/lib/guava.properties",
+              "sha256": "6369c621664c9086ca47e8324b749e682644caf42495339a214df335704cbb3a",
+              "sizeBytes": 127,
+              "unixMode": 33188
+            },
+            "replacementSourceRole": "fixed-original-properties-version-values"
+          }
+        ],
+        "kind": "caseops-exact-distribution-direct-guava-override-v1",
+        "sourceRole": "officialGradleZip",
+        "sourceZipSha256": "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b"
+      },
+      "fullFinitePatchedMinDependencySet": 1974,
+      "inputs": {
+        "gradleCompilerMin": {
+          "sha256": "a1ec6f59c95c319d6a0e531c6d67afcd4b782c5108e8b8d0b21cc871e834bcca",
+          "sizeBytes": 46603358
+        },
+        "kgp": {
+          "sha256": "6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed",
+          "sizeBytes": 30673236
+        },
+        "officialGradleZip": {
+          "sha256": "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b",
+          "sizeBytes": 134970550
+        },
+        "oldFailure": {
+          "sha256": "8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064",
+          "sizeBytes": 4740
+        },
+        "oldGuava": {
+          "sha256": "4bf0e2c5af8e4525c96e8fde17a4f7307f97f8478f11c4c8e35a0e3298ae4e90",
+          "sizeBytes": 3079289
+        },
+        "patchedFailure": {
+          "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+          "sizeBytes": 10763
+        },
+        "patchedGuava": {
+          "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161",
+          "sizeBytes": 3070217
+        },
+        "projectCompiler": {
+          "sha256": "cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8",
+          "sizeBytes": 58593245
+        }
+      },
+      "kind": "caseops-sdk-r1",
+      "originInputs": {
+        "gradleCompilerMin": {
+          "sha256": "733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75",
+          "sizeBytes": 3250771
+        },
+        "projectCompiler": {
+          "sha256": "267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce",
+          "sizeBytes": 2940154
+        }
+      },
+      "originSuppliers": {
+        "gradleCompilerMin": {
+          "artifact": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21",
+          "expectedClasses": 806,
+          "officialSha1": "3cd9c37c505fb9879e03ebeaf91d9c9500ab6eca",
+          "ownedPrefixes": [
+            "org/jetbrains/kotlin/com/google/common/",
+            "org/jetbrains/kotlin/com/google/thirdparty/"
+          ],
+          "pgpVerification": "UNVERIFIED",
+          "projectionFormat": "CIU1-v1-all-owned-prefixes",
+          "relocation": "already-shaded-no-shadow-pass",
+          "sha256": "ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02",
+          "sizeBytes": 58593291,
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.21/kotlin-compiler-embeddable-2.4.21.jar"
+        },
+        "projectCompiler": {
+          "artifact": "org.jetbrains.kotlin:kotlin-compiler:2.4.20",
+          "expectedClasses": 806,
+          "officialSha1": "5b9e1931b2dd9bc54d37568ffc733935b8667a3a",
+          "ownedPrefixes": [
+            "com/google/common/",
+            "com/google/thirdparty/"
+          ],
+          "pgpVerification": "UNVERIFIED",
+          "projectionFormat": "CIU1-v1-all-owned-prefixes",
+          "relocation": "unchanged-compiler-shadow-map",
+          "sha256": "038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa",
+          "sizeBytes": 60184475,
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler/2.4.20/kotlin-compiler-2.4.20.jar"
+        }
+      },
+      "policy": "59d3d467d9e3834afefce69a3f6ee69570d9fa64ce79a0a2b81abf71376e92db",
+      "upstreamRuntimeVersionsRetainedButOwnPublisherIdentity": true
+    },
+    "notices": "Native normalized verification covers Guava/failureaccess notices in all patched roles and CASEOPS-NOTICES/provenance in both distributions; no independent second ZIP body read claimed"
+  },
+  "distributionReadback": {
+    "0": {
+      "generation": 0,
+      "observedOutputBytes": 136829066,
+      "remainingOriginalPhysicalReadBytes": 295851168,
+      "fitsOriginalPrebound": true,
+      "physicalReadback": {
+        "bytes": 136829066,
+        "readCalls": 4294,
+        "hashedBytes": 136829066,
+        "tailBytes": 1048576,
+        "rollingPrefixBytesMaximum": 65536
+      }
+    },
+    "1": {
+      "generation": 1,
+      "observedOutputBytes": 136829066,
+      "remainingOriginalPhysicalReadBytes": 159022102,
+      "fitsOriginalPrebound": true,
+      "physicalReadback": {
+        "bytes": 136829066,
+        "readCalls": 4294,
+        "hashedBytes": 136829066,
+        "tailBytes": 1048576,
+        "rollingPrefixBytesMaximum": 65536
+      }
+    }
+  },
+  "compilerReadback": {
+    "fullNativeSealSucceeded": true,
+    "exactPrivateReadCallsAndTailBytes": "UNOBSERVED_NOT_SERIALIZED",
+    "publicCoverageReceipt": "root-sdk-compiler-public7-actual02-acceptance-01.json"
+  },
+  "actualBudgets": {
+    "seconds": 101.000363500003,
+    "rootElapsedSeconds": 101.216730458,
+    "merged": {
+      "passed": true,
+      "reconciliation": "MERGED",
+      "readBytes": 992039961,
+      "observations": 4672
+    },
+    "childRead": 991914225,
+    "childObservations": 3347,
+    "peakRss": {
+      "parentPeakRssBytes": 44777472,
+      "reapedChildrenPeakRssBytes": 503316480,
+      "observationalNotInstantaneousHardCap": true
+    },
+    "artifactBytes": 566503768,
+    "decodedBytes": 1944988508,
+    "members": 433498,
+    "wireBytes": 108998141,
+    "reservation": {
+      "kind": "sdk300-parent-tail-reservation-v1",
+      "remainingSampleCalls": 102,
+      "sampleReadMaximum": 258048,
+      "assemblyLogReadMaximum": 8388608,
+      "compiledFinalObservations": 235,
+      "runtimeFinalObservations": 21,
+      "heldFinalObservations": 776,
+      "parentFinalObservations": 172,
+      "assemblyLogObservations": 5,
+      "readReserved": 59875328,
+      "observationsReserved": 1617,
+      "childPhysicalReadLimitBytes": 1013866496,
+      "childFilesystemObservationLimit": 3383,
+      "nonCleanupReadReserved": 34709504,
+      "cleanupReadReserved": 25165824,
+      "parentReadSeed": 93804217,
+      "parentObservationSeed": 2196
+    },
+    "parentTailActual": {
+      "read": 125736,
+      "observations": 1325,
+      "samples": 29
+    },
+    "entryProgramBytes": 117542,
+    "sourceWire": {
+      "kind": "ACTUAL_NODE_OWNER_PROGRAM_EXTENT",
+      "bytes": 123837,
+      "pythonWorkerGeneratedExtentPending": true,
+      "cap": 131072,
+      "nonrefundedPrecharge": 131072
+    }
+  },
+  "runtimeControls": {
+    "scope": "Whole current private S/P helper and actual canonical guard, separate public13 methods not rerun",
+    "private": {
+      "passed": true,
+      "actualInstalledCanonicalDelegate": true,
+      "syntheticBase": false,
+      "knownIdentity": true,
+      "receiver": true,
+      "knownBadRef": true,
+      "metadataMismatch": true,
+      "closed": true,
+      "unknownCanonicalRefusal": true,
+      "issuerMismatch": true,
+      "newFilesystemObservations": 0,
+      "billedLogicalBytes": 2367892,
+      "denialsUnchanged": true
+    },
+    "publicQualification": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk-public-thirteen-actual05-reconciliation-01.json",
+      "sha256": "07a2a0e330e8fac1c6534b0985fbd390d11675a28f598522f05b646f6a8e0b7a",
+      "sizeBytes": 14796
+    },
+    "publicAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk-public13-current-actual05-acceptance-01.json",
+      "sha256": "8551372bcb77de9c5ddf97bd43e2d2bf11ac4e33002599fd7900a7295bcb2690",
+      "sizeBytes": 3226
+    },
+    "parentPythonLease": {
+      "authenticated": true,
+      "used": true,
+      "ref": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/installed-01/python/bin/python3.13",
+        "sha256": "03b0fbf79cf2902541a10fadbc9afbda5244a0b8c8e3a0659aad633123282f01",
+        "sizeBytes": 18124552
+      },
+      "frame": [
+        "16777232",
+        "97367689",
+        "33088",
+        "501",
+        "20",
+        "1",
+        "18124552",
+        "1796030685775123100",
+        "1796030685787932583"
+      ],
+      "parentDataReceipt": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/parent-data-admission.json",
+        "sha256": "10b5dd4f2d8d38d5c7caef8dd7c8947a276c2091cc29ddf7d1f5cc02b7da1931",
+        "sizeBytes": 242821
+      },
+      "parentFinalRequired": true,
+      "standaloneExecutionAuthority": false,
+      "logicalBytes": 18124552
+    },
+    "SguardPassed": true,
+    "PguardPassed": true,
+    "SconstructorDenials": [],
+    "PconstructorDenials": []
+  },
+  "closure": {
+    "supervisor": {
+      "pid": 11914,
+      "code": 0,
+      "signal": null,
+      "closeObserved": true
+    },
+    "process": {
+      "complete": true,
+      "uniqueRows": 848,
+      "pidsAbsent": true,
+      "groupsAbsent": true,
+      "signals": []
+    },
+    "parentDATA": {
+      "before": {
+        "entries": 1846,
+        "completeRootPresent": true,
+        "globalEveryPath": true
+      },
+      "after": {
+        "entries": 1846,
+        "completeRootPresent": true,
+        "globalEveryPath": true
+      },
+      "finalHeldFrames": true,
+      "heldDescriptors": 641,
+      "runtimePythonCurrentBeforeS": true,
+      "readBytes": 48753644,
+      "observations": 26360,
+      "entries": 7384,
+      "closeErrors": [],
+      "finalErrors": []
+    },
+    "sourceParents": {
+      "unique": 19,
+      "beforeBothConstructors": true,
+      "final": true,
+      "finalObservationsPrecharged": 19,
+      "identityFields": 5
+    },
+    "allSixCanonicalGroupsReapedAbsentNoSignals": true,
+    "sourceAndOwnedDescriptorErrors": [],
+    "rootHeld": {
+      "kind": "SDK300_RUNTIME34_COMPILER_STREAM_ROOT_HELD_ACTUAL16",
+      "passed": true,
+      "source": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300_fresh_runtime_caller_SOURCE08.mjs",
+        "sha256": "68d106281ecd8c82f92ad236dcb21ade35574be553a2fcdfaf34c14cf19ddf8a",
+        "sizeBytes": 33766
+      },
+      "grant": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/release-review-20261129-01/root-sdk300-runtime34-compiler-stream-complete-once-binary-grant-15.json",
+        "sha256": "1e59d6f526eb6e4b1a1e5c95107218b6194783a22e17e5c06e50003176b92374",
+        "sizeBytes": 5979
+      },
+      "rawDataURLWithoutRewrite": true,
+      "sourceHeldThroughCompletion": true,
+      "finalSourceIntegrity": true,
+      "closed": true,
+      "moduleExitCode": 0,
+      "primary": null,
+      "errors": [],
+      "elapsedSeconds": 101.216730458,
+      "originalSourceReadAndDeliveryPrecharge": 112584,
+      "originalMetadataPrecharge": 8,
+      "sourceFinalFailureOverridesModulePass": true
+    }
+  },
+  "acceptanceLimits": {
+    "completeProducerQualification": true,
+    "canonicalConsumptionVerified": false,
+    "freshSecurityAuditVerified": false,
+    "nativeAcceptance": false,
+    "installedGeneration": false,
+    "gradle57Views": false,
+    "apkOrAab": false,
+    "registryActivated": false
+  },
+  "priorFailuresPreserved": true,
+  "independentReconciliation": {
+    "readBytes": 312184,
+    "heldFiles": 18,
+    "finalErrors": [],
+    "primary": null,
+    "allHeldFinalAndClosed": true
+  }
+}

@@ -170,7 +170,7 @@ test("IPLF-025B schedules unknown-time reminders, exposes outcomes, and supersed
   const preview = page.getByTestId("ip-hearing-preview");
   await expect(preview).toContainText("Date-based reminder only; no hearing time will be invented.");
   await expect(preview).toContainText("48, 24 hours");
-  await expect(preview).toContainText("email, in_app");
+  await expect(preview).toContainText("Channels: Email, In-app");
 
   const creation = page.waitForResponse(
     (response) =>
@@ -180,8 +180,10 @@ test("IPLF-025B schedules unknown-time reminders, exposes outcomes, and supersed
   await page.getByRole("button", { name: "Confirm hearing and reminders" }).click();
   expect((await creation).status()).toBe(201);
   await expect(page.getByRole("heading", { name: "Hearing", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Reminder delivery for Hearing").getByText(/email · queued/).first()).toBeVisible();
-  await expect(page.getByLabel("Reminder delivery for Hearing").getByText(/in_app · queued/).first()).toBeVisible();
+  // Since 6 December 2026 the channel reads in words ("In-app"), not as its stored code.
+  await expect(page.getByLabel("Reminder delivery for Hearing").getByText(/Email · Queued/).first()).toBeVisible();
+  await expect(page.getByLabel("Reminder delivery for Hearing").getByText(/In-app · Queued/).first()).toBeVisible();
+  await expect(page.getByLabel("Reminder delivery for Hearing")).not.toContainText("in_app");
 
   const listed = await api.get(`${apiBaseUrl}/api/ip/hearings?docket_id=${docketId}`, {
     headers,

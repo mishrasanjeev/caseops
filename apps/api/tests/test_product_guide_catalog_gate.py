@@ -120,3 +120,30 @@ def test_gate_rejects_a_hand_edited_runtime_projection(
     errors = gate.validate()
 
     assert any("stale or hand-edited projection" in error for error in errors)
+
+
+def test_gate_keeps_the_primary_group_within_the_sidebar_limit(gate: ModuleType) -> None:
+    document = gate._load()
+    primary = [row for row in document["commands"] if row["group"] == gate.PRIMARY_GROUP]
+    assert 1 <= len(primary) <= gate.MAX_PRIMARY_COMMANDS
+
+    others = [row for row in document["commands"] if row["group"] != gate.PRIMARY_GROUP]
+    for row in others[: gate.MAX_PRIMARY_COMMANDS - len(primary) + 1]:
+        row["group"] = gate.PRIMARY_GROUP
+
+    errors = gate.validate_document(document)
+
+    assert any("primary group must hold" in error for error in errors)
+
+
+def test_gate_requires_the_primary_group(gate: ModuleType) -> None:
+    document = gate._load()
+    document["navigation_groups"] = {
+        key: label
+        for key, label in document["navigation_groups"].items()
+        if key != gate.PRIMARY_GROUP
+    }
+
+    errors = gate.validate_document(document)
+
+    assert any("must declare the primary group" in error for error in errors)

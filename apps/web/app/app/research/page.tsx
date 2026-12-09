@@ -53,6 +53,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
 
 type ForumFilter = "any" | AuthorityForumLevel;
 type DocTypeFilter = "any" | AuthorityDocumentType;
@@ -63,6 +64,7 @@ type SearchCriteria = {
   courtName: string;
   documentType: DocTypeFilter;
   language: "en" | "any";
+  includeShort: boolean;
   searchMode: AuthoritySearchMode;
 };
 
@@ -95,6 +97,9 @@ export default function ResearchPage() {
   // limit ceiling step.
   const PAGE_SIZE = 10;
   const [language, setLanguage] = useState<"en" | "any">("en");
+  // Judgments and orders under 3,000 characters are kept but left out of a
+  // search unless the lawyer asks for them (owner decision D3, 8 Dec 2026).
+  const [includeShort, setIncludeShort] = useState(false);
   const [page, setPage] = useState(0);
   const [searchCriteria, setSearchCriteria] = useState<SearchCriteria | null>(
     initialQuery.length >= 2
@@ -104,6 +109,7 @@ export default function ResearchPage() {
           courtName: "",
           documentType: "any",
           language: "en",
+          includeShort: false,
           searchMode: initialMode,
         }
       : null,
@@ -134,11 +140,12 @@ export default function ResearchPage() {
           courtName,
           documentType,
           language,
+          includeShort,
           searchMode: nextMode,
         }
         : null,
     );
-  }, [searchParams, forumLevel, courtName, documentType, language]);
+  }, [searchParams, forumLevel, courtName, documentType, language, includeShort]);
   const [savedAuthorityIds, setSavedAuthorityIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -164,6 +171,7 @@ export default function ResearchPage() {
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
         language: searchCriteria.language,
+        includeShort: searchCriteria.includeShort,
         forumLevel:
           searchCriteria.forumLevel === "any"
             ? null
@@ -249,6 +257,7 @@ export default function ResearchPage() {
           court_name: searchCriteria.courtName || null,
           document_type: searchCriteria.documentType,
           language: searchCriteria.language,
+          include_short: searchCriteria.includeShort,
           offset: page * PAGE_SIZE,
         },
       });
@@ -275,6 +284,7 @@ export default function ResearchPage() {
       courtName,
       documentType,
       language,
+      includeShort,
       searchMode,
     });
   };
@@ -612,6 +622,49 @@ export default function ResearchPage() {
                     All languages
                   </button>
                 </div>
+                {/* Owner decision D3 (8 Dec 2026): judgments and orders
+                    under 3,000 characters are kept and are left out of a
+                    search unless the lawyer asks. Staged like the other
+                    filters: it applies on the next search. */}
+                <Label
+                  id="research-short-label"
+                  className="ml-2 text-xs text-[var(--color-mute-2)]"
+                >
+                  Judgments and orders under 3,000 characters
+                </Label>
+                <div
+                  role="group"
+                  aria-labelledby="research-short-label"
+                  className="inline-flex rounded-md border border-[var(--color-line)] bg-white"
+                  data-testid="research-short-toggle"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIncludeShort(false)}
+                    data-testid="research-short-hidden"
+                    className={`px-3 py-1 text-xs font-medium ${
+                      !includeShort
+                        ? "bg-[var(--color-ink)] text-white"
+                        : "text-[var(--color-ink-2)]"
+                    }`}
+                    aria-pressed={!includeShort}
+                  >
+                    Left out
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIncludeShort(true)}
+                    data-testid="research-short-shown"
+                    className={`px-3 py-1 text-xs font-medium ${
+                      includeShort
+                        ? "bg-[var(--color-ink)] text-white"
+                        : "text-[var(--color-ink-2)]"
+                    }`}
+                    aria-pressed={includeShort}
+                  >
+                    Included
+                  </button>
+                </div>
               </div>
             ) : null}
           </form>
@@ -628,7 +681,7 @@ export default function ResearchPage() {
           </span>{" "}
           {corpusCoverage.scope_summary}.{" "}
           {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
-          {corpusCoverage.index_state}.
+          {codeLabel(corpusCoverage.index_state)}.
           {corpusCoverage.last_ingested_at
             ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at, { day: "2-digit", month: "short", year: "numeric" })}.`
             : " No completed ingest timestamp is available."}
@@ -639,7 +692,7 @@ export default function ResearchPage() {
         <EmptyState
           icon={LibraryBig}
           title="You don't have access to authority search"
-          description="Ask a workspace admin to grant the authorities:search capability."
+          description="Ask a workspace admin for access to authority search."
         />
       ) : !hasSearched ? (
         <EmptyState
@@ -707,18 +760,30 @@ export default function ResearchPage() {
           disclaimer={licensedSearchQuery.data?.disclaimer ?? null}
         />
       ) : visibleResults.length === 0 ? (
-        <EmptyState
-          icon={Scale}
-          title={
-            researchOutcomeCopy(searchOutcome, unreadableOnlyResults).title
-          }
-          description={
-            unreadableOnlyResults
-              ? researchOutcomeCopy(searchOutcome, true).description
-              : (coverageNotice ??
-                researchOutcomeCopy(searchOutcome, false).description)
-          }
-        />
+        <>
+          <EmptyState
+            icon={Scale}
+            title={
+              researchOutcomeCopy(searchOutcome, unreadableOnlyResults).title
+            }
+            description={
+              unreadableOnlyResults
+                ? researchOutcomeCopy(searchOutcome, true).description
+                : (coverageNotice ??
+                  researchOutcomeCopy(searchOutcome, false).description)
+            }
+          />
+          {/* A search that found nothing says what it was told to leave
+              out, so that the lawyer can bring it back. */}
+          {searchOutcome === "no_matching_documents" && leftOutNote(searchCriteria) ? (
+            <p
+              className="text-center text-xs text-[var(--color-mute)]"
+              data-testid="research-left-out-note"
+            >
+              {leftOutNote(searchCriteria)}
+            </p>
+          ) : null}
+        </>
       ) : (
         <>
           {contextualPlan ? (
@@ -1071,6 +1136,22 @@ function parseAuthoritySearchMode(
     : "keyword";
 }
 
+function leftOutNote(criteria: SearchCriteria | null): string | null {
+  if (!criteria) return null;
+  const short = !criteria.includeShort;
+  const otherLanguages = criteria.language === "en";
+  if (short && otherLanguages) {
+    return "Judgments and orders under 3,000 characters, and copies in other languages, were left out of this search. Include them above and search again.";
+  }
+  if (short) {
+    return "Judgments and orders under 3,000 characters were left out of this search. Include them above and search again.";
+  }
+  if (otherLanguages) {
+    return "Copies in other languages were left out of this search. Choose All languages above and search again.";
+  }
+  return null;
+}
+
 function researchOutcomeCopy(
   outcome: AuthoritySearchOutcome | null,
   unreadableOnlyResults: boolean,
@@ -1266,7 +1347,7 @@ function AuthorityCard({
             {result.neutral_citation ? (
               <span className="font-mono">· {result.neutral_citation}</span>
             ) : null}
-            <span>· Publisher: {result.source}</span>
+            <span>· Publisher: {codeLabel(result.source, RESEARCH_SOURCE_LABELS)}</span>
             <span>· score {result.score}</span>
           </div>
           {/* PG-006 Phase 1B (2026-05-01) — good-law badge. Renders only

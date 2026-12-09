@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ function renderWithQuery(ui: React.ReactElement) {
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
-describe("AdminPage audit export (P0-001 cookie-auth regression)", () => {
+describe("AdminPage", () => {
   let originalFetch: typeof globalThis.fetch;
   let originalCreateObjectURL: typeof URL.createObjectURL;
   let originalRevokeObjectURL: typeof URL.revokeObjectURL;
@@ -254,111 +254,82 @@ describe("AdminPage audit export (P0-001 cookie-auth regression)", () => {
     URL.revokeObjectURL = originalRevokeObjectURL;
   });
 
-  it("downloads via credentials:'include' (no Authorization header)", async () => {
-    const user = userEvent.setup();
+  // Owner decision, 5 December 2026: Admin opens on people, roles and teams;
+  // audit export, storage and enterprise readiness have pages of their own.
+  it("opens on people, roles and teams, then groups every other admin page by what it is for", async () => {
     renderWithQuery(<AdminPage />);
-    expect(screen.getByRole("link", { name: /roles/i })).toHaveAttribute(
-      "href",
-      "/app/admin/roles",
-    );
-    expect(await screen.findByText("Enterprise readiness")).toBeInTheDocument();
-    expect(screen.getByText(/autonomous scoped-agent execution is not live/i)).toBeInTheDocument();
-    await user.click(screen.getByTestId("download-audit-export"));
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input).includes("/api/admin/audit/export"),
-        ),
-      ).toBe(true),
-    );
-    const auditCall = fetchMock.mock.calls.find(([input]) =>
-      String(input).includes("/api/admin/audit/export"),
-    );
-    expect(auditCall).toBeDefined();
-    const [, init] = auditCall!;
-    expect(init.credentials).toBe("include");
-    expect(init.headers?.Authorization).toBeUndefined();
-  });
+    expect(screen.getByRole("heading", { level: 1, name: "Admin & governance" })).toBeInTheDocument();
 
-  it("surfaces an actionable error on 401 instead of throwing 'session expired'", async () => {
-    auditResponse = async () => jsonResponse({ detail: "no" }, 401);
-    const { toast } = await import("sonner");
-    const user = userEvent.setup();
-    renderWithQuery(<AdminPage />);
-    await user.click(screen.getByTestId("download-audit-export"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringMatching(/sign in again/i),
-      ),
+    const groups = screen.getAllByRole("region").filter((region) => region.dataset.testid?.startsWith("admin-"));
+    expect(groups.map((group) => group.dataset.testid)).toEqual([
+      "admin-people",
+      "admin-records",
+      "admin-connections",
+      "admin-reference",
+    ]);
+    const linksIn = (testId: string) =>
+      within(screen.getByTestId(testId))
+        .getAllByRole("link")
+        .map((link) => [link.textContent?.trim(), link.getAttribute("href")]);
+    expect(within(screen.getByTestId("admin-people")).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "People, roles and teams",
     );
-  });
-
-  it("surfaces an actionable error on 403 with the capability hint", async () => {
-    auditResponse = async () => jsonResponse({ detail: "denied" }, 403);
-    const { toast } = await import("sonner");
-    const user = userEvent.setup();
-    renderWithQuery(<AdminPage />);
-    await user.click(screen.getByTestId("download-audit-export"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringMatching(/audit:export/i),
-      ),
+    expect(linksIn("admin-people")).toEqual([
+      ["Employees", "/app/admin/employees"],
+      ["Roles", "/app/admin/roles"],
+      ["Manage teams", "/app/admin/teams"],
+    ]);
+    expect(linksIn("admin-records")).toEqual([
+      ["Audit export", "/app/admin/audit-export"],
+      ["Access reviews", "/app/admin/access-reviews"],
+      ["Legal holds", "/app/admin/data-governance/holds"],
+      ["Data governance", "/app/admin/data-governance"],
+      ["Storage", "/app/admin/storage"],
+      ["Enterprise readiness", "/app/admin/readiness"],
+    ]);
+    expect(linksIn("admin-connections")).toEqual([
+      ["Integrations", "/app/admin/integrations"],
+      ["Outlook", "/app/admin/outlook"],
+      ["Notifications", "/app/admin/notifications"],
+      ["Provider ops", "/app/admin/provider-operations"],
+    ]);
+    expect(linksIn("admin-reference")).toEqual([
+      ["Judge aliases", "/app/admin/judge-aliases"],
+      ["AI feedback", "/app/admin/ai-feedback"],
+    ]);
+    // A link is named by its label alone; what the page is for sits beside it.
+    expect(screen.getByRole("link", { name: "Employees" })).toBeInTheDocument();
+    expect(screen.getByTestId("admin-people")).toHaveTextContent(
+      "Add people, set each person's role, and send setup or password-reset links.",
     );
-  });
 
-  it("fails the export at the deadline and cancels a body that stalls after headers", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const cancel = vi.fn();
-      auditResponse = async () =>
-        new Response(
-          new ReadableStream<Uint8Array>({
-            start(controller) { controller.enqueue(new TextEncoder().encode("row\n")); },
-            cancel,
-          }),
-          { status: 200, headers: { "content-type": "application/jsonl" } },
-        );
-      const { toast } = await import("sonner");
-      vi.mocked(toast.error).mockClear();
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      renderWithQuery(<AdminPage />);
-      await user.click(screen.getByTestId("download-audit-export"));
-      await waitFor(() =>
-        expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/admin/audit/export"))).toBe(true),
-      );
-      await vi.advanceTimersByTimeAsync(120_000);
-      await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("did not respond within 120 seconds")),
-      );
-      expect(cancel).toHaveBeenCalled();
-      expect(URL.createObjectURL).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
+    // The three cards that moved are not on this page any more.
+    expect(screen.queryByTestId("download-audit-export")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("storage-governance-card")).not.toBeInTheDocument();
+    expect(screen.queryByText("SSO / SCIM")).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    for (const moved of ["/api/admin/storage-governance", "/api/admin/enterprise-readiness", "/api/admin/audit/export"]) {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes(moved)), moved).toBe(false);
     }
+    // What stays: portal invites, ethical walls and the AI controls.
+    expect(screen.getByRole("heading", { name: "External portal access" })).toBeInTheDocument();
+    expect(screen.getByTestId("portal-invite-submit")).toBeInTheDocument();
   });
 
-  it("reports a truncated export body instead of saving a partial file", async () => {
-    let pulls = 0;
-    auditResponse = async () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          pull(controller) {
-            pulls += 1;
-            if (pulls === 1) controller.enqueue(new TextEncoder().encode("row\n"));
-            else controller.error(new TypeError("terminated: other side closed"));
-          },
-        }),
-        { status: 200, headers: { "content-type": "application/jsonl" } },
-      );
-    const { toast } = await import("sonner");
-    vi.mocked(toast.error).mockClear();
-    const user = userEvent.setup();
+  it("offers a person only the admin pages their role may open, and drops a group left empty", async () => {
+    capabilityMock.mockImplementation((cap: string) => cap === "teams:manage");
     renderWithQuery(<AdminPage />);
-    await user.click(screen.getByTestId("download-audit-export"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("The download was interrupted. Try again."),
-    );
-    expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+    const names = (testId: string) =>
+      within(screen.getByTestId(testId)).getAllByRole("link").map((link) => link.textContent?.trim());
+    expect(names("admin-people")).toEqual(["Manage teams"]);
+    // Judge aliases is open to everyone who reaches Admin; nothing else in its group is.
+    expect(names("admin-reference")).toEqual(["Judge aliases"]);
+    expect(screen.queryByTestId("admin-records")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("admin-connections")).not.toBeInTheDocument();
+    for (const hidden of ["Employees", "Roles", "Audit export", "Storage", "Enterprise readiness", "Integrations"]) {
+      expect(screen.queryByRole("link", { name: hidden })).not.toBeInTheDocument();
+    }
   });
 
   it("invites outside counsel with a selected matter grant and OC permissions", async () => {
@@ -450,39 +421,6 @@ describe("AdminPage audit export (P0-001 cookie-auth regression)", () => {
     ).toBe(false);
   });
 
-  it("shows storage governance and patches the firm quota", async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<AdminPage />);
-
-    const input = await screen.findByTestId("storage-quota-input");
-    await waitFor(() =>
-      expect((input as HTMLInputElement).value).toBe("5"),
-    );
-    await user.clear(input);
-    await user.type(input, "6");
-    await user.click(screen.getByTestId("storage-quota-save"));
-
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([request, init]) =>
-            String(request).includes("/api/admin/storage-governance") &&
-            init?.method === "PATCH",
-        ),
-      ).toBe(true),
-    );
-    const patchCall = fetchMock.mock.calls.find(
-      ([request, init]) =>
-        String(request).includes("/api/admin/storage-governance") &&
-        init?.method === "PATCH",
-    );
-    expect(patchCall).toBeDefined();
-    const [, init] = patchCall!;
-    expect(JSON.parse(String(init.body))).toEqual({
-      quota_bytes: 6442450944,
-    });
-  });
-
   it("shows AI token governance and patches monthly quotas", async () => {
     const user = userEvent.setup();
     renderWithQuery(<AdminPage />);
@@ -525,21 +463,5 @@ describe("AdminPage audit export (P0-001 cookie-auth regression)", () => {
       user_quota_tokens: 30000,
       warning_threshold_percent: 80,
     });
-  });
-});
-
-// QG-AUTH-004 lint-style guard: the admin page MUST NOT depend on
-// getStoredToken() for the audit export path. We assert the absence at
-// the source level so a future regression that re-imports it is caught
-// by vitest, not by a real user.
-describe("AdminPage QG-AUTH-004 — no getStoredToken dependency", () => {
-  it("admin page source does not import getStoredToken", async () => {
-    const fs = await import("node:fs");
-    const path = await import("node:path");
-    const src = fs.readFileSync(
-      path.resolve(__dirname, "page.tsx"),
-      "utf-8",
-    );
-    expect(src).not.toMatch(/getStoredToken/);
   });
 });

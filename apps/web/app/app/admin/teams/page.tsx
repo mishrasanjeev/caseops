@@ -112,7 +112,7 @@ export default function TeamsAdminPage() {
         <EmptyState
           icon={Users}
           title="You don't have access to manage teams"
-          description="Ask a workspace owner to grant the teams:manage capability."
+          description="Ask a workspace owner for access to manage teams."
         />
       ) : teamsQuery.isPending ? (
         <Skeleton className="h-64 w-full" />

@@ -40,9 +40,11 @@ every value the release does not set. Every release sets this contract, and
   1 s, failure threshold 120. The API starts without waiting for the sidecar
   and its lifespan refuses to serve until clamd answers
   (`CASEOPS_CLAMAV_REQUIRED=true`).
-- Concurrency 1, a 120-second request timeout, a service-level minimum of 4
-  and maximum of 20 instances, a revision maximum of 20 and no revision-level
-  minimum.
+- Concurrency 4 with bounded per-instance DB pooling (`CASEOPS_DB_POOL_SIZE=3`,
+  `CASEOPS_DB_MAX_OVERFLOW=3`), a 120-second request timeout, a service-level
+  minimum of 4 and maximum of 12 instances, a revision maximum of 12, and no
+  revision-level minimum (hard-capping API Cloud SQL connections at 72 while
+  providing 16 warm / 48 peak concurrent request slots).
 - Request-based billing (`--cpu-throttling`: CPU only while a request is in
   flight) and startup CPU boost (`--cpu-boost`). Both apply to the revision
   template, so they precede the first `--container`; gcloud parses every
@@ -56,9 +58,10 @@ validators.
 After routing, the release reads back the sidecar, the API startup probe, the
 ClamAV probe delay, period, timeout and failure threshold, the scanner
 requirement, startup independence, request-based billing, startup CPU boost,
-concurrency, the request timeout, the service minimum and maximum, the
-revision maximum and the absence of an API command or argument override, and
-withholds certification on any drift. A missing `cpu-throttling` annotation
+concurrency, the DB pool bounds (`CASEOPS_DB_POOL_SIZE` and
+`CASEOPS_DB_MAX_OVERFLOW`), the request timeout, the service minimum and
+maximum, the revision maximum and the absence of an API command or argument
+override, and withholds certification on any drift. A missing `cpu-throttling` annotation
 counts as request-based billing, which is Cloud Run's default. The release
 refuses to deploy at all when the live service has no ClamAV container to
 carry forward. `scripts/eg003-apply-clamav.sh` is the repair path: it re-adds the

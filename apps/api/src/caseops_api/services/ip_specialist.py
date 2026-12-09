@@ -69,6 +69,7 @@ from caseops_api.services.private_retrieval import (
     propagate_private_projection_change,
     propagate_private_source_creation,
 )
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
 
@@ -395,6 +396,7 @@ def create_record(
             Client.id == str(payload.client_id),
             Client.company_id == context.company.id,
             Client.is_active,
+            visible_clients_filter(session, context=context),
         )
         .with_for_update(read=True, key_share=True)
     )

@@ -101,7 +101,8 @@ describe("AccountSecurityPage", () => {
     renderWithQuery(<AccountSecurityPage />);
 
     expect(await screen.findByText("MFA status")).toBeInTheDocument();
-    expect(await screen.findByText("not_enrolled")).toBeInTheDocument();
+    expect(await screen.findByText("Not enrolled")).toBeInTheDocument();
+    expect(screen.queryByText("not_enrolled")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /start enrollment/i }));
     expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();

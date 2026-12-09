@@ -20,7 +20,7 @@ const schema = z.object({
   companyName: z.string().min(2, "Enter your firm's name.").max(255),
   companySlug: z
     .string()
-    .min(2, "Pick a slug (2-80 chars).")
+    .min(2, "Choose a workspace address of 2 to 80 characters.")
     .max(80)
     .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only."),
   companyType: z.enum(["law_firm", "corporate_legal", "solo"]),
@@ -97,8 +97,8 @@ export function NewWorkspaceForm() {
 
       <FieldGroup
         id="new-company-slug"
-        label="Workspace slug"
-        hint="Lowercase letters, digits, and hyphens. Shown in your workspace URL."
+        label="Workspace address"
+        hint="Lowercase letters, digits, and hyphens. Your team types it when signing in."
         error={form.formState.errors.companySlug?.message}
       >
         {({ invalid, describedBy }) => (

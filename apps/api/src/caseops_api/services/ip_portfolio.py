@@ -54,7 +54,7 @@ from caseops_api.schemas.ip_portfolio import (
     IpPortfolioRow,
 )
 from caseops_api.services.ip_portfolio_search import portfolio_target_search_predicate
-from caseops_api.services.matter_access import visible_ip_dockets_filter
+from caseops_api.services.matter_access import visible_ip_dockets_filter, visible_matters_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -183,8 +183,26 @@ def _decode_family_cursor(cursor: str, *, scope) -> tuple[int, str, str]:
     return member_count, label, family_key
 
 
-def _primary_client_expressions(company_id: str):
-    """Return stable primary-client expressions without multiplying Matter rows."""
+def _linked_matter_readable(session: Session, *, context: SessionContext):
+    """Whether the reader may open the Matter this IP docket is linked to.
+
+    IP docket access does not inherit Matter access, so a person can hold a
+    record whose Matter is walled or restricted against them. A Matter's
+    client is that Matter's fact (SEC-038): the portfolio shows it, groups on
+    it, filters by it and searches it only where this holds, so a person kept
+    off a Matter can neither read its client from a mark nor confirm one by
+    name. It is the Matter policy itself, composed on the joined Matter row,
+    and covers the client name typed on the Matter as well as linked clients.
+    """
+    return visible_matters_filter(session, context=context)
+
+
+def _primary_client_expressions(company_id: str, *, matter_readable):
+    """Return stable primary-client expressions without multiplying Matter rows.
+
+    A record whose Matter the reader cannot open has no family key, so the
+    group-by-client view counts it with the records that have no client.
+    """
 
     assignment_order = (
         MatterClientAssignment.is_primary.desc(),
@@ -219,19 +237,52 @@ def _primary_client_expressions(company_id: str):
         .scalar_subquery()
     )
     legacy_name = func.trim(func.coalesce(Matter.client_name, ""))
+    legacy_key = case(
+        (legacy_name != "", literal("legacy:") + func.lower(legacy_name)),
+        else_=None,
+    )
+    # The gate comes first and each seek is named once, so a record whose
+    # Matter is closed to the reader runs no seek, and an open one runs one.
     family_key = case(
-        (primary_client_id.is_not(None), primary_client_id),
-        (
-            legacy_name != "",
-            literal("legacy:") + func.lower(legacy_name),
-        ),
+        (matter_readable, func.coalesce(primary_client_id, legacy_key)),
         else_=None,
     )
     label = case(
-        (primary_client_name.is_not(None), primary_client_name),
-        else_=legacy_name,
+        (matter_readable, func.coalesce(primary_client_name, legacy_name)),
+        else_="",
     )
     return family_key, label
+
+
+def _client_family_scope(statement: Select, *, family_key, family_label):
+    """Work out each record's client family once, then read it as a plain column.
+
+    The client key is a CASE over per-record seeks, so PostgreSQL has no
+    statistics for a test on it: it took "key IS NULL" and "key IN (one
+    family)" to match about one record, and with that estimate joined
+    trademark_applications and ip_assets by a sequential scan per record
+    (measured 2026-12-05 on 1,000 records; the same failure as the 2026-11-06
+    portfolio timeouts). Materialising (application, key, label) keeps the
+    scope a single pass, every later join is by primary key, and the key is
+    evaluated once per record instead of once per clause that names it.
+    """
+    keyed = (
+        statement.with_only_columns(
+            TrademarkApplication.id.label("application_id"),
+            family_key.label("family_key"),
+            family_label.label("family_label"),
+        )
+        .order_by(None)
+        .cte("ip_portfolio_client_families")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    scoped = (
+        select(TrademarkApplication, IpAsset, IpDocketRecord)
+        .join_from(keyed, TrademarkApplication, TrademarkApplication.id == keyed.c.application_id)
+        .join(IpDocketRecord, IpDocketRecord.id == TrademarkApplication.docket_id)
+        .outerjoin(IpAsset, IpAsset.id == TrademarkApplication.asset_id)
+    )
+    return scoped, keyed.c.family_key, keyed.c.family_label
 
 
 def _confirmed_registry_sync_conditions():
@@ -379,6 +430,10 @@ def _scoped_query(
             ),
         )
     )
+    # One gate for every read of the linked Matter's own facts (its client,
+    # responsible lawyer and team), built once so the whole statement judges
+    # the Matter at one instant.
+    matter_readable = _linked_matter_readable(session, context=context)
     if not filters.include_inactive:
         statement = statement.where(
             TrademarkApplication.is_active.is_(True),
@@ -399,10 +454,11 @@ def _scoped_query(
             .exists()
         )
         statement = statement.where(
+            matter_readable,
             or_(
                 func.lower(func.coalesce(Matter.client_name, "")).in_(client_terms),
                 linked_client_match,
-            )
+            ),
         )
     if filters.proprietor:
         proprietor_terms = _normalize(filters.proprietor)
@@ -430,10 +486,11 @@ def _scoped_query(
         )
     if filters.responsible_membership_id:
         statement = statement.where(
-            Matter.responsible_lawyer_membership_id.in_(filters.responsible_membership_id)
+            matter_readable,
+            Matter.responsible_lawyer_membership_id.in_(filters.responsible_membership_id),
         )
     if filters.team_id:
-        statement = statement.where(Matter.team_id.in_(filters.team_id))
+        statement = statement.where(matter_readable, Matter.team_id.in_(filters.team_id))
     if filters.jurisdiction:
         statement = statement.where(
             func.upper(TrademarkApplication.jurisdiction).in_(
@@ -545,17 +602,23 @@ def _scoped_query(
             )
             .exists()
         )
+        matter_match = and_(
+            matter_readable,
+            or_(
+                func.lower(func.coalesce(Matter.client_name, "")).like(like),
+                linked_client_match,
+                lawyer_match,
+                team_match,
+            ),
+        )
         statement = statement.where(
             or_(
                 portfolio_target_search_predicate(
                     company_id=context.company.id, query=filters.query
                 ),
-                func.lower(func.coalesce(Matter.client_name, "")).like(like),
                 party_match,
                 scope_match,
-                linked_client_match,
-                lawyer_match,
-                team_match,
+                matter_match,
             )
         )
     if any(
@@ -820,16 +883,25 @@ def _portfolio_details(
 def _matter_details(
     session: Session,
     *,
-    company_id: str,
+    context: SessionContext,
     matter_ids: list[str],
 ) -> dict[str, dict[str, str | None]]:
     if not matter_ids:
         return {}
-    matters = list(
-        session.scalars(
-            select(Matter).where(Matter.company_id == company_id, Matter.id.in_(matter_ids))
-        ).all()
-    )
+    company_id = context.company.id
+    # A Matter's client, responsible lawyer and team are named only to a
+    # reader who can open the Matter (SEC-038). For anyone else they read as
+    # a Matter that has none.
+    readable_column = _linked_matter_readable(session, context=context).label("readable")
+    readable = [
+        matter
+        for matter, shown in session.execute(
+            select(Matter, readable_column).where(
+                Matter.company_id == company_id, Matter.id.in_(matter_ids)
+            )
+        )
+        if shown
+    ]
     details = {
         matter.id: {
             "client_name": matter.client_name,
@@ -838,7 +910,7 @@ def _matter_details(
             "team_id": matter.team_id,
             "team_name": None,
         }
-        for matter in matters
+        for matter in readable
     }
     for matter_id, client_name in session.execute(
         select(MatterClientAssignment.matter_id, Client.name)
@@ -1085,7 +1157,7 @@ def _portfolio_rows(
     )
     matters = _matter_details(
         session,
-        company_id=context.company.id,
+        context=context,
         matter_ids=matter_ids,
     )
     registry_sync = _registry_sync_details(
@@ -1313,7 +1385,13 @@ def list_ip_portfolio_families(
         family_label_expression = func.coalesce(IpAsset.title, "")
     else:
         family_key_expression, family_label_expression = _primary_client_expressions(
-            context.company.id
+            context.company.id,
+            matter_readable=_linked_matter_readable(session, context=context),
+        )
+        statement, family_key_expression, family_label_expression = _client_family_scope(
+            statement,
+            family_key=family_key_expression,
+            family_label=family_label_expression,
         )
 
     member_count_expression = func.count(TrademarkApplication.id)

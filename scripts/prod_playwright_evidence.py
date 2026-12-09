@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 844, "app-mobile": 87}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 827, "app-mobile": 77}
+APP_PROJECT_COUNTS = {"app-chromium": 874, "app-mobile": 94}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 857, "app-mobile": 84}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -271,6 +271,138 @@ NOVA_DEC03_MOBILE_CASES = (
      "row 5 [mobile]: the judgment opens readably on a phone without sideways scroll"),
     (NOVA_DEC03_DOCUMENT_FILE,
      "row 6 [mobile]: document delete and the Roles permission work on a phone"),
+)
+# UX rework Phase 1, 4 Dec 2026: loopback browser proof for the hearing-day and
+# calendar-sync defects. Local-only cases; no production role runs them.
+UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
+UX_DEC04_DESKTOP_CASES = (
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] a hearing entered with only a date shows no time of day, "
+     "and a recorded time is shown as recorded"),
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] a Google Calendar record shows under Google Calendar in "
+     "words, never under Sync to Outlook"),
+    (UX_DEC04_FILE,
+     "UX-P1 [local-only] Sync to Outlook works while Outlook is connected and is "
+     "replaced by Connect once it is disconnected"),
+)
+UX_DEC04_MOBILE_CASES = (
+    (UX_DEC04_FILE,
+     "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone "
+     "without sideways scroll"),
+)
+# UX rework Phase 2, 5 Dec 2026: loopback browser proof for the regrouped sidebar,
+# the landing page and the search box. Local-only cases; no production role runs them.
+UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
+UX_DEC05_DESKTOP_CASES = (
+    (UX_DEC05_FILE,
+     "[local-only] the sidebar shows the daily links and keeps every other page one group away"),
+    (UX_DEC05_FILE,
+     "[local-only] a group opened for the current page closes again on leaving, unless the person opened it"),
+    (UX_DEC05_FILE,
+     "[local-only] the landing page leads with the work waiting and the user menu holds the personal pages"),
+    (UX_DEC05_FILE,
+     "[local-only] the search box finds a page, a matter and a client, and Enter still opens Research"),
+    (UX_DEC05_FILE,
+     "[local-only] the search box never shows a matter the person is walled from"),
+)
+UX_DEC05_MOBILE_CASES = (
+    (UX_DEC05_FILE,
+     "[mobile][local-only] the phone drawer shows the daily links, opens a group, and search fits the screen"),
+)
+# UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header.
+# Local-only cases; no production role runs them.
+UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
+UX_DEC05B_DESKTOP_CASES = (
+    (UX_DEC05B_FILE,
+     "[local-only] a matter shows six tabs and More on one row at 1024 px, and the rest are one click away"),
+    (UX_DEC05B_FILE,
+     "[local-only] every earlier matter tab address still opens its page and marks its tab"),
+    (UX_DEC05B_FILE,
+     "[local-only] the overview and the Hearings tab put the working cards first"),
+)
+UX_DEC05B_MOBILE_CASES = (
+    (UX_DEC05B_FILE,
+     "[mobile][local-only] on a phone the matter facts are one compact card and no tab is off screen"),
+)
+# UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start.
+# Local-only cases; no production role runs them.
+UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
+UX_DEC05C_DESKTOP_CASES = (
+    (UX_DEC05C_FILE,
+     "[local-only] New matter is created from the short form, and the optional fields under More details are saved"),
+    (UX_DEC05C_FILE,
+     "[local-only] the Cause list opens with tomorrow's list already shown"),
+    (UX_DEC05C_FILE,
+     "[local-only] Admin matter billing takes tax rates as percentages and stores them unchanged"),
+    (UX_DEC05C_FILE,
+     "[local-only] Ask Workspace starts over the whole workspace in one click"),
+)
+UX_DEC05C_MOBILE_CASES = (
+    (UX_DEC05C_FILE,
+     "[mobile][local-only] New matter on a phone: the short form fits and More details opens in place"),
+)
+# UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces.
+# Local-only cases; no production role runs them.
+UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
+UX_DEC05D_DESKTOP_CASES = (
+    (UX_DEC05D_FILE,
+     "[local-only] a new workspace lands on three first steps and reaches its first matter in one click"),
+    (UX_DEC05D_FILE,
+     "[local-only] sign-in asks for the work email first and for a workspace address, in plain words"),
+    (UX_DEC05D_FILE,
+     "[local-only] the surfaces this rework changed have no serious accessibility violation, with their menus open"),
+)
+UX_DEC05D_MOBILE_CASES = (
+    (UX_DEC05D_FILE,
+     "[mobile][local-only] on a phone the first steps, the drawer and a matter have no serious accessibility violation"),
+)
+# UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages
+# Local-only cases; no production role runs them.
+UX_DEC05E_FILE = "ux-rework-2026-12-05-followups.spec.ts"
+UX_DEC05E_DESKTOP_CASES = (
+    (UX_DEC05E_FILE,
+     "[local-only] an ethical wall also keeps the client from the walled colleague, on Clients, in search and by address"),
+    (UX_DEC05E_FILE,
+     "[local-only] Ask Workspace keeps a cleared conversation under Earlier conversations, and it opens to read only"),
+    (UX_DEC05E_FILE,
+     "[local-only] on a tablet the Matters and Notices filters open from a Filters button, and a laptop is unchanged"),
+    (UX_DEC05E_FILE,
+     "[local-only] the search box offers New matter and opens the form, also from the Matters page itself"),
+    (UX_DEC05E_FILE,
+     "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"),
+    (UX_DEC05E_FILE,
+     "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"),
+)
+UX_DEC05E_MOBILE_CASES = (
+    (UX_DEC05E_FILE,
+     "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"),
+)
+# UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast)
+# and its keyboard focus outline. Local-only desktop cases; no production role runs them.
+UX_DEC05F_FILE = "ux-rework-2026-12-05-toast-contrast.spec.ts"
+UX_DEC05F_DESKTOP_CASES = (
+    (UX_DEC05F_FILE,
+     "[local-only] every kind of notice keeps its text at 4.5:1 or better, the coloured kinds on house colours"),
+    (UX_DEC05F_FILE,
+     "[local-only] a notice, its close button and its action button show the house focus outline from the keyboard"),
+)
+# UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card
+# Local-only cases; no production role runs them.
+UX_DEC06_FILE = "ux-rework-2026-12-06-closing.spec.ts"
+UX_DEC06_DESKTOP_CASES = (
+    (UX_DEC06_FILE,
+     "[local-only] the search box finds a notice and opens the Notices page on it, and offers New notice"),
+    (UX_DEC06_FILE,
+     "[local-only] on a tablet the Hearings date filter and the Intake tiles open from a Filters button"),
+    (UX_DEC06_FILE,
+     "[local-only] an empty page says what appears there and gives one button to add the first one"),
+    (UX_DEC06_FILE,
+     "[local-only] the matter Overview shows the three latest documents and opens one"),
+)
+UX_DEC06_MOBILE_CASES = (
+    (UX_DEC06_FILE,
+     "[mobile][local-only] on a phone the Hearings and Intake filters are behind Filters and nothing runs off the screen"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -637,6 +769,29 @@ APP_REQUIRED_CASES = (
     # Aishwarya workbook 3 Dec 2026: every row on desktop and phone.
     *(("app-chromium", file, (file, title)) for file, title in NOVA_DEC03_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in NOVA_DEC03_MOBILE_CASES),
+    # UX rework Phase 1, 4 Dec 2026.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC04_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC04_MOBILE_CASES),
+    # UX rework Phase 2, 5 Dec 2026.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05_MOBILE_CASES),
+    # UX rework Dec05b.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05B_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05B_MOBILE_CASES),
+    # UX rework Dec05c.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05C_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05C_MOBILE_CASES),
+    # UX rework Dec05d.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05D_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05D_MOBILE_CASES),
+    # UX rework Dec05e.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05E_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC05E_MOBILE_CASES),
+    # UX rework Dec05f.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC05F_DESKTOP_CASES),
+    # UX rework Dec06.
+    *(("app-chromium", file, (file, title)) for file, title in UX_DEC06_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in UX_DEC06_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

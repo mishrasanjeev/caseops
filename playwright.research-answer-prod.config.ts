@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
+import { RUN_ONLY_BODY_FILES } from "./tests/e2e/support/run-only-bodies";
 
 // J05/M04 research answer acceptance against the exact serving release.
 // The no-paid marker routes the model call to the deterministic offline
@@ -11,6 +12,7 @@ import { noPaidProviderHeaders } from "./tests/e2e/support/cost-controls";
 // vague-question guidance as the reporting tester.
 export default defineConfig({
   testDir: "./tests/e2e",
+  build: { external: RUN_ONLY_BODY_FILES },
   testMatch: [
     /research-answer-2026-11-24\.spec\.ts$/,
     /research-answer-layout-2026-11-26\.spec\.ts$/,

@@ -19,6 +19,7 @@ from caseops_api.schemas.workspace_assistant import (
     AssistantSessionExportResponse,
     AssistantTurnRecord,
 )
+from caseops_api.services.record_access_policy import visible_clients_filter
 
 TRANSCRIPT_FORMATS = ("txt", "pdf")
 _HIDDEN_NOTE = "This answer is hidden because its sources or your access changed."
@@ -264,7 +265,9 @@ def transcript_scope_labels(
             row.id: f"Client {row.name}"
             for row in session.scalars(
                 select(Client).where(
-                    Client.company_id == context.company.id, Client.id.in_(client_ids)
+                    Client.company_id == context.company.id,
+                    Client.id.in_(client_ids),
+                    visible_clients_filter(session, context=context),
                 )
             )
         }

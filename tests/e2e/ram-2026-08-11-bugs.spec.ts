@@ -13,6 +13,9 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { showListFilters } from "./support/list-filters";
+import { openMatterLifecycle } from "./support/matter-menu";
+
 const envOr = (key: string, fallback: string): string =>
   (process.env[key] ?? "").trim() || fallback;
 
@@ -299,9 +302,24 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
         page.getByRole("heading", { name: "Matter portfolio" }),
       ).toBeVisible();
 
+      // Since 5 December 2026 (owner decision) a screen narrower than 1024 px
+      // shows the list first: the filters open from a Filters button, which
+      // must itself be on screen, and applying them closes them again.
+      const toggle = page.getByTestId("matter-filters-toggle");
       const search = page.locator("#matter-filter-q");
+      if (viewport.width < 1024) {
+        await assertElementWithinViewport(page, "Filters", toggle);
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(search).toBeHidden();
+      }
+      await showListFilters(page, "matter");
       await search.fill(`bounds-${viewport.width}`);
       await page.getByRole("button", { name: /^Apply$/ }).click();
+      if (viewport.width < 1024) {
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(search).toBeHidden();
+      }
+      await showListFilters(page, "matter");
       const controls = [
         ["Search", search],
         ["Status", page.getByLabel("Matter status filter")],
@@ -728,7 +746,7 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
 
     await page.reload();
     await expect(page.getByTestId("matter-edit-open")).toHaveCount(0);
-    await page.getByTestId("matter-reopen-trigger").click();
+    await openMatterLifecycle(page, "reopen");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("Fresh instructions require a controlled reopen into Intake.");

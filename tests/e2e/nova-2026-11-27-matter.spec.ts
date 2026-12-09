@@ -15,9 +15,11 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./support/cost-controls";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { e2eEnv } from "./support/env";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { json, signIn, stamp, type TesterCredentials } from "./support/ram-bugs4";
+import { openAllSidebarGroups } from "./support/sidebar";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "default", retries: 0 });
@@ -117,7 +119,7 @@ async function createMatterThroughUi(page: Page, rt: Runtime, code: string, cour
 
 async function disposeThroughUi(page: Page, rt: Runtime, matterId: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  await page.getByTestId("matter-dispose-trigger").click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill("Nov 27 workbook journey retires its own test matter.");
   const disposed = page.waitForResponse((r) => r.request().method() === "PATCH"
     && new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status`);
@@ -328,12 +330,6 @@ const VIEWPORTS = [
   { width: 911, height: 512, label: "1366 at 150%" },
 ];
 
-async function expandAllGroups(page: Page) {
-  for (const toggle of await page.locator('[data-testid^="sidebar-group-"]').all()) {
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-  }
-}
-
 for (const viewport of VIEWPORTS) {
   test(`row 9 sidebar stays fixed and scrolls independently at ${viewport.label}`, async ({ page, request, baseURL }) => {
     const rt = await runtimeFor(baseURL, request);
@@ -344,7 +340,8 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByTestId("m365-setup-steps")).toBeVisible();
     const sidebar = page.getByTestId("app-sidebar");
     const nav = sidebar.getByTestId("sidebar-nav-scroller");
-    await expandAllGroups(page);
+    // Groups start closed; the list must be long enough to need its own scroll.
+    await openAllSidebarGroups(sidebar);
     const pageScrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
     expect(pageScrolls, "The test page must be taller than the viewport").toBe(true);
 
@@ -417,6 +414,8 @@ test("[mobile] row 9 the phone navigation drawer still opens and scrolls to its 
   const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
   await expect(drawer).toBeVisible();
   const nav = drawer.getByTestId("sidebar-nav-scroller");
+  // Groups start closed; open them all so the list is longer than the phone.
+  await openAllSidebarGroups(drawer);
   const lastLink = nav.getByRole("link").last();
   await lastLink.scrollIntoViewIfNeeded();
   const last = await lastLink.boundingBox();

@@ -242,8 +242,8 @@ test('mobile CI selects every tooling module and audits before either platform e
     ts.forEachChild(node, toolingCase);
   }
   toolingCase(toolingTree);
-  assert.deepEqual({literalCases, parameterCases, total:toolingTitles.length}, {literalCases:433, parameterCases:46, total:479});
-  assert.equal(new Set(toolingTitles).size, 479, 'UNIQUE_COMPLETE_TOOLING_CASE_INVENTORY_REQUIRED');
+  assert.deepEqual({literalCases, parameterCases, total:toolingTitles.length}, {literalCases:434, parameterCases:46, total:480});
+  assert.equal(new Set(toolingTitles).size, 480, 'UNIQUE_COMPLETE_TOOLING_CASE_INVENTORY_REQUIRED');
   const harness = steps.find(step => step.name === 'Verify the native evidence harness');
   assert.equal(harness.run, `node --test ${expected.join(' ')}`);
   const fixturePreparation = steps.find(step => step.name === 'Verify isolated fixture preparation and gateway');
@@ -324,7 +324,10 @@ const rootWebMobileSourceTriggers = [
 ];
 const pullRequestMobileSourceTriggers = [
   'package.json', 'package-lock.json', 'apps/mobile/**',
-  'apps/api/Dockerfile', 'apps/web/Dockerfile', 'apps/web/package.json',
+  'apps/api/Dockerfile',
+  'apps/api/src/caseops_api/api/routes/matters.py',
+  'apps/api/src/caseops_api/services/matters.py',
+  'apps/web/Dockerfile', 'apps/web/package.json',
   'apps/web/next.config.*', 'apps/web/proxy.ts', 'apps/web/app/layout.tsx',
   'apps/web/app/native/**', 'apps/web/app/.well-known/**', 'apps/web/app/sign-in/**',
   'apps/web/native-links/**', 'apps/web/lib/native-*', 'apps/web/lib/api/**',
@@ -410,7 +413,7 @@ function assertMobileBuildTriggerCoverage(workflow, inputs) {
   assert.deepEqual(missing, [], 'ROOT_BUILD_TRIGGER_CLOSURE:push');
   // Pull requests narrow out unrelated apps/api/** and apps/web/** files while
   // still matching mobile, native web handoff, Dockerfiles, and root lockfiles.
-  for (const unrelated of ['apps/api/src/caseops_api/routes/matters.py', 'apps/web/components/matters/MatterCard.tsx']) {
+  for (const unrelated of ['apps/api/src/caseops_api/api/routes/billing.py', 'apps/web/components/matters/MatterCard.tsx']) {
     assert.equal(
       workflow.on.pull_request.paths.some(pattern => minimatch(unrelated, pattern, { dot: true })),
       false,
@@ -420,7 +423,10 @@ function assertMobileBuildTriggerCoverage(workflow, inputs) {
   for (const mobileRelevant of [
     'apps/mobile/src/App.tsx', 'apps/web/app/native/sign-in/NativeSignIn.tsx',
     'apps/web/lib/native-authorization.ts', 'apps/web/lib/api/client.ts',
-    'apps/api/Dockerfile', 'apps/web/Dockerfile', 'package-lock.json',
+    'apps/api/Dockerfile',
+    'apps/api/src/caseops_api/api/routes/matters.py',
+    'apps/api/src/caseops_api/services/matters.py',
+    'apps/web/Dockerfile', 'package-lock.json',
     '.github/workflows/mobile-source.yml',
   ]) {
     assert.equal(
@@ -1259,6 +1265,19 @@ test('release-derived Gradle generation is idempotent and default cleanup is byt
   assert.doesNotMatch(built, /if \(react\.debuggableVariants/);
   assert.doesNotMatch(built, /useDevSupport\s*=|getUseDeveloperSupport|debuggableVariants\s*=/);
   assert.throws(() => plugin.updateGradle(`${built}\n// BEGIN CaseOps generated local acceptance`, settings), /GENERATED_GRADLE_MARKERS_INVALID/);
+  const retained = [{ type: 'comment', value: 'Keep unrelated settings.' },
+    { type: 'property', key: 'org.gradle.jvmargs', value: '-Xmx2048m' }];
+  const properties = plugin.pinKotlinVersion([...retained]);
+  assert.deepEqual(properties, [...retained, { type: 'property', key: 'android.kotlinVersion', value: '2.4.20' }]);
+  assert.equal(plugin.pinKotlinVersion(properties), properties);
+  assert.deepEqual(properties.slice(0, retained.length), retained);
+  assert.throws(() => plugin.pinKotlinVersion(null), /GRADLE_PROPERTIES_REQUIRED/);
+  assert.throws(() => plugin.pinKotlinVersion([...properties, properties.at(-1)]), /EXACT_KOTLIN_VERSION_PROPERTY_REQUIRED/);
+  for (const value of ['', null, undefined, 20420, '2.4.19', '2.4.21', '2.4.+', 'latest.release']) {
+    const wrong = [{ type: 'property', key: 'android.kotlinVersion', value }];
+    assert.throws(() => plugin.pinKotlinVersion(wrong), /PINNED_KOTLIN_VERSION_REQUIRED/);
+    assert.deepEqual(wrong, [{ type: 'property', key: 'android.kotlinVersion', value }]);
+  }
 });
 
 test('overlay creation, replacement and cleanup never touch main, release or unowned files', (t) => {
@@ -1283,12 +1302,96 @@ test('overlay creation, replacement and cleanup never touch main, release or uno
   assert.equal(existsSync(path.join(root, 'app/src/release')), false);
 });
 
+const EXPO_SETTINGS_TEMPLATE = `pluginManagement {
+  def reactNativeGradlePlugin = new File(
+    providers.exec {
+      workingDir(rootDir)
+      commandLine("node", "--print", "require.resolve('@react-native/gradle-plugin/package.json', { paths: [require.resolve('react-native/package.json')] })")
+    }.standardOutput.asText.get().trim()
+  ).getParentFile().absolutePath
+  includeBuild(reactNativeGradlePlugin)
+  def expoPluginsPath = new File(
+    providers.exec {
+      workingDir(rootDir)
+      commandLine("node", "--print", "require.resolve('expo-modules-autolinking/package.json', { paths: [require.resolve('expo/package.json')] })")
+    }.standardOutput.asText.get().trim(),
+    "../android/expo-gradle-plugin"
+  ).absolutePath
+  includeBuild(expoPluginsPath)
+}
+
+plugins {
+  id("com.facebook.react.settings")
+  id("expo-autolinking-settings")
+}
+
+rootProject.name = 'CaseOps'
+include ':app'
+includeBuild(expoAutolinking.reactNativeGradlePlugin)
+`;
+
+test('main Expo settings makes the implicit plugin portal explicit before plugin resolution once', () => {
+  const template = EXPO_SETTINGS_TEMPLATE.replace('  includeBuild(reactNativeGradlePlugin)',
+    `  // repositories { a commented policy is not an explicit block }
+  /* repositories { pluginManagement { } } */
+  def note = "repositories { quoted text }"
+  def other = 'repositories { more quoted text }'
+  includeBuild(reactNativeGradlePlugin)`);
+  for (const input of [template, template.replaceAll('\n', '\r\n')]) {
+    const output = plugin.updateSettingsGradle(input, 'groovy');
+    const newline = input.includes('\r\n') ? '\r\n' : '\n';
+    const inserted = `${newline}  repositories {${newline}    gradlePluginPortal()${newline}  }${newline}`;
+    assert.equal(output.split('gradlePluginPortal()').length - 1, 1);
+    assert.ok(output.indexOf('gradlePluginPortal()') < output.indexOf('\nplugins {'));
+    assert.equal(output.replace(inserted, ''), input);
+    assert.equal(plugin.updateSettingsGradle(output, 'groovy'), output);
+  }
+});
+
+test('main Expo settings preserves an explicit caller repository policy byte for byte', () => {
+  for (const policy of ['', '\n    mavenCentral()\n    google()\n', '\n    maven { url = "https://reviewed.example/maven" }\n']) {
+    const input = EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', `pluginManagement {\n  repositories {${policy}}`);
+    assert.equal(plugin.updateSettingsGradle(input, 'groovy'), input);
+  }
+});
+
+test('main Expo settings refuses unsupported, oversized, malformed and duplicate templates', () => {
+  for (const input of [null, Buffer.from(EXPO_SETTINGS_TEMPLATE), '', 'x'.repeat(131073), `${EXPO_SETTINGS_TEMPLATE}\0`])
+    assert.throws(() => plugin.updateSettingsGradle(input, 'groovy'), /EXPO_SETTINGS_INPUT_BOUND/);
+  assert.throws(() => plugin.updateSettingsGradle(EXPO_SETTINGS_TEMPLATE, 'kotlin'), /GROOVY_EXPO_SETTINGS_TEMPLATE_REQUIRED/);
+  for (const input of [
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement', 'unknownManagement'),
+    `// pluginManagement {}\nplugins {}\n`,
+    `pluginManagement {}\n${EXPO_SETTINGS_TEMPLATE}`,
+    `${EXPO_SETTINGS_TEMPLATE}\npluginManagement {}\n`,
+    `${EXPO_SETTINGS_TEMPLATE}\nplugins {}\n`,
+    `apply plugin: 'unknown'\n${EXPO_SETTINGS_TEMPLATE}`,
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  repositories {}\n  repositories {}'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  repositories()'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {\n  includeBuild("other") { repositories {} }'),
+    EXPO_SETTINGS_TEMPLATE.replace('pluginManagement {', 'pluginManagement {{'),
+    `${EXPO_SETTINGS_TEMPLATE}\n/* unfinished`,
+    `${EXPO_SETTINGS_TEMPLATE}\n'unfinished`,
+  ]) assert.throws(() => plugin.updateSettingsGradle(input, 'groovy'), /EXPO_SETTINGS_(?:TEMPLATE|REPOSITORIES)_STRUCTURE/);
+  assert.throws(() => plugin.updateSettingsGradle(EXPO_SETTINGS_TEMPLATE.padEnd(131072), 'groovy'), /EXPO_SETTINGS_OUTPUT_BOUND/);
+});
+
 test('actual Expo Android mod compiler applies the plugin and removes QA output on default replay', async (t) => {
   const { env, dir } = fixture(t);
   seedKotlinOverlay(dir);
   const gradle = path.join(dir, 'android/app/build.gradle');
   mkdirSync(path.dirname(gradle), { recursive: true });
   writeFileSync(gradle, "apply plugin: 'com.android.application'\n");
+  const settingsGradle = path.join(dir, 'android/settings.gradle');
+  writeFileSync(settingsGradle, EXPO_SETTINGS_TEMPLATE);
+  const gradleProperties = path.join(dir, 'android/gradle.properties');
+  writeFileSync(gradleProperties, 'org.gradle.jvmargs=-Xmx2048m\n');
+  const rootGradle = path.join(dir, 'android/build.gradle');
+  const rootGradleTemplate = `buildscript { dependencies {
+  def kotlinVersion = findProperty('android.kotlinVersion')
+  classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
+} }\n`;
+  writeFileSync(rootGradle, rootGradleTemplate);
   const wrapper = path.join(dir, 'android/gradle/wrapper/gradle-wrapper.properties');
   mkdirSync(path.dirname(wrapper), { recursive: true });
   writeFileSync(wrapper, 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip\n');
@@ -1300,6 +1403,16 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   }));
   await run(env);
   assertKotlinOverlay(dir);
+  const configuredSettings = readFileSync(settingsGradle, 'utf8');
+  assert.equal(configuredSettings.split('gradlePluginPortal()').length - 1, 1);
+  assert.ok(configuredSettings.indexOf('gradlePluginPortal()') < configuredSettings.indexOf('\nplugins {'));
+  const configuredProperties = readFileSync(gradleProperties, 'utf8');
+  assert.equal((configuredProperties.match(/^android\.kotlinVersion=2\.4\.20$/gm) || []).length, 1);
+  assert.match(configuredProperties, /^org\.gradle\.jvmargs=-Xmx2048m$/m);
+  assert.equal(readFileSync(rootGradle, 'utf8'), rootGradleTemplate);
+  const kotlinVersion = /^android\.kotlinVersion=(.+)$/m.exec(configuredProperties)[1];
+  const versionedCaller = /classpath\(kotlinVersion \? "([^"]+)" : 'org\.jetbrains\.kotlin:kotlin-gradle-plugin'\)/.exec(rootGradleTemplate);
+  assert.equal(versionedCaller[1].replace('$kotlinVersion', kotlinVersion), 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20');
   assert.match(readFileSync(gradle, 'utf8'), /localAcceptance/);
   assert.ok(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')));
   const pinnedWrapper = readFileSync(wrapper, 'utf8');
@@ -1307,6 +1420,9 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   assert.match(pinnedWrapper, /distributionSha256Sum=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b/);
   await run({});
   assertKotlinOverlay(dir);
+  assert.equal(readFileSync(settingsGradle, 'utf8'), configuredSettings);
+  assert.equal(readFileSync(gradleProperties, 'utf8'), configuredProperties);
+  assert.equal(readFileSync(rootGradle, 'utf8'), rootGradleTemplate);
   assert.equal(readFileSync(wrapper, 'utf8'), pinnedWrapper);
   assert.equal(readFileSync(gradle, 'utf8'), "apply plugin: 'com.android.application'\n");
   assert.equal(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')), false);
@@ -1348,7 +1464,7 @@ test('KOTLIN-OVERLAY-01 exact supplier declarations project once and remain idem
   const untouched = path.join(dir, 'node_modules/expo-modules-core/runtime-and-notices.txt');
   writeFileSync(untouched, 'UNCHANGED_RUNTIME_AND_NOTICES');
   const result = kotlinOverlay.applyKotlinDeclarations(dir);
-  assert.equal(result.changed, 5); assert.equal(result.records.length, 5);
+  assert.equal(result.changed, 6); assert.equal(result.records.length, 6);
   assert.equal(result.kotlinVersion, '2.4.20'); assertKotlinOverlay(dir);
   for (let i = 0; i < files.length; i++) {
     const source = readFileSync(new URL('./fixtures/android-kotlin-declarations/' + manifest.targets[i].fixture, import.meta.url), 'utf8');
@@ -1419,7 +1535,7 @@ test('KOTLIN-OVERLAY-07 original staging errors retain identity and close every 
   fs.writeSync = () => { throw sentinel; };
   try { assert.throws(() => kotlinOverlay.applyKotlinDeclarations(dir), error => error === sentinel); }
   finally { fs.writeSync = originalWrite; fs.openSync = originalOpen; }
-  assert.ok(descriptors.length >= 11);
+  assert.ok(descriptors.length >= 12);
   for (const fd of descriptors) assert.throws(() => fstatSync(fd), { code: 'EBADF' }); assertNoOverlayTemps(dir);
 });
 
@@ -1431,11 +1547,14 @@ test('KOTLIN-OVERLAY-08 real Gradle regression projects retain catalog and Expo 
   for (const name of ['expo-autolinking', 'expo-core', 'expo-launcher'])
     assert.match(before.get(name + '/build.gradle.kts'), /version "2\.2\.21"/);
   assert.match(before.get('serialization-child/build.gradle.kts'), /serialization"\) version "1\.9\.24"/);
+  assert.match(before.get('expo-autolinking/build.gradle.kts'), /compileOnly\(kotlin\("gradle-plugin"\)\)/);
   kotlinOverlay.applyKotlinDeclarations(dir);
   const after = projectFiles(files.map(file => readFileSync(file)));
   assert.match(after.get('gradle/libs.versions.toml'), /kotlin = "2\.4\.20"/);
   for (const name of ['expo-autolinking', 'expo-core', 'expo-launcher', 'serialization-child'])
     assert.match(after.get(name + '/build.gradle.kts'), /version "2\.4\.20"/);
+  assert.match(after.get('expo-autolinking/build.gradle.kts'), /compileOnly\("org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.4\.20"\)/);
+  assert.doesNotMatch(after.get('expo-autolinking/build.gradle.kts'), /compileOnly\(kotlin\("gradle-plugin"\)\)/);
   assert.equal(after.size, 9);
   assert.throws(() => projectFiles(manifest.targets.map(() => Buffer.from('UNKNOWN'))), /NATIVE_KOTLIN_FIXTURE_UNKNOWN_SUPPLIER/);
 });
@@ -1468,7 +1587,7 @@ test('KOTLIN-OVERLAY-09 Windows named dev0 keeps full descriptor and nonzero dev
       };
       try {
         if (scenario === 'named-zero') {
-          assert.equal(windowsHelper.applyKotlinDeclarations(dir).changed, 5);
+          assert.equal(windowsHelper.applyKotlinDeclarations(dir).changed, 6);
           assertKotlinOverlay(dir);
         } else assert.throws(() => windowsHelper.applyKotlinDeclarations(dir), /KOTLIN_OVERLAY_(NAMED|PATH|DESCRIPTOR)/, scenario);
       } finally { fs.lstatSync = originalLstat; fs.fstatSync = originalFstat; fs.openSync = originalOpen; }
@@ -1485,6 +1604,29 @@ test('KOTLIN-OVERLAY-10 every copied supplier declaration retains its exact attr
   const directory = path.join(repo, 'scripts/mobile/fixtures/android-kotlin-declarations');
   const provenance = JSON.parse(readFileSync(path.join(directory, 'supplier-provenance.json')));
   assert.equal(provenance.reactNativeCatalogOriginalCopyrightAndMitHeaderRetained, false);
+  assert.equal(provenance.targetCount, 6);
+  assert.equal(provenance.allSixFixtureBytesMatchOfficialIntegrityPinnedArchives, true);
+  assert.equal(provenance.currentSixTargetClaimComposesHistoricalFiveAndFreshSixth, true);
+  const historical = provenance.historicalFiveTargetVerification;
+  assert.equal(historical.targetCount, 5);
+  assert.equal(historical.allFiveFixtureBytesMatchOfficialIntegrityPinnedArchives, true);
+  assert.deepEqual(historical.fixtures, ['1-original.txt', '2-original.txt', '3-original.txt', '4-original.txt', '5-original.txt']);
+  assert.equal(historical.archiveEntries, 1633); assert.equal(historical.readBytes, 35351973);
+  assert.equal(historical.seconds, 0.12007837486453354);
+  for (const key of ['archiveEntries', 'readBytes', 'seconds']) assert.equal(key in provenance, false);
+  const fresh = provenance.freshSixthTargetVerification, target6 = kotlinOverlay.policy.targets.at(-1);
+  assert.equal(fresh.fixture, target6.fixture); assert.equal(fresh.package, target6.package);
+  assert.equal(fresh.version, kotlinOverlay.policy.packages[fresh.package].version);
+  assert.equal(fresh.resolved, kotlinOverlay.policy.packages[fresh.package].resolved);
+  assert.equal(fresh.integrity, kotlinOverlay.policy.packages[fresh.package].integrity);
+  const supplier = provenance.packages.find(row => row.package === fresh.package);
+  assert.equal(fresh.archiveSha256, supplier.archiveSha256); assert.equal(fresh.archiveSizeBytes, supplier.archiveSizeBytes);
+  assert.equal(fresh.member, 'package/' + target6.relative);
+  assert.equal(fresh.memberSha256, target6.beforeSha256); assert.equal(fresh.memberSizeBytes, target6.beforeSize);
+  assert.equal(fresh.proofSha256, '4e9e2f25808574797080d4238b8ec30a8d7ef3f24183665997400e6aedf7b9c7');
+  assert.equal(fresh.proofSizeBytes, 1300);
+  for (const key of ['verifiedInputBufferTransferredDirectly', 'exclusiveFixtureReadbackHashAndFull9', 'all2DescriptorsClosedEbAdf'])
+    assert.equal(fresh[key], true);
   assert.equal(provenance.supplierNotices.length, 4);
   for (const target of kotlinOverlay.policy.targets) {
     const matches = provenance.supplierNotices.filter(row => row.package === target.package && row.appliesTo.includes(target.fixture));

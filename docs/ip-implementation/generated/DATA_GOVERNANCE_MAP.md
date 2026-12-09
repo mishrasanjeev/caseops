@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `a226ee4e3c352084f9f70396cad7af2797375e8eb20c6e0963fea7b6b90d519d`
+- Canonical map SHA-256: `5b5c2b2de3b936dd0617ac0142a779a36fe75f28e39d666fb212cca6dc23dfd5`
 - SQL tables: `378`
-- SQL columns: `6066`
-- ORM indexes: `1855`
-- Alembic/raw index declarations: `1659`
+- SQL columns: `6067`
+- ORM indexes: `1856`
+- Alembic/raw index declarations: `1660`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -48,7 +48,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `authority_annotations` | `tenant_operational_record` | 10 | `registry_fail_closed` |
 | `authority_citations` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
 | `authority_document_chunks` | `public_or_licensed_legal_reference` | 15 | `registry_fail_closed` |
-| `authority_documents` | `public_or_licensed_legal_reference` | 47 | `registry_fail_closed` |
+| `authority_documents` | `public_or_licensed_legal_reference` | 48 | `registry_fail_closed` |
 | `authority_ingestion_runs` | `public_or_licensed_legal_reference` | 9 | `registry_fail_closed` |
 | `authority_research_report_sources` | `public_or_licensed_legal_reference` | 6 | `registry_fail_closed` |
 | `authority_research_reports` | `tenant_operational_record` | 13 | `registry_fail_closed` |

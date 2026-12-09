@@ -24,6 +24,7 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
+import { codeLabel } from "@/lib/display-labels";
 
 // Ram BUG-028 (2026-05-01) root-cause fix:
 //
@@ -344,7 +345,7 @@ export function PDFViewer({
                     <div
                       key={a.id}
                       role="note"
-                      aria-label={a.body ?? a.kind}
+                      aria-label={a.body ?? codeLabel(a.kind)}
                       title={a.body ?? undefined}
                       data-annotation-id={a.id}
                       style={{
