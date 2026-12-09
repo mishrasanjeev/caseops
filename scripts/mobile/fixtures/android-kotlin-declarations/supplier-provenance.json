@@ -42,8 +42,7 @@
       "licenseFileAbsentInArchive": false
     }
   ],
-  "targetCount": 5,
-  "allFiveFixtureBytesMatchOfficialIntegrityPinnedArchives": true,
+  "targetCount": 6,
   "supplierNotices": [
     {
       "package": "expo-modules-autolinking",
@@ -53,7 +52,8 @@
       "sizeBytes": 1106,
       "appliesTo": [
         "2-original.txt",
-        "3-original.txt"
+        "3-original.txt",
+        "6-original.txt"
       ]
     },
     {
@@ -91,9 +91,39 @@
   ],
   "reactNativeCatalogOriginalCopyrightAndMitHeaderRetained": false,
   "noRuntimeCodeOrNoticeChanges": true,
-  "archiveEntries": 1633,
-  "readBytes": 35351973,
-  "seconds": 0.12007837486453354,
   "sdkAcceptance": false,
-  "reactNativeCatalogNoticeStrategy": "Catalog has no header; exact official MIT copyright and permission notice is separately retained and bound to this catalog."
+  "reactNativeCatalogNoticeStrategy": "Catalog has no header; exact official MIT copyright and permission notice is separately retained and bound to this catalog.",
+  "allSixFixtureBytesMatchOfficialIntegrityPinnedArchives": true,
+  "historicalFiveTargetVerification": {
+    "targetCount": 5,
+    "fixtures": [
+      "1-original.txt",
+      "2-original.txt",
+      "3-original.txt",
+      "4-original.txt",
+      "5-original.txt"
+    ],
+    "allFiveFixtureBytesMatchOfficialIntegrityPinnedArchives": true,
+    "archiveEntries": 1633,
+    "readBytes": 35351973,
+    "seconds": 0.12007837486453354
+  },
+  "freshSixthTargetVerification": {
+    "fixture": "6-original.txt",
+    "package": "expo-modules-autolinking",
+    "version": "58.0.16",
+    "resolved": "https://registry.npmjs.org/expo-modules-autolinking/-/expo-modules-autolinking-58.0.16.tgz",
+    "integrity": "sha512-YglXoBBc3QwqqFfFQD1XVfpxXdF9RkuZOVxWTn5uHPiyvXSMFiVO16GnV+VSd+njKld1EJt7vQucCsDiLp4xVA==",
+    "archiveSha256": "c493b0070ffa24a3bffb2db2736388e1b5df874923b80853537d04c56a384869",
+    "archiveSizeBytes": 255392,
+    "member": "package/android/expo-gradle-plugin/expo-autolinking-plugin/build.gradle.kts",
+    "memberSha256": "25cdcc2d9487d6a51183459b348e241ea78d1629fde396c3bb5776e81c405250",
+    "memberSizeBytes": 1418,
+    "proofSha256": "4e9e2f25808574797080d4238b8ec30a8d7ef3f24183665997400e6aedf7b9c7",
+    "proofSizeBytes": 1300,
+    "verifiedInputBufferTransferredDirectly": true,
+    "exclusiveFixtureReadbackHashAndFull9": true,
+    "all2DescriptorsClosedEbAdf": true
+  },
+  "currentSixTargetClaimComposesHistoricalFiveAndFreshSixth": true
 }

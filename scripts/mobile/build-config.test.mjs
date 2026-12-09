@@ -1458,7 +1458,7 @@ test('KOTLIN-OVERLAY-01 exact supplier declarations project once and remain idem
   const untouched = path.join(dir, 'node_modules/expo-modules-core/runtime-and-notices.txt');
   writeFileSync(untouched, 'UNCHANGED_RUNTIME_AND_NOTICES');
   const result = kotlinOverlay.applyKotlinDeclarations(dir);
-  assert.equal(result.changed, 5); assert.equal(result.records.length, 5);
+  assert.equal(result.changed, 6); assert.equal(result.records.length, 6);
   assert.equal(result.kotlinVersion, '2.4.20'); assertKotlinOverlay(dir);
   for (let i = 0; i < files.length; i++) {
     const source = readFileSync(new URL('./fixtures/android-kotlin-declarations/' + manifest.targets[i].fixture, import.meta.url), 'utf8');
@@ -1529,7 +1529,7 @@ test('KOTLIN-OVERLAY-07 original staging errors retain identity and close every 
   fs.writeSync = () => { throw sentinel; };
   try { assert.throws(() => kotlinOverlay.applyKotlinDeclarations(dir), error => error === sentinel); }
   finally { fs.writeSync = originalWrite; fs.openSync = originalOpen; }
-  assert.ok(descriptors.length >= 11);
+  assert.ok(descriptors.length >= 12);
   for (const fd of descriptors) assert.throws(() => fstatSync(fd), { code: 'EBADF' }); assertNoOverlayTemps(dir);
 });
 
@@ -1541,11 +1541,14 @@ test('KOTLIN-OVERLAY-08 real Gradle regression projects retain catalog and Expo 
   for (const name of ['expo-autolinking', 'expo-core', 'expo-launcher'])
     assert.match(before.get(name + '/build.gradle.kts'), /version "2\.2\.21"/);
   assert.match(before.get('serialization-child/build.gradle.kts'), /serialization"\) version "1\.9\.24"/);
+  assert.match(before.get('expo-autolinking/build.gradle.kts'), /compileOnly\(kotlin\("gradle-plugin"\)\)/);
   kotlinOverlay.applyKotlinDeclarations(dir);
   const after = projectFiles(files.map(file => readFileSync(file)));
   assert.match(after.get('gradle/libs.versions.toml'), /kotlin = "2\.4\.20"/);
   for (const name of ['expo-autolinking', 'expo-core', 'expo-launcher', 'serialization-child'])
     assert.match(after.get(name + '/build.gradle.kts'), /version "2\.4\.20"/);
+  assert.match(after.get('expo-autolinking/build.gradle.kts'), /compileOnly\("org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.4\.20"\)/);
+  assert.doesNotMatch(after.get('expo-autolinking/build.gradle.kts'), /compileOnly\(kotlin\("gradle-plugin"\)\)/);
   assert.equal(after.size, 9);
   assert.throws(() => projectFiles(manifest.targets.map(() => Buffer.from('UNKNOWN'))), /NATIVE_KOTLIN_FIXTURE_UNKNOWN_SUPPLIER/);
 });
@@ -1578,7 +1581,7 @@ test('KOTLIN-OVERLAY-09 Windows named dev0 keeps full descriptor and nonzero dev
       };
       try {
         if (scenario === 'named-zero') {
-          assert.equal(windowsHelper.applyKotlinDeclarations(dir).changed, 5);
+          assert.equal(windowsHelper.applyKotlinDeclarations(dir).changed, 6);
           assertKotlinOverlay(dir);
         } else assert.throws(() => windowsHelper.applyKotlinDeclarations(dir), /KOTLIN_OVERLAY_(NAMED|PATH|DESCRIPTOR)/, scenario);
       } finally { fs.lstatSync = originalLstat; fs.fstatSync = originalFstat; fs.openSync = originalOpen; }
@@ -1595,6 +1598,29 @@ test('KOTLIN-OVERLAY-10 every copied supplier declaration retains its exact attr
   const directory = path.join(repo, 'scripts/mobile/fixtures/android-kotlin-declarations');
   const provenance = JSON.parse(readFileSync(path.join(directory, 'supplier-provenance.json')));
   assert.equal(provenance.reactNativeCatalogOriginalCopyrightAndMitHeaderRetained, false);
+  assert.equal(provenance.targetCount, 6);
+  assert.equal(provenance.allSixFixtureBytesMatchOfficialIntegrityPinnedArchives, true);
+  assert.equal(provenance.currentSixTargetClaimComposesHistoricalFiveAndFreshSixth, true);
+  const historical = provenance.historicalFiveTargetVerification;
+  assert.equal(historical.targetCount, 5);
+  assert.equal(historical.allFiveFixtureBytesMatchOfficialIntegrityPinnedArchives, true);
+  assert.deepEqual(historical.fixtures, ['1-original.txt', '2-original.txt', '3-original.txt', '4-original.txt', '5-original.txt']);
+  assert.equal(historical.archiveEntries, 1633); assert.equal(historical.readBytes, 35351973);
+  assert.equal(historical.seconds, 0.12007837486453354);
+  for (const key of ['archiveEntries', 'readBytes', 'seconds']) assert.equal(key in provenance, false);
+  const fresh = provenance.freshSixthTargetVerification, target6 = kotlinOverlay.policy.targets.at(-1);
+  assert.equal(fresh.fixture, target6.fixture); assert.equal(fresh.package, target6.package);
+  assert.equal(fresh.version, kotlinOverlay.policy.packages[fresh.package].version);
+  assert.equal(fresh.resolved, kotlinOverlay.policy.packages[fresh.package].resolved);
+  assert.equal(fresh.integrity, kotlinOverlay.policy.packages[fresh.package].integrity);
+  const supplier = provenance.packages.find(row => row.package === fresh.package);
+  assert.equal(fresh.archiveSha256, supplier.archiveSha256); assert.equal(fresh.archiveSizeBytes, supplier.archiveSizeBytes);
+  assert.equal(fresh.member, 'package/' + target6.relative);
+  assert.equal(fresh.memberSha256, target6.beforeSha256); assert.equal(fresh.memberSizeBytes, target6.beforeSize);
+  assert.equal(fresh.proofSha256, '4e9e2f25808574797080d4238b8ec30a8d7ef3f24183665997400e6aedf7b9c7');
+  assert.equal(fresh.proofSizeBytes, 1300);
+  for (const key of ['verifiedInputBufferTransferredDirectly', 'exclusiveFixtureReadbackHashAndFull9', 'all2DescriptorsClosedEbAdf'])
+    assert.equal(fresh[key], true);
   assert.equal(provenance.supplierNotices.length, 4);
   for (const target of kotlinOverlay.policy.targets) {
     const matches = provenance.supplierNotices.filter(row => row.package === target.package && row.appliesTo.includes(target.fixture));
