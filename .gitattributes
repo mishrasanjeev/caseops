@@ -33,22 +33,12 @@ scripts/mobile/produce-queue-privacy-fixture.mjs text eol=lf
 scripts/mobile/queue-privacy-registration.mjs text eol=lf
 apps/mobile/e2e/queue-privacy* text eol=lf
 
-apps/api/vendor/fpdf2-2.8.8/LICENSE text eol=lf
-apps/api/vendor/fpdf2-2.8.8/COPYING.GPLv3 text eol=lf
-apps/api/vendor/fpdf2-2.8.8/NOTICE.txt text eol=lf
-apps/api/vendor/fpdf2-2.8.8/provenance.json text eol=lf
-apps/api/vendor/fpdf2-2.8.8/verify.py text eol=lf
-apps/api/vendor/fpdf2-2.8.8/fpdf2-2.8.8.tar.gz -text
-
 apps/mobile/CAMERA_NOTICES.txt text eol=lf
 apps/mobile/vendor/camera-sdk58/*.txt text eol=lf
 apps/mobile/vendor/camera-sdk58/provenance.json text eol=lf
 
 # Immutable migration0006 source dependency; preserve exact SHA256 on Windows.
 apps/api/src/caseops_api/db/task_queue_page_schema_v1.py text eol=lf
-apps/api/vendor/dnspython-2.9.0/LICENSE text eol=lf
-apps/api/vendor/dnspython-2.9.0/NOTICE.txt text eol=lf
-apps/api/vendor/dnspython-2.9.0/provenance.json text eol=lf
 
 # Immutable migration0008 source dependency; preserve exact bytes on Windows.
 apps/api/src/caseops_api/db/matter_readthrough_page_schema_v1.py text eol=lf
@@ -145,12 +135,6 @@ apps/mobile/vendor/npm-11.12.1-caseops-security/*.json text eol=lf
 apps/mobile/vendor/npm-11.12.1-caseops-security/*.md text eol=lf
 apps/mobile/vendor/npm-11.12.1-caseops-security/tar-compat/** -text
 
-# Hash-pinned glob dependency artifact and exact upstream notices.
-apps/mobile/vendor/glob-14.0.2-caseops.1/*.tgz -text
-apps/mobile/vendor/glob-14.0.2-caseops.1/*.json text eol=lf
-apps/mobile/vendor/glob-14.0.2-caseops.1/*.md text eol=lf
-apps/mobile/vendor/glob-14.0.2-caseops.1/*.txt text eol=lf
-
 # QA-only Android observer source and strict manifest transformer.
 apps/mobile/plugins/qa-observer.cjs text eol=lf
 apps/mobile/qa-observer/** text eol=lf
@@ -158,9 +142,6 @@ scripts/mobile/android-qa-observer*.mjs text eol=lf
 scripts/mobile/qa-observer-test-fixture.mjs text eol=lf
 scripts/mobile/android-observer-manifest*.py text eol=lf
 /scripts/mobile/npm-registry.mjs text eol=lf
-
-# Preserve the byte-exact vendored license buffer, including its final blank line.
-/apps/mobile/vendor/glob-14.0.2-caseops.1/BUNDLED-LICENSES.txt whitespace=-blank-at-eof
 
 # Current API fpdf2 2.8.9 attribution retains exact upstream bytes.
 apps/api/vendor/fpdf2-2.8.9/LICENSE text eol=lf
