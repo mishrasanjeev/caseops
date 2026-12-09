@@ -72,38 +72,35 @@ MIGRATION_DB_STATEMENT_TIMEOUT_MS=900000
 MIGRATION_DB_LOCK_TIMEOUT_MS=5000
 MIGRATION_DB_IDLE_TRANSACTION_TIMEOUT_MS=60000
 ALERT_NOTIFICATION_EMAIL="${CASEOPS_ALERT_NOTIFICATION_EMAIL:-mishra.sanjeev@gmail.com}"
-# 2026-06-08 incident: a blocking request pinned the single Uvicorn
-# event loop and Cloud Run kept routing unrelated API calls to that
-# same instance until each hit the 300s service timeout. Keep
-# concurrency at 1 so one stuck request cannot take the whole API
-# surface down.
-API_CONCURRENCY=1
+# Concurrency=4 on 2 vCPU / 4 GiB API + ClamAV sidecar (MaxThreads=10).
+# Every blocking handler, PG session teardown, and export rollback runs off
+# the Uvicorn event loop (enforced by AST and runtime tests), and all
+# user middleware is pure ASGI. Four concurrent slots per warm instance give
+# 16 warm slots at API_MIN_INSTANCES=4 (48 at API_MAX_INSTANCES=12) while
+# bounding worst-case Cloud SQL connections to 12 * (3 + 3) = 72 <= 75 under
+# max_connections=100 (leaving ~25-28 connections for scheduled jobs and
+# Cloud SQL internals) with 1.5x per-instance dual-session pool headroom.
+API_CONCURRENCY=4
 # Whole seconds: the deploy passes "${API_TIMEOUT_SECONDS}s" and the post-deploy
 # readback compares Cloud Run's timeoutSeconds with this value.
 API_TIMEOUT_SECONDS=120
-# Keep a headroom ceiling above the historical ten single-request containers.
-# A production browser page can issue several ordinary API reads in parallel;
-# when all ten single-concurrency instances were busy, Cloud Run returned 429
-# before application code ran. This does not increase the warm baseline.
+# Bounded per-instance SQLAlchemy QueuePool sizing (pool_size + max_overflow = 6
+# >= API_CONCURRENCY=4, and API_MAX_INSTANCES * 6 = 72 <= 75 Cloud SQL budget).
+API_DB_POOL_SIZE=3
+API_DB_MAX_OVERFLOW=3
 # Cloud Run has both a mutable service-wide ceiling (--max) and an immutable
 # per-revision ceiling (--max-instances). Set both: the service ceiling alone
-# cannot raise a historical revision cap.
-# Override only for a deliberate incident/cost response.
-API_MAX_INSTANCES="${API_MAX_INSTANCES:-20}"
-# Keep four API instances warm because each instance deliberately accepts one
-# request and the ClamAV sidecar makes burst scale-out take tens of seconds.
-# Production telemetry on 2026-08-28 measured a 49.758s queued request when a
-# third supporting read triggered an autoscaled instance. Four warm slots cover
-# the bounded foreign-associate workspace load and leave capacity for an
-# unrelated interactive request.
-# caseops-api previously had no minScale (scaled to 0), so the first
-# login after any idle window paid a 3-8s Python + SQLAlchemy + Cloud
-# SQL + clamav-sidecar cold start — the dominant cause of "login is
-# slow". This must be SERVICE-level minimum capacity (gcloud --min),
-# not revision-level --min-instances. Historical tagged revisions inherited
-# revision minScale=1 and kept restarting with pinned, obsolete DB secrets.
-# Four service-level warm instances leave headroom while another request is
-# stalled. The Matter cockpit also sequences its supporting reads.
+# cannot raise a historical revision cap. 12 instances x concurrency 4 = 48
+# max concurrent requests (up from 20) while hard-capping Cloud SQL connections
+# at 72. Override only for a deliberate incident/cost response.
+API_MAX_INSTANCES="${API_MAX_INSTANCES:-12}"
+# Keep four warm service-level instances (16 warm request slots at concurrency 4)
+# so burst browser traffic and concurrent interactive reads never stall behind a
+# ClamAV + API cold start. Production telemetry on 2026-08-28 measured a
+# 49.758s queued request when a third supporting read triggered an autoscaled
+# instance. This must be SERVICE-level minimum capacity (gcloud --min), not
+# revision-level --min-instances. Historical tagged revisions inherited revision
+# minScale=1 and kept restarting with pinned, obsolete DB secrets.
 API_MIN_INSTANCES=4
 # Automated suites and persistent QA/test workspaces use deterministic provider
 # fixtures only. Keep this value in the canonical deploy path so an image-only
@@ -1173,14 +1170,14 @@ gcloud run deploy caseops-api \
   ${API_DEPENDENCY_FLAGS[@]+"${API_DEPENDENCY_FLAGS[@]}"} \
   --startup-probe "tcpSocket.port=8080,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=1,failureThreshold=120" \
   --update-secrets "CASEOPS_PORTFOLIO_EXPORT_WORKER_SECRET=${PORTFOLIO_EXPORT_WORKER_SECRET}:latest,CASEOPS_RATE_IDENTITY_EDGE_SECRET=${RATE_IDENTITY_EDGE_SECRET}:${RATE_IDENTITY_SECRET_VERSION},CASEOPS_MACHINE_READINESS_EVIDENCE_SECRET=${MACHINE_READINESS_EVIDENCE_SECRET}:latest,CASEOPS_LLM_API_KEY=${LLM_API_KEY_SECRET}:latest,CASEOPS_INDIAN_KANOON_API_TOKEN=${INDIAN_KANOON_API_TOKEN_SECRET}:latest,CASEOPS_SARVAM_API_KEY=${SARVAM_API_KEY_SECRET}:latest${NATIVE_API_SECRET}" \
-  --update-env-vars "^|^CASEOPS_RELEASE_SHA=${HEAD_SHA}|${PUBLIC_LEAD_MAIL_ENV}|${PORTFOLIO_EXPORT_ENV}|CASEOPS_GCP_PROJECT_ID=${PROJECT}|CASEOPS_DOCUMENT_PROCESSING_DISPATCH_MODE=cloud_run_job|CASEOPS_DOCUMENT_PROCESSING_RUN_REGION=${REGION}|CASEOPS_DOCUMENT_PROCESSING_RUN_JOB=caseops-document-processing|CASEOPS_COURT_SYNC_DISPATCH_MODE=cloud_run_job|CASEOPS_COURT_SYNC_RUN_REGION=${REGION}|CASEOPS_COURT_SYNC_RUN_JOB=caseops-court-sync|CASEOPS_AI_JOB_DISPATCH_MODE=cloud_run_job|CASEOPS_AI_JOB_RUN_REGION=${REGION}|CASEOPS_AI_JOB_RUN_JOB=caseops-ai-jobs|CASEOPS_RATE_IDENTITY_REQUIRED=true|CASEOPS_RATE_IDENTITY_EDGE_HTTPS=true|${IP_RULE_GOVERNANCE_ENV}|CASEOPS_CLAMAV_REQUIRED=true|CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}|CASEOPS_LLM_MODEL=${LLM_MODEL}|CASEOPS_LLM_MODEL_RECOMMENDATIONS=${LLM_RECOMMENDATIONS_MODEL}|CASEOPS_DB_STATEMENT_TIMEOUT_MS=60000|CASEOPS_DB_LOCK_TIMEOUT_MS=5000|CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=60000|CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS=${PAID_PROVIDER_BLOCKED_COMPANY_SLUGS}|CASEOPS_INDIAN_KANOON_ENABLED=true|CASEOPS_INDIAN_KANOON_API_BASE_URL=https://api.indiankanoon.org|CASEOPS_INDIAN_KANOON_TERMS_OWNER=${INDIAN_KANOON_TERMS_OWNER}|CASEOPS_INDIAN_KANOON_TERMS_APPROVED_AT=${INDIAN_KANOON_TERMS_APPROVED_AT}|CASEOPS_INDIAN_KANOON_TERMS_EXPIRES_AT=${INDIAN_KANOON_TERMS_EXPIRES_AT}|CASEOPS_INDIAN_KANOON_PERMITTED_USES=${INDIAN_KANOON_PERMITTED_USES}|CASEOPS_INDIAN_KANOON_DAILY_BUDGET_MINOR=${INDIAN_KANOON_DAILY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_MONTHLY_BUDGET_MINOR=${INDIAN_KANOON_MONTHLY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_RETENTION_DAYS=${INDIAN_KANOON_RETENTION_DAYS}|CASEOPS_INDIAN_KANOON_MAX_SEARCH_PAGE=${INDIAN_KANOON_MAX_SEARCH_PAGE}|CASEOPS_INDIAN_KANOON_MAX_RESULTS=${INDIAN_KANOON_MAX_RESULTS}|CASEOPS_SARVAM_DOCUMENT_AI_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_LOCATION=${GOOGLE_TRANSLATION_LOCATION}${NATIVE_API_ENV}" \
+  --update-env-vars "^|^CASEOPS_RELEASE_SHA=${HEAD_SHA}|${PUBLIC_LEAD_MAIL_ENV}|${PORTFOLIO_EXPORT_ENV}|CASEOPS_GCP_PROJECT_ID=${PROJECT}|CASEOPS_DOCUMENT_PROCESSING_DISPATCH_MODE=cloud_run_job|CASEOPS_DOCUMENT_PROCESSING_RUN_REGION=${REGION}|CASEOPS_DOCUMENT_PROCESSING_RUN_JOB=caseops-document-processing|CASEOPS_COURT_SYNC_DISPATCH_MODE=cloud_run_job|CASEOPS_COURT_SYNC_RUN_REGION=${REGION}|CASEOPS_COURT_SYNC_RUN_JOB=caseops-court-sync|CASEOPS_AI_JOB_DISPATCH_MODE=cloud_run_job|CASEOPS_AI_JOB_RUN_REGION=${REGION}|CASEOPS_AI_JOB_RUN_JOB=caseops-ai-jobs|CASEOPS_RATE_IDENTITY_REQUIRED=true|CASEOPS_RATE_IDENTITY_EDGE_HTTPS=true|${IP_RULE_GOVERNANCE_ENV}|CASEOPS_CLAMAV_REQUIRED=true|CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}|CASEOPS_LLM_MODEL=${LLM_MODEL}|CASEOPS_LLM_MODEL_RECOMMENDATIONS=${LLM_RECOMMENDATIONS_MODEL}|CASEOPS_DB_STATEMENT_TIMEOUT_MS=60000|CASEOPS_DB_LOCK_TIMEOUT_MS=5000|CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=60000|CASEOPS_DB_POOL_SIZE=${API_DB_POOL_SIZE}|CASEOPS_DB_MAX_OVERFLOW=${API_DB_MAX_OVERFLOW}|CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS=${PAID_PROVIDER_BLOCKED_COMPANY_SLUGS}|CASEOPS_INDIAN_KANOON_ENABLED=true|CASEOPS_INDIAN_KANOON_API_BASE_URL=https://api.indiankanoon.org|CASEOPS_INDIAN_KANOON_TERMS_OWNER=${INDIAN_KANOON_TERMS_OWNER}|CASEOPS_INDIAN_KANOON_TERMS_APPROVED_AT=${INDIAN_KANOON_TERMS_APPROVED_AT}|CASEOPS_INDIAN_KANOON_TERMS_EXPIRES_AT=${INDIAN_KANOON_TERMS_EXPIRES_AT}|CASEOPS_INDIAN_KANOON_PERMITTED_USES=${INDIAN_KANOON_PERMITTED_USES}|CASEOPS_INDIAN_KANOON_DAILY_BUDGET_MINOR=${INDIAN_KANOON_DAILY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_MONTHLY_BUDGET_MINOR=${INDIAN_KANOON_MONTHLY_BUDGET_MINOR}|CASEOPS_INDIAN_KANOON_RETENTION_DAYS=${INDIAN_KANOON_RETENTION_DAYS}|CASEOPS_INDIAN_KANOON_MAX_SEARCH_PAGE=${INDIAN_KANOON_MAX_SEARCH_PAGE}|CASEOPS_INDIAN_KANOON_MAX_RESULTS=${INDIAN_KANOON_MAX_RESULTS}|CASEOPS_SARVAM_DOCUMENT_AI_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_ENABLED=true|CASEOPS_GOOGLE_TRANSLATION_LOCATION=${GOOGLE_TRANSLATION_LOCATION}${NATIVE_API_ENV}" \
   ${API_REMOVE_ENV_FLAGS[@]+"${API_REMOVE_ENV_FLAGS[@]}"} \
   --cpu "${API_CPU}" \
   --memory "${API_MEMORY}" \
   --container clamav \
   --image "${CLAMAV_IMAGE}" \
   --startup-probe "tcpSocket.port=3310,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=1,failureThreshold=120"
-echo "  caseops-api at 100% traffic on ${TAG} (${API_CPU} CPU, ${API_MEMORY}, concurrency ${API_CONCURRENCY}, service-min ${API_MIN_INSTANCES}, service-max ${API_MAX_INSTANCES})."
+echo "  caseops-api at 100% traffic on ${TAG} (${API_CPU} CPU, ${API_MEMORY}, concurrency ${API_CONCURRENCY}, db-pool ${API_DB_POOL_SIZE}+${API_DB_MAX_OVERFLOW}, service-min ${API_MIN_INSTANCES}, service-max ${API_MAX_INSTANCES})."
 
 # Step 4 — deploy web.
 echo "--- 5/6 deploy caseops-web ---"
@@ -1240,7 +1237,9 @@ if ! LIVE_API_READBACK=$(python - \
   "${IP_RULE_GOVERNANCE_ENABLED}" \
   "${IP_RULE_GOVERNANCE_EXPIRES_AT}" \
   "${SARVAM_API_KEY_SECRET}" \
-  "${GOOGLE_TRANSLATION_LOCATION}" <<'PY'
+  "${GOOGLE_TRANSLATION_LOCATION}" \
+  "${API_DB_POOL_SIZE}" \
+  "${API_DB_MAX_OVERFLOW}" <<'PY'
 import json
 import sys
 
@@ -1280,6 +1279,10 @@ expected_document_rendition_env = {
     "CASEOPS_SARVAM_DOCUMENT_AI_ENABLED": "true",
     "CASEOPS_GOOGLE_TRANSLATION_ENABLED": "true",
     "CASEOPS_GOOGLE_TRANSLATION_LOCATION": sys.argv[22],
+}
+expected_db_pool_env = {
+    "CASEOPS_DB_POOL_SIZE": sys.argv[23],
+    "CASEOPS_DB_MAX_OVERFLOW": sys.argv[24],
 }
 metadata = service.get("metadata") or {}
 spec = service.get("spec") or {}
@@ -1417,6 +1420,9 @@ else:
         if str((env.get(name) or {}).get("value")) != expected_value:
             errors.append(f"{name} is missing or stale")
     for name, expected_value in expected_document_rendition_env.items():
+        if str((env.get(name) or {}).get("value")) != expected_value:
+            errors.append(f"{name} is missing or stale")
+    for name, expected_value in expected_db_pool_env.items():
         if str((env.get(name) or {}).get("value")) != expected_value:
             errors.append(f"{name} is missing or stale")
     for name, expected_value in {

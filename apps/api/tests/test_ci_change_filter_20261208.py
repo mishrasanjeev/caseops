@@ -378,3 +378,21 @@ def test_ci_caching_shared_next_build_and_vitest_linux_workers() -> None:
     # Linux Vitest uses 4 workers while Windows remains pinned at 2.
     vitest_cfg = (REPO_ROOT / "apps/web/vitest.config.ts").read_text(encoding="utf-8")
     assert 'maxWorkers: process.platform === "win32" ? 2 : 4' in vitest_cfg
+
+
+def test_changes_job_uses_full_checkout_history_and_mobile_pr_triggers_cover_matters() -> None:
+    ci_raw = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "&& 0 || 1" not in ci_raw
+
+    ci = _load_workflow("ci.yml")
+    changes_steps = ci["jobs"]["changes"]["steps"]
+    checkout = next(
+        step for step in changes_steps if str(step.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout["with"]["fetch-depth"] == 0
+    assert type(checkout["with"]["fetch-depth"]) is int
+
+    mobile = _load_workflow("mobile-source.yml")
+    pr_paths = mobile[True]["pull_request"]["paths"]
+    assert "apps/api/src/caseops_api/api/routes/matters.py" in pr_paths
+    assert "apps/api/src/caseops_api/services/matters.py" in pr_paths

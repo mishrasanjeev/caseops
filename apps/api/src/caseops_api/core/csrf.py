@@ -29,9 +29,10 @@ from __future__ import annotations
 
 import hmac
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from caseops_api.core.console_auth import (
     CONSOLE_CSRF_COOKIE,
@@ -111,9 +112,9 @@ def _path_is_exempt(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in _EXEMPT_PREFIXES)
 
 
-class CSRFMiddleware(BaseHTTPMiddleware):
-    """Reject state-changing requests whose ``X-CSRF-Token`` header
-    does not match the ``caseops_csrf`` cookie.
+class CSRFMiddleware:
+    """Pure-ASGI middleware rejecting state-changing requests whose
+    ``X-CSRF-Token`` header does not match the ``caseops_csrf`` cookie.
 
     Order matters: install AFTER ``CORSMiddleware`` (so preflight is
     handled before we touch the request) but BEFORE the route
@@ -121,33 +122,59 @@ class CSRFMiddleware(BaseHTTPMiddleware):
     opens).
     """
 
-    async def dispatch(self, request: Request, call_next) -> Response:  # type: ignore[override]
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope)
+        path = request.url.path
+        is_native_auth_path = path.startswith("/api/auth/native/")
+        rejection = self._check_request(request, path=path)
+        if rejection is not None:
+            if is_native_auth_path:
+                rejection.headers["Cache-Control"] = "no-store"
+                rejection.headers["Pragma"] = "no-cache"
+                rejection.headers["Referrer-Policy"] = "no-referrer"
+            await rejection(scope, receive, send)
+            return
+
+        if not is_native_auth_path:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_native_auth_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                response_headers = MutableHeaders(scope=message)
+                response_headers["Cache-Control"] = "no-store"
+                response_headers["Pragma"] = "no-cache"
+                response_headers["Referrer-Policy"] = "no-referrer"
+            await send(message)
+
+        await self.app(scope, receive, send_with_native_auth_headers)
+
+    def _check_request(self, request: Request, *, path: str) -> JSONResponse | None:
         auth_header = request.headers.get("authorization", "")
         if auth_header.lower().startswith("bearer " + NATIVE_ACCESS_PREFIX) and any(
             request.cookies.get(name)
             for name in (SESSION_COOKIE, PORTAL_SESSION_COOKIE, CONSOLE_SESSION_COOKIE)
         ):
-            response = problem_json(
+            return problem_json(
                 401,
                 detail="Do not mix native credentials and browser sessions.",
                 request=request,
             )
-        else:
-            response = await self._dispatch(request, call_next)
-        if request.url.path.startswith("/api/auth/native/"):
-            response.headers["Cache-Control"] = "no-store"
-            response.headers["Pragma"] = "no-cache"
-            response.headers["Referrer-Policy"] = "no-referrer"
-        return response
-
-    async def _dispatch(self, request: Request, call_next) -> Response:
         if request.method not in _PROTECTED_METHODS:
-            return await call_next(request)
-        if _path_is_exempt(request.url.path):
-            return await call_next(request)
-        if request.url.path.startswith("/api/platform-console/"):
-            return await self._check_pair(
-                request, call_next,
+            return None
+        if _path_is_exempt(path):
+            return None
+        if path.startswith("/api/platform-console/"):
+            return _check_pair(
+                request,
                 cookie_name=CONSOLE_CSRF_COOKIE,
                 header_name=CONSOLE_CSRF_HEADER,
             )
@@ -155,9 +182,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         # pair so the two surfaces don't collide. Portal routes are
         # cookie-only (never Bearer-authenticated), so enforce portal
         # CSRF before any Bearer exemption.
-        if request.url.path.startswith("/api/portal/"):
-            return await self._check_pair(
-                request, call_next,
+        if path.startswith("/api/portal/"):
+            return _check_pair(
+                request,
                 cookie_name=PORTAL_CSRF_COOKIE,
                 header_name=PORTAL_CSRF_HEADER,
             )
@@ -168,33 +195,31 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         # a forged cross-site request carrying a live session cookie plus a
         # dummy Bearer header fails closed with 401 instead of authenticating
         # via the cookie.
-        auth_header = request.headers.get("authorization", "")
         if auth_header.startswith("Bearer ") and auth_header[len("Bearer "):].strip():
-            return await call_next(request)
+            return None
 
-        return await self._check_pair(
-            request, call_next,
+        return _check_pair(
+            request,
             cookie_name=CSRF_COOKIE,
             header_name=CSRF_HEADER,
         )
 
-    async def _check_pair(
-        self,
-        request: Request,
-        call_next,
-        *,
-        cookie_name: str,
-        header_name: str,
-    ) -> Response:
-        cookie_value = request.cookies.get(cookie_name, "")
-        header_value = request.headers.get(header_name, "")
-        if not cookie_value or not header_value:
-            return _csrf_failure(request, "Missing CSRF token.")
-        # Constant-time compare so an attacker cannot infer the cookie
-        # value via timing on a probe.
-        if not hmac.compare_digest(cookie_value, header_value):
-            return _csrf_failure(request, "CSRF token mismatch.")
-        return await call_next(request)
+
+def _check_pair(
+    request: Request,
+    *,
+    cookie_name: str,
+    header_name: str,
+) -> JSONResponse | None:
+    cookie_value = request.cookies.get(cookie_name, "")
+    header_value = request.headers.get(header_name, "")
+    if not cookie_value or not header_value:
+        return _csrf_failure(request, "Missing CSRF token.")
+    # Constant-time compare so an attacker cannot infer the cookie
+    # value via timing on a probe.
+    if not hmac.compare_digest(cookie_value, header_value):
+        return _csrf_failure(request, "CSRF token mismatch.")
+    return None
 
 
 def _csrf_failure(request: Request, detail: str) -> JSONResponse:

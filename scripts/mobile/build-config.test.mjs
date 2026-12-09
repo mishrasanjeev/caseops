@@ -324,7 +324,10 @@ const rootWebMobileSourceTriggers = [
 ];
 const pullRequestMobileSourceTriggers = [
   'package.json', 'package-lock.json', 'apps/mobile/**',
-  'apps/api/Dockerfile', 'apps/web/Dockerfile', 'apps/web/package.json',
+  'apps/api/Dockerfile',
+  'apps/api/src/caseops_api/api/routes/matters.py',
+  'apps/api/src/caseops_api/services/matters.py',
+  'apps/web/Dockerfile', 'apps/web/package.json',
   'apps/web/next.config.*', 'apps/web/proxy.ts', 'apps/web/app/layout.tsx',
   'apps/web/app/native/**', 'apps/web/app/.well-known/**', 'apps/web/app/sign-in/**',
   'apps/web/native-links/**', 'apps/web/lib/native-*', 'apps/web/lib/api/**',
@@ -410,7 +413,7 @@ function assertMobileBuildTriggerCoverage(workflow, inputs) {
   assert.deepEqual(missing, [], 'ROOT_BUILD_TRIGGER_CLOSURE:push');
   // Pull requests narrow out unrelated apps/api/** and apps/web/** files while
   // still matching mobile, native web handoff, Dockerfiles, and root lockfiles.
-  for (const unrelated of ['apps/api/src/caseops_api/routes/matters.py', 'apps/web/components/matters/MatterCard.tsx']) {
+  for (const unrelated of ['apps/api/src/caseops_api/api/routes/billing.py', 'apps/web/components/matters/MatterCard.tsx']) {
     assert.equal(
       workflow.on.pull_request.paths.some(pattern => minimatch(unrelated, pattern, { dot: true })),
       false,
@@ -420,7 +423,10 @@ function assertMobileBuildTriggerCoverage(workflow, inputs) {
   for (const mobileRelevant of [
     'apps/mobile/src/App.tsx', 'apps/web/app/native/sign-in/NativeSignIn.tsx',
     'apps/web/lib/native-authorization.ts', 'apps/web/lib/api/client.ts',
-    'apps/api/Dockerfile', 'apps/web/Dockerfile', 'package-lock.json',
+    'apps/api/Dockerfile',
+    'apps/api/src/caseops_api/api/routes/matters.py',
+    'apps/api/src/caseops_api/services/matters.py',
+    'apps/web/Dockerfile', 'package-lock.json',
     '.github/workflows/mobile-source.yml',
   ]) {
     assert.equal(

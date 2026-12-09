@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from threading import Lock
 
+import anyio
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -11,6 +12,7 @@ from sqlalchemy.sql.dml import UpdateBase
 from sqlalchemy.sql.elements import ColumnClause, TextClause
 from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import SelectBase
+from starlette.concurrency import run_in_threadpool
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db import models
@@ -33,6 +35,7 @@ if models.__name__ != "caseops_api.db.models":
 # a fresh engine without needing ``clear_engine_cache()``.
 _EngineCacheKey = tuple[str, int, int, int, int, int, int, int]
 _ENGINE_CACHE: dict[_EngineCacheKey, Engine] = {}
+_ENGINE_CACHE_LOCK = Lock()
 _SESSION_FACTORY_CACHE: dict[Engine, sessionmaker[Session]] = {}
 _SQLITE_WRITE_LOCK = Lock()
 _SQLITE_WRITE_LOCK_HELD_KEY = "caseops_sqlite_write_lock_held"
@@ -48,7 +51,7 @@ _READ_FUNCTIONS = frozenset({
     "jsonb_array_length", "jsonb_build_object", "julianday",
     "txid_current_if_assigned",
     "least", "length", "lower", "max", "min", "now", "nullif", "octet_length", "pg_backend_pid",
-    "pg_current_xact_id_if_assigned", "plainto_tsquery", "round", "row_number",
+    "pg_current_xact_id_if_assigned", "plainto_tsquery", "replace", "round", "row_number",
     "strftime", "substr",
     "sha256", "substring", "sum", "time", "to_tsvector", "ts_rank", "upper",
 })
@@ -250,7 +253,13 @@ def get_engine(database_url: str | None = None) -> Engine:
         settings.db_lock_timeout_ms,
         settings.db_idle_transaction_timeout_ms,
     )
-    if cache_key not in _ENGINE_CACHE:
+    engine = _ENGINE_CACHE.get(cache_key)
+    if engine is not None:
+        return engine
+    with _ENGINE_CACHE_LOCK:
+        engine = _ENGINE_CACHE.get(cache_key)
+        if engine is not None:
+            return engine
         if resolved_url.startswith("sqlite"):
             connect_args: dict[str, object] = {
                 "check_same_thread": False,
@@ -332,21 +341,41 @@ def get_engine(database_url: str | None = None) -> Engine:
         if resolved_url.startswith("sqlite") and isinstance(engine, Engine):
             _install_sqlite_pragmas(engine)
         _ENGINE_CACHE[cache_key] = engine
-    return _ENGINE_CACHE[cache_key]
+        return engine
 
 
 def get_session_factory(database_url: str | None = None) -> sessionmaker[Session]:
     engine = get_engine(database_url)
     factory = _SESSION_FACTORY_CACHE.get(engine)
-    if factory is None:
-        factory = sessionmaker(
-            bind=engine,
-            class_=CaseOpsSession,
-            autoflush=False,
-            expire_on_commit=False,
-        )
-        _SESSION_FACTORY_CACHE[engine] = factory
-    return factory
+    if factory is not None:
+        return factory
+    with _ENGINE_CACHE_LOCK:
+        factory = _SESSION_FACTORY_CACHE.get(engine)
+        if factory is None:
+            factory = sessionmaker(
+                bind=engine,
+                class_=CaseOpsSession,
+                autoflush=False,
+                expire_on_commit=False,
+            )
+            _SESSION_FACTORY_CACHE[engine] = factory
+        return factory
+
+
+def session_uses_sqlite(session: Session) -> bool:
+    """Return True when ``session`` is bound to a SQLite engine/connection."""
+
+    if isinstance(session, CaseOpsSession):
+        return session._uses_sqlite_bind()
+    try:
+        bind = session.get_bind()
+    except Exception:
+        return False
+    engine = getattr(bind, "engine", bind)
+    if isinstance(engine, Engine):
+        return engine.url.get_backend_name() == "sqlite"
+    dialect = getattr(bind, "dialect", None)
+    return getattr(dialect, "name", None) == "sqlite"
 
 
 def serialize_sqlite_writer(session: Session) -> None:
@@ -365,14 +394,16 @@ def serialize_sqlite_writer(session: Session) -> None:
 
 
 async def get_db_session() -> AsyncGenerator[Session]:
-    """Yield a request session and finalize it on the event-loop thread.
+    """Yield a request session and finalize it without stalling the event loop.
 
     Reliability workflows can explicitly hold CaseOps' process-wide SQLite
-    writer lock. Keeping this dependency async ensures ``close()`` releases
+    writer lock. Keeping SQLite ``close()`` on the event-loop thread releases
     that transaction-scoped lock without waiting for Starlette's worker pool.
-    Ordinary writes use SQLite WAL and ``busy_timeout`` directly; acquiring a
-    Python mutex from every synchronous ``flush()`` can pin the event loop while
-    a preceding request is still completing its dependency teardown.
+    On PostgreSQL (and other non-SQLite backends), ``close()`` performs a
+    synchronous network ``ROLLBACK`` and pool check-in, so we offload it to
+    the worker threadpool under a shielded cancel scope so cancellations
+    cannot leak checked-out connections and teardown never blocks concurrent
+    requests under ``API_CONCURRENCY > 1``.
     """
 
     session_factory = get_session_factory()
@@ -380,7 +411,11 @@ async def get_db_session() -> AsyncGenerator[Session]:
     try:
         yield session
     finally:
-        session.close()
+        if session_uses_sqlite(session):
+            session.close()
+        else:
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(session.close)
 
 
 def create_database_schema() -> None:
@@ -388,7 +423,9 @@ def create_database_schema() -> None:
 
 
 def clear_engine_cache() -> None:
-    _SESSION_FACTORY_CACHE.clear()
-    for engine in _ENGINE_CACHE.values():
+    with _ENGINE_CACHE_LOCK:
+        _SESSION_FACTORY_CACHE.clear()
+        engines = list(_ENGINE_CACHE.values())
+        _ENGINE_CACHE.clear()
+    for engine in engines:
         engine.dispose()
-    _ENGINE_CACHE.clear()
