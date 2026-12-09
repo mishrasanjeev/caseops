@@ -175,9 +175,14 @@ def custom_role_permissions_are_valid(permissions: object) -> bool:
     return True
 
 
+_UNSET = object()
+
+
 def resolve_membership_capabilities(
     session: Session,
     membership: CompanyMembership,
+    *,
+    platform_admin_snapshot: object = _UNSET,
 ) -> set[str]:
     if not membership.is_active:
         return set()
@@ -193,7 +198,15 @@ def resolve_membership_capabilities(
     # Capability resolution participates in the caller's transaction. Keep the
     # lookup read-only and let database errors fail the request; swallowing a
     # failed flush leaves SQLAlchemy in rollback-only state and poisons later work.
-    static = static | platform_capabilities_for_user(session, membership.user_id)
+    if platform_admin_snapshot is _UNSET:
+        platform_caps = platform_capabilities_for_user(session, membership.user_id)
+    else:
+        platform_caps = platform_capabilities_for_user(
+            session,
+            membership.user_id,
+            platform_admin_snapshot=platform_admin_snapshot,
+        )
+    static = static | platform_caps
     if role == MembershipRole.OWNER:
         return static
 
@@ -224,10 +237,16 @@ def membership_has_capability(
     session: Session,
     membership: CompanyMembership,
     capability: str,
+    *,
+    platform_admin_snapshot: object = _UNSET,
 ) -> bool:
     if capability not in known_capabilities():
         return False
-    return capability in resolve_membership_capabilities(session, membership)
+    return capability in resolve_membership_capabilities(
+        session,
+        membership,
+        platform_admin_snapshot=platform_admin_snapshot,
+    )
 
 
 def bump_membership_sessions(membership: CompanyMembership) -> None:

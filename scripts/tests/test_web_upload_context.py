@@ -33,7 +33,7 @@ PICOMATCH_MATERIALS = {
     "apps/web/public/third-party-notices/picomatch-4.0.7-caseops.1-BACKPORT-NOTICE.txt",
     "license-policy/upstream/picomatch_4.0.7-caseops.1/LICENSE",
     "license-policy/upstream/picomatch_4.0.7-caseops.1/CASEOPS-BACKPORT-NOTICE.txt",
-    "license-policy/upstream/picomatch_4.0.7-caseops.1/package.json",
+    "license-policy/upstream/picomatch_4.0.7-caseops.1/upstream-package.json",
 }
 ARBORIST_MATERIALS = {
     "apps/web/public/third-party-notices/npm-arborist-9.9.3-ISC-LICENSE.txt",
@@ -42,24 +42,24 @@ ARBORIST_MATERIALS = {
 }
 MOBILE_MATCHER_MATERIALS = {
     "license-policy/upstream/glob_14.0.6/LICENSE.md",
-    "license-policy/upstream/glob_14.0.6/package.json",
+    "license-policy/upstream/glob_14.0.6/upstream-package.json",
     "license-policy/upstream/minimatch_11.0.10/LICENSE.md",
-    "license-policy/upstream/minimatch_11.0.10/package.json",
+    "license-policy/upstream/minimatch_11.0.10/upstream-package.json",
     "license-policy/upstream/nonrecursive-glob-match_1.1.0/LICENSE.md",
-    "license-policy/upstream/nonrecursive-glob-match_1.1.0/package.json",
+    "license-policy/upstream/nonrecursive-glob-match_1.1.0/upstream-package.json",
     "license-policy/upstream/brace-expansion_5.0.13/LICENSE",
-    "license-policy/upstream/brace-expansion_5.0.13/package.json",
+    "license-policy/upstream/brace-expansion_5.0.13/upstream-package.json",
     "license-policy/upstream/brace-expansion_5.0.13/brace-expansion-5.0.13.tgz",
 }
 ROOT_SECURITY_MATERIALS = {
-    "license-policy/upstream/vite_8.2.6/package.json",
+    "license-policy/upstream/vite_8.2.6/upstream-package.json",
     "license-policy/upstream/vite_8.2.6/LICENSE.md",
     "license-policy/upstream/rolldown_1.2.19/LICENSE",
     "license-policy/upstream/rolldown_1.2.19/THIRD-PARTY-LICENSE",
     "license-policy/upstream/rolldown_1.2.19/upstream-package.json",
     "license-policy/upstream/undici_7.30.2/lib/web/fetch/LICENSE",
     "license-policy/upstream/undici_7.30.2/LICENSE",
-    "license-policy/upstream/undici_7.30.2/package.json",
+    "license-policy/upstream/undici_7.30.2/upstream-package.json",
     "apps/web/public/third-party-notices/vite-8.2.6-LICENSE.txt",
     "apps/web/public/third-party-notices/rolldown-1.2.19-LICENSE.txt",
     "apps/web/public/third-party-notices/rolldown-1.2.19-THIRD-PARTY-LICENSE.txt",
@@ -186,7 +186,7 @@ class NativeUploadTests(unittest.TestCase):
             *PDF_PUBLIC_NOTICES,
             *(value["path"] for entry in record["packages"] for value in entry["materials"]),
         }
-        self.assertEqual(len(self.required), 111)
+        self.assertEqual(len(self.required), 109)
 
     def files(self, paths):
         for relative in paths:
@@ -225,7 +225,7 @@ class NativeUploadTests(unittest.TestCase):
         operator = {name for name in present if name.startswith("license-policy/")}
         required_operator = {name for name in self.required if name.startswith("license-policy/")}
         self.assertEqual(operator, required_operator)
-        self.assertEqual(len(operator), 80)
+        self.assertEqual(len(operator), 79)
         self.assertTrue(
             BUILDER_INPUTS <= present,
             f"Missing builder inputs: {sorted(BUILDER_INPUTS - present)}",
@@ -456,7 +456,8 @@ class NativeUploadTests(unittest.TestCase):
         forbidden = {
             "license-policy/.env", "license-policy/unreviewed.txt",
             "license-policy/unreviewed/secret.txt", "license-policy/upstream/fake/.env",
-            "license-policy/history/nodemailer_10.0.13/package.json",
+            "license-policy/history/nodemailer_10.0.13/upstream-package.json",
+            "license-policy/history/nodemailer_10.2.1/upstream-package.json",
             "license-policy/upstream/fake/.git/config", "apps/web/.env.local",
             "apps/web/.env.production", "apps/web/.env.test", "apps/web/.env.staging",
             "apps/web/node_modules/fake/package.json", "apps/web/.next/server.js",

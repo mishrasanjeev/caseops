@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from caseops_api.api.dependencies import DbSession, get_current_context
 from caseops_api.api.routes import native_auth
@@ -72,7 +72,6 @@ def login(
     response: Response,
     payload: LoginRequest,
     session: DbSession,
-    background: BackgroundTasks,
 ) -> AuthSessionResponse:
     auth = authenticate_user(
         session,
@@ -81,20 +80,16 @@ def login(
         company_slug=payload.company_slug,
     )
     # ``authenticate_user`` mints the token while holding the canonical
-    # Membership -> User fence.  Starlette runs BackgroundTasks before
-    # FastAPI closes this request-scoped session, so end that completed fence
-    # transaction here.  Otherwise the fresh audit session below waits for a
-    # KEY SHARE FK lock on the same membership while this request waits for the
-    # background task: an application-level deadlock invisible to PostgreSQL's
-    # deadlock detector.
+    # Membership -> User fence. Commit that completed fence transaction before
+    # recording the login audit on an isolated session so the audit write never
+    # contends with this request's identity-fence row locks.
     session.commit()
-    # P1-1: defer the employee.login audit + last_login write off the
-    # login hot path. Runs after the response is sent, on its own fresh
-    # DB session (record_employee_login_async opens one via
-    # get_session_factory) — never the request session.  The request session
-    # remains alive until BackgroundTasks finish, but its identity-fence
-    # transaction and row locks have already been released above.
-    background.add_task(record_employee_login_async, auth.membership.id)
+    # Persist the employee.login audit + last_login update synchronously BEFORE
+    # returning the HTTP response so Cloud Run ``--cpu-throttling`` cannot
+    # stall or drop post-response BackgroundTasks. ``record_employee_login_async``
+    # uses a fresh session and remains best-effort so audit failures cannot
+    # block sign-in.
+    record_employee_login_async(auth.membership.id)
     context = get_session_context(session, auth.membership.id)
     mfa_state = login_mfa_challenge_state(session, context=context)
     auth.mfa_required = bool(mfa_state["mfa_required"])

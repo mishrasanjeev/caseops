@@ -2020,6 +2020,21 @@ def _embed_query_variants(queries: list[str]) -> list[list[float]]:
     return result.vectors if len(result.vectors) == len(cleaned) else []
 
 
+_PGVECTOR_HNSW_EF_SEARCH = 200
+
+
+def _is_postgresql_session(session: Session) -> bool:
+    try:
+        bind = (
+            session.get_bind()
+            if hasattr(session, "get_bind")
+            else getattr(session, "bind", None)
+        )
+        return bind is not None and bind.dialect.name == "postgresql"
+    except Exception:
+        return False
+
+
 def _pg_prefilter_document_hits(
     session: Session,
     *,
@@ -2102,6 +2117,12 @@ def _pg_prefilter_document_hits(
     )
     read_only_before = _authority_read_can_release(session)
     try:
+        if _is_postgresql_session(session):
+            # pgvector's default hnsw.ef_search=40 silently truncates
+            # ``ORDER BY embedding_vector <=> ... LIMIT 1000`` at 40 rows,
+            # starving narrow forum/court post-filters. Scope the higher
+            # ef_search strictly to the current transaction with SET LOCAL.
+            session.execute(text(f"SET LOCAL hnsw.ef_search = {_PGVECTOR_HNSW_EF_SEARCH}"))
         rows = session.execute(statement).all()
     except Exception:
         if not read_only_before or not _authority_read_can_release(session):

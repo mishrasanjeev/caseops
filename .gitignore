@@ -53,6 +53,7 @@ build/
 *.sqlite-shm
 *.sqlite-wal
 *.tsbuildinfo
+.eslintcache
 .next/
 node_modules/
 .e2e/
