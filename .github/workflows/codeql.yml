@@ -66,15 +66,15 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
-        ref: 12be4bab04134d218144b1c1dd50377fdecd05f0
+        ref: 5aaf638785a8d69a42964d3e9cab325caa706acf
 
-    # The workflow run belongs to the helper branch; the analyzed source is 12be.
-    - name: Verify frozen 12be source before analysis
+    # The workflow run belongs to the helper branch; the analyzed source is 5aaf.
+    - name: Verify frozen 5aaf source before analysis
       shell: bash
       run: |
         set -euo pipefail
-        test "$(git rev-parse HEAD)" = "12be4bab04134d218144b1c1dd50377fdecd05f0"
-        test "$(git rev-parse HEAD^{tree})" = "3dbf8bcdf52fa912796f75827ce3e647f81cd213"
+        test "$(git rev-parse HEAD)" = "5aaf638785a8d69a42964d3e9cab325caa706acf"
+        test "$(git rev-parse HEAD^{tree})" = "e96c1bdcc428a0ee185cfdc1d5070d4e5fe868ec"
         test -z "$(git status --porcelain=v1 --untracked-files=all)"
         printf 'Workflow control commit: %s\nAnalyzed source commit: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD)"
 
@@ -122,23 +122,23 @@ jobs:
         category: "/language:${{matrix.language}}"
         upload: never
         ref: refs/heads/codex/android-play-release-20261208
-        sha: 12be4bab04134d218144b1c1dd50377fdecd05f0
+        sha: 5aaf638785a8d69a42964d3e9cab325caa706acf
 
-    - name: Verify frozen 12be source before upload
+    - name: Verify frozen 5aaf source before upload
       shell: bash
       run: |
         set -euo pipefail
-        test "$(git rev-parse HEAD)" = "12be4bab04134d218144b1c1dd50377fdecd05f0"
-        test "$(git rev-parse HEAD^{tree})" = "3dbf8bcdf52fa912796f75827ce3e647f81cd213"
+        test "$(git rev-parse HEAD)" = "5aaf638785a8d69a42964d3e9cab325caa706acf"
+        test "$(git rev-parse HEAD^{tree})" = "e96c1bdcc428a0ee185cfdc1d5070d4e5fe868ec"
         test -z "$(git status --porcelain=v1 --untracked-files=all)"
-        test "$(git -c 'http.https://github.com/.extraheader=X-CaseOps-Automated-Test: no-paid-providers' ls-remote --exit-code origin refs/heads/codex/android-play-release-20261208)" = $'12be4bab04134d218144b1c1dd50377fdecd05f0\trefs/heads/codex/android-play-release-20261208'
+        test "$(git -c 'http.https://github.com/.extraheader=X-CaseOps-Automated-Test: no-paid-providers' ls-remote --exit-code origin refs/heads/codex/android-play-release-20261208)" = $'5aaf638785a8d69a42964d3e9cab325caa706acf\trefs/heads/codex/android-play-release-20261208'
 
-    - name: Upload frozen 12be analysis
+    - name: Upload frozen 5aaf analysis
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ steps.codeql.outputs.sarif-output }}
         checkout_path: ${{ github.workspace }}
         category: "/language:${{matrix.language}}"
         ref: refs/heads/codex/android-play-release-20261208
-        sha: 12be4bab04134d218144b1c1dd50377fdecd05f0
+        sha: 5aaf638785a8d69a42964d3e9cab325caa706acf
         wait-for-processing: true
