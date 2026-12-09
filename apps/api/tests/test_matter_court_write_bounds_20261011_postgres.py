@@ -1102,16 +1102,23 @@ def test_default_locked_getter_retains_child_hydration(court_audit):
                     assert not (set(_CHILD_RELATIONSHIPS) & state.unloaded)
                     for model, ids in fixture.history_ids.items():
                         loaded_ids = {key[1][0] for key in session.identity_map if key[0] is model}
-                        assert set(ids) <= loaded_ids, (
-                            f"Default getter dropped {model.__tablename__}"
-                        )
-                    assert all("chunks" not in inspect(row).unloaded for row in parent.attachments)
+                        if model is MatterAttachmentChunk:
+                            assert not (set(ids) & loaded_ids), (
+                                "Default getter should not eagerly load MatterAttachment.chunks"
+                            )
+                        else:
+                            assert set(ids) <= loaded_ids, (
+                                f"Default getter dropped {model.__tablename__}"
+                            )
+                    assert all("chunks" in inspect(row).unloaded for row in parent.attachments)
                     assert parent.status == "active" and parent.lifecycle_version == 0
                 _assert_company_first(probe, membership_fence=False)
                 assert len(probe.getters) == 1 and probe.getters[0]["load_locked_children"]
-                assert len(probe.getters[0]["sql"]) >= 16
+                assert len(probe.getters[0]["sql"]) >= 15
                 assert dict(probe.historical_materialized) == {
-                    model.__tablename__: history_size for model in _HISTORY_MODELS
+                    model.__tablename__: history_size
+                    for model in _HISTORY_MODELS
+                    if model is not MatterAttachmentChunk
                 }
                 session.rollback()
             _assert_history_retained(audit, fixture)
@@ -1127,6 +1134,7 @@ def test_former_eager_preparation_is_rejected_by_court_bounds(court_audit, monke
     def formerly_eager(session, **kwargs):
         if not (kwargs.get("lock_for_update") or kwargs.get("lock_for_share")):
             kwargs["load_locked_children"] = True
+            kwargs["include_attachment_chunks"] = True
         return original(session, **kwargs)
 
     def retain(event_name, **values):
@@ -1225,7 +1233,9 @@ def test_default_readers_keep_rich_workspace_dto(court_audit, monkeypatch):
                         assert len(probe.getters) == 1
                         assert probe.getters[0]["load_locked_children"] is True
                         assert dict(probe.historical_materialized) == {
-                            model.__tablename__: history_size for model in _HISTORY_MODELS
+                            model.__tablename__: history_size
+                            for model in _HISTORY_MODELS
+                            if model is not MatterAttachmentChunk
                         }
                         payload = result.model_dump(mode="json")
                         if reader is matters.get_matter_workspace:

@@ -913,6 +913,7 @@ def test_work_oracle_rejects_exact_former_rich_graph(
                 context=context,
                 matter_id=seed["matter_id"],
                 lock_for_update=True,
+                include_attachment_chunks=True,
             )
             assert {item.id for item in retained.attachments} == {
                 seed["attachment_id"],

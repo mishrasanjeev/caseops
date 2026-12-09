@@ -22,14 +22,44 @@ from caseops_api.db.session import get_db_session
 from caseops_api.services.capabilities import (
     list_static_capabilities,
     membership_has_capability,
+    resolve_membership_capabilities,
 )
 from caseops_api.services.capability_catalog import CAPABILITY_ROLES
 from caseops_api.services.identity import get_session_context
+from caseops_api.services.platform_admin import (
+    ActivePlatformAdminSnapshot,
+    load_active_platform_admin_snapshot,
+)
 from caseops_api.services.security import enforce_login_mfa_if_required
 from caseops_api.services.session_context import SessionContext
 
 bearer_scheme = HTTPBearer(auto_error=False)
 DbSession = Annotated[Session, Depends(get_db_session)]
+_MFA_EXEMPT_PREFIXES = (
+    "/api/auth/security",
+    "/api/auth/mfa/",
+    "/api/auth/logout",
+    "/api/auth/refresh",
+)
+
+
+def _request_platform_admin_snapshot(
+    request: Request,
+    session: Session,
+    user_id: str,
+) -> ActivePlatformAdminSnapshot | None:
+    """Cache the scalar-only ``PlatformAdminMembership`` lookup per request.
+
+    Prevents every capability-gated request from querying
+    ``platform_admin_memberships`` twice (once inside
+    ``enforce_login_mfa_if_required`` and again inside ``require_capability``).
+    """
+    cached = getattr(request.state, "_platform_admin_snapshot_entry", None)
+    if cached is not None and cached[0] == user_id:
+        return cached[1]
+    snapshot = load_active_platform_admin_snapshot(session, user_id)
+    request.state._platform_admin_snapshot_entry = (user_id, snapshot)
+    return snapshot
 
 
 def get_current_context(
@@ -37,12 +67,17 @@ def get_current_context(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: DbSession,
 ) -> SessionContext:
-    # EG-001 (2026-04-23): cookie-first auth. ``Authorization: Bearer
-    # ...`` is still accepted as a fallback so SDKs, automation, the
-    # E2E suite, and any in-flight web bundle from the previous deploy
-    # keep working. The cookie wins when both are present so a refresh
-    # immediately pivots an existing session to the new flow.
+    # Strict Bearer-first auth: when an explicit ``Authorization: Bearer ...``
+    # header is present, authenticate strictly from that Bearer token and NEVER
+    # fall back to ``caseops_session``. This keeps ``CSRFMiddleware`` (which
+    # exempts Bearer requests) airtight — a forged cross-site request carrying a
+    # live ``caseops_session`` cookie plus a dummy ``Authorization: Bearer fake``
+    # fails closed with 401 instead of authenticating via the cookie, while SDKs,
+    # automation, and Playwright/TestClient callers with a live cookie jar keep
+    # working seamlessly with explicit Bearer tokens.
     cookie_token = request.cookies.get(SESSION_COOKIE)
+    auth_header = request.headers.get("authorization", "")
+    has_bearer_header = auth_header.lower().startswith("bearer ")
     native_token = credentials is not None and credentials.credentials.startswith(
         NATIVE_ACCESS_PREFIX
     )
@@ -93,10 +128,15 @@ def get_current_context(
             membership_id=context.membership.id,
         )
         return context
-    if cookie_token:
-        token = cookie_token
-    elif credentials is not None:
+    if credentials is not None:
         token = credentials.credentials
+    elif has_bearer_header:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid bearer token.",
+        )
+    elif cookie_token:
+        token = cookie_token
     else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -116,7 +156,14 @@ def get_current_context(
         claims["membership_id"],
         token_issued_at=float(claims["issued_at_precise"]),
     )
-    enforce_login_mfa_if_required(session, context=context, path=request.url.path)
+    if not any(request.url.path.startswith(prefix) for prefix in _MFA_EXEMPT_PREFIXES):
+        snapshot = _request_platform_admin_snapshot(request, session, context.user.id)
+        enforce_login_mfa_if_required(
+            session,
+            context=context,
+            path=request.url.path,
+            platform_admin_snapshot=snapshot,
+        )
     # Plant tenant identifiers into the request's logging context so
     # every downstream log line (services, worker background tasks
     # spawned within the request, DB query logs) auto-inherits them.
@@ -174,10 +221,17 @@ def require_capability(
         raise RuntimeError(f"Unknown capability {capability!r}; add it to CAPABILITY_ROLES.")
 
     def _dep(
+        request: Request,
         context: Annotated[SessionContext, Depends(get_current_context)],
         session: DbSession,
     ) -> SessionContext:
-        if not membership_has_capability(session, context.membership, capability):
+        snapshot = _request_platform_admin_snapshot(request, session, context.membership.user_id)
+        if not membership_has_capability(
+            session,
+            context.membership,
+            capability,
+            platform_admin_snapshot=snapshot,
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=(
@@ -200,14 +254,17 @@ def require_all_capabilities(*capabilities: str) -> Callable[..., SessionContext
             raise RuntimeError(f"Unknown capability {capability!r}; add it to CAPABILITY_ROLES.")
 
     def _dep(
+        request: Request,
         context: Annotated[SessionContext, Depends(get_current_context)],
         session: DbSession,
     ) -> SessionContext:
-        missing = [
-            capability
-            for capability in capabilities
-            if not membership_has_capability(session, context.membership, capability)
-        ]
+        snapshot = _request_platform_admin_snapshot(request, session, context.membership.user_id)
+        resolved = resolve_membership_capabilities(
+            session,
+            context.membership,
+            platform_admin_snapshot=snapshot,
+        )
+        missing = [capability for capability in capabilities if capability not in resolved]
         if missing:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -229,13 +286,17 @@ def require_any_capability(*capabilities: str) -> Callable[..., SessionContext]:
             raise RuntimeError(f"Unknown capability {capability!r}; add it to CAPABILITY_ROLES.")
 
     def _dep(
+        request: Request,
         context: Annotated[SessionContext, Depends(get_current_context)],
         session: DbSession,
     ) -> SessionContext:
-        if not any(
-            membership_has_capability(session, context.membership, capability)
-            for capability in capabilities
-        ):
+        snapshot = _request_platform_admin_snapshot(request, session, context.membership.user_id)
+        resolved = resolve_membership_capabilities(
+            session,
+            context.membership,
+            platform_admin_snapshot=snapshot,
+        )
+        if not any(capability in resolved for capability in capabilities):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Requires any capability in {sorted(capabilities)}.",

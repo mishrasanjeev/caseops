@@ -59,9 +59,16 @@ def _pin_nice_edition_date(monkeypatch: pytest.MonkeyPatch) -> None:
 # hands a polluted cache to the next test.
 @pytest.fixture(autouse=True)
 def _reset_settings_and_engine_caches_after_test() -> Generator[None]:
+    from caseops_api.services.embeddings import clear_voyage_client_cache
+    from caseops_api.services.gcp_metadata import clear_gcp_metadata_token_cache
+    from caseops_api.services.llm import clear_openai_client_cache
+
     yield
     get_settings.cache_clear()
     clear_engine_cache()
+    clear_gcp_metadata_token_cache()
+    clear_openai_client_cache()
+    clear_voyage_client_cache()
 
 
 # AQ-005 (2026-04-25): Postgres-backed validation. Tests carrying
