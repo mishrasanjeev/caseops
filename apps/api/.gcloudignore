@@ -28,3 +28,4 @@ dist/
 storage/
 .tmp-sweep/
 tmp/
+tests/

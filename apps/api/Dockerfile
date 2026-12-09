@@ -93,15 +93,15 @@ RUN python -c "from tokenizers import Tokenizer; tokenizer = Tokenizer.from_pret
 RUN python -c "import math; from fastembed.rerank.cross_encoder import TextCrossEncoder; encoder = TextCrossEncoder(model_name='jinaai/jina-reranker-v1-tiny-en'); scores = list(encoder.rerank('regular bail triple test', ['A tax assessment determines taxable income.', 'The court grants regular bail after applying the triple test.'])); assert len(scores) == 2 and all(math.isfinite(float(score)) for score in scores) and scores[1] > scores[0]"
 
 # Keep dependency and embedded-model layers independent of application source.
-# The project install creates console entry points used by Cloud Run jobs and
-# workers; runtime dependencies above remain locked and are not re-resolved.
+# Editable install creates console entry points used by Cloud Run jobs and
+# workers without duplicating /app/src into site-packages; runtime dependencies
+# above remain locked and are not re-resolved.
 COPY alembic.ini ./
 COPY src ./src
 COPY alembic ./alembic
-RUN uv pip install --system --no-deps . \
+RUN uv pip install --system --no-deps --editable . \
   && python -c "import json; from caseops_api.services.pdf_fonts import verify_package; print(json.dumps(verify_package()))" \
-  && python -m compileall -q --invalidation-mode checked-hash \
-       /app/src /usr/local/lib/python3.13/site-packages/caseops_api
+  && python -m compileall -q --invalidation-mode checked-hash /app/src
 
 # Both model families are now baked into immutable image layers. Force runtime
 # resolution through those caches so cold workers never probe the public Hub.

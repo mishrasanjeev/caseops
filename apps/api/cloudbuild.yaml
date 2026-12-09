@@ -1,15 +1,34 @@
 steps:
   - name: gcr.io/cloud-builders/docker
+    id: build-api
+    entrypoint: bash
+    env:
+      - DOCKER_BUILDKIT=1
     args:
-      - build
-      - --tag
-      - ${_API_IMAGE}
-      - --build-arg
-      - CASEOPS_RELEASE_SHA=${_RELEASE_SHA}
-      - .
+      - -euo
+      - pipefail
+      - -c
+      - |
+        CACHE_IMAGE="asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-api:buildcache"
+        CACHE_ARGS=()
+        if docker pull "$${CACHE_IMAGE}"; then
+          CACHE_ARGS+=(--cache-from "$${CACHE_IMAGE}")
+        fi
+        docker build \
+          $${CACHE_ARGS[@]+"$${CACHE_ARGS[@]}"} \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --build-arg CASEOPS_RELEASE_SHA=${_RELEASE_SHA} \
+          --tag ${_API_IMAGE} \
+          --tag "$${CACHE_IMAGE}" \
+          .
 
 images:
   - ${_API_IMAGE}
+  - asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-api:buildcache
+
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
 
 substitutions:
   _RELEASE_SHA: unavailable
