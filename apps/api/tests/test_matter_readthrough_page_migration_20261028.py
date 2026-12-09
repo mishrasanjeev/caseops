@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from alembic.script import ScriptDirectory
 from sqlalchemy import MetaData, Table, inspect, select, text
 from sqlalchemy.orm import Session
 
@@ -28,6 +27,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.services import matter_readthrough as reads
 from caseops_api.services.session_context import SessionContext
+from tests.migration_head_boundary import capture_current_head, refusing_revision
 from tests.test_counsel_page_migration_20261027 import _catalog, _rows, _seed
 from tests.test_hearing_explicit_channels_20261027 import (
     forbid_unadmitted_network as forbid_unadmitted_network,
@@ -64,12 +64,10 @@ OUTBOXES = (
     "notification_delivery_events",
 )
 
-# Current head 20261209_0001 (the judgment language tag) refuses downgrade
-# first.
-HEAD_REFUSAL = (
-    "The judgment language tag is restore-forward only; dropping it would return "
-    "translated copies to every default search."
-)
+# The step this file is about. The test that runs at the current head takes
+# whatever the newest migration is and requires only that this step is still
+# in its history; it never names the newest migration.
+RETAINED_ANCESTRY = ((NAMED_HEAD, PREVIOUS),)
 
 
 def identity(number):
@@ -554,12 +552,7 @@ def test_actual_current_head_restore_refusal_preserves_rows_classifications_cata
 ):
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
-        current = ScriptDirectory.from_config(config).get_current_head()
-        assert current == "20261209_0001"
-        # The current head refuses on its retained contract values
-        # before touching any row. The named retained-read migration is
-        # rehearsed separately above.
-        expected_refusal = HEAD_REFUSAL
+        current = capture_current_head(config, RETAINED_ANCESTRY)
         command.upgrade(config, "head")
         scope, _, rows, _ = seed_old(engine)
         seed_retained_import(engine)
@@ -569,12 +562,17 @@ def test_actual_current_head_restore_refusal_preserves_rows_classifications_cata
         assert before_rows["predictive_outcome_classifications"]
         before = _artifact(tmp_path / "current-before-refusal-all-rows.json", before_rows)
         _artifact(tmp_path / "current-before-refusal-catalog.json", before_catalog)
-        refusal = None
+        # The current head refuses on its retained contract values
+        # before touching any row. The named retained-read migration is
+        # rehearsed separately above. The refusal must come from the head's
+        # own script, whichever migration that is.
+        refusal = refused_by = None
         try:
             command.downgrade(config, PREVIOUS)
         except RuntimeError as error:
-            refusal = str(error)
-        assert refusal == expected_refusal
+            refusal, refused_by = str(error), refusing_revision(config, error)
+        assert refusal
+        assert refused_by == current
         after_rows, after_catalog = _rows(engine, names), _catalog(engine)
         after = _artifact(tmp_path / "current-after-refusal-all-rows.json", after_rows)
         _artifact(tmp_path / "current-after-refusal-catalog.json", after_catalog)
