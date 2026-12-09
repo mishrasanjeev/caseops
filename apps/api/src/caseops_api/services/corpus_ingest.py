@@ -64,10 +64,12 @@ SC_BUCKET = "indian-supreme-court-judgments"
 # Reasonable cap per-chunk so embedding calls do not hit provider limits.
 MAX_CHUNK_CHARS = 2400
 
-# The S3 bucket partitions each year's PDFs by ``court=<code>_<rank>/``.
-# Codes discovered by listing ``data/pdf/year=2020/``. `display` is the
-# value we store on AuthorityDocument.court_name so retrieval can filter
-# without depending on the opaque S3 code.
+# The S3 bucket partitions each year's PDFs by ``court=<state>_<court>/``:
+# the state's code, then the eCourts code of its High Court (the number
+# ``20261127_0006_seed_official_court_benches`` records for each court).
+# `display` is the value we store on AuthorityDocument.court_name so
+# retrieval can filter without depending on the S3 code. Every code is
+# pinned to the source in tests/test_hc_court_catalog_source_folders_20261207.
 HC_COURT_CATALOG: dict[str, dict[str, str]] = {
     "delhi":      {"code": "7_26",  "display": "Delhi High Court"},
     "bombay":     {"code": "27_1",  "display": "Bombay High Court"},
@@ -96,10 +98,11 @@ HC_COURT_CATALOG: dict[str, dict[str, str]] = {
     "sikkim":     {"code": "11_24", "display": "Sikkim High Court"},
     "uttarakhand": {"code": "5_15", "display": "Uttarakhand High Court"},
     "chhattisgarh": {"code": "22_18", "display": "Chhattisgarh High Court"},
-    "himachal":   {"code": "21_11", "display": "Himachal Pradesh High Court"},
+    "himachal":   {"code": "2_5",   "display": "Himachal Pradesh High Court"},
     "jammu-kashmir": {"code": "1_12", "display": "Jammu & Kashmir High Court"},
-    "orissa":     {"code": "18_6",  "display": "Orissa High Court"},
-    "odisha":     {"code": "18_6",  "display": "Orissa High Court"},  # alias
+    "orissa":     {"code": "21_11", "display": "Orissa High Court"},
+    "odisha":     {"code": "21_11", "display": "Orissa High Court"},  # alias
+    # 18_6 is the Gauhati High Court's folder; Gauhati is not in the catalogue.
 }
 
 
