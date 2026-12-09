@@ -14,10 +14,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 HELPER = ROOT / "scripts/trusted_release_checkout.py"
 CONSUMERS = (
-    "prod-playwright-shards", "prod-tester-index", "prod-test-legal-write-oct13-a",
-    "prod-test-legal-write-oct13-b", "prod-batch3-tester", "prod-batch4-tester",
-    "prod-batch5-tester", "prod-uday-nov29-tester", "prod-nov27-tester", "prod-ram-dec02-tester",
-    "prod-nova-dec03-tester", "scheduled-statute-verification", "record-release-evidence",
+    "prod-playwright-shards", "prod-public-pages", "prod-test-legal-readonly",
+    "prod-qa-shards", "prod-test-legal-core", "prod-test-legal-batches",
+    "prod-test-legal-recent", "prod-nova-dec03-tester",
+    "scheduled-statute-verification", "record-release-evidence",
 )
 
 
@@ -115,7 +115,7 @@ def test_unreviewed_release_consumer_is_not_admitted(with_guard):
         raise ValueError("Unsupported unreviewed-consumer fixture input")
     workflow = copy.deepcopy(_workflow())
     workflow["jobs"]["unreviewed-release-consumer"] = copy.deepcopy(
-        workflow["jobs"]["prod-batch4-tester"],
+        workflow["jobs"]["prod-test-legal-batches"],
     )
     if not with_guard:
         del workflow["jobs"]["unreviewed-release-consumer"]["steps"][1]
