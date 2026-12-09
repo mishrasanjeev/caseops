@@ -28,6 +28,7 @@ def _send_safe_request(
         kwargs["timeout"] = DEFAULT_SAFE_HTTP_TIMEOUT_SECONDS
     elif (
         "timeout" not in kwargs
+        and isinstance(httpx.Client, type)
         and isinstance(client, httpx.Client)
         and client.timeout == httpx.Timeout(None)
     ):
