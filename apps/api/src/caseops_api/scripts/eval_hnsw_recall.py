@@ -53,6 +53,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.schemas.authorities import AuthoritySearchRequest
 from caseops_api.services.authorities import search_authorities
+from caseops_api.services.authority_search_defaults import default_search_clauses
 from caseops_api.services.corpus_title_validation import (
     title_is_case_name as _title_is_case_name,
 )
@@ -192,6 +193,10 @@ def _sample_probes(
         select(AuthorityDocument.id, AuthorityDocument.title)
         .where(AuthorityDocument.structured_version.is_not(None))
         .where(AuthorityDocument.title.is_not(None))
+        # Each probe runs a default search. A judgment that search leaves
+        # out by rule (short, or a copy in another language) cannot be found
+        # by it, and sampling one would record the rule as a retrieval miss.
+        .where(*default_search_clauses(AuthorityDocument))
     )
     if updated_since is not None:
         stmt = stmt.where(AuthorityDocument.updated_at >= updated_since)

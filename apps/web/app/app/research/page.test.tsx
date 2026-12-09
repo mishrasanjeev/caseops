@@ -471,6 +471,60 @@ describe("ResearchPage", () => {
     });
   });
 
+  it("leaves short orders out unless the lawyer includes them, staged until Search", async () => {
+    render(withClient(<ResearchPage />));
+
+    const group = screen.getByRole("group", { name: "Judgments and orders under 3,000 characters" });
+    expect(group).toBe(screen.getByTestId("research-short-toggle"));
+    expect(screen.getByTestId("research-short-hidden")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("research-short-shown")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "Section 138 notice delay" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() => {
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Section 138 notice delay", includeShort: false }),
+      );
+    });
+    // The search found nothing, and says what it was told to leave out.
+    expect(await screen.findByTestId("research-left-out-note")).toHaveTextContent(
+      "Judgments and orders under 3,000 characters, and copies in other languages, were left out of this search. Include them above and search again.",
+    );
+
+    // Choosing "Included" is staged like every other filter.
+    searchMock.mockClear();
+    fireEvent.click(screen.getByTestId("research-short-shown"));
+    expect(screen.getByTestId("research-short-shown")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("research-short-hidden")).toHaveAttribute("aria-pressed", "false");
+    expect(searchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() => {
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Section 138 notice delay", includeShort: true }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("research-left-out-note")).toHaveTextContent(
+        "Copies in other languages were left out of this search. Choose All languages above and search again.",
+      );
+    });
+
+    // With both brought back there is nothing left out to mention.
+    fireEvent.click(screen.getByTestId("research-language-any"));
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    await waitFor(() => {
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ includeShort: true, language: "any" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("research-left-out-note")).not.toBeInTheDocument();
+    });
+  });
+
   it("submits exact citation mode and keeps the search action operable", async () => {
     render(withClient(<ResearchPage />));
     fireEvent.click(screen.getByTestId("research-mode-exact-citation"));

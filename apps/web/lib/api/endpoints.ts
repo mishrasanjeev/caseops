@@ -6063,6 +6063,9 @@ export async function searchAuthorities(input: {
   // PG-110 (2026-05-01): pagination + language filter.
   offset?: number;
   language?: "en" | "any";
+  // Judgments and orders under 3,000 characters are left out of a search
+  // unless this is true (the server's default is false).
+  includeShort?: boolean;
   forumLevel?: AuthorityForumLevel | null;
   courtName?: string | null;
   documentType?: AuthorityDocumentType | null;
@@ -6104,6 +6107,9 @@ export async function searchAuthorities(input: {
           forum_level: input.forumLevel ?? null,
           court_name: input.courtName ?? null,
           document_type: input.documentType ?? null,
+          // Sent only when asked for: an ordinary search carries the same
+          // body it always has, and the server leaves short ones out.
+          ...(input.includeShort ? { include_short: true } : {}),
         },
       });
     } finally {

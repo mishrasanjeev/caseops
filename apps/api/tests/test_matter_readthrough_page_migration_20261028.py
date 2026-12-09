@@ -64,10 +64,11 @@ OUTBOXES = (
     "notification_delivery_events",
 )
 
-# Current head 20261204_0001 (public patent and design journal notices) refuses
-# downgrade first.
+# Current head 20261209_0001 (the judgment language tag) refuses downgrade
+# first.
 HEAD_REFUSAL = (
-    "Public journal notices are retained public-source lineage; restore-forward only."
+    "The judgment language tag is restore-forward only; dropping it would return "
+    "translated copies to every default search."
 )
 
 
@@ -554,7 +555,7 @@ def test_actual_current_head_restore_refusal_preserves_rows_classifications_cata
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
         current = ScriptDirectory.from_config(config).get_current_head()
-        assert current == "20261204_0001"
+        assert current == "20261209_0001"
         # The current head refuses on its retained contract values
         # before touching any row. The named retained-read migration is
         # rehearsed separately above.

@@ -39,6 +39,7 @@ from caseops_api.services.retrieval import (
     is_low_quality_ocr_text,
     rank_candidates,
 )
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 SECTIONS_CITED = ["Section 138 NI Act", "Section 143 NI Act"]
@@ -79,7 +80,7 @@ def _seed(*, chunk_text: str | None, summary: str) -> str:
             parties_json=json.dumps(["Meters and Instruments Private Limited", "Kanchan Mehta"]),
             judges_json=json.dumps(["Adarsh Kumar Goel", "Uday Umesh Lalit"]),
             sections_cited_json=json.dumps(SECTIONS_CITED),
-            extracted_char_count=len(chunk_text or summary),
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
         )
         if chunk_text is not None:
             document.chunks = [

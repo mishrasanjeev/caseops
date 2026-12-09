@@ -287,8 +287,12 @@ Ordered by impact per dollar:
 5. **OCR-garbage gate** — reject chunks with `(cid:\d+)` density > 1%
    before embedding. Older SC PDFs (1950s-70s) and some HC scans have this.
    Not yet implemented; currently the pipeline silently embeds garbage.
-6. **Language filter** — `WHERE language='en'` at retrieval. Removes the
-   multilingual siblings Voyage pulls in. Not yet implemented.
+6. **Language filter** — at retrieval. Removes the multilingual siblings
+   Voyage pulls in. In the repository since 2026-12-09 for copies whose file
+   name carries a language tag (`authority_documents.language`, rule in
+   `services/authority_search_defaults.py`; held rows need
+   `docs/runbooks/authority-language-backfill.md`). Untagged High Court
+   judgments in other languages still rely on the title check.
 
 When the user says "target 4.8+", levers 1-3 are on the critical path.
 
@@ -399,7 +403,8 @@ uv run --no-sync python -m caseops_api.scripts.eval_hnsw_recall \
 2. Parties-JSON pre-filter at retrieval (exact-match before vector).
 3. ~~Query expansion via Standard~~ — **TESTED AND KILLED** on 2026-04-20. Net-negative (recall@10 90% → 63%) because Standard hallucinates party names on ambiguous / OCR-garbage / docket-number queries. Do not re-enable without a case-name-classifier gate in front.
 4. OCR garbage gate at ingest (reject `(cid:\d+)` density > 1%).
-5. Language filter at retrieval (`WHERE language='en'`).
+5. Language filter at retrieval: in the repository since 2026-12-09 for tagged
+   copies (see lever 6 above); untagged High Court judgments still open.
 6. Postgres connection retry wrapper — mitigated on GCE VM (same-region Cloud SQL).
 
 ### Spend guard-rails

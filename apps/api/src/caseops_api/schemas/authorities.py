@@ -138,7 +138,14 @@ class AuthoritySearchRequest(BaseModel):
     # title is non-Latin-script (Garo, Hindi, Tamil, etc. — common
     # after the 2026-04-28 ingest sweep dropped EN-only filtering).
     # "any" returns the unfiltered ranked set.
+    # 2026-12-09: "en" also leaves out a judgment whose stored language is
+    # not English (the translated Supreme Court copies), whatever script
+    # its title is in. "any" returns those as well.
     language: Literal["en", "any"] = "en"
+    # 2026-12-09 (owner decision D3): a judgment or order under 3,000
+    # extracted characters is kept and is left out of a search unless this
+    # is true. The rule is services/authority_search_defaults.py.
+    include_short: bool = False
     forum_level: AuthorityForumLevelLiteral | None = None
     court_name: str | None = Field(default=None, min_length=2, max_length=255)
     document_type: AuthorityDocumentTypeLiteral | None = None

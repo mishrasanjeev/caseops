@@ -24,6 +24,7 @@ from caseops_api.db.models import (
     TenantAIPolicy,
 )
 from caseops_api.db.session import get_session_factory
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 _VERIFIED_SECTION_FIELDS = {
@@ -63,7 +64,7 @@ def _seed_authorities(records: Iterable[dict]) -> None:
                 source_reference=record.get("source_reference"),
                 canonical_key=record.get("canonical_key", canonical),
                 document_text=record["document_text"],
-                extracted_char_count=len(record["document_text"]),
+                extracted_char_count=ORDINARY_JUDGMENT_CHARS,
                 ingested_at=__import__("datetime").datetime.now(__import__("datetime").UTC),
             )
             session.add(doc)

@@ -41,6 +41,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import research_answers as service
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_research_answers_20261124 import _answer, _ask, _Scripted, _seed_sources
 
@@ -196,7 +197,7 @@ def _judgment(
             summary=text[:200],
             document_text=text,
             sections_cited_json=json.dumps(cited),
-            extracted_char_count=len(text),
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
             retrieved_at=datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC),
         )
         document.chunks = [AuthorityDocumentChunk(chunk_index=0, content=text, token_count=80)]

@@ -17631,6 +17631,11 @@ export interface components {
             /** Forum Level */
             forum_level?: ("lower_court" | "high_court" | "supreme_court" | "tribunal") | null;
             /**
+             * Include Short
+             * @default false
+             */
+            include_short: boolean;
+            /**
              * Language
              * @default en
              * @enum {string}

@@ -30,6 +30,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import research_answers as service
 from caseops_api.services.llm import LLMCompletion
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import (
     auth_headers,
     bootstrap_company,
@@ -112,7 +113,7 @@ def _seed_sources() -> tuple[str, str]:
             summary="Section 138 cheque dishonour, insufficient funds and demand notice timing.",
             document_text=JUDGMENT_TEXT,
             sections_cited_json=json.dumps(["Section 138 NI Act", "Section 142 NI Act"]),
-            extracted_char_count=len(JUDGMENT_TEXT),
+            extracted_char_count=ORDINARY_JUDGMENT_CHARS,
             retrieved_at=datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC),
         )
         document.chunks = [

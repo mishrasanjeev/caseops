@@ -85,7 +85,8 @@ with get_session_factory()() as session:
         source_reference="https://official.example.test/hari-2026-07-02-garbled.pdf",
         summary=garbled_chunk,
         document_text=text,
-        extracted_char_count=len(text),
+        # An ordinary length: a search leaves out judgments under 3,000 characters.
+        extracted_char_count=12000,
     )
     document.chunks = [
         AuthorityDocumentChunk(chunk_index=0, content=text, token_count=len(text.split()))
