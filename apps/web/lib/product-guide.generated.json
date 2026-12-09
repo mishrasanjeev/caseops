@@ -1,18 +1,16 @@
 {
   "schema_version": 1,
   "corpus_id": "caseops-product-guide",
-  "content_version": "2026.12.02.1",
+  "content_version": "2026.12.05.1",
   "display_version": "v7",
   "language": "en-IN",
   "canonical_path": "/guide",
-  "updated_on": "2026-12-02",
+  "updated_on": "2026-12-05",
   "navigation_groups": {
-    "overview": "Overview",
-    "schedule": "Schedule",
-    "casework": "Casework",
+    "primary": "Daily work",
     "ip": "Intellectual property",
-    "intel": "Intelligence",
-    "admin": "Workspace"
+    "more": "More",
+    "admin": "Admin"
   },
   "sections": [
     {
@@ -513,7 +511,7 @@
       "label": "Home",
       "href": "/app",
       "icon": "LayoutDashboard",
-      "group": "overview",
+      "group": "primary",
       "summary": "Open the workspace dashboard.",
       "keywords": [
         "dashboard",
@@ -526,7 +524,7 @@
       "label": "Today",
       "href": "/app/today",
       "icon": "Sun",
-      "group": "overview",
+      "group": "primary",
       "summary": "Open the prioritized daily work queue.",
       "keywords": [
         "daily work",
@@ -540,7 +538,7 @@
       "label": "Matters",
       "href": "/app/matters",
       "icon": "Briefcase",
-      "group": "casework",
+      "group": "primary",
       "summary": "Open the matter list and matter workflows.",
       "keywords": [
         "cases",
@@ -550,18 +548,77 @@
       "required_capabilities": []
     },
     {
-      "id": "import-activity",
-      "label": "Import activity",
-      "href": "/app/imports",
-      "icon": "History",
-      "group": "casework",
-      "summary": "Review current and historical import activity.",
+      "id": "calendar",
+      "label": "Calendar",
+      "href": "/app/calendar",
+      "icon": "CalendarDays",
+      "group": "primary",
+      "summary": "Open the unified hearings, tasks, and deadlines calendar.",
       "keywords": [
-        "imports",
-        "bulk upload",
-        "import history"
+        "schedule",
+        "court calendar",
+        "due dates"
       ],
       "required_capabilities": []
+    },
+    {
+      "id": "notices",
+      "label": "Notices",
+      "href": "/app/notices",
+      "icon": "Bell",
+      "group": "primary",
+      "summary": "Open notices and response-deadline workflows.",
+      "keywords": [
+        "legal notice",
+        "reply deadline",
+        "response"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "research",
+      "label": "Research",
+      "href": "/app/research",
+      "icon": "LibraryBig",
+      "group": "primary",
+      "summary": "Search judgments and legal authorities with source links.",
+      "keywords": [
+        "case law",
+        "judgment search",
+        "Indian Kanoon",
+        "citation"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "drafting",
+      "label": "Drafting",
+      "href": "/app/drafting",
+      "icon": "FileSignature",
+      "group": "primary",
+      "summary": "Open legal drafting and review workflows.",
+      "keywords": [
+        "draft pleading",
+        "generate draft",
+        "citation"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "clients",
+      "label": "Clients",
+      "href": "/app/clients",
+      "icon": "Contact",
+      "group": "primary",
+      "summary": "Open client records and assignments.",
+      "keywords": [
+        "client list",
+        "company",
+        "contact"
+      ],
+      "required_capabilities": [
+        "clients:view"
+      ]
     },
     {
       "id": "ip-docket",
@@ -759,41 +816,11 @@
       ]
     },
     {
-      "id": "notices",
-      "label": "Notices",
-      "href": "/app/notices",
-      "icon": "Bell",
-      "group": "casework",
-      "summary": "Open notices and response-deadline workflows.",
-      "keywords": [
-        "legal notice",
-        "reply deadline",
-        "response"
-      ],
-      "required_capabilities": []
-    },
-    {
-      "id": "intake",
-      "label": "Intake",
-      "href": "/app/intake",
-      "icon": "Inbox",
-      "group": "casework",
-      "summary": "Submit or review new legal-work intake.",
-      "keywords": [
-        "new request",
-        "new client",
-        "conflict check"
-      ],
-      "required_capabilities": [
-        "intake:submit"
-      ]
-    },
-    {
       "id": "hearings",
       "label": "Hearings",
       "href": "/app/hearings",
       "icon": "Gavel",
-      "group": "schedule",
+      "group": "more",
       "summary": "Open upcoming hearings and hearing preparation.",
       "keywords": [
         "court date",
@@ -807,7 +834,7 @@
       "label": "Cause list",
       "href": "/app/cause-list",
       "icon": "ListChecks",
-      "group": "schedule",
+      "group": "more",
       "summary": "Browse supported date-wise court cause lists.",
       "keywords": [
         "court list",
@@ -817,16 +844,46 @@
       "required_capabilities": []
     },
     {
-      "id": "calendar",
-      "label": "Calendar",
-      "href": "/app/calendar",
-      "icon": "CalendarDays",
-      "group": "schedule",
-      "summary": "Open the unified hearings, tasks, and deadlines calendar.",
+      "id": "intake",
+      "label": "Intake",
+      "href": "/app/intake",
+      "icon": "Inbox",
+      "group": "more",
+      "summary": "Submit or review new legal-work intake.",
       "keywords": [
-        "schedule",
-        "court calendar",
-        "due dates"
+        "new request",
+        "new client",
+        "conflict check"
+      ],
+      "required_capabilities": [
+        "intake:submit"
+      ]
+    },
+    {
+      "id": "contracts",
+      "label": "Contracts",
+      "href": "/app/contracts",
+      "icon": "Scale",
+      "group": "more",
+      "summary": "Open contract records, review, and playbooks.",
+      "keywords": [
+        "agreement",
+        "clause review",
+        "playbook"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "outside-counsel",
+      "label": "Outside Counsel",
+      "href": "/app/outside-counsel",
+      "icon": "Users",
+      "group": "more",
+      "summary": "Open external-counsel panels, matters, and spend.",
+      "keywords": [
+        "external counsel",
+        "law firm panel",
+        "legal spend"
       ],
       "required_capabilities": []
     },
@@ -835,7 +892,7 @@
       "label": "Mailbox",
       "href": "/app/mailbox",
       "icon": "Inbox",
-      "group": "casework",
+      "group": "more",
       "summary": "Open the workspace mailbox.",
       "keywords": [
         "email",
@@ -849,7 +906,7 @@
       "label": "Drive",
       "href": "/app/drive",
       "icon": "HardDrive",
-      "group": "casework",
+      "group": "more",
       "summary": "Open connected-drive imports and files.",
       "keywords": [
         "google drive",
@@ -859,11 +916,25 @@
       "required_capabilities": []
     },
     {
+      "id": "import-activity",
+      "label": "Import activity",
+      "href": "/app/imports",
+      "icon": "History",
+      "group": "more",
+      "summary": "Review current and historical import activity.",
+      "keywords": [
+        "imports",
+        "bulk upload",
+        "import history"
+      ],
+      "required_capabilities": []
+    },
+    {
       "id": "workspace-assistant",
       "label": "Ask Workspace",
       "href": "/app/assistant",
       "icon": "Sparkles",
-      "group": "intel",
+      "group": "more",
       "summary": "Ask within permitted records and separately preview and confirm supported proposed writes.",
       "keywords": [
         "ask workspace",
@@ -879,40 +950,11 @@
       ]
     },
     {
-      "id": "research",
-      "label": "Research",
-      "href": "/app/research",
-      "icon": "LibraryBig",
-      "group": "intel",
-      "summary": "Search judgments and legal authorities with source links.",
-      "keywords": [
-        "case law",
-        "judgment search",
-        "Indian Kanoon",
-        "citation"
-      ],
-      "required_capabilities": []
-    },
-    {
-      "id": "drafting",
-      "label": "Drafting",
-      "href": "/app/drafting",
-      "icon": "FileSignature",
-      "group": "intel",
-      "summary": "Open legal drafting and review workflows.",
-      "keywords": [
-        "draft pleading",
-        "generate draft",
-        "citation"
-      ],
-      "required_capabilities": []
-    },
-    {
       "id": "recommendations",
       "label": "Recommendations",
       "href": "/app/recommendations",
       "icon": "Sparkles",
-      "group": "intel",
+      "group": "more",
       "summary": "Open source-backed legal recommendations.",
       "keywords": [
         "recommended cases",
@@ -922,55 +964,11 @@
       "required_capabilities": []
     },
     {
-      "id": "contracts",
-      "label": "Contracts",
-      "href": "/app/contracts",
-      "icon": "Scale",
-      "group": "casework",
-      "summary": "Open contract records, review, and playbooks.",
-      "keywords": [
-        "agreement",
-        "clause review",
-        "playbook"
-      ],
-      "required_capabilities": []
-    },
-    {
-      "id": "clients",
-      "label": "Clients",
-      "href": "/app/clients",
-      "icon": "Contact",
-      "group": "casework",
-      "summary": "Open client records and assignments.",
-      "keywords": [
-        "client list",
-        "company",
-        "contact"
-      ],
-      "required_capabilities": [
-        "clients:view"
-      ]
-    },
-    {
-      "id": "outside-counsel",
-      "label": "Outside Counsel",
-      "href": "/app/outside-counsel",
-      "icon": "Users",
-      "group": "casework",
-      "summary": "Open external-counsel panels, matters, and spend.",
-      "keywords": [
-        "external counsel",
-        "law firm panel",
-        "legal spend"
-      ],
-      "required_capabilities": []
-    },
-    {
       "id": "portfolio",
       "label": "Portfolio",
       "href": "/app/portfolio",
       "icon": "PanelsTopLeft",
-      "group": "intel",
+      "group": "more",
       "summary": "Open the cross-matter portfolio view.",
       "keywords": [
         "matter portfolio",
@@ -984,7 +982,7 @@
       "label": "Courts",
       "href": "/app/courts",
       "icon": "Gavel",
-      "group": "intel",
+      "group": "more",
       "summary": "Browse courts, judges, and mapped decisions.",
       "keywords": [
         "judge list",
@@ -998,7 +996,7 @@
       "label": "Statutes",
       "href": "/app/statutes",
       "icon": "BookOpenCheck",
-      "group": "intel",
+      "group": "more",
       "summary": "Browse bare acts, statutes, and sections with sources.",
       "keywords": [
         "bareacts",
@@ -1012,7 +1010,7 @@
       "label": "Case tracking",
       "href": "/app/case-tracking",
       "icon": "Bookmark",
-      "group": "intel",
+      "group": "more",
       "summary": "Track supported court cases and refresh status.",
       "keywords": [
         "ecourts",
@@ -1022,6 +1020,34 @@
       "required_capabilities": [
         "authorities:search"
       ]
+    },
+    {
+      "id": "notifications",
+      "label": "Notifications",
+      "href": "/app/notification-preferences",
+      "icon": "ListTodo",
+      "group": "more",
+      "summary": "Set personal notification preferences.",
+      "keywords": [
+        "reminder",
+        "email alert",
+        "preference"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "user-guide",
+      "label": "User guide",
+      "href": "/app/guide",
+      "icon": "BookOpenText",
+      "group": "more",
+      "summary": "Open the complete CaseOps product guide.",
+      "keywords": [
+        "help",
+        "documentation",
+        "how to"
+      ],
+      "required_capabilities": []
     },
     {
       "id": "admin",
@@ -1182,34 +1208,6 @@
       "required_capabilities": [
         "platform:admin"
       ]
-    },
-    {
-      "id": "notifications",
-      "label": "Notifications",
-      "href": "/app/notification-preferences",
-      "icon": "ListTodo",
-      "group": "admin",
-      "summary": "Set personal notification preferences.",
-      "keywords": [
-        "reminder",
-        "email alert",
-        "preference"
-      ],
-      "required_capabilities": []
-    },
-    {
-      "id": "user-guide",
-      "label": "User guide",
-      "href": "/app/guide",
-      "icon": "BookOpenText",
-      "group": "admin",
-      "summary": "Open the complete CaseOps product guide.",
-      "keywords": [
-        "help",
-        "documentation",
-        "how to"
-      ],
-      "required_capabilities": []
     }
   ]
 }

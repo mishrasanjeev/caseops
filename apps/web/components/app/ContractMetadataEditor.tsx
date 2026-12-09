@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, ApiError } from "@/lib/api/config";
 import { updateContractDetails, type EditableContractMetadata } from "@/lib/api/contracts";
 import { CONTRACT_TYPE_OPTIONS, type ContractTypeKey } from "@/lib/api/endpoints";
+import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
 
 export function ContractMetadataEditor({ contractId, contract, canEdit, onSaved }: {
   contractId: string; contract: EditableContractMetadata; canEdit: boolean; onSaved: () => Promise<unknown>;
@@ -36,7 +37,7 @@ export function ContractMetadataEditor({ contractId, contract, canEdit, onSaved 
       }}><Pencil className="h-4 w-4" aria-hidden />Edit contract</Button> : null}
     </div>
     {!draft || !canEdit ? <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-      <div><dt className="text-xs text-[var(--color-mute)]">Type</dt><dd className="break-words">{contract.contract_type}</dd></div>
+      <div><dt className="text-xs text-[var(--color-mute)]">Type</dt><dd className="break-words">{codeLabel(contract.contract_type, CONTRACT_TYPE_LABELS)}</dd></div>
       <div><dt className="text-xs text-[var(--color-mute)]">Legacy / other label</dt><dd className="break-words">{contract.contract_type_notes || "Not recorded"}</dd></div>
     </dl> : <form className="mt-4 flex min-w-0 flex-col gap-3" onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
       <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-2">

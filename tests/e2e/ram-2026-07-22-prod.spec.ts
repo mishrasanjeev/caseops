@@ -18,6 +18,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { expectMatterLifecycleOffered, openMatterLifecycle } from "./support/matter-menu";
 
 const envOr = (key: string, fallback: string): string => {
   const value = (process.env[key] ?? "").trim();
@@ -413,7 +414,7 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
           `/api/matters/${onHoldMatter!.id}/lifecycle/status` &&
         response.request().method() === "PATCH",
     );
-    await page.getByTestId("matter-dispose-trigger").click();
+    await openMatterLifecycle(page, "dispose");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("July 22 production regression verifies disposal before reopen.");
@@ -431,7 +432,7 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
     );
     onHoldMatter = disposedMatter;
 
-    await expect(page.getByTestId("matter-reopen-trigger")).toBeVisible();
+    await expectMatterLifecycleOffered(page, "reopen");
     const beforeReopen = onHoldMatter;
     const reopenPromise = page.waitForResponse(
       (response) =>
@@ -439,7 +440,7 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
           `/api/matters/${onHoldMatter!.id}/lifecycle/status` &&
         response.request().method() === "PATCH",
     );
-    await page.getByTestId("matter-reopen-trigger").click();
+    await openMatterLifecycle(page, "reopen");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("Fresh production-test instructions require reopen into Intake.");

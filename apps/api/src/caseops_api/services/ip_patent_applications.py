@@ -605,7 +605,7 @@ def create_patent_application(
             "patent_creation_conflict", "This creation key is in use. Reload before retrying."
         )
     family = _family(session, context, str(payload.family_id))
-    _client(session, context, UUID(family.client_id))
+    _client(session, context, UUID(family.client_id), already_on_record=True)
     dockets = _lock_sources_and_dockets(
         session, context, _sources(payload.facts), {family.docket_id}
     )

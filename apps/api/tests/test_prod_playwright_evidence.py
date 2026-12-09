@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 844, "app-mobile": 87}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 868, "app-mobile": 93}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 827, "app-mobile": 77}
+APP_COUNTS = {"app-chromium": 851, "app-mobile": 83}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3782,6 +3782,12 @@ NOVA_DEC03_TEAMS_FILE = "aishwarya-2026-12-03-team-delete-confirm.spec.ts"
 NOVA_DEC03_INDIA_CODE_FILE = "aishwarya-2026-12-03-india-code-link.spec.ts"
 NOVA_DEC03_COURT_FILE = "aishwarya-2026-12-03-court-source.spec.ts"
 NOVA_DEC03_DOCUMENT_FILE = "aishwarya-2026-12-03-document-delete.spec.ts"
+UX_DEC04_FILE = "ux-rework-2026-12-04-hearings.spec.ts"
+UX_DEC05_FILE = "ux-rework-2026-12-05-navigation.spec.ts"
+UX_DEC05B_FILE = "ux-rework-2026-12-05-matter.spec.ts"
+UX_DEC05C_FILE = "ux-rework-2026-12-05-forms.spec.ts"
+UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
+UX_DEC05E_FILE = "ux-rework-2026-12-05-followups.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4273,6 +4279,149 @@ APP_REQUIRED_NATIVE_CASES = (
         NOVA_DEC03_DOCUMENT_FILE,
         "row 6 [mobile]: document delete and the Roles permission work on a phone",
     )),
+    ("app-chromium", UX_DEC04_FILE, (
+        UX_DEC04_FILE,
+        "UX-P1 [local-only] a hearing entered with only a date shows no time of day, "
+        "and a recorded time is shown as recorded",
+    )),
+    ("app-chromium", UX_DEC04_FILE, (
+        UX_DEC04_FILE,
+        "UX-P1 [local-only] a Google Calendar record shows under Google Calendar in "
+        "words, never under Sync to Outlook",
+    )),
+    ("app-chromium", UX_DEC04_FILE, (
+        UX_DEC04_FILE,
+        "UX-P1 [local-only] Sync to Outlook works while Outlook is connected and is "
+        "replaced by Connect once it is disconnected",
+    )),
+    ("app-mobile", UX_DEC04_FILE, (
+        UX_DEC04_FILE,
+        "UX-P1 [mobile] [local-only] the hearing day and the calendar line fit a phone "
+        "without sideways scroll",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the sidebar shows the daily links and keeps every other page one group away",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] a group opened for the current page closes again on leaving, "
+        "unless the person opened it",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the landing page leads with the work waiting and the user menu "
+        "holds the personal pages",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the search box finds a page, a matter and a client, and Enter "
+        "still opens Research",
+    )),
+    ("app-chromium", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[local-only] the search box never shows a matter the person is walled from",
+    )),
+    ("app-mobile", UX_DEC05_FILE, (
+        UX_DEC05_FILE,
+        "[mobile][local-only] the phone drawer shows the daily links, opens a group, and "
+        "search fits the screen",
+    )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] a matter shows six tabs and More on one row at 1024 px, and the "
+        "rest are one click away",
+    )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] every earlier matter tab address still opens its page and marks its tab",
+    )),
+    ("app-chromium", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[local-only] the overview and the Hearings tab put the working cards first",
+    )),
+    ("app-mobile", UX_DEC05B_FILE, (
+        UX_DEC05B_FILE,
+        "[mobile][local-only] on a phone the matter facts are one compact card and no "
+        "tab is off screen",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] New matter is created from the short form, and the optional fields "
+        "under More details are saved",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] the Cause list opens with tomorrow's list already shown",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] Admin matter billing takes tax rates as percentages and stores "
+        "them unchanged",
+    )),
+    ("app-chromium", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[local-only] Ask Workspace starts over the whole workspace in one click",
+    )),
+    ("app-mobile", UX_DEC05C_FILE, (
+        UX_DEC05C_FILE,
+        "[mobile][local-only] New matter on a phone: the short form fits and More "
+        "details opens in place",
+    )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] a new workspace lands on three first steps and reaches its first "
+        "matter in one click",
+    )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] sign-in asks for the work email first and for a workspace address, "
+        "in plain words",
+    )),
+    ("app-chromium", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[local-only] the surfaces this rework changed have no serious accessibility "
+        "violation, with their menus open",
+    )),
+    ("app-mobile", UX_DEC05D_FILE, (
+        UX_DEC05D_FILE,
+        "[mobile][local-only] on a phone the first steps, the drawer and a matter have "
+        "no serious accessibility violation",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] an ethical wall also keeps the client from the walled colleague, "
+        "on Clients, in search and by address",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] Ask Workspace keeps a cleared conversation under Earlier "
+        "conversations, and it opens to read only",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] on a tablet the Matters and Notices filters open from a Filters "
+        "button, and a laptop is unchanged",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] the search box offers New matter and opens the form, also from the "
+        "Matters page itself",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] Dispose matter and Reopen matter are in Matter actions on every "
+        "matter page, not on the summary card",
+    )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] Admin opens on people, roles and teams, and audit export, storage "
+        "and readiness have pages of their own",
+    )),
+    ("app-mobile", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[mobile][local-only] on a phone the matter list comes first and Filters opens above it",
+    )),
 )
 
 
@@ -4588,13 +4737,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all904_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all934_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 904
+    assert sum(APP_COUNTS.values()) == 934
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

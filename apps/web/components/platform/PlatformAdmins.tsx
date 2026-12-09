@@ -17,6 +17,7 @@ import { usePlatformLoad } from "@/lib/platform/use-load";
 import { PlatformGate } from "./PlatformGate";
 import { PlatformPagination } from "./PlatformPagination";
 import { PlatformShell } from "./PlatformShell";
+import { codeLabel } from "@/lib/display-labels";
 
 const delivery = { pending: "Invitation pending. No delivery is confirmed.", accepted: "Mail provider accepted the invitation. Inbox delivery is not confirmed.", failed: "Invitation delivery failed.", outcome_unknown: "Invitation delivery outcome is unknown. Do not resend without checking its state." };
 
@@ -99,7 +100,7 @@ function AdminDirectory() {
     {result.data ? <div className="relative min-w-0 overflow-x-auto" tabIndex={0} role="region" aria-label="Administrator directory"><table className="w-full min-w-[40rem] text-left text-sm">
       <thead className="border-b border-[var(--color-line)]"><tr>{["Name", "Email", "Role", "Status", "Access"].map((label) => <th key={label} scope="col" className="p-3">{label}</th>)}</tr></thead>
       <tbody>{result.data.items.map((row) => <tr key={row.id} className="border-b border-[var(--color-line)]">
-        <td className="max-w-56 break-words p-3">{row.full_name}</td><td className="max-w-64 break-all p-3">{row.email}</td><td className="p-3">{row.role}</td><td className="p-3">{row.status}</td>
+        <td className="max-w-56 break-words p-3">{row.full_name}</td><td className="max-w-64 break-all p-3">{row.email}</td><td className="p-3">{codeLabel(row.role)}</td><td className="p-3">{codeLabel(row.status)}</td>
         <td className="p-3"><div className="flex min-w-0 flex-wrap gap-2">
           {row.status === "pending" ? <IconButton label={`Resend invitation for ${row.full_name}`} type="button" variant="outline" size="sm" className="h-8 w-8 shrink-0 px-0" disabled={pending || !row.can_manage || row.role !== "viewer" || row.id === session.auth?.admin?.id} onClick={() => void resend(row)}><Mail className="h-4 w-4" aria-hidden /></IconButton> : null}
           {row.status === "revoked" && row.role === "viewer" ? <IconButton label={`Invite ${row.full_name} again`} type="button" variant="outline" size="sm" className="h-8 w-8 shrink-0 px-0" disabled={pending || !row.can_manage || row.id === session.auth?.admin?.id} onClick={() => prepareInvitation(row)}><UserPlus className="h-4 w-4" aria-hidden /></IconButton> : null}

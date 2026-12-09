@@ -154,7 +154,9 @@ test.describe("Hari 2026-06-08 bugs", () => {
     const runList = page.getByTestId("matter-compliance-run-list");
     await expect(runList).toBeVisible({ timeout: 15_000 });
     await expect(runList).toContainText(/Uploaded order document|Court order/);
-    await expect(runList).toContainText(/text_extraction_pending|order_text_missing/);
+    // Why the order was not read, in words (the stored code is never shown).
+    await expect(runList).toContainText(/No readable text has been found in this document yet|The order has no text to read/);
+    await expect(runList).not.toContainText(/text_extraction_pending|order_text_missing/);
   });
 
   test("BUG-052: authorized matter billing user downloads a professional PDF receipt", async ({
@@ -206,11 +208,16 @@ test.describe("Hari 2026-06-08 bugs", () => {
       timeout: 15_000,
     });
     await expect(page.getByTestId("calendar-google-panel")).toContainText(
-      "Google Calendar OAuth is not configured.",
+      "Google Calendar is not set up on this server yet.",
     );
+    // The page says setup is not finished and points an admin to the place
+    // that names what is missing; it names no setting itself.
     await expect(
       page.getByTestId("calendar-google-provider-config-status"),
-    ).toContainText("GOOGLE_CALENDAR_CLIENT_ID");
+    ).toHaveText(
+      "Google Calendar setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+    );
+    await expect(page.locator("main")).not.toContainText(/GOOGLE_CALENDAR_|GMAIL_|OUTLOOK_/);
     await expect(page.getByTestId("calendar-google-connect")).toBeDisabled();
     await expect(page.getByTestId("calendar-google-ics-download")).toHaveAttribute(
       "download",
@@ -222,11 +229,13 @@ test.describe("Hari 2026-06-08 bugs", () => {
     );
     await expect(page.getByTestId("calendar-gmail-panel")).toBeVisible();
     await expect(page.getByTestId("calendar-gmail-panel")).toContainText(
-      "Gmail OAuth is not configured.",
+      "Gmail is not set up on this server yet.",
     );
     await expect(
       page.getByTestId("calendar-gmail-provider-config-status"),
-    ).toContainText("GMAIL_CLIENT_ID");
+    ).toHaveText(
+      "Gmail setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+    );
     await expect(page.getByTestId("calendar-gmail-connect")).toBeDisabled();
     await expect(page.getByTestId("calendar-gmail-panel")).not.toContainText(
       /access_token|refresh_token|gmail-access|gmail-refresh|gross profit|gross margin|internal cost|provider fee/i,

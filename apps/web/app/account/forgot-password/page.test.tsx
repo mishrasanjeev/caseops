@@ -52,7 +52,7 @@ describe("ForgotPasswordPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /Request a password reset/i }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Company slug")).toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace address")).toBeInTheDocument();
     expect(screen.getByLabelText("Work email")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Request reset link/i }),
@@ -67,7 +67,7 @@ describe("ForgotPasswordPage", () => {
     const user = userEvent.setup();
     render(withClient(<ForgotPasswordForm />));
 
-    await user.type(screen.getByLabelText("Company slug"), "Bad Slug");
+    await user.type(screen.getByLabelText("Workspace address"), "Bad Slug");
     await user.type(screen.getByLabelText("Work email"), "not-an-email");
     await user.click(screen.getByRole("button", { name: /Request reset link/i }));
 
@@ -88,7 +88,7 @@ describe("ForgotPasswordPage", () => {
     });
 
     render(withClient(<ForgotPasswordForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster-legal");
+    await user.type(screen.getByLabelText("Workspace address"), "aster-legal");
     await user.type(screen.getByLabelText("Work email"), "lawyer@aster.example");
     await user.click(screen.getByRole("button", { name: /Request reset link/i }));
 
@@ -113,7 +113,7 @@ describe("ForgotPasswordPage", () => {
     startPasswordResetMock.mockResolvedValue({ delivered: true, debug_token: null });
 
     render(withClient(<ForgotPasswordForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster-legal");
+    await user.type(screen.getByLabelText("Workspace address"), "aster-legal");
     await user.type(screen.getByLabelText("Work email"), "lawyer@aster.example");
     await user.click(screen.getByRole("button", { name: /Request reset link/i }));
     await waitFor(() => expect(startPasswordResetMock).toHaveBeenCalledTimes(1));
@@ -130,7 +130,7 @@ describe("ForgotPasswordPage", () => {
     );
 
     render(withClient(<ForgotPasswordForm />));
-    await user.type(screen.getByLabelText("Company slug"), "aster-legal");
+    await user.type(screen.getByLabelText("Workspace address"), "aster-legal");
     await user.type(screen.getByLabelText("Work email"), "lawyer@aster.example");
     await user.click(screen.getByRole("button", { name: /Request reset link/i }));
 
@@ -152,7 +152,7 @@ describe("ForgotPasswordPage", () => {
 
     render(withClient(<ForgotPasswordForm />));
 
-    expect(screen.getByLabelText("Company slug")).toHaveValue("aster-legal");
+    expect(screen.getByLabelText("Workspace address")).toHaveValue("aster-legal");
     expect(screen.getByLabelText("Work email")).toHaveValue("lawyer@aster.example");
   });
 });

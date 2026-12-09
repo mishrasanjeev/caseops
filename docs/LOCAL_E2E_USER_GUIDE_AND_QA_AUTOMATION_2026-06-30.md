@@ -185,7 +185,7 @@ Primary automated tests:
 | ID | Workflow | Automated actions | Expected result | Automation |
 | --- | --- | --- | --- | --- |
 | FQA-001 | Workspace bootstrap | Create a unique law-firm tenant and owner through the bootstrap API | Tenant, owner, and access token are created without manual seed data | `functional-qa-regression.spec.ts` |
-| FQA-002 | Owner sign-in | Enter company slug, owner email, and password on `/sign-in` | User lands on `/app` and sees the authenticated home heading | `functional-qa-regression.spec.ts`, `app-spine.spec.ts` |
+| FQA-002 | Owner sign-in | Enter owner email, workspace address, and password on `/sign-in` | User lands on `/app` and sees the authenticated home heading | `functional-qa-regression.spec.ts`, `app-spine.spec.ts` |
 | FQA-003 | Matter creation | Create a litigation matter from the Matters UI with code, parties, case number, and CNR | Dialog closes, matter appears in the portfolio, and matter detail routes are reachable | `functional-qa-regression.spec.ts` |
 | FQA-004 | Case tracking auto-link | Poll case-tracking bookmarks after matter creation | Bookmark exists with normalized CNR, case number, and Delhi High Court | `functional-qa-regression.spec.ts`, `hari-2026-06-30-bugs.spec.ts` |
 | FQA-005 | Primary navigation | Visit home, today, matters, calendar, hearings, cause list, clients, contracts, courts, drafting, drive, intake, mailbox, outside counsel, portfolio, recommendations, research, saved research, statutes, and admin routes | Every page returns HTTP < 400 and renders its expected heading or empty state | `functional-qa-regression.spec.ts` |

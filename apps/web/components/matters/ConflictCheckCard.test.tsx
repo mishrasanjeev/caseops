@@ -180,4 +180,61 @@ describe("ConflictCheckCard historical evidence", () => {
     expect(screen.queryByTestId("conflict-resolve-conflict")).toBeNull();
     expect(screen.queryByTestId("conflict-resolve-waive")).toBeNull();
   });
+
+  // 5 December 2026: a match on a client or matter the reader cannot open
+  // arrives as one line with no name of its own, and the server refuses a
+  // decision from that reader, so no decision button is offered.
+  it("shows a hidden match as one plain line and offers that reader no decision", async () => {
+    renderCheck(
+      checkRecord({
+        status: "pending",
+        resolved_by_membership_id: null,
+        resolved_at: null,
+        candidates: [
+          { kind: "client", id: "client-1", name: "Acme Private Limited", overlap_reason: "exact name match", similarity: 1 },
+          {
+            kind: "matter",
+            id: "hidden",
+            name: "A record you cannot open",
+            overlap_reason: "One of these names matched a client or matter you cannot open. Ask the workspace owner to review this check.",
+            similarity: 0,
+          },
+        ],
+      }),
+    );
+
+    expect(await screen.findByTestId("conflict-status-pending")).toBeInTheDocument();
+    const hidden = screen.getByTestId("conflict-hidden-match");
+    expect(hidden).toHaveTextContent("A record you cannot open");
+    expect(hidden).toHaveTextContent("Ask the workspace owner to review this check.");
+    // Neither a kind nor a closeness is shown for it: both would say something about what matched.
+    expect(hidden).not.toHaveTextContent(/similarity|matter ·|client ·/i);
+    // The match the reader may see is drawn as before.
+    expect(screen.getByTestId("matter-conflict-card")).toHaveTextContent("client · Acme Private Limited");
+    expect(screen.getByTestId("matter-conflict-card")).toHaveTextContent("similarity 100%");
+
+    expect(screen.getByTestId("conflict-review-hidden-match")).toHaveTextContent(
+      "Only someone who can open every matched record, such as the workspace owner, can clear, mark conflicted, or waive this result.",
+    );
+    expect(screen.queryByTestId("conflict-resolve-clear")).toBeNull();
+    expect(screen.queryByTestId("conflict-resolve-conflict")).toBeNull();
+    expect(screen.queryByTestId("conflict-resolve-waive")).toBeNull();
+    expect(screen.queryByTestId("conflict-review-restricted")).toBeNull();
+  });
+
+  it("still offers the decision when every match can be seen", async () => {
+    renderCheck(
+      checkRecord({
+        status: "pending",
+        resolved_by_membership_id: null,
+        resolved_at: null,
+        candidates: [
+          { kind: "client", id: "client-1", name: "Acme Private Limited", overlap_reason: "exact name match", similarity: 1 },
+        ],
+      }),
+    );
+    expect(await screen.findByTestId("conflict-resolve-clear")).toBeInTheDocument();
+    expect(screen.queryByTestId("conflict-hidden-match")).toBeNull();
+    expect(screen.queryByTestId("conflict-review-hidden-match")).toBeNull();
+  });
 });

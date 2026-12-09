@@ -27,7 +27,7 @@ import { NewWorkspaceForm } from "./NewWorkspaceForm";
 const schema = z.object({
   companySlug: z
     .string()
-    .min(2, "Enter your company slug.")
+    .min(2, "Enter your workspace address.")
     .max(80)
     .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only."),
   email: z.string().email("Enter a valid work email."),
@@ -128,7 +128,7 @@ export function SignInForm() {
             <CardDescription>
               {tab === "new"
                 ? "Set up a workspace for your firm. You'll be the owner and can invite the rest of the team afterwards."
-                : "Use your CaseOps credentials. You can find your company slug on the workspace URL or your invite email."}
+                : "Use your CaseOps credentials. Your workspace address is the short name your firm chose when it set up CaseOps, such as aster-legal. Ask your workspace admin if you do not have it."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -204,23 +204,6 @@ export function SignInForm() {
                   aria-label="Sign in"
                 >
                   <FieldGroup
-                    id="company-slug"
-                    label="Company slug"
-                    error={form.formState.errors.companySlug?.message}
-                  >
-                    {({ invalid, describedBy }) => (
-                      <Input
-                        id="company-slug"
-                        autoComplete="organization"
-                        placeholder="aster-legal"
-                        aria-invalid={invalid || undefined}
-                        aria-describedby={describedBy}
-                        {...form.register("companySlug")}
-                      />
-                    )}
-                  </FieldGroup>
-
-                  <FieldGroup
                     id="email"
                     label="Work email"
                     error={form.formState.errors.email?.message}
@@ -234,6 +217,23 @@ export function SignInForm() {
                         aria-invalid={invalid || undefined}
                         aria-describedby={describedBy}
                         {...form.register("email")}
+                      />
+                    )}
+                  </FieldGroup>
+
+                  <FieldGroup
+                    id="company-slug"
+                    label="Workspace address"
+                    error={form.formState.errors.companySlug?.message}
+                  >
+                    {({ invalid, describedBy }) => (
+                      <Input
+                        id="company-slug"
+                        autoComplete="organization"
+                        placeholder="aster-legal"
+                        aria-invalid={invalid || undefined}
+                        aria-describedby={describedBy}
+                        {...form.register("companySlug")}
                       />
                     )}
                   </FieldGroup>

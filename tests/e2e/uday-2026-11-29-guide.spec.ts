@@ -25,6 +25,7 @@ import { noPaidProviderHeaders } from "./support/cost-controls";
 import { e2eEnv } from "./support/env";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { json, signIn, type TesterCredentials } from "./support/ram-bugs4";
+import { openSidebarGroup } from "./support/sidebar";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "default", retries: 0 });
@@ -108,12 +109,9 @@ async function openWorkspaceHome(page: Page, rt: Runtime): Promise<string> {
   return pathname(page);
 }
 
-/** The sidebar groups are disclosures; a remembered collapse must not hide the link. */
+/** The sidebar groups are disclosures that start closed; User guide is in More. */
 async function userGuideLink(nav: Locator): Promise<Locator> {
-  const group = nav.getByTestId("sidebar-group-admin");
-  await group.scrollIntoViewIfNeeded();
-  if ((await group.getAttribute("aria-expanded")) === "false") await group.click();
-  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(await openSidebarGroup(nav, "more")).toHaveText("More");
   const link = nav.getByRole("link", { name: "User guide", exact: true });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   formatLegalDate,
+  hearingTimeLabel,
+  isCalendarDate,
   todayLocalDateInput,
   toLocalCalendarDate,
 } from "./dates";
@@ -47,5 +49,49 @@ describe("formatLegalDate", () => {
   it("builds date-input defaults from local calendar components", () => {
     const localEarlyMorning = new Date(2026, 0, 2, 0, 15, 0);
     expect(todayLocalDateInput(localEarlyMorning)).toBe("2026-01-02");
+  });
+});
+
+describe("isCalendarDate", () => {
+  it("is true only for a bare YYYY-MM-DD", () => {
+    expect(isCalendarDate("2026-12-08")).toBe(true);
+    expect(isCalendarDate("2026-12-08T00:00:00Z")).toBe(false);
+    expect(isCalendarDate("2026-12-08 10:30")).toBe(false);
+    expect(isCalendarDate("")).toBe(false);
+  });
+});
+
+describe("hearingTimeLabel", () => {
+  it("is null when the hearing records only its day", () => {
+    expect(hearingTimeLabel({})).toBeNull();
+    expect(
+      hearingTimeLabel({
+        time_status: "time_not_published",
+        hearing_time: null,
+        session_label: null,
+        timezone: "Asia/Kolkata",
+      }),
+    ).toBeNull();
+    // A session label without the session status is not a recorded time.
+    expect(
+      hearingTimeLabel({ time_status: "time_not_published", session_label: "Afternoon" }),
+    ).toBeNull();
+  });
+
+  it("prints the recorded wall-clock time with its zone, never a converted one", () => {
+    expect(
+      hearingTimeLabel({
+        time_status: "exact",
+        hearing_time: "10:30:00",
+        timezone: "Asia/Kolkata",
+      }),
+    ).toBe("10:30 Asia/Kolkata");
+    expect(hearingTimeLabel({ time_status: "exact", hearing_time: "14:05:00" })).toBe("14:05");
+  });
+
+  it("prints the session label for a session listing", () => {
+    expect(
+      hearingTimeLabel({ time_status: "session", session_label: "Afternoon" }),
+    ).toBe("Afternoon");
   });
 });

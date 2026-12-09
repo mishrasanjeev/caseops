@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/ai-feedback";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -197,7 +198,7 @@ function FeedbackRow({
           </p>
           {item.comment ? <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--color-mute)]">{item.comment}</p> : null}
           <p className="mt-2 break-all text-xs text-[var(--color-mute)]">
-            {item.target_type} · {item.target_id} · {formatDate(item.created_at)}
+            {codeLabel(item.target_type)} · {item.target_id} · {formatDate(item.created_at)}
           </p>
         </div>
 

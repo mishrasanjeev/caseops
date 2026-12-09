@@ -559,6 +559,44 @@ describe("centralized notice management", () => {
     expect(order).toEqual(["create", "upload"]);
   });
 
+  // Owner decision, 5 December 2026: below 1024 px the search box stays and
+  // the other filters open from a button. jsdom applies no stylesheet, so this
+  // pins the classes that do the hiding; the browser spec proves what is seen.
+  it("keeps Search on screen and puts the other filters behind a Filters button below 1024 px", async () => {
+    mockNoticeRegister([notice({ id: "alpha", subject: "Alpha demand" })]);
+    render(withClient(<NoticesPage />));
+    expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
+
+    const toggle = screen.getByTestId("notice-filters-toggle");
+    const cell = (label: string) => screen.getByLabelText(label).closest("[class*='flex-col']") as HTMLElement;
+    const behind = ["Filter by status", "Filter by owner", "Due from", "Due to"].map(cell);
+    const picker = screen.getByLabelText("Filter by matter").closest("[data-testid='matter-picker']") as HTMLElement;
+    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
+    // Search is never behind the button.
+    expect(screen.getByLabelText("Search").closest(".max-lg\\:hidden")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const element of [...behind, picker]) expect(element).not.toHaveClass("max-lg:hidden");
+
+    // The count is the filters in force other than the search words.
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
+    expect(toggle).toHaveAccessibleName("Filters");
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Closed" } });
+    fireEvent.change(screen.getByLabelText("Due from"), { target: { value: "2026-08-01" } });
+    expect(toggle).toHaveAccessibleName("Filters (2)");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAccessibleName("Filters (2)");
+    for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(toggle).toHaveAccessibleName("Filters");
+  });
+
   it("searches and filters the register by direction, status, matter, owner, and due date", async () => {
     mockNoticeRegister([
         notice({

@@ -119,6 +119,7 @@ import { recordStatusLabel } from "@/lib/ip/portfolio-status";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
+import { codeLabel, IP_COST_STATUS_LABELS } from "@/lib/display-labels";
 
 const TODAY = todayLocalDateInput();
 const FORM_SELECT_CLASS =
@@ -299,7 +300,7 @@ export default function IpDocketPage() {
       <PageHeader
         eyebrow="Intellectual property"
         title="Trademark docket"
-        description="Form-versioned particulars, evidence links, deadline control, title history, and costs anchored to existing CaseOps owners."
+        description="Each trade mark with its filing details, documents, deadlines, ownership history and costs."
         actions={
           canWrite || canConfigure ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1799,7 +1800,7 @@ function HearingWorkflowCard({
                       <p className="mt-1 text-xs font-semibold text-amber-800">Time confirmation pending. Date-based reminders remain active.</p>
                     ) : null}
                   </div>
-                  <span className="text-sm font-semibold">{hearing.status}</span>
+                  <span className="text-sm font-semibold">{codeLabel(hearing.status)}</span>
                 </div>
                 <div className="mt-3 min-w-0 space-y-3" role="group" aria-label={`Reminder delivery for ${hearing.purpose}`}>
                   {reminderGenerations.map((generation) => {
@@ -1822,7 +1823,7 @@ function HearingWorkflowCard({
                         <div className={IP_FORM_GRID}>
                           {generationRows.map((reminder) => (
                             <div key={reminder.id} className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-2 text-xs">
-                              <strong>{reminder.channel}</strong> · {reminder.status}
+                              <strong>{reminder.channel}</strong> · {codeLabel(reminder.status)}
                               <div className="break-words text-[var(--color-mute)]">{new Date(reminder.scheduled_for).toLocaleString()} · attempts {reminder.attempts}{reminder.last_error ? ` · ${reminder.last_error}` : ""}</div>
                             </div>
                           ))}
@@ -2438,7 +2439,7 @@ function DeadlineWorkspaceCard({
                       <ul className="mt-1 flex min-w-0 flex-col gap-1">
                         {workspace.data.rules.map((row) => (
                           <li key={row.id} className="break-words">
-                            {row.key} v{row.version} · {row.status} · {row.source_reference}
+                            {row.key} v{row.version} · {codeLabel(row.status)} · {row.source_reference}
                           </li>
                         ))}
                       </ul>
@@ -2825,7 +2826,7 @@ function ProsecutionCard({
 
         {previewCurrent ? (
           <div className="rounded-md border border-[var(--color-line)] p-3 text-xs" data-testid="ip-event-preview">
-            <div className="font-semibold">Preview only · {previewCurrent.current_phase} → {previewCurrent.proposed_phase ?? "unchanged"}</div>
+            <div className="font-semibold">Preview only · {codeLabel(previewCurrent.current_phase)} → {codeLabel(previewCurrent.proposed_phase) || "unchanged"}</div>
             <div className="mt-1">Backdated recalculation: {previewCurrent.recalculation_required ? "required" : "not required"}</div>
             {previewCurrent.backdated ? (
               <label className="mt-2 flex min-h-9 items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-950">
@@ -2876,16 +2877,16 @@ function ProsecutionCard({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <strong>#{event.sequence} {event.event_kind.replaceAll("_", " ")}</strong>
                     <Badge tone={event.candidate_status === "candidate" ? "warning" : undefined}>
-                      {event.candidate_status}
+                      {codeLabel(event.candidate_status)}
                     </Badge>
                   </div>
-                  <div className="mt-1 break-words">{event.source} · {new Date(event.effective_at).toLocaleString()} · {event.before_phase ?? "—"} → {event.after_phase ?? "—"}</div>
+                  <div className="mt-1 break-words">{codeLabel(event.source)} · {new Date(event.effective_at).toLocaleString()} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
                   {event.reason ? <div className="mt-1 break-words">{event.reason}</div> : null}
                   {event.supersedes_event_id ? <div className="mt-1 break-words text-amber-800">Supersedes {event.supersedes_event_id}</div> : null}
                   {event.reconciles_event_id ? <div className="mt-1 break-words text-blue-800">{event.reconciliation_decision?.replaceAll("_", " ")} · reconciles {event.reconciles_event_id}</div> : null}
                   {eventCorrespondence?.direction ? (
                     <div className="mt-1 break-words text-[var(--color-mute)]">
-                      {eventCorrespondence.direction} correspondence
+                      {codeLabel(eventCorrespondence.direction)} correspondence
                       {eventCorrespondence.received_at ? ` · received ${new Date(eventCorrespondence.received_at).toLocaleString()}` : ""}
                       {eventCorrespondence.filed_at ? ` · filed ${new Date(eventCorrespondence.filed_at).toLocaleString()}` : ""}
                     </div>
@@ -3030,9 +3031,9 @@ function LifecycleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabl
         ) : <p className="text-xs text-[var(--color-mute)]">IP review permission is required for lifecycle transitions.</p>}
         {previewCurrent ? (
           <div className="rounded-md border border-[var(--color-line)] p-3 text-xs" data-testid="ip-lifecycle-preview">
-            <div className="font-semibold">Impact preview · {previewCurrent.from_status} → {previewCurrent.to_status}</div>
+            <div className="font-semibold">Impact preview · {codeLabel(previewCurrent.from_status)} → {codeLabel(previewCurrent.to_status)}</div>
             <ul className="mt-2 grid gap-1">
-              {previewCurrent.impacts.map((impact) => <li key={`${impact.impact_kind}-${impact.record_id}`} className="break-words">{impact.impact_kind}: {impact.current_state} → {impact.proposed_outcome}{impact.blocking ? " · acknowledgement required" : ""}</li>)}
+              {previewCurrent.impacts.map((impact) => <li key={`${impact.impact_kind}-${impact.record_id}`} className="break-words">{codeLabel(impact.impact_kind)}: {codeLabel(impact.current_state)} → {impact.proposed_outcome}{impact.blocking ? " · acknowledgement required" : ""}</li>)}
             </ul>
             {previewCurrent.requires_exception_acknowledgement ? (
               <label className="mt-3 flex min-w-0 items-start gap-2">
@@ -3070,8 +3071,8 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
         <p className="text-xs text-[var(--color-mute)]">Discover linked notices, mailbox communications, attachments, and Drive candidates. Every result requires review; duplicates never auto-link.</p>
         {pending.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
-            <div className="break-words font-semibold">{String(row.metadata_json?.label ?? row.evidence_kind)}</div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{row.source_type} · {row.status.replaceAll("_", " ")}</div>
+            <div className="break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
+            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {row.status.replaceAll("_", " ")}</div>
             {enabled ? (
               <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
                 <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending}>Accept and link</Button>
@@ -3111,7 +3112,7 @@ function CoverageCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             <div className="min-w-0 font-semibold">
               Responsible: <PersonName membershipId={row.responsible_membership_id} />
             </div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{row.coverage_status} · calendar {row.calendar_projection_status} · v{row.reassignment_version}</div>
+            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.coverage_status)} · calendar {codeLabel(row.calendar_projection_status)} · v{row.reassignment_version}</div>
           </div>
         ))}
         {enabled && docket.deadline_coverages.length ? (
@@ -3324,7 +3325,7 @@ function TitleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: 
       <CardContent className="flex min-w-0 flex-col gap-3">
         {docket.title_interests.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
-            <strong className="break-words">{row.party_name}</strong> · {row.interest_type} from {row.effective_from}
+            <strong className="break-words">{row.party_name}</strong> · {codeLabel(row.interest_type)} from {row.effective_from}
             {row.conflict_flags_json.length ? <div className="mt-1 text-xs text-red-700">Overlap requires review</div> : null}
           </div>
         ))}
@@ -3363,7 +3364,7 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
         {docket.related_right_obligations.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
             <div className="break-words font-semibold">{row.title}</div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{row.obligation_type} · {row.status}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
+            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
             {enabled && row.status === "open" ? (
               <div className="mt-3 flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Input className="min-w-0 flex-1" aria-label={`Completion evidence for ${row.title}`} placeholder="Completion evidence reference" value={completionEvidence[row.id] ?? ""} onChange={(event) => setCompletionEvidence((current) => ({ ...current, [row.id]: event.target.value }))} />
@@ -3385,15 +3386,6 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
     </Card>
   );
 }
-
-const COST_STATUS_LABEL: Record<string, string> = {
-  matched: "Matched to billing",
-  mismatch: "Differs from billing",
-  missing: "Billing record not found",
-  unlinked: "Awaiting a billing link",
-  estimate: "Estimate — not an expense",
-  nonbillable: "Nonbillable",
-};
 
 function CostAmount({ row }: { row: IpDocket["cost_items"][number] }) {
   // A withheld rate must read as withheld. Rendering 0.00 would be a lie the
@@ -3741,7 +3733,7 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
             <strong className="break-words">{row.description}</strong>{" "}
             <CostAmount row={row} />
             <div className="mt-1 text-xs text-[var(--color-mute)]">
-              {COST_STATUS_LABEL[row.reconciliation_status] ?? row.reconciliation_status}
+              {codeLabel(row.reconciliation_status, IP_COST_STATUS_LABELS)}
               {row.cost_nature === "estimate" ? " · Provider estimate" : null}
               {row.rate_confidential ? " · Confidential rate" : null}
               {row.lineage_status === "voided" ? " · Voided — excluded from totals" : null}

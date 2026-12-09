@@ -1,4 +1,5 @@
 import { cn } from "@/lib/cn";
+import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 
 const PALETTE: Record<string, string> = {
   active: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -29,7 +30,10 @@ export function StatusBadge({
   className?: string;
 }) {
   const key = (status ?? "").toLowerCase();
-  const label = key === "closed" || key === "disposed" ? "Dispose" : key.replace(/_/g, " ") || "unknown";
+  const label =
+    key === "closed" || key === "disposed"
+      ? DISPOSED_MATTER_LABEL
+      : key.replace(/_/g, " ") || "unknown";
   return (
     <span
       className={cn(

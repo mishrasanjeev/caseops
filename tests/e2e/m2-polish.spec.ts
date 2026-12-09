@@ -22,7 +22,7 @@ async function bootstrapWorkspace(page: import("@playwright/test").Page): Promis
   await page.goto("/sign-in");
   await page.getByRole("tab", { name: /New workspace/i }).click();
   await page.getByLabel(/Firm \/ organisation name/i).fill(`M2 Polish ${suffix}`);
-  await page.getByLabel(/Workspace slug/i).fill(slug);
+  await page.getByLabel(/Workspace address/i).fill(slug);
   await page.getByLabel(/Your full name/i).fill("Test Owner");
   await page.getByLabel(/Your work email/i).fill(email);
   await page.getByLabel(/^Password$/i).fill(STRONG_PASSWORD);
@@ -65,7 +65,7 @@ test.describe("M2 polish — password toggle, counsel recs, team picker, judge p
 
   test("sign-in with bad credentials surfaces an error toast", async ({ page }) => {
     await page.goto("/sign-in");
-    await page.getByLabel(/Company slug/i).fill("nonexistent-tenant-xyz");
+    await page.getByLabel(/Workspace address/i).fill("nonexistent-tenant-xyz");
     await page.getByLabel(/Work email/i).fill("nobody@nowhere.example");
     await page.getByLabel(/^Password$/i).fill("WrongPassword1!");
     await page.getByRole("button", { name: /^Sign in$/i }).click();

@@ -51,7 +51,7 @@ function CounselRow({ rec }: { rec: OutsideCounselRecommendation }) {
           </span>
           <span className="flex min-w-0 items-center justify-between gap-2" data-testid="counsel-score-row">
             <span className="tabular shrink-0 text-sm font-semibold text-[var(--color-ink)]">
-              {rec.score} pts
+              Score {rec.score}
             </span>
             <StatusBadge status={rec.panel_status} className="whitespace-nowrap" />
           </span>

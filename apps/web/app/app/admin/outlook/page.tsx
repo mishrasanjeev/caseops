@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
+import { enumLabel } from "@/lib/display-labels";
 
 const APPROVED_SCOPES = ["offline_access", "User.Read", "Calendars.ReadWrite"];
 
@@ -402,7 +403,7 @@ export default function AdminOutlookConfigurationPage() {
                             </span>
                           ) : null}
                           <Badge tone={statusTone(check.status)}>
-                            {check.status}
+                            {enumLabel(check.status)}
                           </Badge>
                         </span>
                       </li>
@@ -559,7 +560,7 @@ function Checklist({
                   {item.version}
                 </span>
               </span>
-              <Badge tone={statusTone(item.status)}>{item.status}</Badge>
+              <Badge tone={statusTone(item.status)}>{enumLabel(item.status)}</Badge>
             </li>
           ))}
         </ul>

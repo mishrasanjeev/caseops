@@ -21,6 +21,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 
 import { noPaidProviderHeaders } from "./support/cost-controls";
 import { e2eEnv } from "./support/env";
+import { showListFilters } from "./support/list-filters";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { expectNoPageOverflow, json, signIn, stamp, type TesterCredentials } from "./support/ram-bugs4";
 
@@ -388,6 +389,7 @@ test("[mobile] row 4: the claim and tag controls fit a phone screen", async ({ p
   await expect(amount).toBeInViewport();
   await expectNoPageOverflow(page);
   await page.goto(`${rt.web.origin}/app/matters`);
+  await showListFilters(page, "matter");
   await page.getByRole("button", { name: "Tag filter" }).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();

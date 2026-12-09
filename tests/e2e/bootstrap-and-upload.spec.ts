@@ -27,7 +27,7 @@ test.describe("New cockpit — bootstrap + document upload", () => {
     ).toBeVisible();
 
     await page.getByLabel(/Firm \/ organisation name/i).fill(`E2E Bootstrap ${suffix}`);
-    await page.getByLabel(/Workspace slug/i).fill(slug);
+    await page.getByLabel(/Workspace address/i).fill(slug);
     // companyType already defaults to "law_firm".
     await page.getByLabel(/Your full name/i).fill("Asha Partner");
     await page.getByLabel(/Your work email/i).fill(email);

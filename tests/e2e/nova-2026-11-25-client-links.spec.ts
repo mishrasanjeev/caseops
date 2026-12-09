@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { noPaidProviderHeaders } from "./support/cost-controls";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { e2eEnv } from "./support/env";
 import { assertPublicReleaseIdentity } from "./support/public-release-identity";
 import { json, signIn, stamp, type TesterCredentials } from "./support/ram-bugs4";
@@ -178,7 +179,7 @@ async function retire(page: Page, request: APIRequestContext, rt: Runtime, creat
         await unlinkOnOverview(page, rt, created.matterId, linked.client_name);
       }
       await page.goto(`${rt.web.origin}/app/matters/${created.matterId}`);
-      await page.getByTestId("matter-dispose-trigger").click();
+      await openMatterLifecycle(page, "dispose");
       await page.getByTestId("matter-lifecycle-reason").fill("Nov 25 client link journey retires its own test matter.");
       const disposed = page.waitForResponse((r) => r.request().method() === "PATCH"
         && new URL(r.url()).pathname === `/api/matters/${created.matterId}/lifecycle/status`);

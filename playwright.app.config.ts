@@ -105,6 +105,18 @@ export default defineConfig({
     // Aishwarya workbook 2026-12-03 (reported in nova-legal; production runs
     // as the test-legal tester): every row, desktop and phone.
     /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+    // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
+    /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+    // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.
+    /ux-rework-2026-12-05-navigation\.spec\.ts$/,
+    // UX rework: Phase 3 (5 Dec 2026): matter tabs, overview order and the phone header.
+    /ux-rework-2026-12-05-matter\.spec\.ts$/,
+    // UX rework: Phase 4 (5 Dec 2026): the short New matter form, the Cause list on arrival, tax rates as percentages and the one-click assistant start.
+    /ux-rework-2026-12-05-forms\.spec\.ts$/,
+    // UX rework: Phases 5 and 6 (5 Dec 2026): first steps on an empty workspace, sign-in wording and accessibility of the changed surfaces.
+    /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+    // UX rework: the owner-approved follow-ups: a wall also hides the client, Earlier conversations, the Filters button, the New matter search action, Matter actions, and the Admin pages
+    /ux-rework-2026-12-05-followups\.spec\.ts$/,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -205,6 +217,12 @@ export default defineConfig({
         /nova-2026-11-27-matter\.spec\.ts$/,
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+        /ux-rework-2026-12-04-hearings\.spec\.ts$/,
+        /ux-rework-2026-12-05-navigation\.spec\.ts$/,
+        /ux-rework-2026-12-05-matter\.spec\.ts$/,
+        /ux-rework-2026-12-05-forms\.spec\.ts$/,
+        /ux-rework-2026-12-05-first-run\.spec\.ts$/,
+        /ux-rework-2026-12-05-followups\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

@@ -21,6 +21,7 @@ import {
   fetchPatentPriorities, patentPriorityKinds,
   type PatentApplication, type PatentPriority, type PatentPriorityCommand, type PatentPriorityPage,
 } from "@/lib/api/ip-patents";
+import { codeLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const rootKey = (id: string) => ["ip", "patent-priorities", id];
@@ -241,7 +242,7 @@ export function PatentFamilyGraph({ familyId }: { familyId: string }) {
         <ul className="min-w-0 divide-y divide-line" aria-label="Family graph applications">
           {graph.data.applications.map((application) => <li key={application.id} className="min-w-0 py-3">
             <Link className="break-words font-medium text-brand-700 hover:underline" href={`/app/ip/patents/applications/${application.id}`}>{application.facts.title}</Link>
-            <p className="break-words text-sm capitalize">{application.facts.application_kind.replaceAll("_", " ")} - {application.facts.jurisdiction} - {application.lifecycle_status}</p>
+            <p className="break-words text-sm capitalize">{application.facts.application_kind.replaceAll("_", " ")} - {application.facts.jurisdiction} - {codeLabel(application.lifecycle_status)}</p>
           </li>)}
         </ul>
         {!graph.data.applications.length && <p className="text-sm text-mute">No accessible applications on this page.</p>}

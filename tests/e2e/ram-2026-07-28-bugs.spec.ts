@@ -8,6 +8,7 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { apiBaseUrl } from "./support/env";
+import { openSidebarGroup } from "./support/sidebar";
 
 const TEST_RUN_SUFFIX = `${Date.now()}-${process.pid}`;
 const COMPANY_SLUG = `ram-0728-${TEST_RUN_SUFFIX}`;
@@ -51,6 +52,8 @@ test.describe.serial("Ram 2026-07-28 workbook regressions", () => {
   }) => {
     await signIn(page);
 
+    // Admin pages sit in the sidebar's Admin group, which starts closed.
+    await expect(await openSidebarGroup(page, "admin")).toHaveText("Admin");
     const desktopLink = page.getByRole("link", {
       name: "Judge aliases",
       exact: true,
@@ -70,6 +73,7 @@ test.describe.serial("Ram 2026-07-28 workbook regressions", () => {
     await page.goto("/app");
     await page.getByTestId("mobile-nav-trigger").click();
     const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+    await expect(await openSidebarGroup(drawer, "admin")).toHaveText("Admin");
     const mobileLink = drawer.getByRole("link", {
       name: "Judge aliases",
       exact: true,

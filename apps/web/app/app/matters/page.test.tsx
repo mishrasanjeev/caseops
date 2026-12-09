@@ -43,6 +43,7 @@ vi.mock("@/lib/capabilities", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: useRouterMock,
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 vi.mock("sonner", () => ({
@@ -171,7 +172,7 @@ describe("MattersPage", () => {
 
     const statusSelect = await screen.findByLabelText("Status for ACME-1");
     expect(
-      within(statusSelect).queryByRole("option", { name: "Dispose" }),
+      within(statusSelect).queryByRole("option", { name: /^Disposed?$/ }),
     ).toBeNull();
     expect(screen.getByTestId("matter-dispose-trigger")).toBeInTheDocument();
   });
@@ -289,6 +290,53 @@ describe("MattersPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Owner decision, 5 December 2026: below 1024 px the list comes first and
+  // the filters open from a button. jsdom applies no stylesheet, so this pins
+  // the classes that do the hiding; the browser spec proves what is seen.
+  it("puts the filters behind a Filters button below 1024 px and counts the filters in force", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    render(withClient(<MattersPage />));
+
+    const toggle = await screen.findByTestId("matter-filters-toggle");
+    const panel = document.getElementById("matter-filters") as HTMLElement;
+    expect(panel).toContainElement(screen.getByTestId("matter-filter-grid"));
+    // The button exists only below 1024 px; the panel is closed there and always shown above.
+    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "matter-filters");
+    expect(panel).toHaveClass("hidden", "lg:flex");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toHaveClass("flex");
+    expect(panel).not.toHaveClass("hidden");
+
+    // Search words are not counted: they stay on screen in the list's own search box.
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Acme" } });
+    fireEvent.change(screen.getByLabelText("Min claim"), { target: { value: "100000" } });
+    fireEvent.change(screen.getByLabelText("Max claim"), { target: { value: "900000" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
+    await waitFor(() => expect(toggle).toHaveAccessibleName("Filters (2)"));
+    // Applying closes the filters, so a phone shows the answer.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveClass("hidden", "lg:flex");
+    // The Apply button is hidden with the panel; focus goes to Filters, not to the top of the page.
+    expect(toggle).toHaveFocus();
+
+    // A refused range keeps the filters open on the message.
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("Max claim"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
+    expect(await screen.findByTestId("matter-claim-filter-error")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAccessibleName("Filters (2)");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Reset$/ }));
+    await waitFor(() => expect(toggle).toHaveAccessibleName("Filters"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("keeps the complete filter surface shrinkable and wrapped across breakpoints", async () => {

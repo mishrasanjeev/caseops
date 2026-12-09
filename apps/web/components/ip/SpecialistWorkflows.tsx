@@ -18,6 +18,7 @@ import { fetchWorkflow, fetchWorkflows, fetchContractObligations, fetchContractP
   obligationKey, recordContractCost, voidContractCost, saveContractObligation, saveWorkflow, workflowFactsSchema, workflowKey,
   type ContractObligation, type ContractPerformance, type WorkflowFacts, type WorkflowIssue, type WorkflowRecord, type WorkflowSource } from "@/lib/api/ip-specialist-workflows";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const human = (value: string) => value.replaceAll("_", " ");
@@ -121,7 +122,7 @@ export function SpecialistWorkflows({ record, canWrite, onEvidence }: { record: 
       {!historicalVersion && ["licence", "layout_application"].includes(selected.facts.kind) && <ContractWork key={selected.id} record={record} workflow={selected} options={options} canWrite={canWrite && documents.isSuccess && !(selected.facts.kind === "layout_application" && ["refused", "withdrawn"].includes(selected.facts.stage))} />}
     </div>}
     <ul aria-label="Saved domain workflows" className="divide-y divide-line border-y border-line">{list.data?.records.map((row) => <li key={row.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
-      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.facts.title}</p><p className="text-sm capitalize text-mute">{human(row.facts.kind)} / Version {row.version}{"stage" in row.facts ? ` / ${row.facts.stage}` : "status" in row.facts ? ` / ${row.facts.status}` : ""}</p></div>
+      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.facts.title}</p><p className="text-sm capitalize text-mute">{human(row.facts.kind)} / Version {row.version}{"stage" in row.facts ? ` / ${codeLabel(row.facts.stage)}` : "status" in row.facts ? ` / ${codeLabel(row.facts.status)}` : ""}</p></div>
       <Button variant="ghost" onClick={() => { setSelected(row); setCreating(false); setHistoricalVersion(undefined); }}><Eye size={16} />Open</Button></li>)}</ul>
     {list.data?.records.length === 0 && <p className="text-sm text-mute">No domain workflows recorded.</p>}
     <div className="flex flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => setCursor(undefined)}><ArrowLeft size={16} />First page</Button><Button variant="ghost" disabled={!list.data?.next_cursor} onClick={() => { setCursor(list.data!.next_cursor!); setSelected(undefined); }}>Next page<ArrowRight size={16} /></Button></div>

@@ -25,6 +25,7 @@ import {
 } from "@playwright/test";
 
 import { repoRoot } from "./support/env";
+import { expectMatterLifecycleOffered, openMatterLifecycle } from "./support/matter-menu";
 import {
   expectNoPageOverflow, expectOnScreen, json, markPositive, prepareTester, stamp, type TesterRuntime,
 } from "./support/ram-bugs4";
@@ -217,15 +218,13 @@ async function createQaMatterThroughUi(page: Page, rt: TesterRuntime): Promise<{
 
 async function disposeQaMatterThroughUi(page: Page, rt: TesterRuntime, matterId: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  const trigger = page.getByTestId("matter-dispose-trigger");
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.click();
+  await openMatterLifecycle(page, "dispose");
   await page.getByTestId("matter-lifecycle-reason").fill("BUG-016 invoice PDF journey complete; retiring the synthetic QA matter.");
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");
   await page.getByTestId("matter-lifecycle-confirm").click();
   expect((await pageJson(await disposed, "Dispose the QA matter")).status).toBe("disposed");
-  await expect(page.getByTestId("matter-reopen-trigger")).toBeVisible();
+  await expectMatterLifecycleOffered(page, "reopen");
 }
 
 async function createDraftThroughDialog(page: Page, matterId: string, invoiceNumber: string, lines: string[]): Promise<any> {

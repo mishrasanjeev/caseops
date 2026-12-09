@@ -281,6 +281,11 @@ As a GBA user, I want completed matters to be marked as "Dispose" instead of
 
 ### A2. Product Decision
 
+> **Superseded in part on 2026-12-04.** By owner decision (`docs/UX_REWORK_PLAN_2026-12-04.md`, section 9) the status of a completed
+> matter now reads `Disposed` on badges and status filters. The action stays
+> `Dispose`, and the stored value stays `disposed`. The text below is kept as
+> the June 2026 record.
+
 Use `disposed` as the canonical backend value going forward, with display label
 `Dispose`.
 
@@ -1451,7 +1456,8 @@ To exactly match GBA expectations, collect:
 1. Sample cause-list PDF referenced in the source document.
 2. GBA logo/header assets and preferred firm name/address for PDF header.
 3. Whether the display label must be exactly `Dispose` or whether `Disposed`
-   is acceptable in badges/reports.
+   is acceptable in badges/reports. Decided by the owner on 2026-12-04:
+   `Disposed` for the status, `Dispose` for the action. GBA has not been asked.
 4. Required matter case-number/CNR fields for cause-list output.
 5. Billing rate rules:
    - hourly rates

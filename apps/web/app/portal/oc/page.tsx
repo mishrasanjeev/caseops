@@ -30,6 +30,7 @@ import {
   type PortalMatter,
 } from "@/lib/api/portal";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalOcLandingPage() {
   const router = useRouter();
@@ -142,7 +143,7 @@ export default function PortalOcLandingPage() {
                     </span>
                   </Link>
                   <div className="flex items-center gap-2">
-                    <Badge tone="brand">{m.status}</Badge>
+                    <Badge tone="brand">{codeLabel(m.status, MATTER_STATUS_LABELS)}</Badge>
                     <Link href={`/portal/oc/matters/${m.id}`}>
                       <Button size="sm" variant="outline">
                         Open <ArrowUpRight className="ml-1 h-3.5 w-3.5" />

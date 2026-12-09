@@ -35,16 +35,22 @@ for (const width of [1280, 393]) {
         await expect(panel.getByText("Checking Google Calendar readiness...")).toHaveCount(0);
         await expect(page.getByTestId("calendar-readiness-error")).toHaveCount(0);
         if (config.configured) {
-          await expect(panel.getByText(/Google Calendar OAuth is not configured/)).toHaveCount(0);
-          await expect(panel.getByText(/Missing Google config/)).toHaveCount(0);
+          await expect(panel.getByText(/Google Calendar is not set up on this server/)).toHaveCount(0);
+          await expect(panel.getByText(/Google Calendar setup is not finished/)).toHaveCount(0);
           await expect(panel.getByText("Google Calendar readiness is unavailable.")).toHaveCount(0);
           await expect(connected ? page.getByTestId("calendar-google-sync-range")
             : page.getByTestId("calendar-google-connect")).toBeEnabled();
         } else {
-          await expect(panel.getByText(/Google Calendar OAuth is not configured/)).toBeVisible();
+          await expect(panel.getByText(/Google Calendar is not set up on this server/)).toBeVisible();
           await expect(page.getByTestId("calendar-google-connect")).toBeDisabled();
+          // Since 5 December 2026 the page says setup is not finished in plain
+          // words and names no setting; the names are on Admin, Integrations.
+          await expect(panel.getByTestId("calendar-google-provider-config-status")).toHaveText(
+            "Google Calendar setup is not finished. A workspace admin can see what is missing under Admin, Integrations.",
+          );
+          expect(config.missing_config_names.length).toBeGreaterThan(0);
           for (const name of config.missing_config_names) {
-            await expect(panel.getByTestId("calendar-google-provider-config-status")).toContainText(name);
+            await expect(page.locator("main")).not.toContainText(name);
           }
         }
         await expect(page.getByTestId("calendar-ics-download")).toBeVisible();
@@ -63,7 +69,7 @@ for (const width of [1280, 393]) {
             await expect(page.getByTestId(id)).toBeVisible();
           }
           expect([...failed].sort()).toEqual([...paths].sort());
-          await expect(page.getByText(/Google Calendar OAuth is not configured|Gmail OAuth is not configured|Missing Google config|Missing Gmail config/)).toHaveCount(0);
+          await expect(page.getByText(/Google Calendar is not set up on this server|Gmail is not set up on this server|Google Calendar setup is not finished|Gmail setup is not finished/)).toHaveCount(0);
           await expect(page.getByTestId("calendar-google-connect")).toBeDisabled();
           await expect(page.getByTestId("calendar-outlook-connect")).toBeDisabled();
           await expect(page.getByTestId("calendar-gmail-connect")).toBeDisabled();

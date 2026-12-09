@@ -7,6 +7,7 @@ import { expect, test } from "./support/prod-diagnostic-test";
 import { noPaidProviderHeaders } from "./support/cost-controls";
 import { apiBaseUrl, repoRoot, webBaseUrl } from "./support/env";
 import { plusDays } from "./support/helpers";
+import { openNewMatterDetails } from "./support/new-matter";
 
 const web = process.env.PROD_BASE_URL || webBaseUrl;
 const api = process.env.PROD_API_BASE_URL || apiBaseUrl;
@@ -311,6 +312,7 @@ test("ENH-006 next hearing flows from new matter into hearings, calendar, and ca
   await dialog.getByLabel("Title").fill("New matter hearing regression");
   await dialog.getByLabel("Matter code").fill(code);
   await dialog.getByLabel("Practice area").fill("Civil");
+  await openNewMatterDetails(dialog);
   await dialog.getByTestId("new-matter-next-hearing-on").fill(hearingDate);
   await dialog.getByRole("button", { name: /Create matter/i }).click();
   await expect(dialog).toBeHidden();

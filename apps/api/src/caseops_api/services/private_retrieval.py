@@ -58,6 +58,7 @@ from caseops_api.services.ip_domain_policy import (
     general_ip_disclosure_filter,
 )
 from caseops_api.services.record_access_policy import (
+    visible_clients_filter,
     visible_ip_dockets_filter,
     visible_matters_filter,
 )
@@ -963,6 +964,7 @@ def _authorized_projection_ids_statement(
     active_client_ids = select(Client.id).where(
         Client.company_id == context.company.id,
         Client.is_active.is_(True),
+        visible_clients_filter(session, context=context),
     )
     invalid_scope = exists(
         select(PrivateIndexProjectionScope.id).where(
@@ -1262,6 +1264,7 @@ def _source_versions_still_current(
                 Client.company_id == context.company.id,
                 Client.id.in_(client_ids),
                 Client.is_active.is_(True),
+                visible_clients_filter(session, context=context),
             )
         ).all():
             expected_content_hash = hashlib.sha256(

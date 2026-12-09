@@ -12,6 +12,7 @@ import {
   authenticateOrBootstrapLocalLegalTenant,
   LOCAL_LEGAL_PASSWORD,
 } from "./support/local-legal-tenant";
+import { openSidebarGroup } from "./support/sidebar";
 
 const COMPANY_SLUG = "legal";
 const OWNER_EMAIL = "hari.gupta@gmail.com";
@@ -56,6 +57,8 @@ test.describe.serial("Ram 2026-07-29 workbook regressions", () => {
   }) => {
     await signIn(page);
 
+    // Admin pages sit in the sidebar's Admin group, which starts closed.
+    await expect(await openSidebarGroup(page, "admin")).toHaveText("Admin");
     await expect(
       page.getByRole("link", { name: "Judge aliases", exact: true }),
     ).toBeVisible();
@@ -67,6 +70,7 @@ test.describe.serial("Ram 2026-07-29 workbook regressions", () => {
     await page.goto("/app");
     await page.getByTestId("mobile-nav-trigger").click();
     const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+    await expect(await openSidebarGroup(drawer, "admin")).toHaveText("Admin");
     await expect(
       drawer.getByRole("link", { name: "Judge aliases", exact: true }),
     ).toBeVisible();

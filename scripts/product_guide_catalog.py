@@ -56,6 +56,11 @@ PLATFORM_CAPABILITY_PATH = (
 )
 
 MAX_SECTIONS = 64
+# UX rework rule R1 (docs/UX_REWORK_PLAN_2026-12-04.md): the sidebar shows the
+# primary group as plain links and every other group collapsed, so the primary
+# group holds at most eight commands.
+PRIMARY_GROUP = "primary"
+MAX_PRIMARY_COMMANDS = 8
 MAX_COMMANDS = 96
 _ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _VERSION_RE = re.compile(r"^20\d{2}\.\d{2}\.\d{2}\.\d+$")
@@ -197,6 +202,18 @@ def validate_document(document: dict[str, Any]) -> list[str]:
             unknown = sorted(set(required) - known_capabilities)
             if unknown:
                 errors.append(f"{owner} names unknown capabilities: {unknown}")
+
+    primary_count = sum(
+        1 for command in commands
+        if isinstance(command, dict) and command.get("group") == PRIMARY_GROUP
+    )
+    if PRIMARY_GROUP not in groups:
+        errors.append(f"navigation_groups must declare the {PRIMARY_GROUP} group")
+    elif not 1 <= primary_count <= MAX_PRIMARY_COMMANDS:
+        errors.append(
+            f"the {PRIMARY_GROUP} group must hold 1 to {MAX_PRIMARY_COMMANDS} commands, "
+            f"found {primary_count}; move the rest to another group"
+        )
 
     duplicate_commands = _duplicates(command_ids)
     if duplicate_commands:

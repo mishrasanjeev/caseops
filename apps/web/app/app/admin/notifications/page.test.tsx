@@ -168,16 +168,18 @@ describe("AdminNotificationsPage", () => {
     expect(screen.getByTestId("notification-rule-rule-1")).toBeInTheDocument();
     expect(screen.getByText("Due")).toBeInTheDocument();
     expect(screen.getByText("Attempted")).toBeInTheDocument();
-    expect(screen.getByText("Delivered")).toBeInTheDocument();
-    expect(screen.getByText("Failed")).toBeInTheDocument();
-    expect(screen.getByText("Suppressed")).toBeInTheDocument();
+    // The tiles are found by their own hooks: a delivery status badge can now
+    // read the same word as a tile.
+    expect(screen.getByTestId("notification-kpi-delivered")).toHaveTextContent("Delivered");
+    expect(screen.getByTestId("notification-kpi-failed")).toHaveTextContent("Failed");
+    expect(screen.getByTestId("notification-kpi-suppressed")).toHaveTextContent("Suppressed");
     expect(screen.getByText("Bounced")).toBeInTheDocument();
     expect(screen.getByText("Fallback")).toBeInTheDocument();
     expect(screen.getByText("Critical alerts")).toBeInTheDocument();
     expect(screen.getByTestId("notification-self-test")).toBeInTheDocument();
     expect(screen.getByText("Recent delivery intents")).toBeInTheDocument();
     expect(screen.getByTestId("notification-intent-intent-1")).toHaveTextContent(
-      /delivered.*notification test.*in_app.*No external destination/i,
+      /Delivered.*notification test.*In-app.*No external destination/,
     );
   });
 
@@ -244,9 +246,9 @@ describe("AdminNotificationsPage", () => {
     fireEvent.click(selfTest);
 
     expect(await screen.findByTestId("notification-intent-intent-committed")).toHaveTextContent(
-      /delivered.*notification test.*in_app.*No external destination/i,
+      /Delivered.*notification test.*In-app.*No external destination/,
     );
-    expect(screen.getByText("Delivered").parentElement).toHaveTextContent("1");
+    expect(screen.getByTestId("notification-kpi-delivered")).toHaveTextContent("Delivered1");
   });
 
   it("waits for the initial intent snapshot before enabling the self-test", async () => {

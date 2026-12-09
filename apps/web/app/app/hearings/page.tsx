@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
+import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -26,6 +27,7 @@ import {
 import type { Matter, MatterHearingFollowUp } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, toLocalCalendarDate } from "@/lib/dates";
+import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
 // Past listing dates are not a bucket here: the "Past listing date" follow-up
 // queue owns them (Aishwarya 2026-12-03 row 2). A second, client-computed past
@@ -128,6 +130,7 @@ export default function AllHearingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ScheduleViews current="hearings" />
       <PageHeader
         eyebrow="Hearings"
         title="Hearings across your portfolio"
@@ -375,7 +378,7 @@ function HearingRow({
           {matter.title}
         </div>
         <div className="truncate text-xs text-[var(--color-mute)]">
-          {matter.court_name ?? matter.forum_level ?? matter.matter_code}
+          {matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code)}
           {matter.judge_name ? ` · ${matter.judge_name}` : ""}
         </div>
       </div>

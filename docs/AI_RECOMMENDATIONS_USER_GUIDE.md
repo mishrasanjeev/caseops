@@ -70,9 +70,8 @@ Do not invent an ID or use another workspace's link.
    practice area, or client name. Select the matching matter row.
 4. Confirm the matter identity before generating. The destination is its
    **AI Recommendations** tab.
-5. Alternatively, open the matter from **Matters**, then select
-   **AI Recommendations** in its cockpit tabs. On a narrow screen, scroll the
-   tab strip horizontally to find the label.
+5. Alternatively, open the matter from **Matters**, select **More** in its
+   cockpit tabs, then **AI Recommendations** under Analysis.
 
 The hub loads a bounded recent list of up to 200 matters; its filter works on
 that loaded list, not an exhaustive server-wide search. If an authorized matter

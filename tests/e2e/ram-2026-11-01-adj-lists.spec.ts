@@ -25,6 +25,7 @@ import {
 import {
   deadSelects, expectNoPageOverflow, expectOnScreen, json, markPositive, prepareTester, stamp, type TesterRuntime,
 } from "./support/ram-bugs4";
+import { showListFilters } from "./support/list-filters";
 
 test.use({ trace: "off", screenshot: "off", video: "off", storageState: { cookies: [], origins: [] } });
 test.describe.configure({ mode: "default", retries: 0 });
@@ -493,6 +494,7 @@ async function matterListsJourney(page: Page, request: APIRequestContext, rt: Te
 
   // Notice register: the Matter filter searches every visible Matter.
   await page.goto(`${rt.web.origin}/app/notices`);
+  await showListFilters(page, "notice");
   const filter = page.getByLabel("Filter by matter", { exact: true });
   await expect(filter).toHaveValue("");
   await expect(filter.locator("option:checked")).toHaveText("All matters");

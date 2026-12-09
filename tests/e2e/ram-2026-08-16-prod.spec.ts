@@ -24,6 +24,7 @@ import {
   expect,
   test,
   type APIResponse,
+  type Locator,
   type Page,
   type Route,
 } from "@playwright/test";
@@ -186,44 +187,36 @@ type NavItem = {
   capability?: string;
 };
 
+// The daily links have no header: they are one list, named "Daily work" for
+// assistive technology. Every other group is a disclosure that starts closed
+// (navigation rework, 4 December 2026).
+const DAILY_GROUP = "Daily work";
 const NAV_GROUPS: ReadonlyArray<{
   label: string;
   items: readonly NavItem[];
 }> = [
   {
-    label: "Overview",
+    label: "Daily work",
     items: [
       { label: "Home", href: "/app" },
       { label: "Today", href: "/app/today" },
-    ],
-  },
-  {
-    label: "Schedule",
-    items: [
-      { label: "Hearings", href: "/app/hearings" },
-      { label: "Cause list", href: "/app/cause-list" },
-      { label: "Calendar", href: "/app/calendar" },
-    ],
-  },
-  {
-    label: "Casework",
-    items: [
       { label: "Matters", href: "/app/matters" },
-      { label: "Import activity", href: "/app/imports" },
+      { label: "Calendar", href: "/app/calendar" },
       { label: "Notices", href: "/app/notices" },
-      { label: "Intake", href: "/app/intake", capability: "intake:submit" },
-      { label: "Mailbox", href: "/app/mailbox" },
-      { label: "Drive", href: "/app/drive" },
-      { label: "Contracts", href: "/app/contracts" },
+      { label: "Research", href: "/app/research" },
+      { label: "Drafting", href: "/app/drafting" },
       { label: "Clients", href: "/app/clients", capability: "clients:view" },
-      { label: "Outside Counsel", href: "/app/outside-counsel" },
     ],
   },
   {
     label: "Intellectual property",
     items: [
       { label: "IP docket", href: "/app/ip", capability: "ip:read" },
-      { label: "Patent intake", href: "/app/ip/patents", capability: "ip:read" },
+      {
+        label: "Patent intake",
+        href: "/app/ip/patents",
+        capability: "ip:read",
+      },
       {
         label: "Trademark portfolio",
         href: "/app/ip/portfolio",
@@ -259,16 +252,8 @@ const NAV_GROUPS: ReadonlyArray<{
         href: "/app/ip/registry",
         capability: "ip:read",
       },
-      {
-        label: "Journal watch",
-        href: "/app/ip/watch",
-        capability: "ip:read",
-      },
-      {
-        label: "IP reports",
-        href: "/app/ip/reports",
-        capability: "ip:read",
-      },
+      { label: "Journal watch", href: "/app/ip/watch", capability: "ip:read" },
+      { label: "IP reports", href: "/app/ip/reports", capability: "ip:read" },
       {
         label: "IP client portal",
         href: "/app/ip/client-portal",
@@ -277,15 +262,21 @@ const NAV_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    label: "Intelligence",
+    label: "More",
     items: [
+      { label: "Hearings", href: "/app/hearings" },
+      { label: "Cause list", href: "/app/cause-list" },
+      { label: "Intake", href: "/app/intake", capability: "intake:submit" },
+      { label: "Contracts", href: "/app/contracts" },
+      { label: "Outside Counsel", href: "/app/outside-counsel" },
+      { label: "Mailbox", href: "/app/mailbox" },
+      { label: "Drive", href: "/app/drive" },
+      { label: "Import activity", href: "/app/imports" },
       {
         label: "Ask Workspace",
         href: "/app/assistant",
         capability: "ai:generate",
       },
-      { label: "Research", href: "/app/research" },
-      { label: "Drafting", href: "/app/drafting" },
       { label: "Recommendations", href: "/app/recommendations" },
       { label: "Portfolio", href: "/app/portfolio" },
       { label: "Courts", href: "/app/courts" },
@@ -295,10 +286,12 @@ const NAV_GROUPS: ReadonlyArray<{
         href: "/app/case-tracking",
         capability: "authorities:search",
       },
+      { label: "Notifications", href: "/app/notification-preferences" },
+      { label: "User guide", href: "/app/guide" },
     ],
   },
   {
-    label: "Workspace",
+    label: "Admin",
     items: [
       { label: "Admin", href: "/app/admin", capability: "workspace:admin" },
       {
@@ -341,8 +334,6 @@ const NAV_GROUPS: ReadonlyArray<{
         href: "/app/platform-admin/costs",
         capability: "platform:admin",
       },
-      { label: "Notifications", href: "/app/notification-preferences" },
-      { label: "User guide", href: "/app/guide" },
     ],
   },
 ];
@@ -472,6 +463,15 @@ async function installProductionMutationGuard(page: Page): Promise<string[]> {
       await route.fallback();
       return;
     }
+    // The Cause list asks for tomorrow's list as it opens. That request is a
+    // POST because it carries the filters, and the server only reads for it.
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/cause-lists/preview"
+    ) {
+      await route.fallback();
+      return;
+    }
     blocked.push(`${request.method()} ${new URL(request.url()).pathname}`);
     await route.abort("blockedbyclient");
   });
@@ -575,13 +575,19 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     const drawer = page.getByRole("dialog", { name: /workspace navigation/i });
     await expect(drawer).toBeVisible();
 
+    // Closed groups keep their links in the DOM, so this reads every group
+    // whether or not it is open. The daily list is named by its aria-label;
+    // every other group by the text of its disclosure button.
     const actualGroups = await drawer.locator("nav").evaluate((nav) =>
       Array.from(nav.children).flatMap((group) => {
-        const links = Array.from(group.querySelectorAll("ul a[href]"));
+        const links = Array.from(group.querySelectorAll("a[href]"));
         if (links.length === 0) return [];
         return [
           {
-            label: group.firstElementChild?.textContent?.trim() ?? "",
+            label:
+              group.getAttribute("aria-label") ??
+              group.firstElementChild?.textContent?.trim() ??
+              "",
             items: links.map((link) => ({
               label: link.getAttribute("aria-label") ?? "",
               href: link.getAttribute("href") ?? "",
@@ -596,11 +602,15 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
     const actions = expected.flatMap((group) =>
       group.items.map((item) => ({ ...item, group: group.label })),
     );
-    expect(actions.at(-1)).toEqual({
-      group: "Workspace",
+    expect(actions.filter((action) => action.group === "More").at(-1)).toEqual({
+      group: "More",
       label: "User guide",
       href: "/app/guide",
     });
+    // Only the daily links are offered before any group is opened.
+    await expect(drawer.locator("nav").getByRole("link")).toHaveCount(
+      expected.find((group) => group.label === DAILY_GROUP)?.items.length ?? 0,
+    );
 
     for (const action of actions) {
       if (!(await drawer.isVisible())) {
@@ -608,18 +618,24 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
         await trigger.click();
         await expect(drawer).toBeVisible();
       }
-      // Each group header is a disclosure button (Nov 24 workbook row 3), so
-      // the group is the element that holds that button and its link list.
-      const groupToggle = drawer
-        .locator("nav")
-        .getByRole("button", { name: action.group, exact: true });
-      await groupToggle.scrollIntoViewIfNeeded();
-      await expect(groupToggle).toBeVisible();
-      if ((await groupToggle.getAttribute("aria-expanded")) === "false") {
-        await groupToggle.click();
+      // The daily links are always in view. Each other group header is a
+      // disclosure button (Nov 24 workbook row 3), so the group is the element
+      // that holds that button and its link list.
+      let group: Locator;
+      if (action.group === DAILY_GROUP) {
+        group = drawer.getByTestId("sidebar-primary");
+      } else {
+        const groupToggle = drawer
+          .locator("nav")
+          .getByRole("button", { name: action.group, exact: true });
+        await groupToggle.scrollIntoViewIfNeeded();
+        await expect(groupToggle).toBeVisible();
+        if ((await groupToggle.getAttribute("aria-expanded")) === "false") {
+          await groupToggle.click();
+        }
+        await expect(groupToggle).toHaveAttribute("aria-expanded", "true");
+        group = groupToggle.locator("..");
       }
-      await expect(groupToggle).toHaveAttribute("aria-expanded", "true");
-      const group = groupToggle.locator("..");
       const link = group.getByRole("link", {
         name: action.label,
         exact: true,

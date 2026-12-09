@@ -27,7 +27,7 @@ const body = `# CaseOps - Indian legal operating system
 
 ## What the product does
 
-- **Matter management**: intake, matter workspaces, timeline, tasks and deadlines, documents, notices, drafts, hearings, intelligence, communications, billing, Dispose status, next-hearing provenance, server-enforced matter access, and audit
+- **Matter management**: intake, matter workspaces, timeline, tasks and deadlines, documents, notices, drafts, hearings, intelligence, communications, billing, Disposed status, next-hearing provenance, server-enforced matter access, and audit
 - **Conflict review**: checks are optional, auditable, and nonblocking; New Matter starts Active by default, and Intake or On hold can move to Active regardless of whether a check is absent, pending, conflicted, cleared, waived, or stale
 - **Notices**: centralized /app/notices register for standalone or zero/multi-matter-linked received/sent notices, with optional owner/file, status and reply tracking, workspace filters, and clearly read-only legacy matter attachments
 - **Status vocabulary**: every public claim is one of live, review-first, provider-gated, founder-only, disabled until UAT, or planned

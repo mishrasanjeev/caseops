@@ -3,7 +3,9 @@ import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 import { apiBaseUrl } from "./support/env";
+import { openMatterLifecycle } from "./support/matter-menu";
 import { makeUploadFixture } from "./support/helpers";
+import { openNewMatterDetails } from "./support/new-matter";
 import {
   authenticateOrBootstrapLocalLegalTenant,
   LOCAL_LEGAL_PASSWORD,
@@ -149,6 +151,8 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
 
     const dialog = page.getByRole("dialog", { name: /New matter/i });
     await expect(dialog).toBeVisible();
+    // Status is under More details; it still defaults to Active.
+    await openNewMatterDetails(dialog);
     const statusSelect = dialog.getByRole("combobox", { name: "Status" });
     await expect(statusSelect).toHaveText(/^Active$/);
     await statusSelect.click();
@@ -466,7 +470,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
 
     await page.reload();
     await expect(page.getByTestId("matter-edit-open")).toHaveCount(0);
-    await page.getByTestId("matter-reopen-trigger").click();
+    await openMatterLifecycle(page, "reopen");
     await page
       .getByTestId("matter-lifecycle-reason")
       .fill("Fresh client instructions justify controlled reopening.");

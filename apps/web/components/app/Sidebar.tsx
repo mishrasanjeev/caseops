@@ -113,23 +113,24 @@ const NAV_ITEMS: NavItem[] = PRODUCT_GUIDE_CATALOG.commands.map((command) => {
   };
 });
 
-// Order is the reading order of the sidebar. "Work" previously held 17 of the
-// 33 destinations in one flat list, which is more than anyone scans, and it mixed
-// the daily action list with scheduling views, casework and settings. The groups
-// below separate *what must I do* from *when is it* from *what is it about*, so
-// a lawyer arriving in the morning has one obvious starting point rather than
-// six plausible ones.
+// Order is the reading order of the sidebar. The primary group is the short
+// list a lawyer uses every day: it is always open and has no header. With 46
+// destinations in view at once nobody could find a starting point, so every
+// other group (Intellectual property, More, Admin) starts closed and is one
+// click away (UX rework rule R1: eight links and three group headers in view).
 const SECTION_LABEL = PRODUCT_GUIDE_CATALOG.navigation_groups;
+const PRIMARY_GROUP: NavItem["section"] = "primary";
 
 // Each group header expands and collapses its pages (Nov 24 workbook row 3).
-// Every group starts expanded so no destination disappears for anyone; the
-// groups a person collapses are remembered in this browser, and opening a page
-// inside a collapsed group expands that group again.
-export const SIDEBAR_COLLAPSED_STORAGE_KEY = "caseops.sidebar.collapsed-groups";
+// The groups a person has opened are remembered in this browser. The group
+// that holds the current page also shows open while the person is on that
+// page, without being remembered: arriving there by a link or a search must
+// not leave a long list open for good.
+export const SIDEBAR_EXPANDED_STORAGE_KEY = "caseops.sidebar.expanded-groups";
 
-function readCollapsedGroups(): NavItem["section"][] {
+function readExpandedGroups(): NavItem["section"][] {
   try {
-    const stored = JSON.parse(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) ?? "[]");
+    const stored = JSON.parse(window.localStorage.getItem(SIDEBAR_EXPANDED_STORAGE_KEY) ?? "[]");
     return Array.isArray(stored)
       ? stored.filter((key): key is NavItem["section"] => typeof key === "string" && Object.hasOwn(SECTION_LABEL, key))
       : [];
@@ -138,9 +139,9 @@ function readCollapsedGroups(): NavItem["section"][] {
   }
 }
 
-function writeCollapsedGroups(groups: NavItem["section"][]) {
+function writeExpandedGroups(groups: NavItem["section"][]) {
   try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, JSON.stringify(groups));
+    window.localStorage.setItem(SIDEBAR_EXPANDED_STORAGE_KEY, JSON.stringify(groups));
   } catch {
     // Storage can be unavailable (private mode); the choice then lasts for the page.
   }
@@ -180,27 +181,24 @@ export function SidebarBody({
     .filter((group) => group.items.length > 0);
   const activeGroup = visible.find((item) => item.href === activeHref)?.section;
 
-  const [collapsed, setCollapsed] = useState<NavItem["section"][]>([]);
+  const [opened, setOpened] = useState<NavItem["section"][]>([]);
+  // The current page's group shows open unless the person closed it while
+  // there; that choice lasts until they move to a page in another group.
+  const [closedForPage, setClosedForPage] = useState<NavItem["section"]>();
   useEffect(() => {
-    setCollapsed(readCollapsedGroups());
+    setOpened(readExpandedGroups());
   }, []);
   useEffect(() => {
-    if (!activeGroup) return;
-    setCollapsed((current) => {
-      if (!current.includes(activeGroup)) return current;
-      const next = current.filter((key) => key !== activeGroup);
-      writeCollapsedGroups(next);
-      return next;
-    });
+    setClosedForPage(undefined);
   }, [activeGroup]);
+  const isExpanded = (key: NavItem["section"]) =>
+    opened.includes(key) || (key === activeGroup && closedForPage !== key);
   function toggleGroup(key: NavItem["section"]) {
-    setCollapsed((current) => {
-      const next = current.includes(key)
-        ? current.filter((value) => value !== key)
-        : [...current, key];
-      writeCollapsedGroups(next);
-      return next;
-    });
+    const closing = isExpanded(key);
+    const next = closing ? opened.filter((value) => value !== key) : [...opened, key];
+    setClosedForPage(closing && key === activeGroup ? key : undefined);
+    setOpened(next);
+    writeExpandedGroups(next);
   }
   // Both the desktop sidebar and the phone drawer render this body; useId keeps
   // their list ids distinct, stripped to characters a CSS selector accepts.
@@ -219,8 +217,29 @@ export function SidebarBody({
         className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-3 py-6"
       >
         {grouped.map((group) => {
-          const expanded = !collapsed.includes(group.key);
           const listId = `${idPrefix}-nav-${group.key}`;
+          if (group.key === PRIMARY_GROUP) {
+            return (
+              <ul
+                key={group.key}
+                id={listId}
+                aria-label={group.label}
+                data-testid="sidebar-primary"
+                className="flex flex-col gap-0.5"
+              >
+                {group.items.map((item) => (
+                  <li key={item.href}>
+                    <NavLink
+                      item={item}
+                      active={item.href === activeHref}
+                      onNavigate={onNavigate}
+                    />
+                  </li>
+                ))}
+              </ul>
+            );
+          }
+          const expanded = isExpanded(group.key);
           const holdsActive = group.key === activeGroup;
           return (
             <div key={group.key} className="flex flex-col gap-1.5">
@@ -232,7 +251,9 @@ export function SidebarBody({
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
                   "flex min-h-8 items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-[0.18em] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]",
-                  holdsActive && !expanded ? "text-[var(--color-ink)]" : "text-[var(--color-mute-2)]",
+                  // The darker muted colour: the header is tinted on hover and
+                  // focus, where the lighter one falls below the contrast floor.
+                  holdsActive && !expanded ? "text-[var(--color-ink)]" : "text-[var(--color-mute)]",
                 )}
               >
                 <span>{group.label}</span>

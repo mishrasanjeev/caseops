@@ -44,6 +44,7 @@ import type {
 } from "@/lib/api/schemas";
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
 
 function toneForStatus(status: string | boolean): "neutral" | "brand" | "success" | "warning" {
   if (status === true || ["pass", "complete", "ready", "go"].includes(String(status))) {
@@ -123,10 +124,10 @@ function UnifiedProductionGates({
                     ) : null}
                   </td>
                   <td className="py-3 pr-4">{label(gate.category)}</td>
-                  <td className="py-3 pr-4">{gate.readiness_classification}</td>
+                  <td className="py-3 pr-4">{codeLabel(gate.readiness_classification)}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={gate.ready ? "success" : "warning"}>
-                      {gate.ready ? "ready" : gate.status}
+                      {gate.ready ? "Ready" : enumLabel(gate.status)}
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">{gate.evidence_ref ?? "-"}</td>
@@ -184,7 +185,7 @@ function SecretRotationReadiness({
                   <td className="py-3 pr-4">{record.credential_label}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={record.status === "validated" ? "success" : "warning"}>
-                      {record.status}
+                      {enumLabel(record.status)}
                     </Badge>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
                       revoked {record.old_credential_revoked ? "yes" : "no"} / validated{" "}
@@ -318,7 +319,7 @@ function PineEvidenceTable({
                   <td className="py-3 pr-4 font-medium">{scenario.label}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={toneForStatus(scenario.result_status)}>
-                      {scenario.result_status}
+                      {enumLabel(scenario.result_status)}
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">{scenario.provider_order_id ?? "-"}</td>
@@ -376,7 +377,7 @@ function BillingSignoffTable({
                   <td className="py-3 pr-4 font-medium">{check.label}</td>
                   <td className="py-3 pr-4">
                     <Badge tone={toneForStatus(check.result_status)}>
-                      {check.result_status}
+                      {enumLabel(check.result_status)}
                     </Badge>
                   </td>
                   <td className="py-3 pr-4">{check.evidence_ref ?? "-"}</td>
@@ -433,7 +434,7 @@ function PasswordResetReadiness({
           <div>
             <dt className="text-[var(--color-mute)]">Template</dt>
             <dd className="font-medium text-[var(--color-ink)]">
-              {readiness?.template_kind ?? "-"}
+              {codeLabel(readiness?.template_kind) || "-"}
             </dd>
           </div>
           <div>

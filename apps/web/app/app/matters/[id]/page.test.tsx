@@ -4,6 +4,8 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatLegalDate } from "@/lib/dates";
+
 const {
   useMatterWorkspaceMock,
   fetchBenchStrategyMock,
@@ -110,6 +112,24 @@ async function replaceText(user: UserEvent, field: HTMLElement, value: string) {
   await user.paste(value);
   expect(field).toHaveDisplayValue(value);
 }
+
+// The same formatter the page uses, so the expectation follows the runner's
+// locale instead of pinning one spelling of the date.
+const HEARING_DAY = formatLegalDate("2026-12-08", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const INSUFFICIENT_BENCH = {
+  matter_id: "m-1",
+  bench_judge_ids: [],
+  total_decisions_indexed: 0,
+  evidence_quality: "insufficient",
+  top_authorities: [],
+  top_statute_sections: [],
+  disclaimer: "Not legal advice.",
+};
 
 const BASE_DATA = {
   matter: {
@@ -419,6 +439,75 @@ describe("MatterOverviewPage", () => {
       screen.getByTestId("matter-overview-no-hearings"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Cancelled mention")).toBeNull();
+  });
+
+  // UX rework Phase 1 (FT-139). A hearing date is a calendar day. The card
+  // used to format it as an instant, so a date-only hearing read
+  // "Dec 08, 2026, 05:30 AM" in India (midnight UTC) and "12:00 AM" in UTC.
+  it("shows a date-only hearing as a date, with no time of day", () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        hearings: [
+          {
+            id: "h-date-only",
+            hearing_on: "2026-12-08",
+            purpose: "Next hearing",
+            status: "scheduled",
+            time_status: "time_not_published",
+            hearing_time: null,
+            session_label: null,
+            timezone: "Asia/Kolkata",
+          },
+        ],
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    render(withClient(<MatterOverviewPage />));
+
+    const when = screen.getByTestId("matter-overview-hearing-when-h-date-only");
+    expect(when.textContent).toBe(HEARING_DAY);
+    expect(when).not.toHaveTextContent(/\d{1,2}:\d{2}/);
+    expect(when).not.toHaveTextContent(/\b(am|pm)\b/i);
+  });
+
+  it("adds the time of day only when the hearing records one", () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        hearings: [
+          {
+            id: "h-exact",
+            hearing_on: "2026-12-08",
+            status: "scheduled",
+            time_status: "exact",
+            hearing_time: "10:30:00",
+            session_label: null,
+            timezone: "Asia/Kolkata",
+          },
+          {
+            id: "h-session",
+            hearing_on: "2026-12-08",
+            status: "scheduled",
+            time_status: "session",
+            hearing_time: null,
+            session_label: "Afternoon",
+            timezone: "Asia/Kolkata",
+          },
+        ],
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    render(withClient(<MatterOverviewPage />));
+
+    expect(
+      screen.getByTestId("matter-overview-hearing-when-h-exact").textContent,
+    ).toBe(`${HEARING_DAY} · 10:30 Asia/Kolkata`);
+    expect(
+      screen.getByTestId("matter-overview-hearing-when-h-session").textContent,
+    ).toBe(`${HEARING_DAY} · Afternoon`);
   });
 
   it("lets matter editors correct matter details from the overview", async () => {
@@ -739,6 +828,71 @@ describe("MatterOverviewPage", () => {
     });
   });
 
+  it("closes an edit left open when the matter is disposed from its menu", async () => {
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    let currentData = BASE_DATA;
+    useMatterWorkspaceMock.mockImplementation(() => ({ data: currentData }));
+
+    const view = render(withClient(<MatterOverviewPage />));
+    await userEvent.click(screen.getByTestId("matter-edit-open"));
+    expect(screen.getByTestId("matter-edit-form")).toBeInTheDocument();
+
+    currentData = { ...BASE_DATA, matter: { ...BASE_DATA.matter, status: "disposed" } };
+    view.rerender(withClient(<MatterOverviewPage />));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+  });
+
+  it("keeps the reason a save was refused when the reload shows someone else disposed the matter", async () => {
+    // Someone else disposed the matter while this person was editing it. The
+    // save is refused and the page reloads the record, which is now disposed.
+    // Closing the edit at that moment removed the only explanation.
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    let currentData = BASE_DATA;
+    useMatterWorkspaceMock.mockImplementation(() => ({ data: currentData }));
+    updateMatterMock.mockRejectedValue({
+      name: "ApiError",
+      status: 409,
+      detail:
+        "Matter changed after this page was loaded. Refresh and try again.",
+      problemType: null,
+      data: null,
+    });
+
+    const view = render(withClient(<MatterOverviewPage />));
+    await userEvent.click(screen.getByTestId("matter-edit-open"));
+    fireEvent.change(screen.getByTestId("matter-edit-title"), {
+      target: { value: "Stale title edit" },
+    });
+    await userEvent.click(screen.getByTestId("matter-edit-save"));
+    await screen.findByTestId("matter-edit-stale-write");
+
+    currentData = { ...BASE_DATA, matter: { ...BASE_DATA.matter, status: "disposed" } };
+    view.rerender(withClient(<MatterOverviewPage />));
+
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+    const refused = screen.getByTestId("matter-edit-stale-write");
+    expect(refused).toHaveTextContent(/changed in another session/i);
+    // A disposed matter has no editor to reopen, so the message does not say to.
+    expect(refused).toHaveTextContent("The matter is now Disposed and cannot be edited.");
+    expect(refused).not.toHaveTextContent(/reopen the editor/i);
+    expect(screen.getByTestId("matter-edit-title")).toHaveValue("Stale title edit");
+
+    // Cancelling ends the edit; a disposed matter offers no way back in.
+    await userEvent.click(screen.getByTestId("matter-edit-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("matter-edit-open")).toBeNull();
+  });
+
   it("keeps the editor's original OCC token and dirty-field baseline across a refetch", async () => {
     useCapabilityMock.mockImplementation(
       (capability: string) => capability === "matters:edit",
@@ -809,5 +963,22 @@ describe("MatterOverviewPage", () => {
     expect(screen.queryByTestId("matter-edit-open")).not.toBeInTheDocument();
     expect(screen.queryByTestId("matter-forum-edit")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("schedule-hearing-open")).toHaveLength(0);
+    // The hearings card now leads the page; a matter that is finished is told
+    // what is so, not asked to add a hearing it cannot add.
+    const noHearings = screen.getByTestId("matter-overview-no-hearings");
+    expect(noHearings).toHaveTextContent("No hearings are scheduled on this matter.");
+    expect(noHearings).not.toHaveTextContent(/add one/i);
+  });
+
+  it("asks an open matter with no hearings to add one, and gives the hearings card the full row", () => {
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({ data: BASE_DATA });
+
+    render(withClient(<MatterOverviewPage />));
+
+    const noHearings = screen.getByTestId("matter-overview-no-hearings");
+    expect(noHearings).toHaveTextContent(/No hearings scheduled yet — add one/);
+    // No open tasks and no order on this matter: nothing sits beside it.
+    expect(noHearings.className).toContain("lg:col-span-3");
   });
 });

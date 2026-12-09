@@ -34,9 +34,15 @@ export async function createQaMatterThroughUi(
 
 export async function disposeQaMatterThroughUi(page: Page, rt: TesterRuntime, matterId: string, reason: string) {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}`);
-  const trigger = page.getByTestId("matter-dispose-trigger");
-  await trigger.scrollIntoViewIfNeeded();
-  await trigger.click();
+  // Dispose is in the matter's own menu since 5 December 2026. The steps are
+  // written out here and not imported from ./matter-menu: a web unit test reads
+  // the conversations spec, so every file this helper imports becomes an input
+  // of the web image build and would have to be registered as one.
+  const menu = page.getByTestId("matter-menu");
+  await expect(menu).toBeVisible();
+  if ((await menu.getAttribute("aria-expanded")) !== "true") await menu.click();
+  await page.getByTestId("matter-dispose-trigger").click();
+  await expect(page.getByTestId("matter-lifecycle-reason")).toBeVisible();
   await page.getByTestId("matter-lifecycle-reason").fill(reason);
   const disposed = page.waitForResponse(r =>
     new URL(r.url()).pathname === `/api/matters/${matterId}/lifecycle/status` && r.request().method() === "PATCH");

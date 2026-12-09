@@ -17,6 +17,7 @@ import { completeMfaStepUp, createTenantScopedDataOperationDryRun, fetchTenantDa
 import { activateLegalHold, approveHoldRelease, createLegalHold, listHoldReleaseRequests, listLegalHolds, requestHoldRelease, type HoldRelease, type LegalHold } from "@/lib/api/legal-holds";
 import { useCapability } from "@/lib/capabilities";
 import { useSession } from "@/lib/use-session";
+import { codeLabel } from "@/lib/display-labels";
 
 const holdsKey = ["admin", "data-governance", "holds"];
 
@@ -109,7 +110,7 @@ export default function LegalHoldsPage() {
       {holds.isPending ? <Skeleton className="h-24 w-full" /> : holds.isError ? <QueryErrorState title="Could not load legal holds" error={holds.error} onRetry={holds.refetch} /> : <>
         {!holds.data.holds.length && <p className="text-sm">No preservation requests.</p>}
         <ul className="divide-y divide-[var(--color-line)]">{holds.data.holds.map((hold) => <li key={hold.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
-          <button type="button" disabled={busy} aria-label={`${hold.title}: ${hold.status}`} onClick={() => { setSelectedId(hold.id); setProposalPages([null]); setError(null); }} className="min-w-0 basis-64 grow text-left"><span className="block break-words font-medium">{hold.title}</span><span className="text-sm">{hold.status}</span></button>
+          <button type="button" disabled={busy} aria-label={`${hold.title}: ${codeLabel(hold.status)}`} onClick={() => { setSelectedId(hold.id); setProposalPages([null]); setError(null); }} className="min-w-0 basis-64 grow text-left"><span className="block break-words font-medium">{hold.title}</span><span className="text-sm">{codeLabel(hold.status)}</span></button>
           {hold.status === "draft" && <Button disabled={busy || !context || hold.created_by_membership_id === context?.membership.id} onClick={() => activate.mutate(hold)}><ShieldCheck size={16} />Approve preservation</Button>}
         </li>)}</ul>
       </>}

@@ -74,6 +74,35 @@ export function toLocalCalendarDate(value: LegalDateInput): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+/** True for a bare calendar day (`YYYY-MM-DD`), which carries no time of day. */
+export function isCalendarDate(value: string): boolean {
+  return ISO_DATE_ONLY.test(value);
+}
+
+/** Time-of-day fields a hearing may carry beside its calendar day. */
+export type HearingTimeFields = {
+  time_status?: string | null;
+  hearing_time?: string | null;
+  session_label?: string | null;
+  timezone?: string | null;
+};
+
+/**
+ * The time of day recorded for a hearing, or `null` when only its day is
+ * known. A hearing date is a SQL `Date`, never an instant: formatting it
+ * as a date-time invents a time of day (midnight UTC reads as 05:30 AM in
+ * India). Print the day with `formatLegalDate` and this label beside it.
+ */
+export function hearingTimeLabel(hearing: HearingTimeFields): string | null {
+  if (hearing.hearing_time) {
+    return `${hearing.hearing_time.slice(0, 5)} ${hearing.timezone ?? ""}`.trim();
+  }
+  if (hearing.time_status === "session" && hearing.session_label) {
+    return hearing.session_label;
+  }
+  return null;
+}
+
 /**
  * Return a value suitable for an HTML date input using the user's local
  * calendar day. UTC conversion can return yesterday or tomorrow around

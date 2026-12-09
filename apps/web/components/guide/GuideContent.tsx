@@ -519,9 +519,15 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                       useful.
                     </>,
                     <>
-                      Add the case number or CNR when available and select the structured
-                      court/forum. If the catalog is unavailable, use the explicit
-                      uncatalogued fallback instead of saving stale forum metadata.
+                      Select the structured court/forum. If the catalog is unavailable,
+                      use the explicit uncatalogued fallback instead of saving stale forum
+                      metadata.
+                    </>,
+                    <>
+                      Open <strong>More details</strong> for the optional fields: the
+                      Temporary E-Case number, case number, CNR, next hearing date, claim,
+                      status and description. All of them can also be added from the
+                      matter later.
                     </>,
                     <>
                       New Matter starts <strong>Active</strong> by default. If your team
@@ -530,9 +536,8 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                       review remains optional and available before or after that change.
                     </>,
                     <>
-                      Add a concise description, create the matter, then attach the first
-                      batch of <strong>documents</strong>. See section 7 for indexing and
-                      OCR.
+                      Create the matter, then attach the first batch of{" "}
+                      <strong>documents</strong>. See section 7 for indexing and OCR.
                     </>,
                   ]}
                 />
@@ -649,15 +654,16 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                 </h3>
                 <p>
                   Opening any matter puts you in the cockpit. The top bar shows parties,
-                  forum and next hearing. The live tabs are <strong>Overview</strong>,{" "}
-                  <strong>Timeline</strong>, <strong>Tasks &amp; Deadlines</strong>,{" "}
-                  <strong>Documents</strong>, <strong>Notices</strong>,{" "}
-                  <strong>Drafts</strong>, <strong>Hearings</strong>,{" "}
-                  <strong>AI Recommendations</strong>, <strong>Strategy Plan</strong>,{" "}
-                  <strong>Predictive Intelligence</strong>,{" "}
-                  <strong>Intelligence Review</strong>, <strong>Knowledge Graph</strong>,{" "}
-                  <strong>Statutes</strong>, <strong>Communications</strong>,{" "}
-                  <strong>Billing</strong>, and <strong>Matter Audit</strong>.
+                  forum and next hearing. Six tabs are always in view:{" "}
+                  <strong>Overview</strong>, <strong>Hearings</strong>,{" "}
+                  <strong>Documents</strong>, <strong>Drafts</strong>,{" "}
+                  <strong>Tasks &amp; Deadlines</strong> and <strong>Billing</strong>.{" "}
+                  <strong>More</strong> opens the rest: <strong>Notices</strong> and{" "}
+                  <strong>Communications</strong>; <strong>AI Recommendations</strong>,{" "}
+                  <strong>Strategy Plan</strong>, <strong>Predictive Intelligence</strong>,{" "}
+                  <strong>Intelligence Review</strong> and <strong>Knowledge Graph</strong>;{" "}
+                  <strong>Timeline</strong>, <strong>Statutes</strong>,{" "}
+                  <strong>Research</strong> and <strong>Matter Audit</strong>.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -672,7 +678,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   </li>
                   <li>
                     <strong>Status.</strong> Active matters use the normal lifecycle
-                    states. A completed matter is marked <strong>Dispose</strong> in the
+                    states. A completed matter is marked <strong>Disposed</strong> in the
                     UI and is stored by the API as <code>disposed</code>. Older
                     integrations that still submit <code>closed</code> are normalized to
                     <code>disposed</code> during the compatibility window.
@@ -1743,7 +1749,9 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   The cause-list workspace at <code>/app/cause-list</code> creates a
                   printable date-wise list from hearings, imported cause-list entries, or
                   both. Use it for daily court preparation, team allocation, and court
-                  clerk handoff.
+                  clerk handoff. It opens with tomorrow&apos;s list already shown; change
+                  the dates or any other filter and select <strong>Preview</strong> for
+                  another day.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -2003,9 +2011,11 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     proceeding from that docket.
                   </li>
                   <li>
-                    <strong>Ask this Workspace.</strong> Open <code>/app/assistant</code>,
-                    search for the permitted client, matter, docket, IP right, proceeding,
-                    or document records you want to include, and apply that explicit scope.
+                    <strong>Ask this Workspace.</strong> Open <code>/app/assistant</code>{" "}
+                    and select <strong>Use the whole workspace</strong> to ask across every
+                    record you are permitted to see, or search for the permitted client,
+                    matter, docket, IP right, proceeding, or document records you want to
+                    include and apply that explicit scope.
                     Answers show exact record citations and source links. The assistant
                     abstains when permitted verified evidence is insufficient and routes
                     legal-proposition research back here. It can suggest navigation,
@@ -2201,7 +2211,9 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                   <strong>Teams</strong>, <strong>AI policy</strong>, provider and connector
                   operations, <strong>Audit export</strong>, and{" "}
                   <strong>Matter billing</strong>. CaseOps SaaS subscription billing stays
-                  separate from matter/client billing.
+                  separate from matter/client billing. The page opens on people, roles
+                  and teams; the other admin pages are grouped below them by what they
+                  are for.
                 </p>
                 <ul className="mt-3 space-y-2 text-[15px]">
                   <li>
@@ -2238,8 +2250,10 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
                     templates for law-firm matter billing.
                   </li>
                   <li>
-                    <strong>Audit export.</strong> JSONL or CSV for any date range. Large
-                    exports run as background jobs; download when complete.
+                    <strong>Audit export.</strong> On its own page, under Records and
+                    audit on the Admin page. JSONL or CSV for the dates you choose; the
+                    file downloads when it is ready. Storage use and enterprise readiness
+                    have pages of their own in the same group.
                   </li>
                 </ul>
                 <Callout tone="warn" title="Status-gated admin surfaces">
