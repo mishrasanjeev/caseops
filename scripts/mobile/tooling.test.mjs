@@ -3522,7 +3522,7 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 270 commands and
+  // Two explicitly fenced scheduling proofs supplement the 271 commands and
   // 22 setups; every command still owns all nine trust outputs. e2e-projects
   // reuses the web job's built .next artifact instead of running a redundant
   // `npm run build:web` (-1 Node command, 348 -> 347). Consolidating
@@ -3533,11 +3533,12 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
   // replaces 11 x 26 shared commands with 8 x 26 (-3 setups, -78 commands,
   // 347 -> 269) while keeping every single Playwright invocation and trust
   // output intact. The Windows web job's report-only cold App metadata timing
-  // step (#729 D7) adds one command (269 -> 270).
+  // step (#729 D7) adds one command (269 -> 270). The maintained SDK cleanup
+  // gate adds one command using the existing setup (270 -> 271).
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
   assert.equal(setupCount, 22);
-  assert.equal(commandCount - nativePhaseCommands.length, 270);
-  assert.equal(commandCount, 272);
+  assert.equal(commandCount - nativePhaseCommands.length, 271);
+  assert.equal(commandCount, 273);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');
@@ -4231,6 +4232,26 @@ test('iOS build source staging keeps the canonical request bounds and source-roo
   assert.equal(helper.split('const request = projectIosSimulatorBuildRequest(p, source.bytes, end);').length - 1, 1);
   assert.match(source.toString(), /repo="\$CASEOPS_IOS_HOST_SOURCE_ROOT"/);
   assert.match(source.toString(), /cd "\$repo\/apps\/mobile"/);
+});
+
+test('iOS complete source-pin closure matches every current host transport and rejects stale bytes', () => {
+  const helper = fs.readFileSync(new URL('./ios-host-launch.mjs', import.meta.url), 'utf8');
+  const start = helper.indexOf('const SOURCE_PINS = Object.freeze('), stop = helper.indexOf('\nconst sha = ', start);
+  assert.ok(start >= 0 && stop > start && helper.indexOf('const SOURCE_PINS = Object.freeze(', start + 1) < 0);
+  const pins = runInNewContext(helper.slice(start, stop) + '\nSOURCE_PINS;', { IOS_PODS_SOURCE_SHA256 });
+  const names = ['ios-host-pods.rb', 'ios-simulator-build.sh', 'ios-node-build-env.json', 'ios-git-readonly.py',
+    'ios-local-qa-host.py', 'store-packaging-host.py', 'store_process_owner.py'];
+  assert.deepEqual(Object.keys(pins).sort(), [...names].sort());
+  for (const name of names) {
+    const file = fileURLToPath(new URL('./' + name, import.meta.url)), bytes = fs.readFileSync(file);
+    assert.equal(pins[name], createHash('sha256').update(bytes).digest('hex'), name);
+    if (typeof process.getuid === 'function') {
+      const ref = { path: file, sha256: pins[name], sizeBytes: bytes.length };
+      const checked = readIosHostInput(ref, { maxBytes: 32768 });
+      try { assert.deepEqual(checked.bytes, bytes); } finally { checked.bytes.fill(0); }
+      assert.throws(() => readIosHostInput({ ...ref, sha256: '0'.repeat(64) }, { maxBytes: 32768 }), /IOS_HOST_HASH_CHANGED/);
+    }
+  }
 });
 
 test('iOS actual anonymous source descriptor leaves every source-root metadata field and name unchanged',
@@ -6394,8 +6415,24 @@ test('IOS-ARCHIVE-04 the separately executed actual CLI fixture retains every lo
 
 function restoreAndroidMaintainedSdkRepository(source) {
   const helper = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url));
-  assert.equal(helper.length, 3659, 'EXACT_MAINTAINED_HELPER_EXTENT');
-  assert.equal(createHash('sha256').update(helper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  assert.equal(helper.length, 6159, 'EXACT_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(helper).digest('hex'), '808dfb4d284b4e3c434ed1c83289203fd82a573d2aab121308eb8957e7d42440', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  const registry = fs.readFileSync(new URL('./android-maintained-sdk-generations.json', import.meta.url));
+  assert.equal(registry.length, 1957, 'EXACT_MAINTAINED_REGISTRY_EXTENT');
+  const registrySha = createHash('sha256').update(registry).digest('hex');
+  assert.equal(registrySha, 'b34463920090ea051c9b3a2711d8170a06d5a9905c0f03449c306ca23d43efc4', 'EXACT_REVIEWED_MAINTAINED_REGISTRY');
+  const projected = /private static final String SOURCE_BASE64 = '([A-Za-z0-9+/=]+)'/.exec(helper.toString('utf8'));
+  assert.ok(projected); assert.ok(Buffer.from(projected[1], 'base64').equals(registry), 'EXACT_MAINTAINED_REGISTRY_PROJECTION');
+  const shaLiteral = "SOURCE_SHA256 = '" + registrySha + "'", base64Literal = "SOURCE_BASE64 = '" + projected[1] + "'";
+  const historicalRegistry = Buffer.from('{"generations":{},"kind":"caseops-maintained-sdk-generations-v1","schemaVersion":1}\n');
+  const historicalSha = createHash('sha256').update(historicalRegistry).digest('hex');
+  assert.equal(historicalSha, '598f50773883dbfe7140d16c5bfec620c4a49990f6aa6756007718731d6294e7');
+  assert.equal(helper.toString('utf8').split(shaLiteral).length - 1, 1);
+  assert.equal(helper.toString('utf8').split(base64Literal).length - 1, 1);
+  const historicalHelper = helper.toString('utf8').replace(shaLiteral, "SOURCE_SHA256 = '" + historicalSha + "'")
+    .replace(base64Literal, "SOURCE_BASE64 = '" + historicalRegistry.toString('base64') + "'");
+  assert.equal(Buffer.byteLength(historicalHelper), 3659, 'EXACT_HISTORICAL_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(historicalHelper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EVERY_NON_REGISTRY_MAINTAINED_HELPER_BYTE_PRESERVED');
   const loader = "apply from:new File(gradleHome,'caseops-sdk.gradle')\nfinal File sdk=gradle.ext.caseopsSdk\n";
   const branch = "!(sdk != null && local == sdk) && ";
   assert.equal(source.split(loader).length - 1, 1, 'EXACT_MAINTAINED_HELPER_APPLICATION');
@@ -6776,8 +6813,12 @@ test('Android Maven fallback rejects operator home, inherited aliases and forged
 test('Android Maven fallback retains namespace identity and feeds both actual Gradle entry points', () => {
   const helper = fs.readFileSync(new URL('./android-host-launch.mjs', import.meta.url), 'utf8'), marker = fs.readFileSync(new URL('./android-no-paid.gradle', import.meta.url), 'utf8');
   assert.ok(helper.includes('return bindAndroidEmptyMavenRepository(roleEnvironment, policy.privateMavenRepository, policyReference.sha256, end)'));
-  assert.ok(helper.includes('gradle-verification.jsonl\'), end, policyReference)'));
-  assert.ok(helper.includes('gradleEnvironment(policy, logFile, end, policyReference)'));
+  const preparation = helper.slice(helper.indexOf('export async function prepareAndroidGradleEnvironment('), helper.indexOf('export async function prepareAndroidGradleDispatch('));
+  const dispatch = helper.slice(helper.indexOf('export async function prepareAndroidGradleDispatch('), helper.indexOf('export async function runAndroidGradle('));
+  assert.ok(preparation.includes('phase = platformProbePhase(ownerEnds)'));
+  assert.ok(preparation.includes("gradleEnvironment(policy, path.join(path.dirname(policyReference.path), 'gradle-verification.jsonl'), phase, policyReference)"));
+  assert.ok(dispatch.includes('const phase = platformProbePhase(ownerEnds), end = phase.end'));
+  assert.ok(dispatch.includes('gradleEnvironment(policy, logFile, phase, policyReference)'));
   assert.ok(marker.includes("final List<File> localRoots = [new File(sourceRoot, 'apps/mobile/node_modules').canonicalFile, gradleHome]"));
   assert.ok(marker.includes('!CaseOpsEmptyMavenRepository.admits(local, System.getenv(), System.getProperties())'));
   assert.ok(marker.includes("['javax.net.ssl.trustStore', 'javax.net.ssl.trustStoreType', 'javax.net.ssl.trustStorePassword', 'java.io.tmpdir', 'user.home']"));

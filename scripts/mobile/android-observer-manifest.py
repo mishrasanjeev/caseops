@@ -114,6 +114,37 @@ public final class QaMainApplication extends {original} {{
  audit={'schemaVersion':1,'kind':'actual-merged-qa-observer-transform','sourceSha':source,'target':target,'rawBaseFactory':rawbase,'rawBaseFactoryPresent':rawbase is not None,'effectiveRecordedBaseFactory':base,'originalApplication':original,'originalComponents':components,'allowedProcessRoster':processes,'originalInitializerRoster':initializers,'inputSha256':hashlib.sha256(raw).hexdigest(),'outputSha256':hashlib.sha256(manifest).hexdigest(),'mainProcess':main,'observerProcess':PROCESS,'observerApplication':'android.app.Application','productionTransform':False}
  return manifest,{'QaObserverFactory.java':factory(base,source,processes),'QaMainApplication.java':wrapper},audit
 
+def manifest_startup(v,q,b):
+ startup=v.get('startup');keys={'kind','purpose','flags','cache','bootstrapSha256','parentDataReceipt','leaseOwnerPid','ownerEndNs','ownerDeadlineDomain'}
+ need(type(startup)is dict and set(startup)==keys and startup['kind']=='caseops-qa-manifest-python31318-startup-v1'and startup['purpose']=='QA_MERGED_MANIFEST','QA_OBSERVER_MANIFEST_STARTUP_PURPOSE')
+ need(sys.version_info[:3]==(3,13,18)and sys.flags.isolated==1 and sys.flags.no_site==1 and sys.dont_write_bytecode is True,'QA_OBSERVER_MANIFEST_PYTHON18_FLAGS')
+ cache=startup['cache'];need(type(cache)is dict and set(cache)=={'path','frame9'}and type(cache['path'])is str and Path(cache['path']).is_absolute()and str(Path(os.path.normpath(cache['path'])))==cache['path']and type(cache['frame9'])is list and len(cache['frame9'])==9 and all(type(x)is str and re.fullmatch('[0-9]+',x)for x in cache['frame9']),'QA_OBSERVER_MANIFEST_STARTUP_CACHE')
+ flags=['-I','-B','-S','-X','pycache_prefix='+cache['path']]
+ need(startup['flags']==flags and sys.pycache_prefix==cache['path']and sys._xoptions=={'pycache_prefix':cache['path']},'QA_OBSERVER_MANIFEST_STARTUP_FLAGS')
+ args=sys.orig_argv;need(type(args)is list and len(args)>=9 and args[:6]==[v['python']['path'],*flags]and args[6]=='-c'and args[8]==v['helper']['path']and hashlib.sha256(args[7].encode()).hexdigest()==startup['bootstrapSha256'],'QA_OBSERVER_MANIFEST_STARTUP_ARGV')
+ need(type(startup['leaseOwnerPid'])is int and startup['leaseOwnerPid']>0 and startup['ownerDeadlineDomain']=='PYTHON_MONOTONIC_NS'and type(startup['ownerEndNs'])is str and re.fullmatch('[1-9][0-9]{0,29}',startup['ownerEndNs'])is not None,'QA_OBSERVER_MANIFEST_OWNER_END')
+ b.end=min(b.end,(int(startup['ownerEndNs'])//1000-1)/1000000);b.charge()
+ cp=Path(cache['path']);before=cp.lstat();b.charge();need(stat.S_ISDIR(before.st_mode)and not stat.S_ISLNK(before.st_mode)and before.st_uid==owner()and stat.S_IMODE(before.st_mode)==0o500 and [str(getattr(before,k))for k in FIELDS]==cache['frame9'],'QA_OBSERVER_MANIFEST_CACHE9')
+ class Capture:
+  def __enter__(self):self.error=None;return self
+  def __exit__(self,kind,error,traceback):self.error=error;return error is not None
+ fd=os.open(cp,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ with Capture()as body:
+  opened=os.fstat(fd);b.charge();need(same(before,opened),'QA_OBSERVER_MANIFEST_CACHE_FD')
+  with os.scandir(fd)as iterator:
+   for _ in iterator:b.charge();need(False,'QA_OBSERVER_MANIFEST_CACHE_NOT_EMPTY')
+  b.charge();need(same(opened,os.fstat(fd))and same(before,cp.lstat()),'QA_OBSERVER_MANIFEST_CACHE_CHANGED')
+ with Capture()as closing:os.close(fd)
+ selected=body.error if body.error is not None else closing.error
+ if selected is not None:
+  if body.error is not None and closing.error is not None:selected.add_note('Separate manifest cache close: '+type(closing.error).__name__)
+  raise selected
+ ref=startup['parentDataReceipt'];need(type(ref)is dict and set(ref)=={'path','sha256','sizeBytes'}and ref['path']==str(cp.parent/'parent-data-admission.json')and type(ref['sizeBytes'])is int and 0<ref['sizeBytes']<=1048576 and re.fullmatch('[a-f0-9]{64}',ref['sha256'])is not None,'QA_OBSERVER_MANIFEST_PARENT_DATA')
+ raw=held(ref['path'],b,1048576);need(len(raw)==ref['sizeBytes']and hashlib.sha256(raw).hexdigest()==ref['sha256'],'QA_OBSERVER_MANIFEST_PARENT_DATA_PIN');receipt=json.loads(raw)
+ need(receipt.get('kind')=='OFFLINE_STDLIB_PARENT_RUNTIME_DATA_ADMISSION'and receipt.get('passed')is True and receipt.get('heldThroughConstructorAndFinal')is True and receipt.get('parentFinalQualificationRequired')is True and receipt.get('wholePrefixBeforeReconciled')is True and receipt.get('wholePrefixFinalReconciliationRequired')is True and receipt.get('completePrefixEntries')==1846 and len(receipt.get('runtimeFiles',[]))==635 and receipt.get('runtimePrefix')==str(Path(sys.executable).resolve().parent.parent),'QA_OBSERVER_MANIFEST_PARENT_DATA_AUTHORITY')
+ need(any(all(row.get(k)==v['python'][k]for k in('path','sha256','sizeBytes'))for row in receipt['runtimeFiles']),'QA_OBSERVER_MANIFEST_PARENT_PYTHON')
+ return hashlib.sha256(json.dumps(startup,separators=(',',':')).encode()).hexdigest()
+
 def admit_owner(q,b):
  envelope=os.environ.get('CASEOPS_ANDROID_OBSERVER_ADMISSION')
  if envelope is None:return None
@@ -122,9 +153,10 @@ def admit_owner(q,b):
  end=min(b.end,time.monotonic()+1);need(len(envelope.encode())<=4096,'QA_OBSERVER_OWNER_ENVELOPE_BOUND');ref=json.loads(envelope)
  need(type(ref)is dict and set(ref)=={'path','sha256','sizeBytes'}and type(ref['path'])is str and type(ref['sizeBytes'])is int and 0<ref['sizeBytes']<=16384 and re.fullmatch('[a-f0-9]{64}',ref['sha256'])is not None,'QA_OBSERVER_OWNER_ENVELOPE')
  request=Path(ref['path']);need(request.is_absolute()and request==Path(os.path.normpath(request))and request.name=='request.json','QA_OBSERVER_OWNER_REQUEST_PATH');raw,request_metadata=held(request,b,16384,capture=True);need(len(raw)==ref['sizeBytes']and hashlib.sha256(raw).hexdigest()==ref['sha256'],'QA_OBSERVER_OWNER_REQUEST_PIN');v=json.loads(raw);root=request.parent
- keys={'schemaVersion','kind','sourceSha','androidRoot','helper','python','nonce','run','directoryIdentity','lock'}
+ keys={'schemaVersion','kind','sourceSha','androidRoot','helper','python','nonce','run','directoryIdentity','lock','startup'}
  need(type(v)is dict and set(v)==keys and v['schemaVersion']==1 and v['kind']=='caseops-qa-manifest-owner-request-v1'and v['sourceSha']==q.source and v['androidRoot']==q.android_root and root==Path(v['run'])/'role/observer-admission'and re.fullmatch('[a-f0-9]{32}',v['nonce'])is not None,'QA_OBSERVER_OWNER_REQUEST_BINDING')
  need(v['helper']['path']==str(Path(sys.argv[0]))and v['helper']['sha256']==globals().get('_CASEOPS_OBSERVER_HELPER_SHA256')and v['python']['path']==str(Path(sys.executable).resolve())and v['python']['sha256']==q.python_sha256,'QA_OBSERVER_OWNER_SOURCE_RUNTIME')
+ startup_sha=manifest_startup(v,q,b);end=min(end,b.end)
  def identity(s):return [s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid]
  before=root.lstat();need(stat.S_ISDIR(before.st_mode)and not stat.S_ISLNK(before.st_mode)and before.st_uid==owner()and stat.S_IMODE(before.st_mode)==0o700 and identity(before)==v['directoryIdentity'],'QA_OBSERVER_OWNER_DIRECTORY');ns=namespace(root,b);rootfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW);lockfd=None
  def check():b.charge();need(time.monotonic()<end and identity(os.fstat(rootfd))==identity(root.lstat())==v['directoryIdentity'],'QA_OBSERVER_OWNER_DEADLINE_OR_DIRECTORY')
@@ -141,6 +173,7 @@ def admit_owner(q,b):
  def write(name,data):
   check();fd=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=rootfd)
   try:
+   b.charge();fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
    s=os.fstat(fd);b.charge();need(stat.S_ISREG(s.st_mode)and s.st_uid==owner()and s.st_nlink==1,'QA_OBSERVER_OWNER_OUTPUT');n=0
    while n<len(data):width=os.write(fd,data[n:]);b.charge(width);need(width>0,'QA_OBSERVER_OWNER_OUTPUT_PROGRESS');n+=width
    os.fsync(fd);last=os.fstat(fd);named=os.stat(name,dir_fd=rootfd,follow_symlinks=False);b.charge();need(last.st_size==len(data)and same(last,named)and all(getattr(s,k)==getattr(last,k)for k in('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink')),'QA_OBSERVER_OWNER_OUTPUT_CHANGED')
@@ -148,7 +181,7 @@ def admit_owner(q,b):
   check();return [getattr(last,k)for k in FIELDS]
  try:
   need(identity(os.fstat(rootfd))==v['directoryIdentity'],'QA_OBSERVER_OWNER_ROOT_FD');names(['lock','request.json']);lock=v['lock'];need(set(lock)=={'path','sha256','sizeBytes'}and lock['path']==str(root/'lock'),'QA_OBSERVER_OWNER_LOCK_SCOPE');lockfd,lockraw,lockfirst,locknamed=opened('lock');need(len(lockraw)==lock['sizeBytes']and hashlib.sha256(lockraw).hexdigest()==lock['sha256'],'QA_OBSERVER_OWNER_LOCK_PIN')
-  ready={'schemaVersion':1,'kind':'caseops-qa-manifest-owner-ready-v1','nonce':v['nonce'],'requestSha256':ref['sha256'],'pid':os.getpid(),'ppid':os.getppid(),'sourceSha':q.source,'deadlineMonotonic':end};ready_raw=(json.dumps(ready,separators=(',',':'))+'\n').encode();ready_metadata=write('ready.json',ready_raw);seal={'schemaVersion':1,'kind':'caseops-qa-manifest-owner-ready-seal-v1','readySha256':hashlib.sha256(ready_raw).hexdigest(),'readyMetadata':ready_metadata};seal_metadata=write('ready-complete',(json.dumps(seal,separators=(',',':'))+'\n').encode())
+  ready={'schemaVersion':1,'kind':'caseops-qa-manifest-owner-ready-v1','nonce':v['nonce'],'requestSha256':ref['sha256'],'pid':os.getpid(),'ppid':os.getppid(),'sourceSha':q.source,'deadlineMonotonic':end,'runtimePurposeSha256':startup_sha};ready_raw=(json.dumps(ready,separators=(',',':'))+'\n').encode();ready_metadata=write('ready.json',ready_raw);seal={'schemaVersion':1,'kind':'caseops-qa-manifest-owner-ready-seal-v1','readySha256':hashlib.sha256(ready_raw).hexdigest(),'readyMetadata':ready_metadata};seal_metadata=write('ready-complete',(json.dumps(seal,separators=(',',':'))+'\n').encode())
   old=signal.getsignal(signal.SIGALRM);timer=signal.getitimer(signal.ITIMER_REAL);need(timer==(0.0,0.0),'QA_OBSERVER_OWNER_EXISTING_TIMER')
   def expired(*unused):raise RuntimeError('QA_OBSERVER_OWNER_ACK_DEADLINE')
   try:
@@ -157,7 +190,7 @@ def admit_owner(q,b):
   check();need(same(lockfirst,os.fstat(lockfd))and same(locknamed,os.stat('lock',dir_fd=rootfd,follow_symlinks=False)),'QA_OBSERVER_OWNER_LOCK_CHANGED');ackfd,ackraw,_,_=opened('ack.json')
   try:ack=json.loads(ackraw)
   finally:os.close(ackfd)
-  observed=ack.get('observedIdentity',{});expected=dict(ready,kind='caseops-qa-manifest-owner-ack-v1',requestMetadata=request_metadata,readyMetadata=ready_metadata,sealMetadata=seal_metadata,observedIdentity=observed);need(ack==expected and set(observed)=={'pid','ppid','pgid','uid','createdUtc','executable','argvSha256'}and observed['pid']==os.getpid()and observed['ppid']==os.getppid()and observed['pgid']==os.getpgid(0)and observed['uid']==owner()and observed['executable']==str(Path(sys.executable).resolve())and observed['argvSha256']==hashlib.sha256(json.dumps(sys.orig_argv,separators=(',',':')).encode()).hexdigest()and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z',observed['createdUtc'])is not None and [getattr(request.lstat(),k)for k in FIELDS]==request_metadata,'QA_OBSERVER_OWNER_ACK_BINDING');names(['lock','request.json','ready.json','ready-complete','ack.json']);need(namespace(root,b)==ns,'QA_OBSERVER_OWNER_NAMESPACE_CHANGED');return {'requestSha256':ref['sha256'],'ackSha256':hashlib.sha256(ackraw).hexdigest(),'nonce':v['nonce'],'transformPid':os.getpid(),'parentPid':os.getppid(),'ackWithinOriginalOneSecond':True}
+  observed=ack.get('observedIdentity',{});expected=dict(ready,kind='caseops-qa-manifest-owner-ack-v1',requestMetadata=request_metadata,readyMetadata=ready_metadata,sealMetadata=seal_metadata,observedIdentity=observed);need(ack==expected and set(observed)=={'pid','ppid','pgid','uid','createdUtc','executable','argvSha256'}and observed['pid']==os.getpid()and observed['ppid']==os.getppid()and observed['pgid']==os.getpgid(0)and observed['uid']==owner()and observed['executable']==str(Path(sys.executable).resolve())and observed['argvSha256']==hashlib.sha256(json.dumps(sys.orig_argv,separators=(',',':')).encode()).hexdigest()and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z',observed['createdUtc'])is not None and [getattr(request.lstat(),k)for k in FIELDS]==request_metadata,'QA_OBSERVER_OWNER_ACK_BINDING');names(['lock','request.json','ready.json','ready-complete','ack.json']);need(namespace(root,b)==ns,'QA_OBSERVER_OWNER_NAMESPACE_CHANGED');return {'requestSha256':ref['sha256'],'ackSha256':hashlib.sha256(ackraw).hexdigest(),'nonce':v['nonce'],'transformPid':os.getpid(),'parentPid':os.getppid(),'ackWithinOriginalOneSecond':True,'runtimePurpose':'QA_MERGED_MANIFEST','runtimePurposeSha256':startup_sha,'parentRuntimeFinalRequired':True}
  finally:
   if lockfd is not None:os.close(lockfd)
   os.close(rootfd)

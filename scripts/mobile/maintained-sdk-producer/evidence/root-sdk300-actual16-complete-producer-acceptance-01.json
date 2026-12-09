@@ -1,0 +1,117 @@
+{
+  "kind": "ROOT_COMPLETE_MAINTAINED_SDK_PRODUCER_QUALIFICATION_ACCEPTANCE",
+  "passed": true,
+  "reconciliation": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-actual16-complete-producer-reconciliation-01.json",
+    "sha256": "cee2f9f966efece2c05e2e22a6facdefe55625ce86742f5f61bf263bd55c728b",
+    "sizeBytes": 46531
+  },
+  "rawOuter": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/terminal.json",
+    "sha256": "2826f580f893e824056f7c8c9767b75882eb325af9800c46ca922448aeaa2dfe",
+    "sizeBytes": 31739
+  },
+  "rawOwner": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/terminal.json",
+    "sha256": "f895a28f4fb77ee777550e8bc6a8470b78dd9b7d6736fd26c328ab278174ac44",
+    "sizeBytes": 39187
+  },
+  "rawAssembly": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/assembly.log",
+    "sha256": "845bb4811e6aacfd0f48ea4fe48870119a12e09d5fa56c1038f7ef59b1114308",
+    "sizeBytes": 28380
+  },
+  "published": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/host-python31318-source-only-20261130-01/sdk300-canonical-actual-16/sdk-owner/sdk300-qualified-two-set-result.json",
+    "sha256": "648bd9262bf377730a9578c464397fc13658a983b8a86e6de6b98d952153a4d9",
+    "sizeBytes": 36450
+  },
+  "rootHeld": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk-selected-task-input-capture-20261124-01/caseops-maintained-sdk-owner-01/sdk300-assembly-source-01/origin-integration-source-01/host18-bound-source-01/sdk300-execution-plan-feasibility-source-01/sdk300-root-held-actual16.json",
+    "sha256": "d4bfb1d4f42afbf4f241eaa8bfc5fa33c490c5484f500dc3b4ea84ee74527cdd",
+    "sizeBytes": 1101
+  },
+  "rootIndependentlyReadAndComparedAssemblyToPublication": true,
+  "currentProducerFingerprint": "434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951",
+  "sourceCounts": {
+    "total": 54,
+    "java": 47,
+    "python": 7,
+    "compiledUnique": 213
+  },
+  "sixActualPhaseExits": [
+    0,
+    1,
+    1,
+    1,
+    0,
+    0
+  ],
+  "ordinaryAssertions": 1254,
+  "ordinaryFamilies": 27,
+  "threeGenuineRed": true,
+  "twoCompleteIndependentGenerations": true,
+  "allThreeOriginsPlansNoticesMavenAndNamespaces": true,
+  "actualBudgets": {
+    "seconds": 101.000363500003,
+    "rootElapsedSeconds": 101.216730458,
+    "merged": {
+      "passed": true,
+      "reconciliation": "MERGED",
+      "readBytes": 992039961,
+      "observations": 4672
+    },
+    "childRead": 991914225,
+    "childObservations": 3347,
+    "peakRss": {
+      "parentPeakRssBytes": 44777472,
+      "reapedChildrenPeakRssBytes": 503316480,
+      "observationalNotInstantaneousHardCap": true
+    },
+    "artifactBytes": 566503768,
+    "decodedBytes": 1944988508,
+    "members": 433498,
+    "wireBytes": 108998141,
+    "reservation": {
+      "kind": "sdk300-parent-tail-reservation-v1",
+      "remainingSampleCalls": 102,
+      "sampleReadMaximum": 258048,
+      "assemblyLogReadMaximum": 8388608,
+      "compiledFinalObservations": 235,
+      "runtimeFinalObservations": 21,
+      "heldFinalObservations": 776,
+      "parentFinalObservations": 172,
+      "assemblyLogObservations": 5,
+      "readReserved": 59875328,
+      "observationsReserved": 1617,
+      "childPhysicalReadLimitBytes": 1013866496,
+      "childFilesystemObservationLimit": 3383,
+      "nonCleanupReadReserved": 34709504,
+      "cleanupReadReserved": 25165824,
+      "parentReadSeed": 93804217,
+      "parentObservationSeed": 2196
+    },
+    "parentTailActual": {
+      "read": 125736,
+      "observations": 1325,
+      "samples": 29
+    },
+    "entryProgramBytes": 117542,
+    "sourceWire": {
+      "kind": "ACTUAL_NODE_OWNER_PROGRAM_EXTENT",
+      "bytes": 123837,
+      "pythonWorkerGeneratedExtentPending": true,
+      "cap": 131072,
+      "nonrefundedPrecharge": 131072
+    }
+  },
+  "allFD641Prefix1846SourceParents19AndOwnedGroupsClosed": true,
+  "completeProducerQualification": true,
+  "canonicalConsumptionVerified": false,
+  "freshSecurityAuditVerified": false,
+  "installedGeneration": false,
+  "gradle57Views": false,
+  "registryActivated": false,
+  "nativeAcceptance": false,
+  "APKOrAAB": false
+}

@@ -9,6 +9,8 @@ import { checkDeadline, digest, gitSource, jsonInput as rawJsonInput, objectKeys
 import { EMBED_PROGRAM, inspectDistributionArtifact, PLIST_JSON_PROGRAM } from './store-artifact-postflight.mjs';
 import { admitIosHostExecution, composeIosHostCommand } from './ios-host-launch.mjs';
 import { deriveQualificationApk } from './android-qualification-apk.mjs';
+import { admitAndroidMaintainedStoreHost, composeAndroidMaintainedStoreCommand,
+  closeAndroidMaintainedStoreHost, runAndroidMaintainedStoreBundle } from './android-maintained-sdk.mjs';
 
 const require = createRequire(import.meta.url);
 const { reference, validateStoreBuild, storeNumberReservations, reserveBuildNumbers } = require('../../apps/mobile/plugins/store-build.cjs');
@@ -28,6 +30,13 @@ export function androidQualificationGates() {
   return storeGatesFor('android').filter(name => name !== 'nativeAndroid');
 }
 const QUALIFICATION_BUILD = Symbol('android-https-qualification-build');
+const androidStoreBundles = new WeakMap();
+/** A JSON-shaped object cannot authorize a build; issuance is private below. */
+export function consumeAndroidMaintainedStoreBundle(capability) {
+  const invocation = androidStoreBundles.get(capability);
+  assert.ok(invocation, 'STORE_PRIVATE_ANDROID_BUNDLE_CAPABILITY');
+  androidStoreBundles.delete(capability); return invocation;
+}
 export function pendingAndroidQualification() {
   return { ...pendingStoreExecution('android'), kind: 'caseops-android-qualification-request' };
 }
@@ -46,8 +55,24 @@ try:
   b.extend(v)
 finally:os.close(3)
 if not 0<len(b)<=32768 or hashlib.sha256(b).hexdigest()!=h:raise ValueError('PACKAGING_HOST_BYTES_REFUSED')
+scope={'__name__':'__main__','__file__':p,'__caseops_host_source__':bytes(b)}
+if 'CASEOPS_STORE_PYTHON_STARTUP' in os.environ:
+ import json,time
+ anchor=time.monotonic_ns()
+ print(json.dumps({'kind':'caseops-store-host-ready-v1','domain':'PYTHON_MONOTONIC_NS','pid':os.getpid(),'anchorNs':str(anchor),'sourceSha256':h},separators=(',',':')),flush=True)
+ raw=sys.stdin.buffer.readline(2097153)
+ if not 0<len(raw)<=2097152 or not raw.endswith(b'\n') or sys.stdin.buffer.read(1)!=b'':raise ValueError('STORE_HOST_SINGLE_GO')
+ go=json.loads(raw.decode('utf-8','strict'))
+ if type(go)is not dict or set(go)!={'kind','domain','pid','anchorNs','sourceSha256','remainingNs','request'} or (json.dumps(go,separators=(',',':'),ensure_ascii=False)+'\n').encode()!=raw:raise ValueError('STORE_HOST_GO_SCHEMA')
+ if go['kind']!='caseops-store-host-go-v1' or go['domain']!='DURATION_NS' or go['pid']!=os.getpid() or go['anchorNs']!=str(anchor) or go['sourceSha256']!=h:raise ValueError('STORE_HOST_GO_BINDING')
+ remaining=go['remainingNs']
+ if type(remaining)is not str or not remaining.isascii() or not remaining.isdecimal() or not 0<len(remaining)<=13 or remaining[0]=='0' or not 0<int(remaining)<=1800000000000:raise ValueError('STORE_HOST_GO_DURATION')
+ work=anchor+int(remaining)
+ if time.monotonic_ns()>=work:raise ValueError('STORE_HOST_GO_EXPIRED')
+ scope['__caseops_store_work_end_ns__']=work
+ scope['__caseops_store_request__']=(json.dumps(go['request'],separators=(',',':'),ensure_ascii=False)+'\n').encode()
 sys.argv=[p]
-exec(compile(bytes(b),p,'exec'),{'__name__':'__main__','__file__':p,'__caseops_host_source__':bytes(b)})
+exec(compile(bytes(b),p,'exec'),scope)
 `;
 const roles = (platform, qualification = false) => ['node', 'python', 'git', ...(platform === 'ios'
   ? ['ruby', 'curl', 'pod', 'xcodebuild', 'codesign', 'security', 'xcrun'] : ['java', 'keytool', 'jarsigner', 'bundletool', ...(qualification ? ['aapt2'] : [])])];
@@ -70,7 +95,21 @@ export function pendingStoreExecution(platform) {
 export function admitTools(value, platform, { contractOnly = false, deadline, qualification = false } = {}) {
   const readInput = (file, options) => rawReadInput(file, { ...options, deadline });
   checkDeadline(deadline);
-  objectKeys(value, ['schemaVersion', 'kind', 'hostPlatform', 'entries', 'runtimeInputs', 'generatedInputs', 'iosHostPolicy'], 'STORE_TOOLS_REQUIRED');
+  const maintained = Object.hasOwn(value, 'androidMaintainedSdk');
+  objectKeys(value, ['schemaVersion', 'kind', 'hostPlatform', 'entries', 'runtimeInputs', 'generatedInputs', 'iosHostPolicy', ...(maintained ? ['androidMaintainedSdk'] : [])], 'STORE_TOOLS_REQUIRED');
+  if (maintained) {
+    assert.equal(platform, 'android', 'STORE_ANDROID_SDK_PURPOSE');
+    const sdk = value.androidMaintainedSdk;
+    objectKeys(sdk, ['kind', 'generationId', 'hostPolicy', 'npmUserConfig', 'npmGlobalConfig'], 'STORE_ANDROID_SDK_REQUIRED');
+    assert.ok(sdk.kind === 'caseops-android-maintained-store-v1' && typeof sdk.generationId === 'string'
+      && /^[a-z0-9][a-z0-9-]{0,127}$/.test(sdk.generationId), 'STORE_ANDROID_SDK_REQUIRED');
+    for (const role of ['hostPolicy', 'npmUserConfig', 'npmGlobalConfig']) {
+      objectKeys(sdk[role], ['path', 'sha256', 'sizeBytes'], 'STORE_ANDROID_SDK_REFERENCE');
+      reference({ path: sdk[role].path, sha256: sdk[role].sha256 });
+      assert.ok(Number.isSafeInteger(sdk[role].sizeBytes) && sdk[role].sizeBytes > 0
+        && sdk[role].sizeBytes <= (role === 'hostPolicy' ? 131072 : 16384), 'STORE_ANDROID_SDK_REFERENCE');
+    }
+  }
   assert.equal(value.schemaVersion, 1); assert.equal(value.kind, 'caseops-local-store-tools');
   assert.equal(value.hostPlatform, 'darwin', 'STORE_MACOS_HOST_REQUIRED');
   objectKeys(value.entries, roles(platform, qualification), 'STORE_EXACT_TOOL_ROLES_REQUIRED');
@@ -90,7 +129,7 @@ export function admitTools(value, platform, { contractOnly = false, deadline, qu
     }
   }
   assert.equal(value.entries.node.version, '24.22.3', 'STORE_NODE_VERSION_REQUIRED');
-  assert.equal(value.entries.python.version, '3.13.17', 'STORE_PYTHON_VERSION_REQUIRED');
+  assert.equal(value.entries.python.version, maintained ? '3.13.18' : '3.13.17', 'STORE_PYTHON_VERSION_REQUIRED');
   if (platform === 'ios') {
     objectKeys(value.iosHostPolicy, ['path', 'sha256', 'sizeBytes'], 'STORE_IOS_HOST_POLICY_REQUIRED');
     assert.ok(path.isAbsolute(value.iosHostPolicy.path) && /^[a-f0-9]{64}$/.test(value.iosHostPolicy.sha256)
@@ -146,7 +185,22 @@ function reserveBatch(directory, build, batch, platform, deadline) {
   return writePrivate(path.join(directory, 'execution-' + batch + '-' + platform + '.claim'), Buffer.from(JSON.stringify({ batch, platform }) + '\n'));
 }
 
-export async function runHostCommand(command, { python, hostScript, environment, deadline }) {
+export function storeHostClockGo(raw, pid, sourceSha256, workEndNs, nowNs, request) {
+  assert.ok(Buffer.isBuffer(raw) && raw.length > 0 && raw.length <= 2048 && raw.at(-1) === 10 && raw.indexOf(10) === raw.length - 1, 'STORE_HOST_READY_BOUND');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw), clock = JSON.parse(text);
+  objectKeys(clock, ['kind', 'domain', 'pid', 'anchorNs', 'sourceSha256'], 'STORE_HOST_READY_SCHEMA');
+  assert.ok(JSON.stringify(clock) + '\n' === text && clock.kind === 'caseops-store-host-ready-v1' && clock.domain === 'PYTHON_MONOTONIC_NS'
+    && clock.pid === pid && Number.isSafeInteger(pid) && pid > 0 && clock.sourceSha256 === sourceSha256
+    && typeof clock.anchorNs === 'string' && /^[1-9][0-9]{0,29}$/.test(clock.anchorNs), 'STORE_HOST_READY_BINDING');
+  assert.ok(typeof workEndNs === 'bigint' && typeof nowNs === 'bigint' && workEndNs > nowNs
+    && workEndNs - nowNs <= 1800000000000n, 'STORE_HOST_ORIGINAL_WORK_END');
+  const remainingNs = workEndNs - nowNs, pythonWorkEndNs = BigInt(clock.anchorNs) + remainingNs;
+  const go = Buffer.from(JSON.stringify({ kind: 'caseops-store-host-go-v1', domain: 'DURATION_NS', pid,
+    anchorNs: clock.anchorNs, sourceSha256, remainingNs: String(remainingNs), request }) + '\n');
+  assert.ok(go.length <= 2097152, 'STORE_HOST_GO_BOUND'); return { go, pythonWorkEndNs };
+}
+export async function runHostCommand(command, { python, pythonFlags = [], ownerEnds = null, hostScript, environment, deadline }) {
+  const beforeNs = process.hrtime.bigint();
   const remaining = deadline - Date.now() - LIMITS.cleanupSeconds * 1000;
   assert.ok(remaining > 0, 'STORE_TOTAL_DEADLINE');
   const timeoutSeconds = Math.min(command.timeoutMs, remaining) / 1000;
@@ -154,28 +208,53 @@ export async function runHostCommand(command, { python, hostScript, environment,
     timeoutSeconds, outputLimit: command.capture ? 1048576 : LIMITS.outputPerStream,
     capture: command.capture === true, inputBase64: command.input?.toString('base64') || '', sourceBase64: command.sourceInput?.toString('base64') || '' };
   const code = rawReadInput(hostScript.path, { deadline, sha256: hostScript.sha256, maxBytes: 32768 }).bytes;
+  let phaseEndNs = null;
+  if (ownerEnds !== null) {
+    assert.ok(typeof ownerEnds.workEndNs === 'bigint' && typeof ownerEnds.hardEndNs === 'bigint'
+      && ownerEnds.hardEndNs - ownerEnds.workEndNs === 30000000000n && ownerEnds.workEndNs > beforeNs, 'STORE_HOST_ORIGINAL_WORK_END');
+    const commandEndNs = beforeNs + BigInt(Math.floor(Math.min(command.timeoutMs, remaining))) * 1000000n;
+    phaseEndNs = ownerEnds.workEndNs < commandEndNs ? ownerEnds.workEndNs : commandEndNs;
+    assert.ok(pythonFlags.length === 5 && Object.hasOwn(environment, 'CASEOPS_STORE_PYTHON_STARTUP'), 'STORE_HOST_FIXED_CLOCK_ROLE');
+  }
   return await new Promise((resolve, reject) => {
-    const child = spawn(python, ['-c', HOST_BOOTSTRAP, hostScript.path, hostScript.sha256],
+    if (pythonFlags.length) assert.ok(pythonFlags.length === 5 && JSON.stringify(pythonFlags.slice(0, 4)) === JSON.stringify(['-I', '-B', '-S', '-X'])
+      && pythonFlags[4].startsWith('pycache_prefix='), 'STORE_PYTHON_FIXED_STARTUP');
+    const child = spawn(python, [...pythonFlags, '-c', HOST_BOOTSTRAP, hostScript.path, hostScript.sha256],
       { env: environment, cwd: command.cwd, shell: false, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
-    let count = 0, chunks = [], errorBytes = 0; const stderr = [];
-    child.stdout.on('data', b => { count += b.length; if (count <= 4 * 1024 * 1024) chunks.push(b); });
+    let count = 0, chunks = [], errorBytes = 0, ready = Buffer.alloc(0), clockSeen = ownerEnds === null, clockFailure = null, pythonWorkEndNs = null; const stderr = [];
+    child.stdout.on('data', b => {
+      count += b.length;
+      if (count > 4 * 1024 * 1024) return;
+      if (clockSeen) { chunks.push(b); return; }
+      try {
+        ready = Buffer.concat([ready, b]); const stop = ready.indexOf(10);
+        assert.ok(stop < 2048 && (stop >= 0 || ready.length <= 2048), 'STORE_HOST_READY_BOUND');
+        if (stop < 0) return;
+        const translated = storeHostClockGo(ready.subarray(0, stop + 1), child.pid, hostScript.sha256, phaseEndNs, process.hrtime.bigint(), q);
+        pythonWorkEndNs = translated.pythonWorkEndNs; clockSeen = true;
+        chunks.push(ready.subarray(stop + 1)); ready = Buffer.alloc(0); child.stdin.end(translated.go);
+      } catch (error) { clockFailure ??= error; child.stdin.destroy(); }
+    });
     child.stderr.on('data', b => { errorBytes += b.length; if (errorBytes <= 1048576) stderr.push(b); });
     child.on('error', () => reject(new Error('STORE_HOST_LAUNCH_REFUSED')));
     // The Python owner has its own deadline and30s cleanup. A failed transport
     // remains unknown; no unadmitted process is signalled or automatically replayed.
-    const timer = setTimeout(() => { reject(new Error('STORE_HOST_ACK_UNKNOWN')); }, Math.min(remaining + 31000, deadline - Date.now()));
+    const timerMs = Math.min(remaining + 31000, deadline - Date.now(), ownerEnds === null ? Infinity : Number(ownerEnds.hardEndNs - process.hrtime.bigint()) / 1000000);
+    const timer = setTimeout(() => { child.stdin.destroy(); reject(new Error('STORE_HOST_ACK_UNKNOWN')); }, Math.max(1, timerMs));
     child.on('close', status => {
       clearTimeout(timer);
       try {
-        assert.ok(status === 0 && count <= 4 * 1024 * 1024 && errorBytes === 0, 'STORE_HOST_TRANSPORT_REFUSED');
+        if (clockFailure) throw clockFailure;
+        assert.ok(status === 0 && count <= 4 * 1024 * 1024 && errorBytes === 0 && clockSeen, 'STORE_HOST_TRANSPORT_REFUSED');
         const result = utf8Json(Buffer.concat(chunks));
+        if (ownerEnds !== null) assert.equal(result.originalWorkEndNs, String(pythonWorkEndNs), 'STORE_HOST_ORIGINAL_CLOCK_FINAL');
         assert.ok(result && typeof result === 'object', 'STORE_HOST_RESULT_REQUIRED'); resolve(result);
       } catch (error) { reject(error); }
       finally { for (const b of [...chunks, ...stderr]) b.fill(0); chunks = []; }
     });
     child.stdin.on('error', () => {});
     child.stdio[3].on('error', () => {}); child.stdio[3].end(code);
-    child.stdin.end(JSON.stringify(q) + '\n');
+    if (ownerEnds === null) child.stdin.end(JSON.stringify(q) + '\n');
   });
 }
 
@@ -303,7 +382,9 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     recipe: q.recipe, tools: q.tools, inputBindings: gates.inputBindings, platform: q.platform, observed: false,
     distributionSigningVerified: false, storeAcceptance: false, uploaded: false, originalFailure: null,
     cleanup: { complete: false }, commands: [], phases: ['reservation', 'signing-admission', 'build', 'artifact-postflight', 'source-postflight'].map(name => ({ name, status: 'unreached' })) };
-  let privateCopy, secret, lastCommandCleanup = true;
+  let privateCopy, secret, lastCommandCleanup = true, androidStoreHost = null, androidBundleCleanup = null;
+  const androidStore = adapter?.androidMaintainedSdk ?? { admit: admitAndroidMaintainedStoreHost, compose: composeAndroidMaintainedStoreCommand,
+    close: closeAndroidMaintainedStoreHost, bundle: runAndroidMaintainedStoreBundle };
   let runtime;
   let aggregateOutput = 0;
   const journal = fs.openSync(path.join(output, 'events.jsonl'), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
@@ -312,11 +393,21 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
   } fs.fsyncSync(journal); };
   const phase = (name, status) => { result.phases.find(p => p.name === name).status = status; persist({ kind: 'phase', name, status }); };
   let environment = {};
-  const invoke = async command => {
+  const invoke = async (command, androidDispatch = null) => {
     assert.ok(result.commands.length < LIMITS.commands && Date.now() + 30000 < deadline, 'STORE_COMMAND_BUDGET');
     let executable = command.executable || tools[command.tool]?.path;
-    let commandEnvironment = environment;
+    let commandEnvironment = androidDispatch ? { ...androidDispatch.env } : environment;
+    if (androidDispatch) for (const name of ['CASEOPS_UPLOAD_KEYSTORE', 'CASEOPS_UPLOAD_KEY_ALIAS', 'CASEOPS_UPLOAD_STORE_PASSWORD', 'CASEOPS_UPLOAD_KEY_PASSWORD']) {
+      assert.ok(contractOnly || (typeof environment[name] === 'string' && environment[name].length > 0), 'STORE_SIGNING_BOUNDARY_UNREACHED');
+      if (Object.hasOwn(environment, name)) commandEnvironment[name] = environment[name];
+    }
     let derivedInput;
+    let pythonFlags = [], ownerEnds = null;
+    if (androidStoreHost) {
+      const tool = command.tool ?? Object.keys(tools).find(name => tools[name].path === executable);
+      const composed = androidStore.compose(androidStoreHost, { ...command, tool }, commandEnvironment);
+      commandEnvironment = composed.environment; command = { ...command, args: composed.args }; pythonFlags = composed.pythonFlags; ownerEnds = composed.ownerEnds ?? null;
+    }
     if (iosHost) {
       const name = Object.keys(tools).find(key => tools[key].path === executable);
       const role = ['node', 'pod', 'ruby', 'curl', 'xcodebuild'].includes(name) ? name : 'neutral';
@@ -329,9 +420,9 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     assert.ok(path.isAbsolute(executable || ''), 'STORE_PINNED_COMMAND_REQUIRED');
     const declaredTool = Object.values(tools).find(t => t.path === executable);
     const generatedTool = toolsInput.value.generatedInputs.find(t => path.join(root, 'apps/mobile', q.platform, t.path) === executable);
-    assert.ok(declaredTool || generatedTool, 'STORE_PINNED_COMMAND_REQUIRED');
-    const executableSha256 = declaredTool?.sha256 || generatedTool.sha256;
-    if (!contractOnly) readInput(executable, { sha256: executableSha256, maxBytes: declaredTool?.sizeBytes || generatedTool.sizeBytes, systemTool: Boolean(declaredTool) });
+    assert.ok(declaredTool || generatedTool || (androidDispatch && executable === androidDispatch.executable), 'STORE_PINNED_COMMAND_REQUIRED');
+    const executableSha256 = androidDispatch?.executableSha256 ?? declaredTool?.sha256 ?? generatedTool.sha256;
+    if (!contractOnly) readInput(executable, { sha256: executableSha256, maxBytes: declaredTool?.sizeBytes || generatedTool?.sizeBytes || 1048576, systemTool: Boolean(declaredTool) });
     const row = { ordinal: result.commands.length + 1, role: command.role, executableSha256,
       argvSha256: digest(JSON.stringify([executable, ...command.args])), status: 'dispatched-outcome-unknown' };
     result.commands.push(row); persist(row);
@@ -340,7 +431,7 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     let answer;
     try {
       answer = adapter?.command ? await adapter.command({ ...command, executable }, commandEnvironment)
-        : await runHostCommand({ ...command, executable }, { python: tools.python.path,
+        : await runHostCommand({ ...command, executable }, { python: tools.python.path, pythonFlags, ownerEnds,
           hostScript: runtime['store-packaging-host.py'], environment: commandEnvironment, deadline });
     } finally { derivedInput?.fill(0); }
     row.exitCode = answer.exitCode; row.workerExitCode = answer.workerExitCode ?? (contractOnly ? answer.exitCode : null);
@@ -349,15 +440,18 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     row.stderr = { bytes: answer.stderr?.bytes || 0, sha256: answer.stderr?.sha256 || digest('') };
     aggregateOutput += row.stdout.bytes + row.stderr.bytes;
     row.status = 'returned'; persist(row); lastCommandCleanup = answer.cleanup?.complete === true;
+    if (androidDispatch) androidBundleCleanup = answer.cleanup;
     assert.ok(Number.isInteger(answer.exitCode) && answer.exitCode === 0 && answer.timedOut === false
       && row.workerExitCode === 0
       && answer.outputExceeded !== true && answer.failureClass == null && answer.streamCleanupComplete !== false
       && lastCommandCleanup && aggregateOutput <= LIMITS.aggregateOutput, 'STORE_COMMAND_FAILED');
-    return { exitCode: answer.exitCode, stdout: Buffer.from(answer.stdout?.base64 || '', 'base64'),
+    return { exitCode: answer.exitCode, cleanup: answer.cleanup, stdout: Buffer.from(answer.stdout?.base64 || '', 'base64'),
       stderr: Buffer.from(answer.stderr?.base64 || '', 'base64') };
   };
   try {
     writePrivate(path.join(output, 'attempt.claim'), Buffer.from(JSON.stringify({ requestSha256: requestRef.sha256, batch, platform: q.platform }) + '\n'));
+    if (toolsInput.value.androidMaintainedSdk) androidStoreHost = await androidStore.admit(toolsInput.value.androidMaintainedSdk,
+      { source: request.source, python: { path: tools.python.path, sha256: tools.python.sha256, sizeBytes: tools.python.sizeBytes }, deadline });
     phase('reservation', 'running');
     result.reservation = reserveBatch(q.reservationDirectory, buildInput.value, batch, q.platform, admissionDeadline); phase('reservation', 'passed');
     phase('build', 'running');
@@ -458,7 +552,18 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
       let args = [...item.args];
       if (args.includes('archive')) args = [...args, 'ARCHS=' + q.architecture.ios.join(' ')];
       if (args[0] === ':app:bundleRelease') args.push('-PreactNativeArchitectures=' + q.architecture.android.join(','));
-      await invoke({ role: 'build', executable, args, cwd: item.cwd, timeoutMs: item.timeoutMs, capture: false });
+      if (androidStoreHost && item.args[0] === ':app:bundleRelease') {
+        assert.equal(signingAdmitted, true, 'STORE_SIGNING_BOUNDARY_UNREACHED');
+        const capability = Object.freeze({}); androidBundleCleanup = null;
+        androidStoreBundles.set(capability, Object.freeze({ host: androidStoreHost,
+          purpose: qualification ? 'android-qualification' : 'android-store', sourceSha: source.sourceSha,
+          requestSha256: requestRef.sha256, args: ['./gradlew', ...args],
+          binding: { javaHome: request.signing.javaHome, java17Home: request.signing.java17Home, output, architectures: q.architecture.android },
+          execute: dispatch => invoke({ role: 'build', executable: dispatch.executable, args: dispatch.executionArgs.slice(1), cwd: item.cwd, timeoutMs: item.timeoutMs, capture: false }, dispatch),
+          cleanup: () => androidBundleCleanup }));
+        try { result.maintainedSdk = (await androidStore.bundle(capability)).receipt; }
+        finally { androidStoreBundles.delete(capability); }
+      } else await invoke({ role: 'build', executable, args, cwd: item.cwd, timeoutMs: item.timeoutMs, capture: false });
       if (item.args.includes('prebuild')) {
         for (const generated of toolsInput.value.generatedInputs) {
           const actual = readInput(path.join(root, 'apps/mobile', q.platform, generated.path), { sha256: generated.sha256, maxBytes: generated.sizeBytes });
@@ -505,6 +610,13 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     try { persist({ kind: 'failure', ...result.originalFailure }); } catch { result.persistenceFailure = true; }
   }
   finally {
+    let androidRuntimeComplete = true;
+    if (androidStoreHost) try {
+      const report = await androidStore.close(androidStoreHost);
+      result.androidRuntime = { complete: report.closed === true && report.closedDescriptors === 641 && report.reconciled === true,
+        closedDescriptors: report.closedDescriptors, before: report.before, after: report.after };
+      androidRuntimeComplete = result.androidRuntime.complete;
+    } catch { androidRuntimeComplete = false; result.androidRuntime = { complete: false }; }
     let secretCopyClosed = true;
     if (privateCopy && lastCommandCleanup) {
       try { rawReadInput(privateCopy.path, { sha256: privateCopy.sha256, privateFile: true, maxBytes: 1048576, deadline }); fs.unlinkSync(privateCopy.path); }
@@ -512,7 +624,7 @@ async function executePackaging(requestRef, { root = ROOT, adapter, purpose } = 
     } else if (privateCopy) secretCopyClosed = false;
     if (secret) for (const name of Object.keys(secret)) secret[name] = undefined;
     delete environment.CASEOPS_UPLOAD_STORE_PASSWORD; delete environment.CASEOPS_UPLOAD_KEY_PASSWORD;
-    result.cleanup = { complete: lastCommandCleanup && secretCopyClosed, ownedSecretCopyRemoved: secretCopyClosed,
+    result.cleanup = { complete: lastCommandCleanup && secretCopyClosed && androidRuntimeComplete, ownedSecretCopyRemoved: secretCopyClosed,
       rawToolLogsRetained: false, diagnosticScope: 'exact exit/status, stream bytecounts and digests; original tool text intentionally not retained' };
     try { persist({ kind: 'completed', observed: result.observed, cleanup: result.cleanup }); } catch { result.persistenceFailure = true; }
     try { fs.closeSync(journal); } catch { result.persistenceFailure = true; }

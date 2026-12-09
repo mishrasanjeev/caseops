@@ -101,10 +101,12 @@ class MacBackend:
         result=self._command(['/usr/sbin/lsof','-nP','-a','-p',str(pid),'-d','cwd','-Fn'],deadline)
         lines=result.stdout.decode('utf-8','strict').splitlines()
         need(result.returncode == 0 and len(lines)==3 and lines[:2]==['p'+str(pid),'fcwd'] and lines[2].startswith('n/'), 'PROCESS_CWD_UNAVAILABLE')
-        cwd=str(Path(lines[2][1:]).resolve(strict=True))
+        # Observed cwd/image names may disappear while their process stays alive.
+        # Declared ROOT cwd/executable paths are still checked strictly below.
+        cwd=str(Path(lines[2][1:]).resolve(strict=False))
         after=self._bsd(pid)
         need(after is not None and all(getattr(before,k)==getattr(after,k) for k in ('pid','pgid','uid','start_sec','start_usec')), 'PROCESS_CHANGED_DURING_ADMISSION')
-        return {'pid':pid,'ppid':after.ppid,'pgid':before.pgid,'uid':before.uid,'createdUtc':utc_created(before.start_sec,before.start_usec),'cwd':cwd,'executable':str(Path(executable_path).resolve(strict=True)),'argv':args}
+        return {'pid':pid,'ppid':after.ppid,'pgid':before.pgid,'uid':before.uid,'createdUtc':utc_created(before.start_sec,before.start_usec),'cwd':cwd,'executable':str(Path(executable_path).resolve(strict=False)),'argv':args}
     def identity(self, pid, deadline):
         try:
             return self._identity(pid, deadline)
@@ -137,7 +139,7 @@ def numeric_snapshot(rows):
 class OwnedGroup:
     """Call sample while waiting; finish owns at most30s within caller deadline."""
     def __init__(self, process, argv, cwd, *, deadline, backend=None):
-        self.process=process;self.backend=backend or MacBackend();self.records={};self.original_parent=os.getpid();self.signals=[]
+        self.process=process;self.backend=backend or MacBackend();self.records={};self.original_parent=os.getpid();self.signals=[];self.group_migrations={}
         root=self.backend.identity(process.pid,deadline)
         need(root is not None and root['ppid']==os.getpid() and root['pgid']==process.pid and root['uid']==os.getuid(), 'OWNED_CHILD_ADMISSION_REFUSED')
         need(root['cwd']==str(Path(cwd).resolve(strict=True)) and root['executable']==str(Path(argv[0]).resolve(strict=True)) and root['argv']==list(argv), 'OWNED_CHILD_COMMAND_REFUSED')
@@ -157,7 +159,7 @@ class OwnedGroup:
                 fresh=self.backend.snapshot(deadline)
                 current={pid:value for pid,value in current.items() if pid in fresh}
                 changed={pid for pid,value in current.items() if any(fresh[pid][key]!=value[key] for key in ('ppid','pgid'))}
-                groups={x['pgid'] for x in self.records.values()}
+                groups={x['pgid'] for x in self.records.values()} | {x['pgid'] for x in self.group_migrations.values()}
                 known_missing={pid for pid in self.records if pid in fresh and pid not in current}
                 unknown_missing={pid for pid,row in fresh.items() if row['pgid'] in groups
                                  and pid not in current and pid not in self.records}
@@ -192,6 +194,25 @@ class OwnedGroup:
                                           'ownedProcessLimit':1024,
                                           'numericObservation':observation}
             raise
+    def _admit_own_group(self,old,now,deadline):
+        # A previously observed descendant may become its own group leader.
+        # This never admits an unseen PID, another group, or a root transition.
+        pid=old['pid']
+        need(pid!=self.process.pid and pid not in self.group_migrations
+             and old['pgid']!=pid and now['pgid']==pid
+             and same_process(old,dict(now,pgid=old['pgid'])), 'OWNED_PROCESS_IDENTITY_CHANGED')
+        fresh=self.backend.snapshot(deadline)
+        need(pid in fresh and fresh[pid]['pgid']==pid,'OWNED_GROUP_TRANSITION_UNSTABLE')
+        for member,row in fresh.items():
+            if row['pgid']!=pid:
+                continue
+            need(member in self.records,'OWNED_GROUP_TRANSITION_HAS_UNOBSERVED_MEMBER')
+            value=self.backend.identity(member,deadline)
+            need(value is not None and value['ppid']==row['ppid'] and value['pgid']==row['pgid'], 'OWNED_GROUP_TRANSITION_UNSTABLE')
+            expected=now if member==pid else self.group_migrations.get(member,self.records[member])
+            need(same_process(expected,value),'OWNED_PROCESS_IDENTITY_CHANGED')
+            need(value['ppid']==expected['ppid'],'OWNED_PROCESS_ANCESTRY_CHANGED')
+        return now
     def _admit_snapshot(self,rows,deadline):
         current={}
         for pid, old in list(self.records.items()):
@@ -200,11 +221,14 @@ class OwnedGroup:
             now=self.backend.identity(pid,deadline)
             if now is None:
                 continue
-            need(same_process(old,now),'OWNED_PROCESS_IDENTITY_CHANGED')
+            expected=self.group_migrations.get(pid,old)
+            transition=None if same_process(expected,now) else self._admit_own_group(old,now,deadline)
             if now['ppid'] != old['ppid']:
                 self.process.poll()
                 fresh=self.backend.snapshot(deadline)
                 need(now['ppid']==1 and old['ppid'] not in fresh, 'OWNED_PROCESS_ANCESTRY_CHANGED')
+            if transition is not None:
+                self.group_migrations[pid]=transition
             current[pid]=now
         for _ in range(32):
             added=False
@@ -259,4 +283,4 @@ class OwnedGroup:
             self.process.wait(timeout=max(.001,end-time.monotonic()))
         except Exception as exc:
             error=type(exc).__name__+(':'+str(exc) if isinstance(exc,OwnershipError) else '')
-        return {'complete':error is None,'cleanupError':error,'rootPid':self.process.pid,'rootReaped':self.process.poll() is not None,'ownedIdentities':[public_identity(x) for x in self.records.values()],'signals':self.signals,'cleanupSecondsLimit':30,'callerAbsoluteDeadlineRetained':True,'failureObservation':getattr(self,'failure_observation',None)}
+        return {'complete':error is None,'cleanupError':error,'rootPid':self.process.pid,'rootReaped':self.process.poll() is not None,'ownedIdentities':[public_identity(x) for x in self.records.values()],'processGroupTransitions':[{'pid':pid,'fromPgid':self.records[pid]['pgid'],'toPgid':value['pgid'],'uid':value['uid'],'createdUtc':value['createdUtc']} for pid,value in self.group_migrations.items()],'signals':self.signals,'cleanupSecondsLimit':30,'callerAbsoluteDeadlineRetained':True,'failureObservation':getattr(self,'failure_observation',None)}

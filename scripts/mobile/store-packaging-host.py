@@ -15,13 +15,33 @@ import tempfile
 import threading
 import time
 
-OWNER_SHA256 = "f4b40f14dd76fa519583b04245ec6d0ab3342851c2f92152c529df7282adf11b"
+OWNER_SHA256 = "eb1d323c0b5c4713a5a3a6087292b4fe84f8a504e0918ec267daf42ab6d8b8cd"
 FIELDS = ("st_dev", "st_ino", "st_uid", "st_gid", "st_mode", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
 
 
 def need(value, code):
     if not value:
         raise ValueError(code)
+
+
+def python_startup_flags():
+    raw = os.environ.get("CASEOPS_STORE_PYTHON_STARTUP")
+    if raw is None:
+        return []
+    need(len(raw) <= 8192, "PACKAGING_PYTHON_STARTUP_BOUND")
+    flags = json.loads(raw)
+    need(type(flags) is list and len(flags) == 5 and flags[:4] == ["-I", "-B", "-S", "-X"]
+         and type(flags[4]) is str and flags[4].startswith("pycache_prefix="), "PACKAGING_PYTHON_STARTUP_FLAGS")
+    cache = Path(flags[4][15:])
+    need(cache.is_absolute() and cache.resolve() == cache and cache.name == "cache"
+         and sys.version_info[:3] == (3, 13, 18) and sys.flags.isolated == 1
+         and sys.flags.no_site == 1 and sys.dont_write_bytecode and sys.pycache_prefix == str(cache)
+         and sys.orig_argv[1:6] == flags, "PACKAGING_PYTHON_STARTUP_IDENTITY")
+    named = cache.lstat()
+    need(stat.S_ISDIR(named.st_mode) and not stat.S_ISLNK(named.st_mode)
+         and named.st_uid == os.getuid() and stat.S_IMODE(named.st_mode) == 0o500,
+         "PACKAGING_PYTHON_PRIVATE_CACHE")
+    return flags
 
 
 def owner_module():
@@ -152,10 +172,32 @@ def host_program():
         os.close(fd)
 
 
+def deadline_seconds(nanoseconds):
+    # Round down, including the float conversion: a bridge must not reset or
+    # extend the original Node work/cleanup duration in Python's clock domain.
+    value = (nanoseconds // 1000 - 1) / 1000000
+    numerator, denominator = value.as_integer_ratio()
+    need(numerator * 1000000000 <= nanoseconds * denominator,
+         "PACKAGING_DEADLINE_ROUNDING")
+    return value
+
+
 def run(value, module=None):
     need(sys.platform == "darwin" or module is not None, "PACKAGING_MACOS_HOST_REQUIRED")
+    startup = python_startup_flags()
+    original = globals().get("__caseops_store_work_end_ns__")
+    if startup:
+        now = time.monotonic_ns()
+        need(type(original) is int and now < original <= now + 1800000000000,
+             "PACKAGING_ORIGINAL_WORK_END_REQUIRED")
+        work_end = deadline_seconds(original)
+        end = deadline_seconds(original + 30000000000)
+    else:
+        need(original is None, "PACKAGING_UNADMITTED_WORK_END")
+        end = time.monotonic() + value["timeoutSeconds"] + 30
+        work_end = end - 30
     module = module or owner_module()
-    end = time.monotonic() + value["timeoutSeconds"] + 30
+    need(time.monotonic() < work_end, "PACKAGING_ORIGINAL_WORK_END_EXPIRED")
     source = host_program()
     status_read, status_write = os.pipe()
     try:
@@ -164,7 +206,7 @@ def run(value, module=None):
         os.close(status_read)
         os.close(status_write)
         raise
-    argv = [sys.executable, "-c", WORKER_BOOTSTRAP, str(Path(__file__).resolve()), hashlib.sha256(source).hexdigest(), str(source_read)]
+    argv = [sys.executable, *startup, "-c", WORKER_BOOTSTRAP, str(Path(__file__).resolve()), hashlib.sha256(source).hexdigest(), str(source_read)]
     env = dict(os.environ, CASEOPS_STORE_CHILD_STATUS_FD=str(status_write))
     try:
         proc = subprocess.Popen(argv, cwd=value["cwd"], env=env,
@@ -186,6 +228,8 @@ def run(value, module=None):
         thread.start()
     result = {"exitCode": None, "timedOut": False, "outputExceeded": False, "failureClass": None,
               "workerDispatched": False, "cleanup": {"complete": False}}
+    if original is not None:
+        result["originalWorkEndNs"] = str(original)
     try:
         group = module["OwnedGroup"](proc, argv, value["cwd"], deadline=end)
         count = 0
@@ -198,7 +242,7 @@ def run(value, module=None):
         proc.stdin.write((json.dumps(value) + "\n").encode())
         proc.stdin.close()
         result["workerDispatched"] = True
-        child_end = min(end - 30, time.monotonic() + value["timeoutSeconds"])
+        child_end = min(work_end, time.monotonic() + value["timeoutSeconds"])
         while proc.poll() is None:
             if time.monotonic() >= child_end:
                 result["timedOut"] = True
@@ -313,7 +357,15 @@ def worker(value, data):
 
 def main():
     try:
-        value, data = request(sys.stdin.buffer.readline(2097153))
+        bridged = globals().get("__caseops_store_request__")
+        if bridged is not None:
+            need(type(bridged) is bytes and sys.argv[1:] == []
+                 and "CASEOPS_STORE_PYTHON_STARTUP" in os.environ,
+                 "PACKAGING_BRIDGED_REQUEST_REQUIRED")
+        else:
+            need(sys.argv[1:] == ["--worker"] or "CASEOPS_STORE_PYTHON_STARTUP" not in os.environ,
+                 "PACKAGING_ORIGINAL_CLOCK_REQUIRED")
+        value, data = request(bridged if bridged is not None else sys.stdin.buffer.readline(2097153))
         if sys.argv[1:] == ["--worker"]:
             return worker(value, data)
         need(sys.argv[1:] == [], "PACKAGING_HOST_ARGUMENTS_REFUSED")
