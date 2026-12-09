@@ -36,6 +36,17 @@
 # living only on the VM.
 set -u
 
+# 2026-12-08: retired until the sweep is rewritten to read one bench folder
+# at a time (plan step HC-9). This sweep takes the first 20,000 files of a
+# court and year in the source's key order, which filled Bombay from the
+# Aurangabad bench and Karnataka from Dharwad, and it ingests before the
+# judgments already held are repaired. Nothing may start it by accident:
+# not a boot, not a watchdog reset, not an old copy of the startup script.
+if [[ "${CASEOPS_LEGACY_SWEEP:-}" != "run" ]]; then
+  echo "$(basename "$0"): retired; nothing started. See docs/runbooks/hc-repair-run.md." >&2
+  exit 64
+fi
+
 # Reuse env exports + helper function definitions from run_sweep.sh
 # (the part before the SC sweep loop "GCE SWEEP START" marker).
 END_LINE=$(grep -n "GCE SWEEP START" ~/run_sweep.sh | head -1 | cut -d: -f1)
