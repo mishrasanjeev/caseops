@@ -26,6 +26,13 @@ Run modes::
 
     # Force a single tier (debug / manual top-ups)
     caseops-backfill-corpus-quality --stage structured --force-tier standard
+
+    # Repair one court's held judgments, long ones only, under a ceiling
+    # that counts every extraction call recorded since the repair began
+    # (one command; scripts/vm/run_repair_hc.sh is the caller)
+    caseops-backfill-corpus-quality --stage structured --force-tier standard
+        --court-name "Bombay High Court" --min-chars 3000
+        --ceiling-usd 590 --ceiling-since 2026-12-08T00:00:00+00:00
 """
 from __future__ import annotations
 
@@ -38,13 +45,14 @@ import threading
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from caseops_api.db.models import AuthorityDocument
+from caseops_api.db.models import AuthorityDocument, ModelRun
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.ai_money_budget import AiMoneyBudgetError
 from caseops_api.services.corpus_ingest import (
@@ -52,11 +60,14 @@ from caseops_api.services.corpus_ingest import (
     _guess_decision_date,
 )
 from caseops_api.services.corpus_structured import (
+    _PRICING_USD_PER_MTOK,
     PREMIUM_VERSION,
     STANDARD_VERSION,
+    completion_cost_usd,
     extract_and_persist_structured,
 )
 from caseops_api.services.llm import (
+    PURPOSE_METADATA_EXTRACT,
     LLMDailyCapReachedError,
     LLMQuotaExhaustedError,
 )
@@ -68,6 +79,7 @@ from caseops_api.services.llm import (
 _STOP_SIGNAL = "DAILY_CAP_REACHED"
 _AI_MONEY_STOP_SIGNAL = "AI_MONEY_DENIED"
 EXIT_AI_MONEY_DENIED = 2
+EXIT_CEILING_REACHED = 3
 
 logger = logging.getLogger("caseops.backfill")
 
@@ -329,6 +341,67 @@ def _emit_budget_snapshot(totals: dict) -> None:
         pass
 
 
+class _Candidate(NamedTuple):
+    """One judgment that passed triage: its id, and what it is ordered by."""
+
+    id: str
+    year: int | None
+    decision_date: date | None
+    ingested_at: datetime | None
+
+
+def _newest_first(candidate: _Candidate) -> tuple:
+    """Sort key, used descending: file-name year, then decision date with
+    undated judgments last, then the later ingest. This is the order the
+    query used to ask the database for; see the note on the query."""
+    return (
+        candidate.year or -1,
+        candidate.decision_date or date.min,
+        candidate.ingested_at is not None,
+        candidate.ingested_at,
+    )
+
+
+def _spent_since_usd(session: Session, since: datetime) -> float:
+    """USD of every recorded corpus extraction call made at or after ``since``.
+
+    Read from ``model_runs``, the ledger each call writes in its own
+    transaction, so a run that was killed part-way is still counted. A
+    model the pricing table does not know stops the run: it cannot be
+    counted as free.
+
+    Only rows without a workspace are counted. Contract review records its
+    calls under the same purpose with the workspace's id; they are not this
+    repair's spend, and their providers are not all in the corpus pricing
+    table.
+    """
+    rows = session.execute(
+        select(
+            ModelRun.provider,
+            ModelRun.model,
+            func.coalesce(func.sum(ModelRun.prompt_tokens), 0),
+            func.coalesce(func.sum(ModelRun.completion_tokens), 0),
+        )
+        .where(ModelRun.purpose == PURPOSE_METADATA_EXTRACT)
+        .where(ModelRun.company_id.is_(None))
+        .where(ModelRun.created_at >= since)
+        .group_by(ModelRun.provider, ModelRun.model)
+    ).all()
+    spent = 0.0
+    for provider, model, prompt_tokens, completion_tokens in rows:
+        tokens = int(prompt_tokens) + int(completion_tokens)
+        if tokens and (provider != "openai" or model not in _PRICING_USD_PER_MTOK):
+            raise SystemExit(
+                f"cannot price {tokens} tokens recorded for {provider}/{model} "
+                f"since {since.isoformat()}; add the model to the pricing table "
+                "before running under a ceiling"
+            )
+        spent += completion_cost_usd(
+            provider, model, int(prompt_tokens), int(completion_tokens),
+        )
+    return spent
+
+
 def _structured_pass(
     session: Session,
     *,
@@ -341,6 +414,9 @@ def _structured_pass(
     english_only: bool = True,
     forums: frozenset[str] | None = None,
     triage_only: bool = False,
+    court_names: frozenset[str] | None = None,
+    min_chars: int | None = None,
+    ceiling: tuple[float, datetime] | None = None,
 ) -> dict:
     """Triage router over every doc that still needs structured data.
 
@@ -356,10 +432,40 @@ def _structured_pass(
     that turned per-bucket standard invocations into no-ops for ~9 days.
     Use for per-bucket workflow, e.g. SC 2020-2025 first, audit,
     then SC 2015-2019, etc.
+
+    ``court_names`` keeps only judgments stored under one of those court
+    names, and ``min_chars`` only those with at least that many extracted
+    characters. ``limit`` keeps the first N, in processing order, of the
+    judgments that passed every filter.
+
+    ``ceiling`` is ``(usd, since)``: during the run the recorded cost of
+    corpus extraction since ``since`` is read again every tenth attempt,
+    and the run stops when it has reached ``usd``. A failed call is paid
+    for but is not in this run's own total; the ledger has it.
     """
-    # Candidate set: anything below the target tier's stamp.
+    # Candidate set: anything below the target tier's stamp. Triage reads
+    # only these columns and the head of the text (the language probe looks
+    # no further), a row at a time: one court holds up to 200,000 judgments
+    # and their full text does not fit in memory.
+    #
+    # The query asks for no order. Ordered, the database must read and sort
+    # every row of a court, each with 2,000 characters of text, before it
+    # returns the first, inside the 60 seconds a statement is allowed.
+    # Unordered, each fetch of a thousand rows is a short statement. The
+    # order is applied to the kept ids below.
     stmt = (
-        select(AuthorityDocument)
+        select(
+            AuthorityDocument.id,
+            AuthorityDocument.forum_level,
+            AuthorityDocument.source_reference,
+            AuthorityDocument.title,
+            AuthorityDocument.decision_date,
+            AuthorityDocument.ingested_at,
+            AuthorityDocument.structured_version,
+            func.substr(
+                AuthorityDocument.document_text, 1, _LANG_PROBE_CHARS
+            ).label("document_text"),
+        )
         .where(
             (AuthorityDocument.structured_version.is_(None))
             | (AuthorityDocument.structured_version < PREMIUM_VERSION)
@@ -375,14 +481,11 @@ def _structured_pass(
             (AuthorityDocument.extracted_char_count.is_(None))
             | (AuthorityDocument.extracted_char_count < 80000)
         )
-        .order_by(
-            AuthorityDocument.decision_date.desc().nulls_last(),
-            AuthorityDocument.ingested_at.desc(),
-        )
     )
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    all_docs = session.scalars(stmt).all()
+    if court_names:
+        stmt = stmt.where(AuthorityDocument.court_name.in_(sorted(court_names)))
+    if min_chars:
+        stmt = stmt.where(AuthorityDocument.extracted_char_count >= min_chars)
 
     # Partition into buckets. Premium first — premium budget is the
     # binding constraint, so we spend that ink deliberately and in
@@ -391,8 +494,8 @@ def _structured_pass(
     # (the launcher's normal mode) actually process docs — the prior
     # year-range-only-on-premium behavior turned every per-bucket Layer-2
     # invocation into a no-op for ~9 days (2026-04-23 → 2026-05-02).
-    premium_bucket: list[AuthorityDocument] = []
-    standard_bucket: list[AuthorityDocument] = []
+    premium_bucket: list[_Candidate] = []
+    standard_bucket: list[_Candidate] = []
     forums_filter = forums if forums is not None else _DEFAULT_FORUMS
     skipped_non_en = 0
     skipped_forum = 0
@@ -407,26 +510,28 @@ def _structured_pass(
         "decision_date": 0,
         "unparseable": 0,
     }
-    for doc in all_docs:
-        tier = force_tier or _tier_for_doc(doc)
-        if _already_covered_at_tier(doc, tier):
-            continue
-        if forums_filter and doc.forum_level not in forums_filter:
-            skipped_forum += 1
-            continue
-        if year_range is not None:
-            year, year_src = _year_and_source_for_doc(doc)
-            year_source_counts[year_src] += 1
-            if year is None or not (year_range[0] <= year <= year_range[1]):
-                skipped_year += 1
+    with session.execute(stmt.execution_options(yield_per=1000)) as rows:
+        for doc in rows:
+            tier = force_tier or _tier_for_doc(doc)
+            if _already_covered_at_tier(doc, tier):
                 continue
-        if english_only and not _doc_appears_english(doc):
-            skipped_non_en += 1
-            continue
-        if tier == "premium":
-            premium_bucket.append(doc)
-        else:
-            standard_bucket.append(doc)
+            if forums_filter and doc.forum_level not in forums_filter:
+                skipped_forum += 1
+                continue
+            year, year_src = _year_and_source_for_doc(doc)
+            if year_range is not None:
+                year_source_counts[year_src] += 1
+                if year is None or not (year_range[0] <= year <= year_range[1]):
+                    skipped_year += 1
+                    continue
+            if english_only and not _doc_appears_english(doc):
+                skipped_non_en += 1
+                continue
+            candidate = _Candidate(doc.id, year, doc.decision_date, doc.ingested_at)
+            if tier == "premium":
+                premium_bucket.append(candidate)
+            else:
+                standard_bucket.append(candidate)
     if english_only or forums_filter or year_range is not None:
         logger.info(
             "filter rejections: forum=%d  year=%d  non_english=%d",
@@ -445,8 +550,11 @@ def _structured_pass(
     # Sort each bucket by filename year DESC so newest lands before
     # oldest inside a multi-year bucket. NULL-dated docs without a
     # filename year drop to the end via -1.
-    premium_bucket.sort(key=lambda d: _year_for_doc(d) or -1, reverse=True)
-    standard_bucket.sort(key=lambda d: _year_for_doc(d) or -1, reverse=True)
+    premium_bucket.sort(key=_newest_first, reverse=True)
+    standard_bucket.sort(key=_newest_first, reverse=True)
+    if limit is not None:
+        premium_bucket = premium_bucket[:limit]
+        standard_bucket = standard_bucket[: max(0, limit - len(premium_bucket))]
 
     if year_range is not None:
         logger.info(
@@ -534,21 +642,61 @@ def _structured_pass(
             money_stop.set()
             totals["stop_reason"] = "ai_money_denied"
 
-    def _run_bucket(bucket: list[AuthorityDocument], tier: str) -> bool:
+    attempts = 0
+    ceiling_reached = False
+
+    def _note_attempt() -> None:
+        """Count one attempt and, every tenth, read the ledger again.
+
+        Called from the driving thread only, before a sequential call and
+        after each concurrent result. The ledger is read in a session of
+        its own so that neither runner's transaction is touched.
+        """
+        nonlocal attempts, ceiling_reached
+        attempts += 1
+        if ceiling is None or ceiling_reached or attempts % 10:
+            return
+        ceiling_usd, since = ceiling
+        try:
+            with get_session_factory()() as ledger:
+                recorded = _spent_since_usd(ledger, since)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            # Without the ledger the run cannot know what has been spent.
+            # It stops the way a budget stop does, so that the work done
+            # so far is still reported.
+            logger.warning("ledger could not be read; stopping: %s", exc)
+            with totals_lock:
+                totals["stop_reason"] = "ledger_unreadable"
+            ceiling_reached = True
+            return
+        if recorded >= ceiling_usd:
+            logger.warning(
+                "ceiling $%.2f reached: $%.2f recorded since %s; stopping",
+                ceiling_usd, recorded, since.isoformat(),
+            )
+            with totals_lock:
+                totals["stop_reason"] = "ceiling_reached"
+            ceiling_reached = True
+
+    def _run_bucket(bucket: list[_Candidate], tier: str) -> bool:
         """Returns False on a local budget or operational admission stop."""
         if concurrency <= 1:
             return _run_bucket_sequential(bucket, tier)
         return _run_bucket_concurrent(bucket, tier)
 
-    def _run_bucket_sequential(bucket: list[AuthorityDocument], tier: str) -> bool:
+    def _run_bucket_sequential(bucket: list[_Candidate], tier: str) -> bool:
         t0 = time.time()
-        for i, doc in enumerate(bucket, start=1):
-            if totals["spent_usd"] >= budget_usd:
+        for i, candidate in enumerate(bucket, start=1):
+            _note_attempt()
+            if totals["spent_usd"] >= budget_usd or ceiling_reached:
                 logger.warning(
                     "budget ceiling $%.2f reached; stopping %s tier at %d/%d",
                     budget_usd, tier, i - 1, len(bucket),
                 )
                 return False
+            doc = session.get(AuthorityDocument, candidate.id)
+            if doc is None:
+                continue
             try:
                 summary = extract_and_persist_structured(
                     session, document=doc, tier=tier,
@@ -605,13 +753,13 @@ def _structured_pass(
         _emit_budget_snapshot(totals)
         return True
 
-    def _run_bucket_concurrent(bucket: list[AuthorityDocument], tier: str) -> bool:
+    def _run_bucket_concurrent(bucket: list[_Candidate], tier: str) -> bool:
         """ThreadPool variant. Each worker opens its own SA session because
         SA sessions are not thread-safe. Budget is checked under
         ``totals_lock`` between submissions, so a budget-cap stops the run
         cleanly without leaving in-flight workers orphaned."""
         SessionFactory = get_session_factory()
-        doc_ids = [doc.id for doc in bucket]
+        doc_ids = [candidate.id for candidate in bucket]
 
         def _process(doc_id: str) -> object | None:
             if money_stop.is_set():
@@ -693,6 +841,7 @@ def _structured_pass(
                     )
                     summary = "FAILED"
 
+                _note_attempt()
                 with totals_lock:
                     if summary in (_STOP_SIGNAL, _AI_MONEY_STOP_SIGNAL):
                         # Hard stop: do NOT count toward failures and
@@ -714,7 +863,7 @@ def _structured_pass(
                                 list(summary.quality_issues),
                             )
                     done_count = totals[tier]["done"]
-                    over_budget = totals["spent_usd"] >= budget_usd
+                    over_budget = totals["spent_usd"] >= budget_usd or ceiling_reached
                     stop_signal = summary == _STOP_SIGNAL or money_stop.is_set()
                     if done_count and done_count % 10 == 0:
                         rate = done_count / max(time.time() - t0, 1e-6)
@@ -820,13 +969,41 @@ def run(
     english_only: bool = True,
     forums: frozenset[str] | None = None,
     triage_only: bool = False,
+    court_names: frozenset[str] | None = None,
+    min_chars: int | None = None,
+    ceiling_usd: float | None = None,
+    ceiling_since: datetime | None = None,
 ) -> int:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    ceiling: tuple[float, datetime] | None = None
+    if (
+        ceiling_usd is not None
+        and ceiling_since is not None
+        and stage in ("structured", "all")
+        and not triage_only
+    ):
+        ceiling = (ceiling_usd, ceiling_since)
     SessionFactory = get_session_factory()
     with SessionFactory() as session:
+        if ceiling is not None:
+            spent = _spent_since_usd(session, ceiling_since)
+            session.rollback()
+            if spent >= ceiling_usd:
+                sys.stdout.write(
+                    "structured-pass stopped: stop_reason=ceiling_reached "
+                    f"spent=${spent:.2f} ceiling=${ceiling_usd:.2f} "
+                    f"since={ceiling_since.isoformat()}\n"
+                )
+                return EXIT_CEILING_REACHED
+            budget_usd = min(budget_usd, ceiling_usd - spent)
+            sys.stdout.write(
+                f"ceiling: spent=${spent:.2f} of ${ceiling_usd:.2f} since "
+                f"{ceiling_since.isoformat()}; this run may spend "
+                f"${budget_usd:.2f}\n"
+            )
         if stage in ("clean", "all"):
             titles, dates = _clean_titles_and_dates(session, dry_run=dry_run)
             sys.stdout.write(
@@ -844,6 +1021,9 @@ def run(
                 english_only=english_only,
                 forums=forums,
                 triage_only=triage_only,
+                court_names=court_names,
+                min_chars=min_chars,
+                ceiling=ceiling,
             )
             if totals.get("triage_only"):
                 ys = totals.get("year_sources", {})
@@ -873,6 +1053,18 @@ def run(
                 if totals.get("stop_reason") == "ai_money_denied":
                     sys.stdout.write("structured-pass stopped: stop_reason=ai_money_denied\n")
                     return EXIT_AI_MONEY_DENIED
+                if totals.get("stop_reason") == "ledger_unreadable":
+                    sys.stdout.write("structured-pass stopped: stop_reason=ledger_unreadable\n")
+                    return 1
+                reached = totals.get("stop_reason") == "ceiling_reached"
+                if ceiling is not None and not reached:
+                    # A run that used up what was left stops on its own
+                    # budget. Say that the ceiling is why.
+                    with SessionFactory() as ledger:
+                        reached = _spent_since_usd(ledger, ceiling[1]) >= ceiling[0]
+                if reached:
+                    sys.stdout.write("structured-pass stopped: stop_reason=ceiling_reached\n")
+                    return EXIT_CEILING_REACHED
     return 0
 
 
@@ -890,7 +1082,35 @@ def main(argv: Iterable[str] | None = None) -> int:
     )
     parser.add_argument(
         "--limit", type=int, default=None,
-        help="Cap the structured pass to N candidate docs.",
+        help=(
+            "Cap the structured pass to the first N docs, in processing order, "
+            "that pass every filter."
+        ),
+    )
+    parser.add_argument(
+        "--court-name", dest="court_names", action="append", default=None,
+        help=(
+            "Process only judgments stored under this exact ``court_name`` "
+            "(for example \"Bombay High Court\"). Repeat for several."
+        ),
+    )
+    parser.add_argument(
+        "--min-chars", type=int, default=None,
+        help="Process only judgments with at least this many extracted characters.",
+    )
+    parser.add_argument(
+        "--ceiling-usd", type=float, default=None,
+        help=(
+            "Total USD corpus extraction may have spent since --ceiling-since, "
+            "counted from the recorded calls of every run and read again "
+            "every tenth attempt while this one runs. This run gets "
+            "what is left, or --budget-usd if that is less, and exits "
+            f"{EXIT_CEILING_REACHED} without a call when nothing is left."
+        ),
+    )
+    parser.add_argument(
+        "--ceiling-since", default=None,
+        help="ISO-8601 time with an offset from which --ceiling-usd counts.",
     )
     parser.add_argument(
         "--dry-run", action="store_true",
@@ -967,6 +1187,14 @@ def main(argv: Iterable[str] | None = None) -> int:
         forums = frozenset(
             v.strip() for v in args.forums.split(",") if v.strip()
         )
+    if (args.ceiling_usd is None) != (args.ceiling_since is None):
+        parser.error("--ceiling-usd and --ceiling-since go together")
+    ceiling_since: datetime | None = None
+    if args.ceiling_since is not None:
+        ceiling_since = datetime.fromisoformat(args.ceiling_since.replace("Z", "+00:00"))
+        if ceiling_since.tzinfo is None:
+            parser.error("--ceiling-since needs an offset, e.g. 2026-12-08T00:00:00+00:00")
+        ceiling_since = ceiling_since.astimezone(UTC)
     year_range = _parse_year_range(args.year_range)
     if year_range is None and args.english_only:
         # User-stated scope (2026-05-04): SC 2025-1990 + all HC 2025-1990,
@@ -982,6 +1210,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         english_only=args.english_only,
         forums=forums,
         triage_only=args.triage_only,
+        court_names=frozenset(args.court_names) if args.court_names else None,
+        min_chars=args.min_chars,
+        ceiling_usd=args.ceiling_usd,
+        ceiling_since=ceiling_since,
     )
 
 
