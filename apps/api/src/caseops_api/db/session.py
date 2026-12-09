@@ -213,8 +213,28 @@ def _configure_sqlite_connection(dbapi_connection: object, _connection_record: o
         cursor.close()
 
 
+def _begin_sqlite_savepoint_transaction_immediate(connection: Connection, _name: object) -> None:
+    # pysqlite never emits BEGIN for reads, so a SAVEPOINT on an idle
+    # connection opens a DEFERRED transaction. Its reads pin a snapshot, and
+    # the later write must upgrade it: SQLite skips busy_timeout for that
+    # upgrade and fails at once (SQLITE_BUSY / SQLITE_BUSY_SNAPSHOT) when any
+    # other connection is writing or has committed. Releasing that savepoint
+    # also commits it, behind the caller's back. Take the write lock up front
+    # instead: it waits for busy_timeout like every other writer, and the
+    # savepoint stays inside the caller's transaction.
+    dbapi_connection = connection.connection.dbapi_connection
+    if dbapi_connection.in_transaction:
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+    finally:
+        cursor.close()
+
+
 def _install_sqlite_pragmas(engine: Engine) -> None:
     event.listen(engine, "connect", _configure_sqlite_connection)
+    event.listen(engine, "savepoint", _begin_sqlite_savepoint_transaction_immediate)
 
 
 def get_engine(database_url: str | None = None) -> Engine:

@@ -54,6 +54,34 @@ describe("download names", () => {
   });
 });
 
+// 5 December 2026: the Admin audit export's default format is JSONL. "jsonl"
+// was not on the list of known extensions, so the server's name fell back to
+// "audit-export.jsonl" and saveBlob then refused that too: nothing was saved
+// and the page showed 'Download name "audit-export.jsonl" has no file
+// extension.' CSV worked, which is why it went unseen.
+describe("line-delimited JSON exports", () => {
+  it("keeps the server's .jsonl name and saves it", async () => {
+    const { fileNameFromDisposition, hasFileExtension, nameWithExtension, saveBlob } = await import("./download");
+    const served = fileNameFromDisposition(
+      'attachment; filename="audit-aster-legal-20261205T101500Z.jsonl"',
+      "audit-export.jsonl",
+    );
+    expect(served).toBe("audit-aster-legal-20261205T101500Z.jsonl");
+    expect(hasFileExtension("audit-export.jsonl")).toBe(true);
+    // A name with no extension takes .jsonl from the export's content type.
+    expect(nameWithExtension("audit export", "application/x-ndjson", "caseops-download.bin")).toBe("audit export.jsonl");
+    const createObjectURL = vi.fn(() => "blob:jsonl");
+    const original = URL.createObjectURL;
+    URL.createObjectURL = createObjectURL;
+    try {
+      expect(() => saveBlob(new Blob(["{}\n"], { type: "application/x-ndjson" }), served)).not.toThrow();
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    } finally {
+      URL.createObjectURL = original;
+    }
+  });
+});
+
 describe("what counts as an extension (review finding, 2026-12-03)", () => {
   it("does not treat a date or word suffix as a file type, and adds the content type's extension", async () => {
     const { nameWithExtension } = await import("./download");

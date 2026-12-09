@@ -420,7 +420,7 @@ def test_maintenance_retries_one_database_lock_conflict_and_converges(monkeypatc
         pending_event_count=0,
         failed_event_count=0,
     )
-    reports = iter((repairable, repairable, repairable, ready, ready))
+    reports = iter((repairable, repairable, ready))
     rebuild_calls = 0
 
     monkeypatch.setattr(
@@ -573,7 +573,7 @@ def test_maintenance_retries_one_stale_rebuild_and_converges(monkeypatch) -> Non
         pending_event_count=0,
         failed_event_count=0,
     )
-    reports = iter((repairable, repairable, repairable, ready, ready))
+    reports = iter((repairable, repairable, repairable, ready))
     rebuild_calls = 0
     process_calls = 0
 
@@ -649,7 +649,7 @@ def test_maintenance_replans_once_when_successful_rebuild_remains_stale(monkeypa
         pending_event_count=0,
         failed_event_count=0,
     )
-    reports = iter((repairable, repairable, repairable, repairable, ready, ready))
+    reports = iter((repairable, repairable, ready))
     rebuild_calls = 0
     process_calls = 0
 
@@ -987,3 +987,137 @@ def test_maintenance_does_not_retry_an_unknown_rebuild_failure(monkeypatch) -> N
     assert result["release_blocked"] is True
     assert result["companies"][0]["error_code"] == "RuntimeError"
     assert rebuild_calls == 1
+
+
+def test_maintenance_avoids_redundant_integrity_scans_for_healthy_noop_tenant(
+    monkeypatch,
+) -> None:
+    ready = SimpleNamespace(
+        active_generation_id="generation-1",
+        oldest_pending_lag_seconds=None,
+        oldest_repair_lag_seconds=None,
+        blockers=(),
+        release_blocked=False,
+        pending_event_count=0,
+        failed_event_count=0,
+        retained_payload_count=0,
+    )
+    inspect_calls = 0
+
+    def inspect(_session, **_kwargs):
+        nonlocal inspect_calls
+        inspect_calls += 1
+        return ready
+
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "get_session_factory",
+        lambda: _WorkerSession,
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "list_private_maintenance_companies",
+        lambda _session, *, limit: SimpleNamespace(
+            company_ids=("company-1",),
+            truncated=False,
+        ),
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "inspect_private_index_integrity",
+        inspect,
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "process_pending_private_projection_events",
+        lambda _session, **_kwargs: (),
+    )
+
+    result = private_projection_integrity._maintain(
+        max_companies=1,
+        max_rebuilds=1,
+        event_lag_slo_seconds=60,
+    )
+
+    assert result["status"] == "ok"
+    assert result["release_blocked"] is False
+    assert result["rebuild_count"] == 0
+    assert inspect_calls == 1
+
+
+def test_maintenance_runs_two_integrity_scans_for_clean_single_rebuild(
+    monkeypatch,
+) -> None:
+    repairable = SimpleNamespace(
+        active_generation_id="generation-1",
+        oldest_pending_lag_seconds=None,
+        oldest_repair_lag_seconds=5,
+        blockers=("active_generation_manifest_mismatch",),
+        release_blocked=True,
+        pending_event_count=0,
+        failed_event_count=0,
+        retained_payload_count=0,
+    )
+    ready = SimpleNamespace(
+        active_generation_id="generation-2",
+        oldest_pending_lag_seconds=None,
+        oldest_repair_lag_seconds=None,
+        blockers=(),
+        release_blocked=False,
+        pending_event_count=0,
+        failed_event_count=0,
+        retained_payload_count=0,
+    )
+    inspect_calls = 0
+    rebuild_calls = 0
+
+    def inspect(_session, **_kwargs):
+        nonlocal inspect_calls
+        inspect_calls += 1
+        return repairable if inspect_calls == 1 else ready
+
+    def rebuild(_session, **_kwargs):
+        nonlocal rebuild_calls
+        rebuild_calls += 1
+        return SimpleNamespace(
+            recovered_stale_shadow_count=0,
+            retained_payload_purged_count=0,
+            retained_payload_drained=True,
+        )
+
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "get_session_factory",
+        lambda: _WorkerSession,
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "list_private_maintenance_companies",
+        lambda _session, *, limit: SimpleNamespace(
+            company_ids=("company-1",),
+            truncated=False,
+        ),
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "inspect_private_index_integrity",
+        inspect,
+    )
+    monkeypatch.setattr(
+        private_projection_integrity,
+        "process_pending_private_projection_events",
+        lambda _session, **_kwargs: (),
+    )
+    monkeypatch.setattr(private_projection_integrity, "rebuild_private_index", rebuild)
+
+    result = private_projection_integrity._maintain(
+        max_companies=1,
+        max_rebuilds=1,
+        event_lag_slo_seconds=60,
+    )
+
+    assert result["status"] == "ok"
+    assert result["release_blocked"] is False
+    assert result["rebuild_count"] == 1
+    assert rebuild_calls == 1
+    assert inspect_calls == 2

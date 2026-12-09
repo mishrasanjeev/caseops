@@ -68,6 +68,29 @@ filename-derived placeholders like `"2024_2_231_238_EN.pdf"`. The title-chunk
 is the single biggest recall lever for case-name queries — it MUST be seeded
 from good metadata.
 
+### Repairing judgments already held (no ingest)
+
+For judgments that are in the collection without Layer 2 (654,750 High Court
+rows on 2026-12-07), run steps 2 to 5 one court at a time:
+`scripts/vm/run_repair_hc.sh`, runbook `docs/runbooks/hc-repair-run.md`.
+The three tools take `--court-name "<stored court_name>"`:
+
+- Without it, `backfill_title_chunks --refresh` rebuilds every title chunk
+  in the collection and `eval_hnsw_recall` rates the whole collection, not
+  the bucket just processed. A per-court rating needs the flag.
+- `caseops-backfill-corpus-quality --ceiling-usd N --ceiling-since <ISO>`
+  bounds a multi-day repair by the recorded cost of every corpus extraction
+  call since it began, across runs. `--limit` keeps the first N, in
+  processing order, of the judgments that pass the filters.
+- The per-judgment cost of Layer 2 on `gpt-5-mini` has not been measured
+  against recorded spend. Do not quote 0.0009 dollars; measure it on a
+  small run first.
+- In the repository since 2026-12-08, the boot script of `caseops-ingest-vm`
+  starts only the database proxy and the three older sweep scripts refuse to
+  run. The copy installed on the machine must be replaced before its first
+  start (runbook, "Before the first start"). Do not re-enable the sweeps;
+  they read the first files of a court-year in key order.
+
 ## Required env for every ingest command
 
 ```bash
