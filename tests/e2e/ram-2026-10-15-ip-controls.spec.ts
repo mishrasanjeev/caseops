@@ -374,7 +374,6 @@ type SharedIp15Session = {
   savedHearingId: string;
   hearingPurpose: string;
   latestWorkspace: IpDeadlineWorkspace;
-  observedOptions: Awaited<ReturnType<typeof assertCurrentSelectorOptions>>;
   savedDeadlineId: string | null;
   activeRuleId: string | null;
   activeCalendarId: string | null;
@@ -740,7 +739,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
           context, page, fixture, baseURL,
           reviewerCandidateId: (reviewerCandidateForShared ?? reviewerCandidate)?.id ?? null,
           savedHearingId, hearingPurpose: purpose,
-          latestWorkspace, observedOptions,
+          latestWorkspace,
           savedDeadlineId, activeRuleId, activeCalendarId, core,
         };
         await testInfo.attach("ip15-control-coverage", { contentType: "application/json", body: Buffer.from(JSON.stringify({
@@ -774,7 +773,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
     await page.evaluate(() => window.scrollTo(0, 0));
 
     let currentWorkspace = session.latestWorkspace;
-    let observedOptions = session.observedOptions;
+    let observedOptions: Awaited<ReturnType<typeof assertCurrentSelectorOptions>>;
     const workspace = page.getByTestId("ip-deadline-workspace");
     const hearingFields = page.getByTestId("ip-hearing-workflow");
     const governance = page.getByTestId("ip-deadline-governance");
@@ -783,7 +782,6 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
       currentWorkspace = await runWorkspaceRetryRead(page, fixture);
       session.latestWorkspace = currentWorkspace;
       observedOptions = await assertCurrentSelectorOptions(workspace, currentWorkspace);
-      session.observedOptions = observedOptions;
       await captureGeometry("deadline-initial", workspace, [...currentWorkspace.eligible_rule_version_ids,
         ...currentWorkspace.calendars.filter(row => row.status === "active").map(row => row.id)]);
       await assertHearingLabelsVisible(hearingFields);
