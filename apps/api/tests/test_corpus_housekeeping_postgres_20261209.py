@@ -2,17 +2,18 @@
 
 - The title detector's SQL runs only on PostgreSQL (SQLite filters in Python),
   so its character class is proved here against the three scripts it lacked.
-- The correction tool's row locks, its case-sensitive ``LIKE``, its regular
-  expression for file-name years and real foreign keys behave differently, or
-  not at all, on SQLite. The same scenarios as the SQLite module run here on a
-  database of their own, so exact counts are not disturbed by other tests.
+- The correction tool's row locks, its case-sensitive ``LIKE`` and its
+  regular expression for file-name years behave differently, or not at all, on
+  SQLite. The same scenarios as the SQLite module run here on a database of
+  their own, so exact counts are not disturbed by other tests.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 
 from caseops_api.db.models import AuthorityDocument, utcnow
 from caseops_api.db.session import get_session_factory
@@ -118,3 +119,45 @@ def test_like_is_case_sensitive_on_postgres_so_a_lower_case_name_is_left_alone(
         )
     assert {courts[row_id] for row_id in seeded["refile"]} == {sqlite_module.PATNA}
     assert courts[lower_id] == sqlite_module.PLACEHOLDER
+
+
+def test_an_apply_locks_the_rows_it_changes_and_a_dry_run_does_not(
+    isolated_postgres_client, tmp_path: Path
+) -> None:
+    del isolated_postgres_client
+    lock_row = text("SELECT id FROM authority_documents WHERE id = :id FOR UPDATE NOWAIT")
+    with get_session_factory()() as session:
+        seeded = sqlite_module._seed_patna_rows(session, count=3)
+        engine = session.get_bind()
+
+        # Control: planning a dry run leaves the row free for another connection.
+        (plan,) = housekeeping.build_plans(
+            session, [housekeeping.ACTION_REFILE_PATNA], lock=False
+        )
+        assert sorted(plan.row_ids) == sorted(seeded["refile"])
+        with engine.connect() as other:
+            assert other.execute(lock_row, {"id": plan.row_ids[0]}).scalar_one() == plan.row_ids[0]
+            other.rollback()
+        session.rollback()
+
+        refused: list[str] = []
+
+        def another_connection_cannot_lock(original, session, plan, changed_at):
+            for row_id in plan.row_ids:
+                with engine.connect() as other:
+                    with pytest.raises(DBAPIError) as blocked:
+                        other.execute(lock_row, {"id": row_id})
+                    refused.append(blocked.value.orig.sqlstate)
+                    other.rollback()
+            original(session, plan, changed_at=changed_at)
+
+        with sqlite_module._with_apply_plan(another_connection_cannot_lock):
+            code, printed = sqlite_module._run(
+                session,
+                housekeeping.ACTION_REFILE_PATNA,
+                apply=True,
+                receipt=sqlite_module.receipt_folder(tmp_path) / "refile.json",
+            )
+        assert code == housekeeping.EXIT_OK, printed
+        # lock_not_available for every planned row, before any of them changed.
+        assert refused == ["55P03"] * 3

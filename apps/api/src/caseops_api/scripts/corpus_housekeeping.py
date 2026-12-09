@@ -1,19 +1,14 @@
 """Housekeeping corrections for the shared judgment collection (plan step HC-15).
 
 The count of production on 2026-12-07 (``docs/SALES_MEETING_PLAN_2026-12-07.md``,
-section 4, finding 12) found three small groups of wrong rows in
-``authority_documents``. This tool corrects them, one named action each, and
-does nothing else:
+section 4, finding 12) found three small groups of odd rows in
+``authority_documents``. This tool corrects two of them, one named action
+each, reports the third, and does nothing else:
 
 ``refile-patna``
     Rows stored under the court name "High Court of India" whose file name is
     Patna High Court's are moved to "Patna High Court". An ingest run that
     named no court stored them under that placeholder (expected: 20 rows).
-
-``remove-test-rows``
-    Rows stored under "Synthetic QA Court" that carry the test marker are
-    removed with their chunks (expected: 3 rows). The action refuses while any
-    other record still points at one of them.
 
 ``clear-impossible-dates``
     A stored decision date after 2100 is cleared (expected: 0 to 5 rows). It
@@ -23,9 +18,15 @@ does nothing else:
     row's identity for de-duplication and is never changed; file names that
     carry a year after 2100 are listed for the operator and left as they are.
 
+Test rows are listed and never changed. The rows named "Synthetic QA Court"
+are written on purpose at every release by the production QA seed
+(``scripts/bootstrap_ip_production_qa.py``) and a required production check
+reads them, so this tool has no action that removes them; what happens to
+them is an owner decision (EH-CORPUS-QA-01).
+
 Usage::
 
-    # Dry run of all three actions. Nothing is changed.
+    # Dry run of both actions, with the report on test rows. Nothing is changed.
     python -m caseops_api.scripts.corpus_housekeeping
 
     # Apply one action. A receipt with the old and new values is written
@@ -65,19 +66,13 @@ EXIT_OK = 0
 EXIT_REFUSED = 3
 
 ACTION_REFILE_PATNA = "refile-patna"
-ACTION_REMOVE_TEST_ROWS = "remove-test-rows"
 ACTION_CLEAR_IMPOSSIBLE_DATES = "clear-impossible-dates"
-ACTIONS: tuple[str, ...] = (
-    ACTION_REFILE_PATNA,
-    ACTION_REMOVE_TEST_ROWS,
-    ACTION_CLEAR_IMPOSSIBLE_DATES,
-)
+ACTIONS: tuple[str, ...] = (ACTION_REFILE_PATNA, ACTION_CLEAR_IMPOSSIBLE_DATES)
 
 # What production held on 2026-12-07. An action that would change more rows
 # than this stops instead: the predicate, or the collection, is not what this
 # tool was written for.
 MAX_REFILE_ROWS = 20
-MAX_TEST_ROWS = 3
 MAX_DATE_ROWS = 5
 
 # --- refile-patna ----------------------------------------------------------
@@ -96,15 +91,12 @@ PATNA_SOURCE_FOLDER = "10_8"
 PATNA_FILE_PREFIX = "BRHC01"
 _PATNA_FILE_NAME_RE = re.compile(r"BRHC01\d{10}_\d+_\d{4}-\d{2}-\d{2}\.pdf")
 
-# --- remove-test-rows ------------------------------------------------------
+# --- test rows (reported, never changed) -----------------------------------
 # Written by ``scripts/bootstrap_ip_production_qa.py`` (the release's own
 # production QA seed); ``tests/test_authority_document_writers_20261209.py``
 # fails if that writer stops using these two values.
 TEST_COURT_NAME = "Synthetic QA Court"
 SYNTHETIC_QA_STATUS = "synthetic_qa"
-# A row's own content, removed with it. Every other table that points at a
-# judgment is another record's evidence and blocks the removal.
-_OWN_CONTENT_TABLES = frozenset({"authority_document_chunks"})
 
 # --- clear-impossible-dates ------------------------------------------------
 LAST_POSSIBLE_DECISION_DATE = date(2100, 12, 31)
@@ -150,6 +142,15 @@ def _iso(value: date | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
+def _stamp(value: datetime | None) -> str | None:
+    """A stored timestamp as UTC text; SQLite hands back naive UTC values."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat()
+
+
 def _is_postgres(session: Session) -> bool:
     bind = session.get_bind()
     return bind is not None and bind.dialect.name == "postgresql"
@@ -161,6 +162,49 @@ def _bound_refusal(plan: ActionPlan, found: int) -> None:
             f"more than {plan.bound} rows match (the bound for this action); "
             "nothing is changed. Find out why before going further."
         )
+
+
+def _stale_title_chunks(session: Session, old_line_by_document: dict[str, str]) -> list[dict]:
+    """Title chunks whose header carries, on a line of its own, a value about to change.
+
+    Both writers of a title chunk (the ingest and the title-chunk backfill) put
+    the court and the date each on its own line. The details pass can give a
+    body chunk the same ``metadata`` role, so the role alone is not enough: a
+    chunk is taken only when a whole line equals the old value. The title-chunk
+    backfill skips a judgment that still has a ``metadata`` chunk, so a stale
+    one would never be rebuilt; its text is kept in the receipt.
+    """
+    if not old_line_by_document:
+        return []
+    chunks = session.execute(
+        select(
+            AuthorityDocumentChunk.id,
+            AuthorityDocumentChunk.authority_document_id,
+            AuthorityDocumentChunk.chunk_index,
+            AuthorityDocumentChunk.content,
+        )
+        .where(
+            AuthorityDocumentChunk.authority_document_id.in_(list(old_line_by_document)),
+            AuthorityDocumentChunk.chunk_role == "metadata",
+        )
+        .order_by(AuthorityDocumentChunk.authority_document_id, AuthorityDocumentChunk.id)
+    ).all()
+    stale: list[dict] = []
+    for chunk in chunks:
+        content = chunk.content or ""
+        old_line = old_line_by_document[chunk.authority_document_id]
+        if old_line not in {line.strip() for line in content.splitlines()}:
+            continue
+        stale.append(
+            {
+                "id": chunk.id,
+                "authority_document_id": chunk.authority_document_id,
+                "chunk_index": chunk.chunk_index,
+                "content": content,
+                "content_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+            }
+        )
+    return stale
 
 
 def plan_refile_patna(session: Session, *, lock: bool = False) -> ActionPlan:
@@ -181,6 +225,7 @@ def plan_refile_patna(session: Session, *, lock: bool = False) -> ActionPlan:
             AuthorityDocument.source_reference,
             AuthorityDocument.decision_date,
             AuthorityDocument.title,
+            AuthorityDocument.updated_at,
         )
         .where(
             AuthorityDocument.court_name == UNFILED_HC_COURT_NAME,
@@ -212,149 +257,54 @@ def plan_refile_patna(session: Session, *, lock: bool = False) -> ActionPlan:
                 "title": row.title,
                 "court_name_before": UNFILED_HC_COURT_NAME,
                 "court_name_after": target,
+                "updated_at_before": _stamp(row.updated_at),
             }
         )
     left_alone = stored_under_placeholder - len(plan.rows)
     plan.notes.append(
         f'other rows stored as "{UNFILED_HC_COURT_NAME}", left alone: {left_alone}'
     )
-    if plan.rows:
-        # A title chunk repeats the court name in its text and in its vector.
-        chunks = session.execute(
-            select(
-                AuthorityDocumentChunk.id,
-                AuthorityDocumentChunk.authority_document_id,
-                AuthorityDocumentChunk.chunk_index,
-            )
-            .where(
-                AuthorityDocumentChunk.authority_document_id.in_(plan.row_ids),
-                AuthorityDocumentChunk.chunk_role == "metadata",
-                AuthorityDocumentChunk.content.contains(UNFILED_HC_COURT_NAME, autoescape=True),
-            )
-            .order_by(AuthorityDocumentChunk.authority_document_id, AuthorityDocumentChunk.id)
-        ).all()
-        plan.removed_chunks = [
-            {
-                "id": chunk.id,
-                "authority_document_id": chunk.authority_document_id,
-                "chunk_index": chunk.chunk_index,
-            }
-            for chunk in chunks
-        ]
+    # A title chunk repeats the court name in its text and in its vector.
+    plan.removed_chunks = _stale_title_chunks(
+        session, {row_id: UNFILED_HC_COURT_NAME for row_id in plan.row_ids}
+    )
     plan.notes.append(
-        "title chunks that carry the old court name, removed so the next "
-        f"title-chunk backfill rebuilds them: {len(plan.removed_chunks)}"
+        "title chunks with the old court name on a line of its own, removed "
+        f"(text kept in the receipt): {len(plan.removed_chunks)}"
     )
     return plan
 
 
-def _references_to(session: Session, document_ids: Sequence[str]) -> list[tuple[str, int]]:
-    """Rows in other tables that point at these judgments, by ``table.column``."""
-    found: list[tuple[str, int]] = []
-    if not document_ids:
-        return found
-    target = AuthorityDocument.__table__
-    for table in sorted(AuthorityDocument.metadata.tables.values(), key=lambda t: t.name):
-        if table.name in _OWN_CONTENT_TABLES:
-            continue
-        for foreign_key in sorted(table.foreign_keys, key=lambda fk: fk.parent.name):
-            if foreign_key.column.table is not target or foreign_key.column.name != "id":
-                continue
-            column = foreign_key.parent
-            count = session.scalar(
-                select(func.count()).select_from(table).where(column.in_(document_ids))
-            ) or 0
-            if count:
-                found.append((f"{table.name}.{column.name}", count))
-    return found
-
-
-def plan_remove_test_rows(session: Session, *, lock: bool = False) -> ActionPlan:
-    plan = ActionPlan(
-        action=ACTION_REMOVE_TEST_ROWS,
-        bound=MAX_TEST_ROWS,
-        summary=f'remove "{TEST_COURT_NAME}" test rows and their chunks',
-    )
-    statement = (
-        select(
-            AuthorityDocument.id,
-            AuthorityDocument.title,
-            AuthorityDocument.canonical_key,
-            AuthorityDocument.source,
-            AuthorityDocument.adapter_name,
-            AuthorityDocument.authority_status,
-        )
-        .where(AuthorityDocument.court_name == TEST_COURT_NAME)
-        .order_by(AuthorityDocument.id)
-        .limit(MAX_TEST_ROWS + 1)
-    )
-    if lock:
-        statement = statement.with_for_update()
-    candidates = session.execute(statement).all()
-    _bound_refusal(plan, len(candidates))
-    for row in candidates[:MAX_TEST_ROWS]:
-        if row.authority_status != SYNTHETIC_QA_STATUS:
-            plan.refusals.append(
-                f"row {row.id} is stored under \"{TEST_COURT_NAME}\" without the "
-                f"test marker (authority_status={row.authority_status!r}); "
-                "nothing is removed."
-            )
-            continue
-        plan.rows.append(
-            {
-                "id": row.id,
-                "title": row.title,
-                "canonical_key": row.canonical_key,
-                "source": row.source,
-                "adapter_name": row.adapter_name,
-                "authority_status": row.authority_status,
-                "court_name_before": TEST_COURT_NAME,
-            }
-        )
-    if plan.rows:
-        chunks = session.execute(
-            select(
-                AuthorityDocumentChunk.id,
-                AuthorityDocumentChunk.authority_document_id,
-                AuthorityDocumentChunk.chunk_index,
-            )
-            .where(AuthorityDocumentChunk.authority_document_id.in_(plan.row_ids))
-            .order_by(AuthorityDocumentChunk.authority_document_id, AuthorityDocumentChunk.id)
-        ).all()
-        plan.removed_chunks = [
-            {
-                "id": chunk.id,
-                "authority_document_id": chunk.authority_document_id,
-                "chunk_index": chunk.chunk_index,
-            }
-            for chunk in chunks
-        ]
-        references = _references_to(session, plan.row_ids)
-        if references:
-            listed = ", ".join(f"{name} ({count})" for name, count in references)
-            plan.refusals.append(
-                "other records still point at these rows: "
-                f"{listed}. Removing the rows would remove or blank those records, "
-                "so nothing is removed. See the runbook: the release's production "
-                "QA seed and its checks use these rows."
-            )
-    elsewhere = session.execute(
+def report_test_rows(session: Session) -> list[str]:
+    """Lines about test rows in the collection. Read-only; nothing here is an action."""
+    marked = session.execute(
         select(AuthorityDocument.court_name, func.count())
-        .where(
-            AuthorityDocument.authority_status == SYNTHETIC_QA_STATUS,
-            AuthorityDocument.court_name != TEST_COURT_NAME,
-        )
+        .where(AuthorityDocument.authority_status == SYNTHETIC_QA_STATUS)
         .group_by(AuthorityDocument.court_name)
         .order_by(AuthorityDocument.court_name)
     ).all()
-    if elsewhere:
-        listed = ", ".join(f"{court} {count}" for court, count in elsewhere)
-        plan.notes.append(
-            f"rows carrying the test marker under other court names, left alone: {listed}"
+    unmarked = session.scalar(
+        select(func.count())
+        .select_from(AuthorityDocument)
+        .where(
+            AuthorityDocument.court_name == TEST_COURT_NAME,
+            AuthorityDocument.authority_status.is_distinct_from(SYNTHETIC_QA_STATUS),
         )
-    else:
-        plan.notes.append("rows carrying the test marker under other court names: 0")
-    return plan
+    ) or 0
+    total = sum(count for _court, count in marked)
+    lines = [
+        "[test-rows] listed, never changed (no action removes them)",
+        f"  rows carrying the test marker authority_status = '{SYNTHETIC_QA_STATUS}': {total}",
+    ]
+    lines.extend(f"    {court}: {count}" for court, count in marked)
+    lines.append(
+        f'  rows stored as "{TEST_COURT_NAME}" without the marker: {unmarked}'
+    )
+    lines.append(
+        "  The production QA seed writes these at every release and a required "
+        "production check reads them (EH-CORPUS-QA-01)."
+    )
+    return lines
 
 
 def _file_names_with_a_year_after_2100(session: Session) -> list[dict]:
@@ -410,6 +360,7 @@ def plan_clear_impossible_dates(session: Session, *, lock: bool = False) -> Acti
             AuthorityDocument.source_reference,
             AuthorityDocument.decision_date,
             AuthorityDocument.title,
+            AuthorityDocument.updated_at,
         )
         .where(AuthorityDocument.decision_date > LAST_POSSIBLE_DECISION_DATE)
         .order_by(AuthorityDocument.id)
@@ -428,8 +379,17 @@ def plan_clear_impossible_dates(session: Session, *, lock: bool = False) -> Acti
                 "title": row.title,
                 "decision_date_before": _iso(row.decision_date),
                 "decision_date_after": None,
+                "updated_at_before": _stamp(row.updated_at),
             }
         )
+    # A title chunk built while the date was stored repeats it on its own line.
+    plan.removed_chunks = _stale_title_chunks(
+        session, {row["id"]: row["decision_date_before"] for row in plan.rows}
+    )
+    plan.notes.append(
+        "title chunks with the cleared date on a line of its own, removed "
+        f"(text kept in the receipt): {len(plan.removed_chunks)}"
+    )
     file_names = _file_names_with_a_year_after_2100(session)
     shown = file_names[:_REPORT_ROW_LIMIT]
     more = "+" if len(file_names) > _REPORT_ROW_LIMIT else ""
@@ -448,7 +408,6 @@ def plan_clear_impossible_dates(session: Session, *, lock: bool = False) -> Acti
 
 _PLANNERS = {
     ACTION_REFILE_PATNA: plan_refile_patna,
-    ACTION_REMOVE_TEST_ROWS: plan_remove_test_rows,
     ACTION_CLEAR_IMPOSSIBLE_DATES: plan_clear_impossible_dates,
 }
 
@@ -467,14 +426,17 @@ def _expect(changed: int, expected: int, what: str) -> None:
         )
 
 
-def apply_plan(session: Session, plan: ActionPlan) -> None:
-    """Make one plan's changes in the caller's transaction. Never commits."""
+def apply_plan(session: Session, plan: ActionPlan, *, changed_at: datetime) -> None:
+    """Make one plan's changes in the caller's transaction. Never commits.
+
+    ``changed_at`` becomes each changed row's ``updated_at`` and is recorded in
+    the plan, so the receipt shows the row's old and new modification time.
+    """
     if plan.refusals:
         raise HousekeepingRefused(f"{plan.action} was refused; it cannot be applied.")
     ids = plan.row_ids
     if not ids:
         return
-    chunk_ids = [chunk["id"] for chunk in plan.removed_chunks]
     if plan.action == ACTION_REFILE_PATNA:
         result = session.execute(
             update(AuthorityDocument)
@@ -482,30 +444,8 @@ def apply_plan(session: Session, plan: ActionPlan) -> None:
                 AuthorityDocument.id.in_(ids),
                 AuthorityDocument.court_name == UNFILED_HC_COURT_NAME,
             )
-            .values(court_name=patna_court_name())
+            .values(court_name=patna_court_name(), updated_at=changed_at)
         )
-        _expect(result.rowcount, len(ids), plan.action)
-        if chunk_ids:
-            removed = session.execute(
-                delete(AuthorityDocumentChunk).where(AuthorityDocumentChunk.id.in_(chunk_ids))
-            )
-            _expect(removed.rowcount, len(chunk_ids), f"{plan.action} title chunks")
-    elif plan.action == ACTION_REMOVE_TEST_ROWS:
-        if chunk_ids:
-            removed = session.execute(
-                delete(AuthorityDocumentChunk).where(
-                    AuthorityDocumentChunk.authority_document_id.in_(ids)
-                )
-            )
-            _expect(removed.rowcount, len(chunk_ids), f"{plan.action} chunks")
-        result = session.execute(
-            delete(AuthorityDocument).where(
-                AuthorityDocument.id.in_(ids),
-                AuthorityDocument.court_name == TEST_COURT_NAME,
-                AuthorityDocument.authority_status == SYNTHETIC_QA_STATUS,
-            )
-        )
-        _expect(result.rowcount, len(ids), plan.action)
     elif plan.action == ACTION_CLEAR_IMPOSSIBLE_DATES:
         result = session.execute(
             update(AuthorityDocument)
@@ -513,11 +453,23 @@ def apply_plan(session: Session, plan: ActionPlan) -> None:
                 AuthorityDocument.id.in_(ids),
                 AuthorityDocument.decision_date > LAST_POSSIBLE_DECISION_DATE,
             )
-            .values(decision_date=None)
+            .values(decision_date=None, updated_at=changed_at)
         )
-        _expect(result.rowcount, len(ids), plan.action)
     else:  # pragma: no cover - the action list is closed
         raise HousekeepingRefused(f"unknown action {plan.action!r}")
+    _expect(result.rowcount, len(ids), plan.action)
+    chunk_ids = [chunk["id"] for chunk in plan.removed_chunks]
+    if chunk_ids:
+        removed = session.execute(
+            delete(AuthorityDocumentChunk).where(
+                AuthorityDocumentChunk.id.in_(chunk_ids),
+                AuthorityDocumentChunk.authority_document_id.in_(ids),
+                AuthorityDocumentChunk.chunk_role == "metadata",
+            )
+        )
+        _expect(removed.rowcount, len(chunk_ids), f"{plan.action} title chunks")
+    for row in plan.rows:
+        row["updated_at_after"] = _stamp(changed_at)
 
 
 def _database_label(session: Session) -> str:
@@ -535,25 +487,30 @@ def _row_line(plan: ActionPlan, row: dict) -> str:
             f"    {row['id']}  {row['source_reference']}  "
             f"date: {row['decision_date'] or 'empty'}  {title!r}"
         )
-    if plan.action == ACTION_REMOVE_TEST_ROWS:
-        return f"    {row['id']}  {row['canonical_key']}  {title!r}"
     return (
         f"    {row['id']}  {row['court_name']}  {row['source_reference']}  "
         f"{row['decision_date_before']} -> empty"
     )
 
 
-def format_plans(plans: Sequence[ActionPlan], *, database: str, apply: bool) -> str:
+def format_plans(
+    plans: Sequence[ActionPlan],
+    *,
+    database: str,
+    apply: bool,
+    test_rows: Sequence[str] = (),
+) -> str:
     mode = "APPLY" if apply else "DRY RUN, nothing is changed"
     lines = [f"Corpus housekeeping (HC-15): {mode}", f"Database: {database}", ""]
     for plan in plans:
         lines.append(f"[{plan.action}] {plan.summary}")
         lines.append(f"  rows: {len(plan.rows)} (bound {plan.bound})")
         lines.extend(_row_line(plan, row) for row in plan.rows)
-        if plan.action == ACTION_REMOVE_TEST_ROWS:
-            lines.append(f"  chunks removed with them: {len(plan.removed_chunks)}")
         lines.extend(f"  {note}" for note in plan.notes)
         lines.extend(f"  REFUSED: {refusal}" for refusal in plan.refusals)
+        lines.append("")
+    if test_rows:
+        lines.extend(test_rows)
         lines.append("")
     return "\n".join(lines)
 
@@ -564,7 +521,11 @@ def _receipt(plans: Sequence[ActionPlan], *, database: str, started_at: datetime
         "plan_step": "HC-15",
         "database": database,
         "started_at": started_at.isoformat(),
-        "committed": True,
+        "note": (
+            "Written before the commit under the name <receipt>.pending and renamed "
+            "to <receipt> only after the commit was confirmed. A file still named "
+            ".pending records an intended change whose commit must be checked."
+        ),
         "actions": [
             {
                 "action": plan.action,
@@ -590,19 +551,28 @@ def run(
     out = out or sys.stdout
     started_at = datetime.now(UTC)
     database = _database_label(session)
+    pending: Path | None = None
     if apply:
         if receipt_path is None:
             raise ValueError("--apply needs --receipt")
-        if receipt_path.exists():
-            out.write(f"REFUSED: the receipt file {receipt_path} already exists.\n")
+        pending = receipt_path.with_name(f"{receipt_path.name}.pending")
+        if not receipt_path.parent.is_dir():
+            out.write(f"REFUSED: the receipt folder {receipt_path.parent} does not exist.\n")
             return EXIT_REFUSED
+        for existing in (receipt_path, pending):
+            if existing.exists():
+                # Either file may be the only record of an earlier change.
+                out.write(f"REFUSED: the receipt file {existing} already exists.\n")
+                return EXIT_REFUSED
     try:
         plans = build_plans(session, actions, lock=apply)
     except HousekeepingRefused as exc:
         session.rollback()
         out.write(f"REFUSED: {exc}\n")
         return EXIT_REFUSED
-    out.write(format_plans(plans, database=database, apply=apply))
+    # The report belongs to the dry run; an apply holds row locks and skips it.
+    test_rows = () if apply else report_test_rows(session)
+    out.write(format_plans(plans, database=database, apply=apply, test_rows=test_rows))
     if any(plan.refusals for plan in plans):
         session.rollback()
         out.write("Refused. Nothing was changed.\n")
@@ -611,17 +581,19 @@ def run(
         session.rollback()
         out.write("Dry run complete. Nothing was changed.\n")
         return EXIT_OK
-    assert receipt_path is not None
+    assert receipt_path is not None and pending is not None
     if not any(plan.rows for plan in plans):
         session.rollback()
         out.write("Nothing to change. No receipt was written.\n")
         return EXIT_OK
-    # Written in full before the commit and renamed after it: a run that stops
-    # in between leaves the record of a committed change under this name.
-    pending = receipt_path.with_name(f"{receipt_path.name}.pending")
+    # The record is written in full before the commit and renamed after it.
+    # From the moment the commit is sent it is never deleted: a commit that
+    # raised may still have reached the database.
+    pending_is_ours = False
+    commit_sent = False
     try:
         for plan in plans:
-            apply_plan(session, plan)
+            apply_plan(session, plan, changed_at=started_at)
         session.flush()
         body = json.dumps(
             _receipt(plans, database=database, started_at=started_at),
@@ -630,23 +602,31 @@ def run(
             ensure_ascii=False,
         ).encode("utf-8")
         with open(pending, "xb") as handle:
+            pending_is_ours = True
             handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
+        commit_sent = True
         session.commit()
-    except HousekeepingRefused as exc:
+    except BaseException as exc:
+        if commit_sent:
+            out.write(
+                "The commit was sent and did not confirm. The change may or may not "
+                f"be in the database. Its record is kept at {pending}; run the "
+                "checks of the runbook (section 6.3) before doing anything else.\n"
+            )
+            raise
         session.rollback()
-        pending.unlink(missing_ok=True)
-        out.write(f"REFUSED: {exc}\n")
-        return EXIT_REFUSED
-    except BaseException:
-        session.rollback()
-        pending.unlink(missing_ok=True)
+        if pending_is_ours:
+            pending.unlink(missing_ok=True)
+        if isinstance(exc, HousekeepingRefused):
+            out.write(f"REFUSED: {exc}\n")
+            return EXIT_REFUSED
         raise
     os.replace(pending, receipt_path)
     changed = sum(len(plan.rows) for plan in plans)
     out.write(
-        f"Applied. Rows changed or removed: {changed}.\n"
+        f"Applied. Rows changed: {changed}.\n"
         f"Receipt: {receipt_path} (sha256 {hashlib.sha256(body).hexdigest()})\n"
     )
     return EXIT_OK
@@ -661,7 +641,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--action",
         action="append",
         choices=ACTIONS,
-        help="Action to plan or apply; repeat for more than one. Default: all, dry run only.",
+        help="Action to plan or apply; repeat for more than one. Default: both, dry run only.",
     )
     parser.add_argument(
         "--apply",

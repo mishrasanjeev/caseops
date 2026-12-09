@@ -10,8 +10,8 @@ today:
 - no new code path writes judgments into the collection without review: the
   files that construct an ``AuthorityDocument`` are exactly the list below;
 - every row the QA seed writes carries the one test marker, so test rows can
-  always be told from judgments, and the correction tool selects exactly what
-  the seed writes.
+  always be told from judgments, and the housekeeping tool's report counts
+  exactly what the seed writes.
 
 It does not stop the QA seed itself, and it cannot see a writer that inserts
 with SQL text or from outside ``apps/api/src``.
@@ -84,7 +84,7 @@ def test_every_row_the_qa_seed_writes_carries_the_test_marker() -> None:
         assert marker.value == housekeeping.SYNTHETIC_QA_STATUS
 
 
-def test_the_correction_tool_selects_the_court_name_the_qa_seed_writes() -> None:
+def test_the_housekeeping_report_names_the_court_the_qa_seed_writes() -> None:
     court_names = [_keyword(call, "court_name") for call in _writers()[QA_SEED]]
     literal = [
         name.value for name in court_names if isinstance(name, ast.Constant)

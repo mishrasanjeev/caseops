@@ -7,28 +7,28 @@ functions are reused on PostgreSQL by
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from caseops_api.db.models import (
-    AuthorityCitation,
-    AuthorityDocument,
-    AuthorityDocumentChunk,
-    utcnow,
-)
+from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk, utcnow
 from caseops_api.db.session import get_session_factory
 from caseops_api.scripts import corpus_housekeeping as housekeeping
 from caseops_api.scripts.bootstrap_ip_production_qa import (
     ensure_ip_production_qa,
     ensure_ip_production_qa_review_fixture,
 )
-from caseops_api.services.corpus_ingest import HC_COURT_CATALOG
+from caseops_api.services.corpus_ingest import (
+    HC_COURT_CATALOG,
+    ParsedJudgment,
+    _build_title_header,
+)
 
 PATNA = "Patna High Court"
 PLACEHOLDER = "High Court of India"
@@ -66,6 +66,28 @@ def _chunk(document: AuthorityDocument, index: int, content: str, role: str | No
     )
 
 
+def _title_header(court_name: str, decision_date: date | None) -> str:
+    """A title chunk's text, built by the ingest's own header builder."""
+    header = _build_title_header(
+        ParsedJudgment(
+            title="Ram Kumar v. State of Bihar",
+            court_name=court_name,
+            forum_level="high_court",
+            document_type="judgment",
+            decision_date=decision_date,
+            case_reference="CRLA 12 / 2010",
+            canonical_key="unused",
+            source="ecourts-hc",
+            adapter_name="corpus-ingest",
+            source_reference="unused.pdf",
+            summary="unused",
+            document_text="unused",
+        )
+    )
+    assert court_name in header.splitlines()
+    return header
+
+
 def _patna_file_name(serial: int, year: int = 2010) -> str:
     return f"BRHC01{serial:06d}{year}_1_{year}-0{1 + serial % 9}-1{serial % 9}.pdf"
 
@@ -90,8 +112,18 @@ def _chunk_ids(session) -> set[str]:
     return set(session.scalars(select(AuthorityDocumentChunk.id)))
 
 
-def _run(session, *actions: str, apply: bool = False, receipt: Path | None = None):
-    out = io.StringIO()
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _run(
+    session,
+    *actions: str,
+    apply: bool = False,
+    receipt: Path | None = None,
+    out: io.StringIO | None = None,
+):
+    out = out or io.StringIO()
     code = housekeeping.run(
         session,
         actions=actions or housekeeping.ACTIONS,
@@ -137,19 +169,26 @@ def _seed_patna_rows(session, count: int = 20) -> dict[str, list[str]]:
     session.add_all([*refile, *neighbours])
     session.flush()
     stale_title_chunks = [
-        _chunk(row, 0, f"Court No. - 66 | {PLACEHOLDER} | 2010-05-12", "metadata")
+        _chunk(row, 0, _title_header(PLACEHOLDER, date(2010, 5, 12)), "metadata")
         for row in refile[:5]
     ]
     kept_chunks = [
         # Body text is never touched, even when it names the placeholder.
         *[_chunk(row, 1, f"IN THE {PLACEHOLDER} at Patna. Heard counsel.") for row in refile[:5]],
+        # The details pass can give a body chunk the ``metadata`` role (a cover
+        # page). It names the placeholder inside a sentence, not on its own line.
+        *[
+            _chunk(row, 2, f"Cover page.\nAppeal to the {PLACEHOLDER} at Patna.", "metadata")
+            for row in refile[:2]
+        ],
         # A title chunk that never named the placeholder stays.
         *[
-            _chunk(row, 0, "Ram Kumar v. State of Bihar | 2010-05-12", "metadata")
+            _chunk(row, 0, _title_header(PATNA, date(2010, 5, 12)), "metadata")
             for row in refile[5:6]
         ],
-        _chunk(neighbours[0], 0, f"Court No. - 1 | {PLACEHOLDER} | 2024-02-08", "metadata"),
-        _chunk(neighbours[2], 0, f"Court No. - 2 | {PATNA} | 2010-01-01", "metadata"),
+        # Title chunks of rows that are not refiled stay, whatever they say.
+        _chunk(neighbours[0], 0, _title_header(PLACEHOLDER, date(2024, 2, 8)), "metadata"),
+        _chunk(neighbours[2], 0, _title_header(PATNA, date(2010, 1, 1)), "metadata"),
     ]
     session.add_all([*stale_title_chunks, *kept_chunks])
     session.commit()
@@ -173,37 +212,60 @@ def scenario_refile_patna(tmp_path: Path) -> None:
         assert "DRY RUN, nothing is changed" in printed
         assert "rows: 20 (bound 20)" in printed
         assert f'other rows stored as "{PLACEHOLDER}", left alone: 2' in printed
-        assert "rebuilds them: 5" in printed
+        assert "removed (text kept in the receipt): 5" in printed
         assert _snapshot(session) == before
         assert _chunk_ids(session) == chunks_before
         assert not receipt.exists()
+
+        # A receipt that cannot be written is refused before any row is touched.
+        code, printed = _run(
+            session,
+            housekeeping.ACTION_REFILE_PATNA,
+            apply=True,
+            receipt=tmp_path / "no-such-folder" / "refile.json",
+        )
+        assert code == housekeeping.EXIT_REFUSED and "does not exist" in printed
+        assert _snapshot(session) == before
 
         code, printed = _run(
             session, housekeeping.ACTION_REFILE_PATNA, apply=True, receipt=receipt
         )
         assert code == housekeeping.EXIT_OK, printed
         after = _snapshot(session)
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        assert record["plan_step"] == "HC-15" and "committed" not in record
+        (action,) = record["actions"]
+        assert action["action"] == housekeeping.ACTION_REFILE_PATNA
+        recorded = {row["id"]: row for row in action["rows"]}
+        assert set(recorded) == set(seeded["refile"])
         for row_id in seeded["refile"]:
             assert after[row_id][1] == PATNA
-            # Only the court name (and the row's own updated_at) changed.
+            # Only the court name and the row's modification time changed, and
+            # the receipt holds both values of each.
             assert after[row_id][2:6] == before[row_id][2:6]
+            assert recorded[row_id]["court_name_before"] == PLACEHOLDER
+            assert recorded[row_id]["court_name_after"] == PATNA
+            assert datetime.fromisoformat(recorded[row_id]["updated_at_before"]) == _as_utc(
+                before[row_id][6]
+            )
+            assert datetime.fromisoformat(recorded[row_id]["updated_at_after"]) == _as_utc(
+                after[row_id][6]
+            )
+            assert after[row_id][6] != before[row_id][6]
         for row_id in seeded["neighbours"]:
             assert after[row_id] == before[row_id]
         assert set(after) == set(before)
         remaining = _chunk_ids(session)
         assert remaining == chunks_before - set(seeded["stale_title_chunks"])
         assert set(seeded["kept_chunks"]) <= remaining
-
-        record = json.loads(receipt.read_text(encoding="utf-8"))
-        assert record["committed"] is True and record["plan_step"] == "HC-15"
-        (action,) = record["actions"]
-        assert action["action"] == housekeeping.ACTION_REFILE_PATNA
-        assert {row["id"] for row in action["rows"]} == set(seeded["refile"])
-        assert {row["court_name_before"] for row in action["rows"]} == {PLACEHOLDER}
-        assert {row["court_name_after"] for row in action["rows"]} == {PATNA}
-        assert {chunk["id"] for chunk in action["removed_chunks"]} == set(
-            seeded["stale_title_chunks"]
-        )
+        removed = {chunk["id"]: chunk for chunk in action["removed_chunks"]}
+        assert set(removed) == set(seeded["stale_title_chunks"])
+        for chunk in removed.values():
+            # The removed text can be rebuilt from the receipt alone.
+            assert PLACEHOLDER in chunk["content"].splitlines()
+            assert chunk["content_sha256"] == hashlib.sha256(
+                chunk["content"].encode("utf-8")
+            ).hexdigest()
 
         # A second run finds nothing left, and an existing receipt is never overwritten.
         code, printed = _run(session, housekeeping.ACTION_REFILE_PATNA)
@@ -284,117 +346,56 @@ def _seed_test_rows_with_the_release_seed(session) -> list[str]:
     )
 
 
-def scenario_remove_test_rows(tmp_path: Path) -> None:
-    receipt = tmp_path / "test-rows.json"
+def scenario_test_rows_are_reported_and_never_changed(tmp_path: Path) -> None:
+    receipt = tmp_path / "all.json"
     with get_session_factory()() as session:
         test_ids = _seed_test_rows_with_the_release_seed(session)
         assert len(test_ids) == 3
-        real = _document(court_name="Delhi High Court", title="Ram Kumar v. State")
-        marked_elsewhere = _document(
-            court_name="Delhi High Court",
-            title="IPLF-060B production QA source proof - Delhi High Court",
-            authority_status=housekeeping.SYNTHETIC_QA_STATUS,
-        )
-        session.add_all([real, marked_elsewhere])
-        session.flush()
-        own_chunks = [
-            AuthorityDocumentChunk(
-                authority_document_id=test_ids[0], chunk_index=index, content="Synthetic QA."
-            )
-            for index in range(2)
-        ]
-        real_chunk = _chunk(real, 0, "Ram Kumar v. State | Delhi High Court", "metadata")
-        session.add_all([*own_chunks, real_chunk])
-        session.commit()
-        before = _snapshot(session)
-
-        code, printed = _run(session, housekeeping.ACTION_REMOVE_TEST_ROWS)
-        assert code == housekeeping.EXIT_OK, printed
-        assert "rows: 3 (bound 3)" in printed
-        assert "chunks removed with them: 2" in printed
-        assert "under other court names, left alone: Delhi High Court 1" in printed
-        assert _snapshot(session) == before
-
-        code, printed = _run(
-            session, housekeeping.ACTION_REMOVE_TEST_ROWS, apply=True, receipt=receipt
-        )
-        assert code == housekeeping.EXIT_OK, printed
-        after = _snapshot(session)
-        assert set(after) == set(before) - set(test_ids)
-        assert all(after[row_id] == before[row_id] for row_id in after)
-        assert _chunk_ids(session) == {real_chunk.id}
-        (action,) = json.loads(receipt.read_text(encoding="utf-8"))["actions"]
-        assert {row["id"] for row in action["rows"]} == set(test_ids)
-        assert {row["authority_status"] for row in action["rows"]} == {"synthetic_qa"}
-        assert len(action["removed_chunks"]) == 2
-
-
-def scenario_remove_test_rows_refuses_while_another_record_points_at_one(
-    tmp_path: Path,
-) -> None:
-    with get_session_factory()() as session:
-        test_ids = _seed_test_rows_with_the_release_seed(session)
-        citing = _document(court_name="Delhi High Court", title="Ram Kumar v. State")
-        session.add(citing)
-        session.flush()
-        citation = AuthorityCitation(
-            source_authority_document_id=citing.id,
-            cited_authority_document_id=test_ids[1],
-            citation_text="2026:IPLF063B:CONTRARY",
-            normalized_reference="2026:IPLF063B:CONTRARY",
-        )
-        session.add(citation)
-        session.commit()
-        before = _snapshot(session)
-        for apply in (False, True):
-            code, printed = _run(
-                session,
-                housekeeping.ACTION_REMOVE_TEST_ROWS,
-                apply=apply,
-                receipt=tmp_path / "test-rows.json" if apply else None,
-            )
-            assert code == housekeeping.EXIT_REFUSED
-            assert "authority_citations.cited_authority_document_id (1)" in printed
-        assert _snapshot(session) == before
-        session.expire_all()
-        assert session.get(AuthorityCitation, citation.id).cited_authority_document_id == (
-            test_ids[1]
-        )
-        assert not list(tmp_path.iterdir())
-
-
-def scenario_remove_test_rows_refuses_an_unmarked_row(tmp_path: Path) -> None:
-    with get_session_factory()() as session:
-        _seed_test_rows_with_the_release_seed(session)
-        # A row a person filed under the test court's name is not ours to remove.
-        session.query(AuthorityDocument).filter(
-            AuthorityDocument.court_name == housekeeping.TEST_COURT_NAME,
-            AuthorityDocument.case_reference == "2026:IPLF063B:SUPPORT",
-        ).update({"authority_status": None})
-        session.commit()
-        before = _snapshot(session)
-        code, printed = _run(
-            session,
-            housekeeping.ACTION_REMOVE_TEST_ROWS,
-            apply=True,
-            receipt=tmp_path / "test-rows.json",
-        )
-        assert code == housekeeping.EXIT_REFUSED
-        assert "without the test marker" in printed
-        assert _snapshot(session) == before
-
-        # A fourth row under the name is more than the action was written for.
-        session.add(
+        extra = [
+            # The seed's judge fixture files its test rows under real courts.
             _document(
-                court_name=housekeeping.TEST_COURT_NAME,
+                court_name="Delhi High Court",
+                title="IPLF-060B production QA source proof - Delhi High Court",
                 authority_status=housekeeping.SYNTHETIC_QA_STATUS,
-            )
+            ),
+            # A row a person filed under the test court's name.
+            _document(court_name=housekeeping.TEST_COURT_NAME, title="Filed by hand"),
+        ]
+        session.add_all(extra)
+        session.flush()
+        test_chunk = AuthorityDocumentChunk(
+            authority_document_id=test_ids[0], chunk_index=0, content="Synthetic QA."
         )
+        session.add(test_chunk)
         session.commit()
-        code, printed = _run(session, housekeeping.ACTION_REMOVE_TEST_ROWS)
-        assert code == housekeeping.EXIT_REFUSED
-        assert "REFUSED: more than 3 rows match" in printed
-        assert not list(tmp_path.iterdir())
+        untouched = [*test_ids, *[row.id for row in extra]]
+        # Real work for both actions, so the apply below is not an empty one.
+        patna = _seed_patna_rows(session)
+        dates = _seed_date_rows(session)
+        before = _snapshot(session)
+
+        code, printed = _run(session)
+        assert code == housekeeping.EXIT_OK, printed
+        assert "[test-rows] listed, never changed (no action removes them)" in printed
+        assert "authority_status = 'synthetic_qa': 4" in printed
+        assert "    Delhi High Court: 1" in printed
+        assert f"    {housekeeping.TEST_COURT_NAME}: 3" in printed
+        assert f'rows stored as "{housekeeping.TEST_COURT_NAME}" without the marker: 1' in printed
+        assert _snapshot(session) == before
+
+        code, printed = _run(session, *housekeeping.ACTIONS, apply=True, receipt=receipt)
+        assert code == housekeeping.EXIT_OK, printed
+        assert "Applied. Rows changed: 22." in printed
+        after = _snapshot(session)
+        assert {after[row_id][1] for row_id in patna["refile"]} == {PATNA}
+        assert {after[row_id][3] for row_id in dates["cleared"]} == {None}
+        # Every test row, marked or not, is exactly as it was, with its chunk.
+        for row_id in untouched:
+            assert after[row_id] == before[row_id]
+        assert test_chunk.id in _chunk_ids(session)
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        changed = {row["id"] for action in record["actions"] for row in action["rows"]}
+        assert changed == set(patna["refile"]) | set(dates["cleared"])
 
 
 def _seed_date_rows(session, impossible: int = 2) -> dict[str, list[str]]:
@@ -433,8 +434,23 @@ def _seed_date_rows(session, impossible: int = 2) -> dict[str, list[str]]:
         ),
     ]
     session.add_all([*cleared, *kept])
+    session.flush()
+    stale_title_chunks = [
+        # A title chunk built while the impossible date was stored repeats it.
+        _chunk(cleared[0], 0, _title_header("Madras High Court", date(2103, 2, 10)), "metadata")
+    ]
+    kept_chunks = [
+        _chunk(cleared[0], 1, "Judgment delivered on 2103-02-10 as printed."),
+        _chunk(kept[2], 0, _title_header("Delhi High Court", date(2024, 1, 5)), "metadata"),
+    ]
+    session.add_all([*stale_title_chunks, *kept_chunks])
     session.commit()
-    return {"cleared": [row.id for row in cleared], "kept": [row.id for row in kept]}
+    return {
+        "cleared": [row.id for row in cleared],
+        "kept": [row.id for row in kept],
+        "stale_title_chunks": [chunk.id for chunk in stale_title_chunks],
+        "kept_chunks": [chunk.id for chunk in kept_chunks],
+    }
 
 
 def scenario_clear_impossible_dates(tmp_path: Path) -> None:
@@ -442,6 +458,7 @@ def scenario_clear_impossible_dates(tmp_path: Path) -> None:
     with get_session_factory()() as session:
         seeded = _seed_date_rows(session)
         before = _snapshot(session)
+        chunks_before = _chunk_ids(session)
 
         code, printed = _run(session, housekeeping.ACTION_CLEAR_IMPOSSIBLE_DATES)
         assert code == housekeeping.EXIT_OK
@@ -465,12 +482,14 @@ def scenario_clear_impossible_dates(tmp_path: Path) -> None:
             assert after[row_id][1] == before[row_id][1]
         for row_id in seeded["kept"]:
             assert after[row_id] == before[row_id]
+        assert _chunk_ids(session) == chunks_before - set(seeded["stale_title_chunks"])
         (action,) = json.loads(receipt.read_text(encoding="utf-8"))["actions"]
         assert sorted(row["decision_date_before"] for row in action["rows"]) == [
             "2103-02-10",
             "2103-02-11",
         ]
         assert {row["decision_date_after"] for row in action["rows"]} == {None}
+        assert [chunk["id"] for chunk in action["removed_chunks"]] == seeded["stale_title_chunks"]
 
         code, printed = _run(session, housekeeping.ACTION_CLEAR_IMPOSSIBLE_DATES)
         assert code == housekeeping.EXIT_OK and "rows: 0 (bound 5)" in printed
@@ -513,16 +532,128 @@ def scenario_one_refusal_applies_nothing(tmp_path: Path) -> None:
         assert not list(tmp_path.iterdir())
 
 
+def _with_apply_plan(replacement):
+    """Swap ``apply_plan`` for one scenario; scenarios run without fixtures."""
+    original = housekeeping.apply_plan
+
+    class _Swap:
+        def __enter__(self):
+            housekeeping.apply_plan = lambda session, plan, *, changed_at: replacement(
+                original, session, plan, changed_at
+            )
+
+        def __exit__(self, *_exc):
+            housekeeping.apply_plan = original
+
+    return _Swap()
+
+
+def scenario_a_failure_after_rows_changed_rolls_everything_back(tmp_path: Path) -> None:
+    with get_session_factory()() as session:
+        _seed_patna_rows(session)
+        _seed_date_rows(session)
+        before = _snapshot(session)
+        chunks_before = _chunk_ids(session)
+        applied: list[str] = []
+
+        def fail_after_both(original, session, plan, changed_at):
+            original(session, plan, changed_at=changed_at)
+            applied.append(plan.action)
+            if len(applied) == 2:
+                raise RuntimeError("stopped after both actions had changed rows")
+
+        with _with_apply_plan(fail_after_both), pytest.raises(RuntimeError):
+            _run(session, *housekeeping.ACTIONS, apply=True, receipt=tmp_path / "both.json")
+        # Both actions really ran their statements before the failure.
+        assert applied == list(housekeeping.ACTIONS)
+        assert _snapshot(session) == before
+        assert _chunk_ids(session) == chunks_before
+        assert not list(tmp_path.iterdir())
+
+
+def scenario_a_row_changed_under_the_plan_refuses_everything(tmp_path: Path) -> None:
+    with get_session_factory()() as session:
+        seeded = _seed_patna_rows(session)
+        _seed_date_rows(session)
+        before = _snapshot(session)
+        chunks_before = _chunk_ids(session)
+
+        def change_one_row_first(original, session, plan, changed_at):
+            if plan.action == housekeeping.ACTION_CLEAR_IMPOSSIBLE_DATES:
+                # The first action has already changed its 20 rows by now.
+                session.execute(
+                    update(AuthorityDocument)
+                    .where(AuthorityDocument.id == plan.row_ids[0])
+                    .values(decision_date=date(2013, 2, 10))
+                )
+            original(session, plan, changed_at=changed_at)
+
+        with _with_apply_plan(change_one_row_first):
+            code, printed = _run(
+                session, *housekeeping.ACTIONS, apply=True, receipt=tmp_path / "both.json"
+            )
+        assert code == housekeeping.EXIT_REFUSED
+        assert "1 rows changed where 2 were planned" in printed
+        after = _snapshot(session)
+        assert after == before
+        assert {after[row_id][1] for row_id in seeded["refile"]} == {PLACEHOLDER}
+        assert _chunk_ids(session) == chunks_before
+        assert not list(tmp_path.iterdir())
+
+
+def scenario_an_unconfirmed_commit_keeps_its_record(tmp_path: Path) -> None:
+    receipt = tmp_path / "refile.json"
+    pending = tmp_path / "refile.json.pending"
+    with get_session_factory()() as session:
+        seeded = _seed_patna_rows(session)
+        before = _snapshot(session)
+        out = io.StringIO()
+        real_commit = session.commit
+
+        def commit_that_does_not_confirm():
+            raise ConnectionError("the connection dropped while the commit was in flight")
+
+        session.commit = commit_that_does_not_confirm
+        try:
+            with pytest.raises(ConnectionError):
+                _run(
+                    session,
+                    housekeeping.ACTION_REFILE_PATNA,
+                    apply=True,
+                    receipt=receipt,
+                    out=out,
+                )
+        finally:
+            session.commit = real_commit
+        assert "The commit was sent and did not confirm." in out.getvalue()
+        # The only record of a change that may have been committed is kept.
+        assert pending.exists() and not receipt.exists()
+        record = json.loads(pending.read_text(encoding="utf-8"))
+        assert {row["id"] for row in record["actions"][0]["rows"]} == set(seeded["refile"])
+        session.rollback()
+        assert _snapshot(session) == before
+
+        # A later run never overwrites or deletes that record.
+        kept = pending.read_bytes()
+        code, printed = _run(
+            session, housekeeping.ACTION_REFILE_PATNA, apply=True, receipt=receipt
+        )
+        assert code == housekeeping.EXIT_REFUSED and str(pending) in printed
+        assert pending.read_bytes() == kept and not receipt.exists()
+        assert _snapshot(session) == before
+
+
 SCENARIOS = [
     scenario_refile_patna,
     scenario_refile_refuses_above_its_bound,
     scenario_refile_refuses_an_unexpected_file_name,
-    scenario_remove_test_rows,
-    scenario_remove_test_rows_refuses_while_another_record_points_at_one,
-    scenario_remove_test_rows_refuses_an_unmarked_row,
+    scenario_test_rows_are_reported_and_never_changed,
     scenario_clear_impossible_dates,
     scenario_clear_dates_refuses_above_its_bound,
     scenario_one_refusal_applies_nothing,
+    scenario_a_failure_after_rows_changed_rolls_everything_back,
+    scenario_a_row_changed_under_the_plan_refuses_everything,
+    scenario_an_unconfirmed_commit_keeps_its_record,
 ]
 
 
@@ -533,11 +664,13 @@ def test_housekeeping_on_sqlite(client, tmp_path: Path, scenario) -> None:
 
 
 def test_the_stated_bounds_are_the_production_counts() -> None:
-    assert (
-        housekeeping.MAX_REFILE_ROWS,
-        housekeeping.MAX_TEST_ROWS,
-        housekeeping.MAX_DATE_ROWS,
-    ) == (20, 3, 5)
+    assert (housekeeping.MAX_REFILE_ROWS, housekeeping.MAX_DATE_ROWS) == (20, 5)
+
+
+def test_no_action_removes_a_judgment() -> None:
+    # Test rows are an owner decision (EH-CORPUS-QA-01); the tool only reports them.
+    assert housekeeping.ACTIONS == ("refile-patna", "clear-impossible-dates")
+    assert not any("remove" in action or "delete" in action for action in housekeeping.ACTIONS)
 
 
 def test_patna_is_read_from_the_ingest_catalogue(client, monkeypatch) -> None:
@@ -568,6 +701,7 @@ def test_the_default_run_is_a_dry_run_of_every_action(client, capsys) -> None:
     assert "DRY RUN, nothing is changed" in printed
     for action in housekeeping.ACTIONS:
         assert f"[{action}]" in printed
+    assert "[test-rows] listed, never changed" in printed
     with get_session_factory()() as session:
         assert _snapshot(session) == before
 
@@ -578,7 +712,11 @@ def test_the_default_run_is_a_dry_run_of_every_action(client, capsys) -> None:
         pytest.param(["--apply"], id="no-action"),
         pytest.param(["--apply", "--receipt", "receipt.json"], id="receipt-without-action"),
         pytest.param(["--apply", "--action", "refile-patna"], id="no-receipt"),
-        pytest.param(["--action", "remove-everything"], id="unknown-action"),
+        pytest.param(["--action", "remove-test-rows"], id="no-removal-action"),
+        pytest.param(
+            ["--action", "remove-test-rows", "--apply", "--receipt", "receipt.json"],
+            id="no-removal-action-apply",
+        ),
     ],
 )
 def test_apply_needs_a_named_action_and_a_receipt(client, capsys, arguments) -> None:
@@ -606,7 +744,7 @@ def test_the_command_line_applies_one_named_action(client, tmp_path: Path, capsy
     )
     printed = capsys.readouterr().out
     assert code == housekeeping.EXIT_OK, printed
-    assert "Applied. Rows changed or removed: 20." in printed and "sha256" in printed
+    assert "Applied. Rows changed: 20." in printed and "sha256" in printed
     with get_session_factory()() as session:
         after = _snapshot(session)
     assert {after[row_id][1] for row_id in seeded["refile"]} == {PATNA}

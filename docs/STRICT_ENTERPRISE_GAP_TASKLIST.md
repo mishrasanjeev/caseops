@@ -7732,15 +7732,14 @@ three test rows named "Synthetic QA Court" in `authority_documents`.
 - **In code (2026-12-09):**
   `apps/api/tests/test_authority_document_writers_20261209.py` fails when a
   new code path constructs a row of the collection, or when a seeded row lacks
-  the test marker. `caseops_api.scripts.corpus_housekeeping` has a removal
-  action for the "Synthetic QA Court" rows that refuses while another record
-  points at one. Neither stops the seed.
-- **Open, needs an owner decision:** how the two checks get their sources
-  without test rows in the shared collection. Two ways were looked at: a
-  firm-private home for the checks' sources, which changes both checks and
-  the seed; or keeping the rows and excluding the marker from every shared
-  read (about forty code paths read the collection), which leaves the rows in
-  the table. Until then a count of the collection should exclude the marker.
-  The three test judges need the same decision.
+  the test marker. `caseops_api.scripts.corpus_housekeeping` lists the marked
+  rows in its dry run and has no action that removes them. Neither stops the
+  seed.
+- **Open, needs an owner decision:** keep the rows, clearly marked and kept
+  out of lawyer-facing search and counts (about forty code paths read the
+  collection, and the rows stay in the table); or move the checks' sources out
+  of the shared collection, which needs the seed and both checks redesigned.
+  Until then a count of the collection should exclude the marker. The three
+  test judges need the same decision.
 
 Recorded by Sanjeev Kumar.
