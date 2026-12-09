@@ -165,7 +165,12 @@ def ask_matter_file_question(
     matter_id: str,
     payload: MatterFileQARequest,
 ) -> MatterFileQAResponse:
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        include_attachment_chunks=True,
+    )
     _assert_matter_not_disposed(
         matter,
         operation="ask a Matter File Q&A question",
@@ -361,7 +366,12 @@ def list_matter_file_qa_history(
     matter_id: str,
     limit: int = 20,
 ) -> MatterFileQAHistoryResponse:
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
     bounded = max(1, min(limit, 50))
     # An answer that cites a deleted document (US-075) is withheld, like a
     # saved Ask Workspace answer whose source is gone; it is retained. Read a
@@ -402,7 +412,12 @@ def export_matter_file_qa_note(
     matter_id: str,
     entry_id: str,
 ) -> MatterFileQAExportNoteResponse:
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
     _assert_matter_not_disposed(
         matter,
         operation="export a Matter File Q&A note",
@@ -1398,6 +1413,7 @@ def _lock_operational_matter(
         context=context,
         matter_id=matter_id,
         lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation=operation)
     return matter

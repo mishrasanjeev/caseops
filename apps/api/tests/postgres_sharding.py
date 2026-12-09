@@ -348,6 +348,382 @@ _MEASURED_HEAVY_CASE_SHARDS = {
     ): 32,
 }
 
+# Sixteen-shard heavy-case routing derived from the exact same 61 measured >=20 s
+# cases above via largest-first greedy LPT (tiebreak: node identity, then lowest
+# shard). Every shard holds 175.4 to 195.2 listed seconds, so consolidating CI
+# from 32 shards (@max-parallel 4) to 16 shards (@max-parallel 8) preserves
+# literal growth-immune heavy-case balancing across all 16 shards.
+_MEASURED_SIXTEEN_HEAVY_CASE_SHARDS = {
+    # Shard 1: 105.4 + 41.1 + 28.5 + 20.2 = 195.2 s.
+    (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[hearing_packs]"
+    ): 1,
+    (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration["
+        "index_before_cohort-default]"
+    ): 1,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_10000_rows_has_bounded_queries_and_acl_on_postgres"
+    ): 1,
+    (
+        "tests/test_ip_patent_priority_postgres.py::"
+        "test_priority_migration_recovers_interrupted_index_and_preserves_legacy_relationships"
+    ): 1,
+    # Shard 2: 102.4 + 44.4 + 27.9 + 20.4 = 195.1 s.
+    (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendations]"
+    ): 2,
+    (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration["
+        "index_after_cohort-adverse]"
+    ): 2,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[stale_unique]"
+    ): 2,
+    (
+        "tests/test_statute_catalogue_postgres.py::"
+        "test_constitution_withheld_entries_reject_on_postgres"
+    ): 2,
+    # Shard 3: 101.1 + 45.3 + 28.8 + 20.0 = 195.2 s.
+    (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendation_options]"
+    ): 3,
+    (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration["
+        "index_before_cohort-adverse]"
+    ): 3,
+    (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work["
+        "index_before_cohort-default]"
+    ): 3,
+    (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_typed_proof_prefix_bounds_foreign_same_target_histories"
+    ): 3,
+    # Shard 4: 100.5 + 48.6 + 27.0 = 176.1 s.
+    (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[recommendation_decisions]"
+    ): 4,
+    (
+        "tests/test_ip_portfolio_policy_estimate_postgres_20261106.py::"
+        "test_portfolio_reads_never_rescan_the_portfolio_per_docket"
+    ): 4,
+    (
+        "tests/test_statute_catalogue_postgres.py::"
+        "test_complete_release_inventory_and_idempotence_on_postgres"
+    ): 4,
+    # Shard 5: 98.7 + 49.4 + 27.3 = 175.4 s.
+    (
+        "tests/test_matter_task_queue_migration_20261028.py::"
+        "test_seeded_0005_to_named_0006_old_writes_and_retained_downgrade_refusal[postgres]"
+    ): 5,
+    (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_restore_forward_refusal_preserves_complete_catalog_rows_and_revision[empty-postgres]"
+    ): 5,
+    (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[after-analyze]"
+    ): 5,
+    # Shard 6: 95.9 + 50.3 + 30.0 = 176.2 s.
+    (
+        "tests/test_ip_renewal_tracker_postgres_20261015.py::"
+        "test_dense_retained_history_bounds_actual_current_reads_and_catchup"
+    ): 6,
+    (
+        "tests/test_ip_portfolio_policy_estimate_postgres_20261106.py::"
+        "test_fact_filtered_portfolio_reads_never_rescan_per_docket"
+    ): 6,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[stale_mixed]"
+    ): 6,
+    # Shard 7: 84.9 + 50.6 + 30.2 + 20.8 = 186.5 s.
+    (
+        "tests/test_matter_readthrough_page_migration_20261028.py::"
+        "test_named_0007_to_0008_backfill_old_column_crud_and_restart_preserve_every_"
+        "source[postgres]"
+    ): 7,
+    (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_historical_0004_upgrade_backfills_both_kinds_and_preserves_sources_outboxes[postgres]"
+    ): 7,
+    (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work["
+        "index_before_cohort-adverse]"
+    ): 7,
+    (
+        "tests/test_version_identity_contract_20261112.py::"
+        "test_postgres_health_rejects_missing_and_same_name_wrong_identity_indexes"
+    ): 7,
+    # Shard 8: 82.0 + 52.1 + 30.9 + 20.8 = 185.8 s.
+    (
+        "tests/test_matter_readthrough_page_worker_20261028_postgres.py::"
+        "test_named_0008_waits_for_acknowledged_historical_source_writer_before_current_"
+        "head[hearing_pack_items]"
+    ): 8,
+    (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_"
+        "rows[balanced-unrefreshed_bulk]"
+    ): 8,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[fresh]"
+    ): 8,
+    (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[fresh-no-stats]"
+    ): 8,
+    # Shard 9: 80.3 + 52.4 + 31.1 + 21.1 = 184.9 s.
+    (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_retained_width_date_category_projection_keeps_existing_work_bounds[fresh]"
+    ): 9,
+    (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[hidden_next_page-analyzed]"
+    ): 9,
+    (
+        "tests/test_ip_import_preflight_plan_20261030.py::"
+        "test_thousand_candidate_preflight_has_bounded_default_physical_plan[stale-64-row-stats]"
+    ): 9,
+    "tests/test_statute_catalogue_postgres.py::test_constitution_articles_attach_on_postgres": 9,
+    # Shard 10: 78.8 + 52.9 + 32.0 + 21.3 = 185.0 s.
+    (
+        "tests/test_ip_tracker_retained_scale_postgres_20261017.py::"
+        "test_retained_width_tracker_bounds_source_fact_work_and_visible_latency"
+    ): 10,
+    (
+        "tests/test_ip_portfolio_registry_freshness_estimate_postgres_20261122.py::"
+        "test_registry_freshness_filters_never_rescan_per_docket"
+    ): 10,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_stale_unique_tenant_statistics_bound_docket_work"
+    ): 10,
+    (
+        "tests/test_matter_readthrough_indexes_20261028.py::"
+        "test_actual_current_head_has_five_read_indexes_and_complete_global_index_health[postgres]"
+    ): 10,
+    # Shard 11: 77.6 + 53.0 + 35.9 + 20.4 = 186.9 s.
+    (
+        "tests/test_ip_portfolio_export_projection_20261026.py::"
+        "test_retained_width_date_category_projection_keeps_existing_work_bounds[analyzed]"
+    ): 11,
+    (
+        "tests/test_counsel_page_migration_20261027.py::"
+        "test_restore_forward_refusal_preserves_complete_catalog_rows_and_"
+        "revision[retained-postgres]"
+    ): 11,
+    (
+        "tests/test_patent_application_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_application_list_and_detail_hydration["
+        "index_after_cohort-default]"
+    ): 11,
+    (
+        "tests/test_ip_patent_party_postgres.py::"
+        "test_patent_party_migration_recovers_interrupted_owner_index_without_changing_parties"
+    ): 11,
+    # Shard 12: 72.4 + 53.7 + 36.2 + 22.0 = 184.3 s.
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_retained_grants_bound_authorization_work"
+    ): 12,
+    (
+        "tests/test_ip_import_review_gaps_20261013.py::"
+        "test_thousand_same_mark_distinct_applicants_commit_has_linear_materialization"
+    ): 12,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_stale_mixed_tenant_statistics_bound_outer_family_work"
+    ): 12,
+    (
+        "tests/test_ip_materialization_proof_index_20261029.py::"
+        "test_actual_current_head_source_proof_index_and_complete_index_health[postgres]"
+    ): 12,
+    # Shard 13: 62.2 + 55.9 + 38.3 + 25.8 = 182.2 s.
+    (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[hidden_next_page-unrefreshed_"
+        "bulk]"
+    ): 13,
+    (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[balanced-unrefreshed_bulk]"
+    ): 13,
+    "tests/test_hearing_backfill_postgres.py::test_ten_thousand_row_backfill_bound_on_postgres": 13,
+    (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_after_"
+        "cohort-default]"
+    ): 13,
+    # Shard 14: 61.2 + 57.0 + 38.0 + 26.6 = 182.8 s.
+    (
+        "tests/test_matter_readthrough_page_migration_20261028.py::"
+        "test_actual_current_head_restore_refusal_preserves_rows_classifications_catalog_and_"
+        "revision[postgres]"
+    ): 14,
+    (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[hidden_next_"
+        "page-analyzed]"
+    ): 14,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_default_join_scale_profiles[fresh_mixed]"
+    ): 14,
+    (
+        "tests/test_teams_work_bound_20261114_postgres.py::"
+        "test_negative_dependency_exists_uses_real_indexes_amid_other_team_history"
+    ): 14,
+    # Shard 15: 61.1 + 57.6 + 38.0 + 23.7 = 180.4 s.
+    (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[balanced-analyzed]"
+    ): 15,
+    (
+        "tests/test_patent_disclosure_seek_negatives_20261112.py::"
+        "test_missing_current_disclosure_bounds_all_composite_successor_plans_on_postgres"
+    ): 15,
+    (
+        "tests/test_patent_disclosure_hydration_planning_20261112.py::"
+        "test_stale_53_version_statistics_bound_first_and_cursor_disclosure_work[index_after_"
+        "cohort-adverse]"
+    ): 15,
+    (
+        "tests/test_ip_portfolio_jit_off_postgres_20261106.py::"
+        "test_portfolio_reads_do_not_jit_compile_under_forced_server_jit"
+    ): 15,
+    # Shard 16: 60.9 + 59.0 + 36.8 + 23.6 = 180.3 s.
+    (
+        "tests/test_ip_specialist_postgres.py::"
+        "test_ten_thousand_records_list_bounds_queries_and_omits_ungranted_rows[hidden_next_"
+        "page-unrefreshed_bulk]"
+    ): 16,
+    (
+        "tests/test_ip_active_team_candidates_postgres.py::"
+        "test_stale_team_catalog_cannot_expand_specialist_page_work[balanced-analyzed]"
+    ): 16,
+    (
+        "tests/test_ip_patent_postgres.py::"
+        "test_patent_family_list_fresh_mixed_tenant_statistics_bound_outer_family_work"
+    ): 16,
+    (
+        "tests/test_ip_patent_prosecution_postgres.py::"
+        "test_patent_work_fresh_migration_roundtrip_and_retained_downgrade"
+    ): 16,
+}
+
+_POSTGRES_MARKER_PATTERN = re.compile(
+    r"\bmark\s*\.\s*postgres\b|pytest_generate_tests|MarkDecorator|"
+    r"pytest\.mark\[|getattr\s*\(\s*pytest\.mark"
+)
+_DYNAMIC_TEST_IMPORT_PATTERN = re.compile(
+    r"(?:import_module|__import__)\s*\([^)]*tests"
+)
+_FROM_TESTS_IMPORT_PATTERN = re.compile(
+    r"^\s*from\s+(tests(?:\.[A-Za-z0-9_]+)*|\.+[A-Za-z0-9_.]*)\s+import\s+"
+    r"(?:\(([^)]*)\)|([^\n#\\]+(?:\\\r?\n[^\n#\\]+)*))",
+    re.MULTILINE,
+)
+_IMPORT_TESTS_PATTERN = re.compile(
+    r"^\s*import\s+(tests\.[A-Za-z0-9_.]+)",
+    re.MULTILINE,
+)
+
+
+def discover_postgres_candidate_files(tests_root: Path) -> frozenset[Path]:
+    """Return every file below *tests_root* that can define or import a postgres marker.
+
+    Computes the transitive import closure over ``tests.*`` modules so files that
+    acquire ``pytest.mark.postgres`` via imported parameter lists (e.g. ``KINDS``)
+    are always collected, while unrelated SQLite-only test modules are skipped
+    before import. Any unreadable file is conservatively retained (fail-closed).
+    """
+    resolved_root = tests_root.resolve()
+    all_py = sorted(p.resolve() for p in resolved_root.rglob("*.py") if p.is_file())
+    module_to_path: dict[str, Path] = {}
+    path_to_imports: dict[Path, set[str]] = {}
+    seed: set[Path] = set()
+
+    for path in all_py:
+        rel = path.relative_to(resolved_root.parent).with_suffix("")
+        module_to_path[".".join(rel.parts)] = path
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            seed.add(path)
+            path_to_imports[path] = set()
+            continue
+        if (
+            path.name == "conftest.py"
+            or _POSTGRES_MARKER_PATTERN.search(text)
+            or _DYNAMIC_TEST_IMPORT_PATTERN.search(text)
+        ):
+            seed.add(path)
+        imports: set[str] = set()
+        for match in _IMPORT_TESTS_PATTERN.finditer(text):
+            imports.add(match.group(1))
+        for match in _FROM_TESTS_IMPORT_PATTERN.finditer(text):
+            source = match.group(1)
+            body = match.group(2) if match.group(2) is not None else match.group(3)
+            names = [
+                part.strip().split(" as ")[0].strip()
+                for part in re.split(r"[,\s\\]+", body)
+                if part.strip() and part.strip() != "as"
+            ]
+            if source.startswith("tests"):
+                imports.add(source)
+                for name in names:
+                    imports.add(f"{source}.{name}")
+            elif source.startswith("."):
+                dots = len(source) - len(source.lstrip("."))
+                rest = source.lstrip(".")
+                pkg_parts = list(rel.parts[:-dots])
+                if rest:
+                    pkg_parts.extend(rest.split("."))
+                base = ".".join(pkg_parts)
+                imports.add(base)
+                for name in names:
+                    imports.add(f"{base}.{name}")
+        path_to_imports[path] = imports
+
+    candidates = set(seed)
+    changed = True
+    while changed:
+        changed = False
+        for path, imports in path_to_imports.items():
+            if path in candidates:
+                continue
+            if any(module_to_path.get(item) in candidates for item in imports):
+                candidates.add(path)
+                changed = True
+    return frozenset(candidates)
+
+
+def _partition_sixteen_legacy_parents(ordered: list[str], parent: int) -> list[str]:
+    return [
+        node
+        for index, node in enumerate(ordered)
+        if _MEASURED_SIXTEEN_SHARD_DESTINATIONS.get(node, index % 16 + 1) == parent
+    ]
+
 
 def partition(nodeids: list[str], shard: int, total: int) -> list[str]:
     if type(shard) is not int or type(total) is not int or not 1 <= shard <= total <= 32:
@@ -366,16 +742,25 @@ def partition(nodeids: list[str], shard: int, total: int) -> list[str]:
         # ABBA remains the split of each frozen sixteen-shard parent. A measured heavy case
         # keeps its position there but runs only in its literal child.
         selected = sorted(
-            [node for index, node in enumerate(partition(nodeids, parent, 16))
+            [node for index, node in enumerate(_partition_sixteen_legacy_parents(ordered, parent))
              if (index + 1) // 2 % 2 == child and node not in _MEASURED_HEAVY_CASE_SHARDS]
             + [node for node in ordered if _MEASURED_HEAVY_CASE_SHARDS.get(node) == shard]
         )
     elif total == 16:
-        selected = [
-            node
-            for index, node in enumerate(ordered)
-            if _MEASURED_SIXTEEN_SHARD_DESTINATIONS.get(node, index % total + 1) == shard
-        ]
+        # Every measured >=20 s case keeps its positional slot so collection growth
+        # never shifts other cases, while executing in its balanced literal shard.
+        selected = sorted(
+            [
+                node
+                for index, node in enumerate(ordered)
+                if index % 16 + 1 == shard and node not in _MEASURED_SIXTEEN_HEAVY_CASE_SHARDS
+            ]
+            + [
+                node
+                for node in ordered
+                if _MEASURED_SIXTEEN_HEAVY_CASE_SHARDS.get(node) == shard
+            ]
+        )
     else:
         selected = ordered[shard - 1 :: total]
     if not selected:
@@ -388,6 +773,24 @@ def pytest_addoption(parser):
     group.addoption("--postgres-shard", type=int, required=True)
     group.addoption("--postgres-shards", type=int, required=True)
     group.addoption("--postgres-inventory", required=True)
+
+
+def pytest_ignore_collect(collection_path: Path, config):
+    if collection_path.is_dir():
+        return False
+    if collection_path.suffix != ".py" or not collection_path.name.startswith("test_"):
+        return False
+    tests_root = (Path(str(config.rootpath)) / "tests").resolve()
+    if not tests_root.is_dir():
+        return False
+    resolved = collection_path.resolve()
+    if not resolved.is_relative_to(tests_root):
+        return False
+    candidates = getattr(config, "_caseops_postgres_candidates", None)
+    if candidates is None:
+        candidates = discover_postgres_candidate_files(tests_root)
+        config._caseops_postgres_candidates = candidates
+    return resolved not in candidates
 
 
 @pytest.hookimpl(trylast=True)

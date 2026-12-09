@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,31 @@ class DeclaredIndex:
     columns: tuple[str, ...] | None
     requires_exact_name: bool
     postgresql_only: bool = False
+
+
+# PostgreSQL-only HNSW vector and GIN trigram indexes created in migrations
+# (not declared on SQLAlchemy ORM metadata). Verified when their owner table exists.
+REQUIRED_POSTGRES_SPECIAL_INDEXES: tuple[tuple[str, str, str], ...] = (
+    ("authority_document_chunks", "ix_authority_document_chunks_embedding_hnsw", "hnsw"),
+    ("matter_attachment_chunks", "ix_matter_attachment_chunks_embedding_hnsw", "hnsw"),
+    ("statute_section_chunks", "ix_statute_section_chunks_embedding_hnsw", "hnsw"),
+    ("authority_documents", "ix_authority_documents_act_section_trgm", "gin"),
+    ("authority_documents", "ix_authority_documents_citation_trgm", "gin"),
+    ("authority_documents", "ix_authority_documents_court_name_trgm", "gin"),
+    ("authority_documents", "ix_authority_documents_judge_trgm", "gin"),
+    ("authority_documents", "ix_authority_documents_name_prefilter_trgm", "gin"),
+    ("authority_documents", "ix_authority_documents_party_trgm", "gin"),
+    ("clients", "ix_clients_name_trgm", "gin"),
+    ("ip_public_journal_entries", "ix_ip_public_journal_entries_search_trgm", "gin"),
+    ("ip_public_journal_notices", "ix_ip_public_journal_notices_search_trgm", "gin"),
+    ("matters", "ix_matters_case_number_trgm", "gin"),
+    ("matters", "ix_matters_client_name_trgm", "gin"),
+    ("matters", "ix_matters_cnr_number_trgm", "gin"),
+    ("matters", "ix_matters_filing_number_trgm", "gin"),
+    ("matters", "ix_matters_opposing_party_trgm", "gin"),
+    ("matters", "ix_matters_temporary_e_case_number_trgm", "gin"),
+    ("private_index_projections", "ix_private_projection_content_trgm", "gin"),
+)
 
 
 def _alembic_config_path() -> Path:
@@ -96,6 +123,162 @@ def _invalid_postgres_indexes(connection: Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def _special_postgres_index_issues(
+    connection: Connection,
+    *,
+    table_names: set[str],
+) -> list[dict[str, Any]]:
+    """Verify every required HNSW vector and GIN trigram index exists and is valid."""
+    if connection.dialect.name != "postgresql":
+        return []
+    applicable = [
+        spec for spec in REQUIRED_POSTGRES_SPECIAL_INDEXES if spec[0] in table_names
+    ]
+    if not applicable:
+        return []
+    expected_names = [spec[1] for spec in applicable]
+    rows = connection.execute(
+        sa.text(
+            """
+            SELECT tbl.relname AS table_name,
+                   idx.relname AS index_name,
+                   am.amname AS access_method,
+                   i.indisvalid,
+                   i.indisready
+            FROM pg_index AS i
+            JOIN pg_class AS idx ON idx.oid = i.indexrelid
+            JOIN pg_class AS tbl ON tbl.oid = i.indrelid
+            JOIN pg_namespace AS ns ON ns.oid = tbl.relnamespace
+            JOIN pg_am AS am ON am.oid = idx.relam
+            WHERE ns.nspname = current_schema()
+              AND idx.relname = ANY(:names)
+            """
+        ),
+        {"names": expected_names},
+    ).mappings()
+    observed = {row["index_name"]: dict(row) for row in rows}
+    issues: list[dict[str, Any]] = []
+    for table_name, index_name, expected_method in applicable:
+        state = observed.get(index_name)
+        if state is None:
+            issues.append(
+                {
+                    "table_name": table_name,
+                    "index_name": index_name,
+                    "expected_method": expected_method,
+                    "problem": "missing",
+                }
+            )
+            continue
+        if state["table_name"] != table_name or state["access_method"] != expected_method:
+            issues.append(
+                {
+                    "table_name": table_name,
+                    "index_name": index_name,
+                    "expected_method": expected_method,
+                    "actual_table": state["table_name"],
+                    "actual_method": state["access_method"],
+                    "problem": "method_or_table_mismatch",
+                }
+            )
+            continue
+        if not state["indisvalid"] or not state["indisready"]:
+            issues.append(
+                {
+                    "table_name": table_name,
+                    "index_name": index_name,
+                    "expected_method": expected_method,
+                    "indisvalid": bool(state["indisvalid"]),
+                    "indisready": bool(state["indisready"]),
+                    "problem": "invalid_or_not_ready",
+                }
+            )
+    return issues
+
+
+def _duplicate_indexes(
+    connection: Connection,
+    *,
+    inspector: sa.Inspector,
+    table_names: set[str],
+) -> list[dict[str, Any]]:
+    """Report exact-duplicate indexes sharing identical table, key, method, and predicate."""
+    if connection.dialect.name == "postgresql":
+        rows = connection.execute(
+            sa.text(
+                """
+                SELECT
+                    t.relname AS table_name,
+                    am.amname AS access_method,
+                    array_agg(
+                        idx.relname
+                        ORDER BY i.indisprimary DESC, i.indisunique DESC, idx.relname
+                    ) AS index_names
+                FROM pg_index AS i
+                JOIN pg_class AS idx ON idx.oid = i.indexrelid
+                JOIN pg_class AS t ON t.oid = i.indrelid
+                JOIN pg_namespace AS ns ON ns.oid = t.relnamespace
+                JOIN pg_am AS am ON am.oid = idx.relam
+                WHERE ns.nspname = current_schema()
+                GROUP BY
+                    t.relname,
+                    i.indkey,
+                    am.amname,
+                    pg_get_expr(i.indexprs, i.indrelid),
+                    pg_get_expr(i.indpred, i.indrelid),
+                    i.indclass,
+                    i.indcollation,
+                    i.indoption
+                HAVING count(*) > 1
+                ORDER BY t.relname, min(idx.relname)
+                """
+            )
+        ).mappings()
+        return [
+            {
+                "table_name": row["table_name"],
+                "access_method": row["access_method"],
+                "index_names": list(row["index_names"]),
+                "redundant_index_names": list(row["index_names"])[1:],
+            }
+            for row in rows
+        ]
+
+    duplicates: list[dict[str, Any]] = []
+    for table_name in sorted(table_names):
+        grouped: dict[tuple[str, ...], list[tuple[bool, str]]] = {}
+        pk_cols = tuple(inspector.get_pk_constraint(table_name).get("constrained_columns") or ())
+        if pk_cols:
+            grouped.setdefault(pk_cols, []).append((True, f"{table_name}_pkey"))
+        for unique in inspector.get_unique_constraints(table_name):
+            cols = tuple(unique.get("column_names") or ())
+            if cols:
+                grouped.setdefault(cols, []).append(
+                    (True, str(unique.get("name") or f"uq_{table_name}"))
+                )
+        for index in inspector.get_indexes(table_name):
+            dialect_options = index.get("dialect_options") or {}
+            if dialect_options.get("sqlite_where") is not None:
+                continue
+            cols = tuple(index.get("column_names") or ())
+            if cols and all(cols):
+                grouped.setdefault(cols, []).append((bool(index.get("unique")), str(index["name"])))
+        for _cols, entries in sorted(grouped.items()):
+            if len(entries) <= 1:
+                continue
+            ordered = sorted(entries, key=lambda item: (not item[0], item[1]))
+            names = [name for _is_unique, name in ordered]
+            duplicates.append(
+                {
+                    "table_name": table_name,
+                    "access_method": "btree",
+                    "index_names": names,
+                    "redundant_index_names": names[1:],
+                }
+            )
+    return duplicates
+
+
 def _sequential_scan_warnings(connection: Connection) -> list[dict[str, Any]]:
     if connection.dialect.name != "postgresql":
         return []
@@ -114,7 +297,11 @@ def _sequential_scan_warnings(connection: Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def build_index_health_report(connection: Connection) -> dict[str, Any]:
+def build_index_health_report(
+    connection: Connection,
+    *,
+    strict_duplicates: bool = False,
+) -> dict[str, Any]:
     required_schema_revision = _required_schema_revision()
     inspector = sa.inspect(connection)
     table_names = set(inspector.get_table_names())
@@ -159,6 +346,12 @@ def build_index_health_report(connection: Connection) -> dict[str, Any]:
     if "alembic_version" in table_names:
         versions = list(connection.scalars(sa.text("SELECT version_num FROM alembic_version")))
     invalid = _invalid_postgres_indexes(connection)
+    special_issues = _special_postgres_index_issues(connection, table_names=table_names)
+    duplicate_indexes = _duplicate_indexes(
+        connection,
+        inspector=inspector,
+        table_names=table_names,
+    )
     failures = {
         "foreign_key_gaps": [
             {
@@ -172,20 +365,30 @@ def build_index_health_report(connection: Connection) -> dict[str, Any]:
         "missing_declared_indexes": missing_declared,
         "mismatched_declared_indexes": mismatched_declared,
         "invalid_indexes": invalid,
+        "special_index_issues": special_issues,
         "schema_revision_mismatch": (
             [] if versions == [required_schema_revision] else versions
         ),
     }
+    has_failure = any(failures.values()) or (strict_duplicates and bool(duplicate_indexes))
     return {
-        "status": "ok" if not any(failures.values()) else "failed",
+        "status": "ok" if not has_failure else "failed",
         "required_schema_revision": required_schema_revision,
         "schema_revisions": versions,
         **failures,
+        "duplicate_indexes": duplicate_indexes,
         "sequential_scan_warnings": _sequential_scan_warnings(connection),
     }
 
 
-def main() -> int:
+def main(argv: Iterable[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify PostgreSQL database index health.")
+    parser.add_argument(
+        "--strict-duplicates",
+        action="store_true",
+        help="Treat exact-duplicate indexes as a fatal health-check failure.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         engine = get_engine()
         if engine.dialect.name != "postgresql":
@@ -193,7 +396,10 @@ def main() -> int:
         with engine.connect() as connection, connection.begin():
             connection.execute(sa.text("SET LOCAL lock_timeout = '5s'"))
             connection.execute(sa.text("SET LOCAL statement_timeout = '30s'"))
-            report = build_index_health_report(connection)
+            report = build_index_health_report(
+                connection,
+                strict_duplicates=args.strict_duplicates,
+            )
     except Exception as exc:
         report = {"status": "failed", "error": str(exc)}
     print("CASEOPS_DB_INDEX_HEALTH " + json.dumps(report, sort_keys=True, default=str))

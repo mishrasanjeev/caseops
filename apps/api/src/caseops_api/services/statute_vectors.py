@@ -536,6 +536,7 @@ def sync_statute_section_chunks(
                 delete(StatuteSectionChunk).where(StatuteSectionChunk.section_id == plan.section_id)
             )
             for chunk, vector in zip(plan.chunks, plan_vectors, strict=True):
+                encoded_vector = _encode_vector(vector)
                 row = StatuteSectionChunk(
                     statute_id=plan.statute_id,
                     section_id=plan.section_id,
@@ -552,23 +553,22 @@ def sync_statute_section_chunks(
                     embedded_text_sha256=chunk.embedded_text_sha256,
                     embedding_model=result.model,
                     embedding_dimensions=result.dimensions,
-                    embedding_json=_encode_vector(vector),
+                    embedding_json=encoded_vector,
                     embedded_at=now,
                 )
                 session.add(row)
-                written.append((row, vector))
+                written.append((row, encoded_vector))
             summary.embedded_sections += 1
             summary.embedded_chunks += len(plan.chunks)
         session.flush()
         if written and _postgres(session):
-            for row, vector in written:
-                session.execute(
-                    text(
-                        "UPDATE statute_section_chunks "
-                        "SET embedding_vector = CAST(:vec AS vector) WHERE id = :id"
-                    ),
-                    {"vec": _encode_vector(vector), "id": row.id},
-                )
+            session.execute(
+                text(
+                    "UPDATE statute_section_chunks "
+                    "SET embedding_vector = CAST(:vec AS vector) WHERE id = :id"
+                ),
+                [{"vec": encoded_vector, "id": row.id} for row, encoded_vector in written],
+            )
         session.commit()
         logger.info(
             "statute index batch: sections=%d chunks=%d (running total sections=%d)",

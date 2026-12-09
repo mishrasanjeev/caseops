@@ -247,6 +247,109 @@ def test_bearer_auth_post_skips_csrf_check(client: TestClient) -> None:
     assert resp.status_code == 200, resp.text
 
 
+def test_session_cookie_plus_bearer_header_does_not_bypass_csrf(client: TestClient) -> None:
+    """Regression: ``get_current_context`` authenticates strictly Bearer-first
+    whenever an ``Authorization: Bearer`` header is present, with ZERO fallback
+    to ``caseops_session``. Thus:
+
+    - A forged cross-site request carrying a live ``caseops_session`` cookie
+      plus a dummy ``Authorization: Bearer fake`` header MUST be rejected (401)
+      and NEVER authenticates via the cookie.
+    - A malformed empty ``Authorization: Bearer `` header + cookie is rejected
+      by CSRF middleware (403).
+    - Legitimate SDK/Playwright/TestClient requests carrying BOTH a cookie jar
+      ``caseops_session`` and a valid ``Authorization: Bearer <token>`` succeed
+      strictly as the Bearer principal without needing CSRF headers.
+    - Cookie-only requests (without Bearer) continue requiring ``X-CSRF-Token``.
+    """
+    bootstrap = bootstrap_company(client)
+    session_cookie = client.cookies.get(SESSION_COOKIE)
+    csrf_cookie = client.cookies.get(CSRF_COOKIE)
+    assert session_cookie and csrf_cookie
+
+    # Forged cross-site attack: live cookie + dummy Bearer, no X-CSRF-Token.
+    # Must fail closed with 401 (never falls back to caseops_session cookie).
+    forged_headers = {
+        "Cookie": f"{SESSION_COOKIE}={session_cookie}; {CSRF_COOKIE}={csrf_cookie}",
+        "Authorization": "Bearer fake",
+    }
+    resp = client.post(
+        "/api/matters/",
+        json={
+            "matter_code": "CSRF-MIXED-001",
+            "title": "Must fail closed without cookie fallback",
+            "practice_area": "Civil",
+            "forum_level": "high_court",
+        },
+        headers=forged_headers,
+    )
+    assert resp.status_code == 401, resp.text
+
+    # Empty Bearer header alongside live cookie must still hit CSRF (403).
+    empty_bearer_resp = client.post(
+        "/api/matters/",
+        json={
+            "matter_code": "CSRF-MIXED-EMPTY",
+            "title": "Empty bearer must not bypass CSRF",
+            "practice_area": "Civil",
+            "forum_level": "high_court",
+        },
+        headers={
+            "Cookie": f"{SESSION_COOKIE}={session_cookie}; {CSRF_COOKIE}={csrf_cookie}",
+            "Authorization": "Bearer   ",
+        },
+    )
+    assert empty_bearer_resp.status_code == 403, empty_bearer_resp.text
+    assert "CSRF" in empty_bearer_resp.json()["detail"]
+
+    # Valid Bearer alongside a live cookie jar succeeds (Playwright / TestClient / SDK).
+    resp_valid_bearer = client.post(
+        "/api/matters/",
+        json={
+            "matter_code": "CSRF-MIXED-002",
+            "title": "Allowed with valid Bearer credential",
+            "practice_area": "Civil",
+            "forum_level": "high_court",
+        },
+        headers={
+            "Cookie": f"{SESSION_COOKIE}={session_cookie}; {CSRF_COOKIE}={csrf_cookie}",
+            "Authorization": f"Bearer {bootstrap['access_token']}",
+        },
+    )
+    assert resp_valid_bearer.status_code == 200, resp_valid_bearer.text
+
+    # Cookie-only mutation without X-CSRF-Token is still rejected (403).
+    cookie_only_resp = client.post(
+        "/api/matters/",
+        json={
+            "matter_code": "CSRF-MIXED-003",
+            "title": "Cookie-only still requires CSRF",
+            "practice_area": "Civil",
+            "forum_level": "high_court",
+        },
+        headers={"Cookie": f"{SESSION_COOKIE}={session_cookie}; {CSRF_COOKIE}={csrf_cookie}"},
+    )
+    assert cookie_only_resp.status_code == 403, cookie_only_resp.text
+    assert "CSRF" in cookie_only_resp.json()["detail"]
+
+
+def test_portal_cookie_plus_bearer_header_does_not_bypass_portal_csrf(
+    client: TestClient,
+) -> None:
+    """Portal routes are cookie-only; a dummy Bearer header must never bypass
+    the portal double-submit CSRF check."""
+    resp = client.post(
+        "/api/portal/matters/nonexistent/comments",
+        json={"body": "forged"},
+        headers={
+            "Cookie": "caseops_portal_session=fake-portal-cookie",
+            "Authorization": "Bearer fake",
+        },
+    )
+    assert resp.status_code == 403, resp.text
+    assert "CSRF" in resp.json()["detail"]
+
+
 def test_login_endpoint_is_csrf_exempt(client: TestClient) -> None:
     """The login endpoint cannot require CSRF — the user has no
     cookie yet on first sign-in. Pre-auth endpoints must be exempt."""

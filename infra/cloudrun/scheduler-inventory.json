@@ -304,7 +304,7 @@
     {
       "scheduler_name": "caseops-document-processing-cadence",
       "run_job_name": "caseops-document-processing",
-      "schedule": "* * * * *",
+      "schedule": "*/5 * * * *",
       "time_zone": "Asia/Kolkata",
       "desired_state": "ENABLED",
       "task_timeout_seconds": 600,
@@ -354,7 +354,7 @@
     {
       "scheduler_name": "caseops-court-sync-cadence",
       "run_job_name": "caseops-court-sync",
-      "schedule": "* * * * *",
+      "schedule": "*/15 * * * *",
       "time_zone": "Asia/Kolkata",
       "desired_state": "ENABLED",
       "task_timeout_seconds": 600,
@@ -396,7 +396,7 @@
     {
       "scheduler_name": "caseops-ai-jobs-cadence",
       "run_job_name": "caseops-ai-jobs",
-      "schedule": "* * * * *",
+      "schedule": "*/5 * * * *",
       "time_zone": "Asia/Kolkata",
       "desired_state": "ENABLED",
       "task_timeout_seconds": 600,

@@ -1919,8 +1919,8 @@ def _get_company_membership(
     return membership
 
 
-def _matter_loader_options() -> tuple[object, ...]:
-    return (
+def _matter_loader_options(*, include_attachment_chunks: bool = False) -> tuple[object, ...]:
+    options: list[object] = [
         joinedload(Matter.assignee_membership).joinedload(CompanyMembership.user),
         selectinload(Matter.tasks)
         .joinedload(MatterTask.created_by_membership)
@@ -1947,7 +1947,6 @@ def _matter_loader_options() -> tuple[object, ...]:
         selectinload(Matter.attachments)
         .joinedload(MatterAttachment.uploaded_by_membership)
         .joinedload(CompanyMembership.user),
-        selectinload(Matter.attachments).selectinload(MatterAttachment.chunks),
         selectinload(Matter.time_entries)
         .joinedload(MatterTimeEntry.author_membership)
         .joinedload(CompanyMembership.user),
@@ -1960,7 +1959,10 @@ def _matter_loader_options() -> tuple[object, ...]:
         .selectinload(MatterInvoice.payment_attempts)
         .joinedload(MatterInvoicePaymentAttempt.initiated_by_membership)
         .joinedload(CompanyMembership.user),
-    )
+    ]
+    if include_attachment_chunks:
+        options.append(selectinload(Matter.attachments).selectinload(MatterAttachment.chunks))
+    return tuple(options)
 
 
 def _matter_lock_statement(
@@ -1994,10 +1996,16 @@ def _get_matter_model(
     lock_for_share: bool = False,
     commit_access_denial: bool = True,
     load_locked_children: bool = True,
+    include_attachment_chunks: bool = False,
     refresh_existing: bool = False,
 ) -> Matter:
     if lock_for_update and lock_for_share:
         raise ValueError("Matter lock cannot be both exclusive and shared.")
+    loader_options = (
+        _matter_loader_options(include_attachment_chunks=include_attachment_chunks)
+        if load_locked_children
+        else ()
+    )
     if lock_for_update or lock_for_share:
         matter = session.scalar(
             _matter_lock_statement(
@@ -2009,7 +2017,7 @@ def _get_matter_model(
     else:
         matter = session.scalar(
             select(Matter)
-            .options(*(_matter_loader_options() if load_locked_children else ()))
+            .options(*loader_options)
             .where(Matter.id == matter_id, Matter.company_id == context.company.id)
             .execution_options(populate_existing=refresh_existing)
         )
@@ -2022,7 +2030,7 @@ def _get_matter_model(
         # the PostgreSQL lock clause.
         session.scalar(
             select(Matter)
-            .options(*_matter_loader_options())
+            .options(*loader_options)
             .where(Matter.id == matter.id)
             .execution_options(populate_existing=True)
         )
@@ -2104,7 +2112,6 @@ def _get_matter_attachment_model(
         select(MatterAttachment)
         .options(
             joinedload(MatterAttachment.uploaded_by_membership).joinedload(CompanyMembership.user),
-            selectinload(MatterAttachment.chunks),
         )
         .join(Matter, Matter.id == MatterAttachment.matter_id)
         .where(
@@ -4227,6 +4234,7 @@ def create_matter_note(
         context=context,
         matter_id=matter_id,
         lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="add an internal note")
     expected_version = payload.expected_lifecycle_version
@@ -6459,6 +6467,7 @@ def create_matter_attachment(
         matter = _get_matter_model(
             session, context=context, matter_id=audit_matter_id,
             lock_for_share=not primary_notice, lock_for_update=primary_notice,
+            load_locked_children=False,
         )
         _assert_matter_not_disposed(matter, operation="upload an attachment")
         if matter.lifecycle_version != upload_lifecycle_version:
@@ -6918,6 +6927,7 @@ def request_matter_attachment_processing(
         context=context,
         matter_id=matter_id,
         lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="queue attachment processing")
 
@@ -6985,7 +6995,12 @@ def get_matter_attachment_download(
     # Resolve the matter through the canonical visibility gate first. Tenant
     # scope alone is insufficient for restricted, team-scoped, or ethically
     # walled matters; denied callers must receive the same opaque 404.
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
     attachment = session.scalar(
         select(MatterAttachment)
         .options(
@@ -7145,7 +7160,12 @@ def get_matter_attachment_bulk_download(
     matter_id: str,
     attachment_ids: list[str],
 ) -> tuple[bytes, str, int]:
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
     ordered_ids = list(dict.fromkeys([attachment_id.strip() for attachment_id in attachment_ids]))
     ordered_ids = [attachment_id for attachment_id in ordered_ids if attachment_id]
     if not ordered_ids:
@@ -7218,6 +7238,7 @@ def create_time_entry(
         context=context,
         matter_id=matter_id,
         lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="log time")
     rate_currency = payload.rate_currency.strip().upper()
@@ -7296,6 +7317,7 @@ def create_matter_invoice(
         context=context,
         matter_id=matter_id,
         lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="create an invoice")
     billing_profile = None
@@ -7564,7 +7586,12 @@ def get_matter_invoice_pdf(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Downloading an invoice PDF needs permission to create invoices.",
         )
-    matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
     invoice = session.scalar(
         select(MatterInvoice)
         .options(
@@ -7638,7 +7665,11 @@ def issue_matter_invoice_draft(
         required_capability=MATTER_MUTATION_CAPABILITIES["issue_matter_invoice_draft"],
     )
     matter = _get_matter_model(
-        session, context=context, matter_id=matter_id, lock_for_update=True
+        session,
+        context=context,
+        matter_id=matter_id,
+        lock_for_update=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation="issue an invoice")
     invoice = _locked_matter_invoice(
@@ -7699,7 +7730,11 @@ def void_matter_invoice_draft(
         required_capability=MATTER_MUTATION_CAPABILITIES["void_matter_invoice_draft"],
     )
     matter = _get_matter_model(
-        session, context=context, matter_id=matter_id, lock_for_update=True
+        session,
+        context=context,
+        matter_id=matter_id,
+        lock_for_update=True,
+        load_locked_children=False,
     )
     invoice = _locked_matter_invoice(
         session, context=context, matter=matter, invoice_id=invoice_id
