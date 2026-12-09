@@ -1,7 +1,7 @@
 """Tie a communication's client to the communication's own firm.
 
 Revision ID: 20261205_0001
-Revises: 20261204_0001
+Revises: 20261208_0001
 DATA-GOVERNANCE-MAP: updated
 Map: docs/ip-implementation/DATA_GOVERNANCE_MAP.yaml.
 ``communications.client_id`` referenced ``clients.id`` alone, so the database
@@ -48,7 +48,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261205_0001"
-down_revision = "20261204_0001"
+down_revision = "20261208_0001"
 branch_labels = None
 depends_on = None
 

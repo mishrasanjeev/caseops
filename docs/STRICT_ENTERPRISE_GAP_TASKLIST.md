@@ -1,3 +1,35 @@
+## December 8 - the ingest machine relaunched two ingest sweeps on every boot (EH-INGEST-01)
+
+**Partially implemented.** J05/M04, M15. `caseops-ingest-vm` has been stopped
+since 25 June 2026. Its boot script pulled `main` and launched the Supreme
+Court sweep and the 24-court High Court sweep, all languages, with the quality
+floor reduced to a warning. Any start of the machine, for any purpose, would
+have resumed ingest into production before the judgments already held were
+repaired (owner decision D3 of `docs/SALES_MEETING_PLAN_2026-12-07.md`).
+Found while preparing the repair run of plan step HC-13.
+
+Landed in code: `scripts/vm/startup-script.sh` starts the database proxy and
+nothing else, and `run_sweep.sh`, `run_sweep_en.sh` and `run_sweep_hc_all.sh`
+exit at once unless `CASEOPS_LEGACY_SWEEP=run` is set, so a boot from a stale
+installed script also starts nothing once its pull from `main` succeeds
+(`apps/api/tests/test_hc_repair_run_script_20261208.py`, which runs the real
+scripts under a throwaway home with stand-ins for the cloud commands).
+
+Not yet deployed or enforced: on 8 December the machine's installed boot
+script was read back and is still the old one. It must be replaced and read
+back while the machine is stopped (`docs/runbooks/hc-repair-run.md`, "Before
+the first start"); until then a start with a failed pull would run the old
+sweep copies on the machine's disk. The two watchdog schedulers
+(`caseops-ingest-watchdog-15m`, `caseops-ingest-watchdog-trigger`) and the
+daily metadata job's scheduler were PAUSED on 8 December and must stay paused
+for the repair: the watchdog judges the machine by new ingest and would reset
+it. No start of the machine has been made, so there is no runtime proof.
+
+Adjacent, not fixed here: the machine runs `main`'s code against the
+production database, so a migration on `main` that production has not applied
+can break any run there; and the sweeps' first-files-in-key-order reading,
+which filled Bombay from the Aurangabad bench, is replaced by plan step HC-9.
+
 ## December 7 - conversation pagination CI render boundary
 
 **Partially implemented** in the isolated Codex test-only candidate. J14/M14,

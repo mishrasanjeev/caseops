@@ -17,6 +17,7 @@ Usage::
     uv run caseops-backfill-title-chunks                  # full run
     uv run caseops-backfill-title-chunks --batch-size 32  # tune Voyage batch
     uv run caseops-backfill-title-chunks --refresh        # rebuild after Layer 2
+    uv run caseops-backfill-title-chunks --refresh --court-name "Bombay High Court"
 """
 from __future__ import annotations
 
@@ -24,11 +25,12 @@ import argparse
 import json
 import logging
 import sys
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk
 from caseops_api.db.session import get_session_factory
@@ -44,6 +46,7 @@ from caseops_api.services.embeddings import (
 )
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 from caseops_api.services.security import _as_aware
+from caseops_api.services.voyage_usage import VoyageDailyCapExceeded
 
 logger = logging.getLogger("backfill_title_chunks")
 
@@ -152,17 +155,30 @@ def _build_header_from_row(doc: AuthorityDocument) -> str:
 
 
 def _docs_needing_header(
-    session: Session, *, limit: int | None = None, refresh: bool = False
+    session: Session,
+    *,
+    limit: int | None = None,
+    refresh: bool = False,
+    court_names: frozenset[str] | None = None,
 ) -> list[AuthorityDocument]:
     """Docs needing a metadata chunk, ordered by ingested_at desc.
 
     Default mode: only docs that have *no* chunk with ``chunk_role='metadata'``.
     When ``refresh=True``: every doc qualifies (caller is expected to delete
     the stale metadata chunks per doc right before re-embedding).
+    ``court_names`` keeps only docs stored under one of those court names.
+
+    Only the columns a header is built from are loaded. The judgment text is
+    not: a court holds up to 200,000 judgments and their text does not fit in
+    memory.
     """
-    stmt = select(AuthorityDocument).order_by(
-        AuthorityDocument.ingested_at.desc(), AuthorityDocument.id
+    stmt = (
+        select(AuthorityDocument)
+        .options(load_only(*_TITLE_SOURCE_COLUMNS, raiseload=True))
+        .order_by(AuthorityDocument.ingested_at.desc(), AuthorityDocument.id)
     )
+    if court_names:
+        stmt = stmt.where(AuthorityDocument.court_name.in_(sorted(court_names)))
     if not refresh:
         has_header_subq = (
             select(AuthorityDocumentChunk.authority_document_id)
@@ -200,6 +216,30 @@ def _next_chunk_index(session: Session, *, document_id: str) -> int:
     return int(result) + 1
 
 
+def _embed_with_retries(embedder: EmbeddingProvider, headers: list[str], *, retries: int):
+    """Embed one batch, trying again after a failure.
+
+    A court's rebuild is thousands of calls and the provider client does not
+    retry, so without this one transient error fails the whole run. A money
+    stop or the day's embedding cap is a decision, not a failure, and is
+    never tried again.
+    """
+    for attempt in range(retries + 1):
+        try:
+            return embedder.embed(headers)
+        except (EmbeddingMoneyBudgetError, VoyageDailyCapExceeded):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if attempt == retries:
+                raise
+            logger.warning(
+                "embed batch failed (attempt %d of %d), trying again: %s",
+                attempt + 1, retries + 1, exc,
+            )
+            time.sleep(2 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def _run(
     session: Session,
     *,
@@ -207,12 +247,16 @@ def _run(
     limit: int | None,
     batch_size: int,
     refresh: bool = False,
+    court_names: frozenset[str] | None = None,
+    embed_retries: int = 0,
 ) -> _Summary:
     require_read_only_upload_session(
         session, detail="Title backfill requires a session without caller-owned writes."
     )
     summary = _Summary()
-    docs = _docs_needing_header(session, limit=limit, refresh=refresh)
+    docs = _docs_needing_header(
+        session, limit=limit, refresh=refresh, court_names=court_names
+    )
     summary.scanned = len(docs)
     logger.info(
         "docs %s title-header chunk: %d",
@@ -243,7 +287,7 @@ def _run(
         batch = pending[start : start + batch_size]
         headers = [header for _, header, _ in batch]
         try:
-            embed_result = embedder.embed(headers)
+            embed_result = _embed_with_retries(embedder, headers, retries=embed_retries)
         except EmbeddingMoneyBudgetError:
             summary.stop_reason = "ai_money_budget_denied"
             logger.warning("Title backfill stopped: AI money budget denied further submission.")
@@ -251,6 +295,10 @@ def _run(
         except Exception as exc:  # noqa: BLE001
             logger.exception("embed batch failed at offset %d: %s", start, exc)
             summary.errors += len(batch)
+            # A batch that still fails after its retries is not a passing
+            # fault (a cap, a bad key). The batches after it are not each
+            # made to wait through the retries as well.
+            embed_retries = 0
             continue
 
         # Lock only this used batch, in ID order, without loading judgment bodies/JSON.
@@ -331,6 +379,26 @@ def main(argv: list[str] | None = None) -> int:
             "filename-derived placeholders."
         ),
     )
+    parser.add_argument(
+        "--court-name",
+        dest="court_names",
+        action="append",
+        default=None,
+        help=(
+            "Only docs stored under this exact court_name (for example "
+            "'Bombay High Court'). Repeat for several. With --refresh this "
+            "rebuilds one court's title chunks and leaves the others alone."
+        ),
+    )
+    parser.add_argument(
+        "--embed-retries",
+        type=int,
+        default=0,
+        help=(
+            "Times to try a failed embedding batch again before counting it "
+            "as an error. Default 0. A money stop is never retried."
+        ),
+    )
     parser.add_argument("--verbose", "-v", action="store_true")
     args = parser.parse_args(argv)
 
@@ -348,6 +416,8 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             batch_size=args.batch_size,
             refresh=args.refresh,
+            court_names=frozenset(args.court_names) if args.court_names else None,
+            embed_retries=max(0, args.embed_retries),
         )
 
     print(

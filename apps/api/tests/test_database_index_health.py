@@ -145,3 +145,95 @@ def test_health_report_accepts_equivalent_implicit_column_index(
         report = check_database_indexes.build_index_health_report(connection)
 
     assert report["missing_declared_indexes"] == []
+
+
+def test_health_report_detects_exact_duplicate_indexes_nonfatally_unless_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        )
+        connection.execute(
+            sa.text("INSERT INTO alembic_version (version_num) VALUES ('20261208_0001')")
+        )
+        connection.execute(
+            sa.text(
+                "CREATE TABLE tenants ("
+                "id INTEGER PRIMARY KEY, "
+                "slug VARCHAR(64) NOT NULL, "
+                "CONSTRAINT uq_tenants_slug UNIQUE (slug))"
+            )
+        )
+        connection.execute(sa.text("CREATE INDEX ix_tenants_slug ON tenants (slug)"))
+        monkeypatch.setattr(
+            check_database_indexes,
+            "_required_schema_revision",
+            lambda: "20261208_0001",
+        )
+        monkeypatch.setattr(check_database_indexes, "_declared_indexes", dict)
+
+        advisory_report = check_database_indexes.build_index_health_report(connection)
+        strict_report = check_database_indexes.build_index_health_report(
+            connection,
+            strict_duplicates=True,
+        )
+
+    assert advisory_report["status"] == "ok"
+    assert len(advisory_report["duplicate_indexes"]) == 1
+    assert advisory_report["duplicate_indexes"][0]["table_name"] == "tenants"
+    assert advisory_report["duplicate_indexes"][0]["redundant_index_names"] == [
+        "ix_tenants_slug"
+    ]
+    assert strict_report["status"] == "failed"
+    assert strict_report["duplicate_indexes"] == advisory_report["duplicate_indexes"]
+
+
+@pytest.mark.postgres
+def test_postgres_head_index_health_verifies_hnsw_gin_and_zero_duplicates(
+    isolated_postgres_client,
+) -> None:
+    from caseops_api.db.session import get_engine
+
+    engine = get_engine()
+    with engine.connect() as connection:
+        report = check_database_indexes.build_index_health_report(
+            connection,
+            strict_duplicates=True,
+        )
+        assert report["status"] == "ok", report
+        assert report["foreign_key_gaps"] == []
+        assert report["missing_declared_indexes"] == []
+        assert report["mismatched_declared_indexes"] == []
+        assert report["invalid_indexes"] == []
+        assert report["special_index_issues"] == []
+        assert report["duplicate_indexes"] == []
+
+        # Verify dropping one HNSW or GIN special index is caught immediately.
+        table_names = set(sa.inspect(connection).get_table_names())
+        for (
+            table_name,
+            _index_name,
+            _method,
+        ) in check_database_indexes.REQUIRED_POSTGRES_SPECIAL_INDEXES:
+            assert table_name in table_names
+
+    # Temporarily drop one GIN trigram index in a rolled-back transaction to prove
+    # _special_postgres_index_issues flags missing special indexes.
+    with engine.connect() as connection:
+        trans = connection.begin()
+        try:
+            connection.execute(sa.text("DROP INDEX ix_clients_name_trgm"))
+            degraded = check_database_indexes.build_index_health_report(connection)
+            assert degraded["status"] == "failed"
+            assert degraded["special_index_issues"] == [
+                {
+                    "table_name": "clients",
+                    "index_name": "ix_clients_name_trgm",
+                    "expected_method": "gin",
+                    "problem": "missing",
+                }
+            ]
+        finally:
+            trans.rollback()

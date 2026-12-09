@@ -56,7 +56,7 @@ from tests.test_postgres_validation import _seed_company, _seed_matter, _seed_me
 # The reader test below needs the tenant-scope module's two-firm fixture.
 firms = tenant_scope.firms
 
-PREVIOUS = "20261204_0001"
+PREVIOUS = "20261208_0001"
 REVISION = "20261205_0001"
 TABLE = "communications"
 CHILD = "email_calendar_candidates"
