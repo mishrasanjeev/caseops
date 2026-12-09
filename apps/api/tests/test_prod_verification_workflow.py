@@ -1085,8 +1085,8 @@ def test_app_ci_matrix_and_union_name_every_reviewed_app_partition_once() -> Non
     assert projects["strategy"]["fail-fast"] is False
     include = projects["strategy"]["matrix"]["include"]
     assert set(projects["strategy"]["matrix"]) == {"include"}
-    # Splitting the inventory must not raise the original two-runner cap.
-    assert projects["strategy"]["max-parallel"] == 2 < len(include)
+    # All four app partitions run concurrently in one wave.
+    assert projects["strategy"]["max-parallel"] == 4 == len(include)
     assert {f"ci-{row['partition']}": row["project"] for row in include} == (
         evidence.APP_PROJECT_PARTITIONS
     )
@@ -2102,7 +2102,7 @@ def _assert_app_project_workflow(workflow):
     browser, aggregate = jobs["e2e-projects"], jobs["e2e"]
     assert browser["strategy"] == {
         "fail-fast": False,
-        "max-parallel": 2,
+        "max-parallel": 4,
         "matrix": {"include": [
             {"partition": "app-chromium-1", "project": "app-chromium"},
             {"partition": "app-chromium-2", "project": "app-chromium"},
@@ -2112,8 +2112,8 @@ def _assert_app_project_workflow(workflow):
     }
     assert browser["timeout-minutes"] == 60
     assert browser["runs-on"] == "ubuntu-24.04"
-    assert browser["needs"] == ["api", "web", "web-docker-builder", "postgres-validation"]
-    assert "if" not in browser
+    assert browser["needs"] == ["changes", "api-ruff", "web", "web-docker-builder"]
+    assert browser["if"] == "github.event_name != 'push' && needs.changes.outputs.run_e2e == 'true'"
     assert "continue-on-error" not in browser
     steps = {step.get("name"): step for step in browser["steps"]}
     execute = steps["Playwright (app config)"]
@@ -2155,13 +2155,23 @@ def _assert_app_project_workflow(workflow):
         "if-no-files-found": "error",
     }
     assert aggregate["name"] == "Playwright app suite"
-    assert aggregate["needs"] == ["api", "web", "postgres-validation", "e2e-projects"]
+    assert aggregate["needs"] == [
+        "changes", "api", "web-gate", "postgres-validation", "e2e-projects",
+    ]
     assert aggregate["if"] == "github.event_name != 'push' && always() && !cancelled()"
     assert aggregate["timeout-minutes"] == 5
     assert "continue-on-error" not in aggregate
     required = aggregate["steps"][0]
-    assert required["env"] == {"APP_PROJECT_RESULT": "${{ needs['e2e-projects'].result }}"}
-    assert required["run"] == 'test "$APP_PROJECT_RESULT" = success'
+    assert required["env"] == {
+        "CHANGES_RESULT": "${{ needs.changes.result }}",
+        "RUN_E2E": "${{ needs.changes.outputs.run_e2e }}",
+        "API_RESULT": "${{ needs.api.result }}",
+        "WEB_GATE_RESULT": "${{ needs['web-gate'].result }}",
+        "POSTGRES_RESULT": "${{ needs['postgres-validation'].result }}",
+        "APP_PROJECT_RESULT": "${{ needs['e2e-projects'].result }}",
+    }
+    assert 'test "$APP_PROJECT_RESULT" = success' in required["run"]
+    assert 'test "$CHANGES_RESULT" = success || exit 1' in required["run"]
     downloads = [
         step for step in aggregate["steps"] if step.get("uses") == "actions/download-artifact@v4"
     ]
@@ -2183,9 +2193,10 @@ def _assert_app_project_workflow(workflow):
         "ci-app-chromium-1 ci-app-chromium-2 ci-app-chromium-3 ci-app-mobile "
         "--app-project-union > app-project-union.json"
     )
-    assert "if" not in union and "continue-on-error" not in union
+    assert union["if"] == "needs.changes.outputs.run_e2e == 'true'"
+    assert "continue-on-error" not in union
     receipt = aggregate["steps"][-1]
-    assert receipt["if"] == "always()"
+    assert receipt["if"] == "always() && needs.changes.outputs.run_e2e == 'true'"
     assert receipt["with"] == {
         "name": "playwright-app-union",
         "path": "app-project-union.json",
@@ -2257,7 +2268,7 @@ def test_app_project_workflow_contract_rejects_partial_or_mixed_native_evidence(
     elif damage == "wrong_range_project":
         include[2]["project"] = "app-mobile"
     elif damage == "more_parallel":
-        browser["strategy"]["max-parallel"] = len(include)
+        browser["strategy"]["max-parallel"] = len(include) + 1
     elif damage == "fail_fast":
         browser["strategy"]["fail-fast"] = True
     elif damage in {"workers", "retry"}:
@@ -2313,8 +2324,9 @@ def test_app_project_workflow_contract_rejects_partial_or_mixed_native_evidence(
         _assert_app_project_workflow(workflow)
 
 
+@pytest.mark.parametrize("run_e2e", ["true", "false", ""])
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", ""])
-def test_app_aggregate_native_guard_rejects_every_non_successful_matrix(tmp_path, result):
+def test_app_aggregate_native_guard_rejects_every_non_successful_matrix(tmp_path, run_e2e, result):
     import yaml
 
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
@@ -2325,10 +2337,22 @@ def test_app_aggregate_native_guard_rejects_every_non_successful_matrix(tmp_path
         [bash, "-e", "-c", command],
         cwd=tmp_path,
         capture_output=True,
-        env={**os.environ, "APP_PROJECT_RESULT": result},
+        env={
+            **os.environ,
+            "CHANGES_RESULT": "success",
+            "RUN_E2E": run_e2e,
+            "API_RESULT": "success",
+            "WEB_GATE_RESULT": "success",
+            "POSTGRES_RESULT": "success",
+            "APP_PROJECT_RESULT": result,
+        },
         timeout=10,
     )
-    assert (child.returncode == 0) is (result == "success")
+    expected_pass = (
+        (run_e2e == "true" and result == "success")
+        or (run_e2e == "false" and result == "skipped")
+    )
+    assert (child.returncode == 0) is expected_pass
 
 
 RESEARCH_ANSWER_INTRODUCED = "dc78a26088f403100382a98da929dd5c0417afaf"
