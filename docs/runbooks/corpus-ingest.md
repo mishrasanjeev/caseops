@@ -187,3 +187,107 @@ below when a run completes.
   jurisdiction into a dev DB you had populated for tests, the test
   suite's cross-tenant assertions still hold because the data is
   shared-public anyway.
+
+## 6. Housekeeping corrections (plan step HC-15)
+
+The count of production on 7 December 2026
+(`docs/SALES_MEETING_PLAN_2026-12-07.md`, section 4, finding 12) found three
+small groups of wrong rows. `caseops_api.scripts.corpus_housekeeping` corrects
+them. It is a dry run unless `--apply` is given, selects rows by exact
+predicates, and refuses an action that would touch more rows than its bound
+(20, 3 and 5, the counted numbers). A refusal in any selected action applies
+nothing and exits with code 3.
+
+Run it from `apps/api` with the database environment of the corpus-ingest
+skill (Cloud SQL proxy on port 25432, `CASEOPS_DATABASE_URL` set). It makes no
+provider call and needs no embedding or model key. Run it while no ingest or
+backfill is running.
+
+### 6.1 Dry run
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping
+```
+
+Expected in production:
+
+| Action | Expected line | Meaning |
+| --- | --- | --- |
+| `refile-patna` | `rows: 20 (bound 20)` and `other rows stored as "High Court of India", left alone: 0` | The 20 rows of 17 April 2026 whose file names start `BRHC01` |
+| `remove-test-rows` | `rows: 3 (bound 3)`, then most likely `REFUSED: other records still point at these rows` | See 6.4. Do not apply this action yet, refused or not |
+| `clear-impossible-dates` | `rows: 0 (bound 5)` and `file names that carry a year after 2100 ...: 5, stored date empty in 5` | The five years are in the source's file names; no stored date is wrong |
+
+When `remove-test-rows` refuses, this first dry run ends with
+`Refused. Nothing was changed.` and exit code 3. That is the expected result:
+each release's production check saves research reports from those rows. (The
+refusal has been proved in tests, not yet seen against production.) If any
+other count differs from the table, stop and find out why before applying
+anything.
+
+Then dry-run only what will be applied. It must end with
+`Dry run complete. Nothing was changed.` and exit code 0:
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping --action refile-patna --action clear-impossible-dates
+```
+
+### 6.2 Apply
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping --action refile-patna --apply --receipt hc15-refile-patna.json
+```
+
+The tool locks the rows, prints the same list again, writes the receipt (every
+row's id with its old and new value, and the title chunks it removed) and then
+commits. It prints the receipt's SHA-256. Keep the receipt with the release
+sign-off. The receipt file must not exist beforehand. If the run stops between
+the commit and the last step, the same record is left as
+`hc15-refile-patna.json.pending`; check 6.3 to see whether the change was
+committed. When nothing matches, the tool says `Nothing to change.` and writes
+no receipt.
+
+Apply `clear-impossible-dates` the same way only if its dry run shows one or
+more rows:
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping --action clear-impossible-dates --apply --receipt hc15-clear-dates.json
+```
+
+### 6.3 Check afterwards
+
+```sql
+SELECT count(*) FROM authority_documents WHERE court_name = 'High Court of India';   -- 0
+SELECT count(*) FROM authority_documents
+ WHERE court_name = 'Patna High Court' AND source_reference LIKE 'BRHC01%';          -- 20
+SELECT count(*) FROM authority_documents WHERE decision_date > DATE '2100-12-31';    -- 0
+SELECT court_name, count(*) FROM authority_documents
+ WHERE authority_status = 'synthetic_qa' GROUP BY court_name ORDER BY court_name;    -- see 6.4
+```
+
+Run the first dry run again: `refile-patna` must show `rows: 0 (bound 20)`.
+
+The refiled rows lose a title chunk only where that chunk carried the old court
+name. The next title-chunk backfill for Patna rebuilds it, in the house order
+(details first, then title chunks).
+
+### 6.4 What the tool does not do, and why
+
+- **The test rows stay for now.** The three "Synthetic QA Court" rows, and
+  three more stored under Delhi, Bombay and Madras, are written on every
+  production release by `caseops-bootstrap-ip-production-qa`
+  (`scripts/deploy-prod.sh`), as inputs of two production checks (IPLF-063B
+  and IPLF-060B). Those checks save research reports that point at the rows,
+  so the tool refuses to remove them, and a removal would be undone by the
+  next release. Removing them needs those two checks changed first; that is a
+  separate, owner-decided piece of work. Until then all six carry
+  `authority_status = 'synthetic_qa'`, and a count of the collection should
+  exclude that marker.
+- **File names are never changed.** A file name is the source's own and is the
+  row's identity for de-duplication. Five High Court file names carry a year
+  after 2100 (2103, 2109, 2201); their stored decision dates are empty. Any job
+  that reads a date from a file name must treat a year after the current one
+  as no date.
+- **The cause of "High Court of India" is still open.** A High Court ingest
+  with no `--hc-courts` stores every judgment under that placeholder. Always
+  name the courts (the sweep scripts do). The check in 6.3 shows a new
+  occurrence.

@@ -7707,3 +7707,40 @@ file.
   through attribute assignments that the scan matched by column name.
 
 Recorded by Sanjeev Kumar.
+
+## EH-CORPUS-QA-01 — the production QA seed writes test rows into the shared judgment collection (2026-12-09)
+
+**Open.** Found on 9 December 2026 while building plan step HC-15
+(`docs/SALES_MEETING_PLAN_2026-12-07.md`). The count of 7 December reported
+three test rows named "Synthetic QA Court" in `authority_documents`.
+
+- **Cause:** `caseops-bootstrap-ip-production-qa`
+  (`apps/api/src/caseops_api/scripts/bootstrap_ip_production_qa.py`), which
+  `scripts/deploy-prod.sh` runs on every production release, writes six rows
+  into the shared collection: three under "Synthetic QA Court" for the
+  production check IPLF-063B (intelligent review) and three under Delhi,
+  Bombay and Madras High Court for IPLF-060B (judge workflow). All six carry
+  `authority_status = 'synthetic_qa'`. The collection has no firm column, so
+  the rows are visible to every firm; the IPLF-063B check itself finds them
+  through the ordinary research search. The seed also creates three judges
+  named "Justice CaseOps QA Pilot" under those courts.
+- **Why it is not closed with HC-15:** both checks are part of release
+  verification and read these rows; each release's check saves research
+  reports that point at them (`authority_research_report_sources`, deleted
+  with the row). Stopping the seed or removing the rows fails the next
+  release's verification, and a removal alone is undone by the next release.
+- **In code (2026-12-09):**
+  `apps/api/tests/test_authority_document_writers_20261209.py` fails when a
+  new code path constructs a row of the collection, or when a seeded row lacks
+  the test marker. `caseops_api.scripts.corpus_housekeeping` has a removal
+  action for the "Synthetic QA Court" rows that refuses while another record
+  points at one. Neither stops the seed.
+- **Open, needs an owner decision:** how the two checks get their sources
+  without test rows in the shared collection. Two ways were looked at: a
+  firm-private home for the checks' sources, which changes both checks and
+  the seed; or keeping the rows and excluding the marker from every shared
+  read (about forty code paths read the collection), which leaves the rows in
+  the table. Until then a count of the collection should exclude the marker.
+  The three test judges need the same decision.
+
+Recorded by Sanjeev Kumar.

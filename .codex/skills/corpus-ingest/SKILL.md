@@ -178,11 +178,16 @@ SELECT count(*), 'too_short' FROM authority_documents
   WHERE length(title) < 12
 UNION ALL
 SELECT count(*), 'non_latin' FROM authority_documents
-  WHERE title ~ '[\u0900-\u097F\u0A00-\u0A7F\u0B80-\u0BFF\u0C00-\u0C7F\u0D00-\u0D7F]'
+  WHERE title ~ '[\u0600-\u06FF\u0750-\u077F\u0870-\u08FF\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F\uFB50-\uFDFF\uFE70-\uFEFC]'
 UNION ALL
 SELECT count(*), 'cid_marker' FROM authority_documents
   WHERE title ~ '\(cid:[0-9]+\)';
 ```
+
+The `non_latin` character class is `NON_LATIN_CHARACTER_CLASS` in
+`services/corpus_title_validation.py` (Arabic script for Urdu, Devanagari,
+Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam). Change
+it there; a test fails when this query differs.
 
 **> 1% of bucket flagged = STOP**. Do not ship retrieval fixes on a
 corpus with a dirty title tail; fix the titles first.
