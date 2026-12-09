@@ -1,10 +1,45 @@
 import "@testing-library/jest-dom/vitest";
 
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
 
+import { captureWorkerBaseline, restoreWorkerBaseline } from "./lib/vitest-worker-baseline";
+
+// This file runs before every test file, and each worker now runs many files
+// (`isolate: false` in vitest.config.ts). Start each one where a new fork did.
+// Without the module reset, a component an earlier file imported is still bound
+// to that file's vi.mock factories, so this file's mocks never reach it. Only
+// Vite-evaluated modules run again; node_modules stay in Node's own cache.
+vi.resetModules();
+
+function returnToWorkerBaseline() {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  restoreWorkerBaseline();
+}
+
+// Each file hands the worker back after its own hooks have run: Vitest's module
+// runner uses globals such as URL to load the next file, before this file runs
+// for it. Repeating it here covers a file that stopped before its hooks ran.
+afterAll(returnToWorkerBaseline);
+returnToWorkerBaseline();
+
+// @testing-library/react registers cleanup and React's act environment in hooks
+// it adds when Node first loads it, which in a reused fork is the first file
+// only. Register both for every file, as each fork's own import did.
 afterEach(() => {
   cleanup();
+});
+
+const reactAct = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+let previousReactActEnvironment: boolean | undefined;
+beforeAll(() => {
+  previousReactActEnvironment = reactAct.IS_REACT_ACT_ENVIRONMENT;
+  reactAct.IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterAll(() => {
+  reactAct.IS_REACT_ACT_ENVIRONMENT = previousReactActEnvironment;
 });
 
 // next/navigation is a runtime boundary; stub it so components that call
@@ -68,3 +103,7 @@ if (typeof window !== "undefined") {
       Element.prototype.scrollIntoView || (() => {});
   }
 }
+
+// The first file's starting state, polyfills included, is what every later
+// file in this worker is returned to.
+captureWorkerBaseline();

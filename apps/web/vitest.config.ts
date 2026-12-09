@@ -28,6 +28,10 @@ export default defineConfig({
     // launches per run, and one slow launch killed its fork before any test
     // ran ("Worker exited unexpectedly"). Each reused worker still runs the
     // full trust bootstrap; the trust control and its bounds are unchanged.
+    // vitest.setup.ts returns every file to a new fork's starting state: a
+    // fresh module graph for vi.mock, the worker's first globals, patched host
+    // objects, cookies, storage, URL and document, and no timer or animation
+    // frame left pending by an earlier file.
     isolate: false,
     // Native Playwright discovery owns its bounded cold-collection interval.
     // Run that complete source oracle before competing coverage workers;
