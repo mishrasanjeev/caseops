@@ -210,7 +210,7 @@ def create_current_company_employee(
     "/current/employees/import-template",
     summary="Download a CSV/XLSX employee import template",
 )
-async def current_company_employee_import_template(
+def current_company_employee_import_template(
     context: UserManager,
     format: Literal["csv", "xlsx"] = Query(default="csv"),
 ) -> Response:
