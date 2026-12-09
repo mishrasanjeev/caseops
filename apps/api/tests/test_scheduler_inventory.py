@@ -733,7 +733,22 @@ def test_reconcile_converges_an_existing_bootstrap_contract(monkeypatch) -> None
         if method == "POST" and ":setIamPolicy" in url:
             return payload["policy"]
         if method == "GET" and "run.googleapis.com/v2/" in url:
-            return {"name": "existing"}
+            return {
+                "name": (
+                    "projects/perfect-period-305406/locations/asia-south1/"
+                    "jobs/caseops-ip-journal-watch"
+                ),
+                "uid": "server-output-only-uid",
+                "generation": "7",
+                "launchStage": "GA",
+                "template": {
+                    "taskCount": 1,
+                    "template": {
+                        "executionEnvironment": "EXECUTION_ENVIRONMENT_GEN2",
+                        "vpcAccess": {"connector": "projects/p/locations/r/connectors/c"},
+                    },
+                },
+            }
         if method == "PATCH" and "run.googleapis.com/v2/" in url:
             return {"done": True}
         if "cloudscheduler.googleapis.com/v1/" in url:
@@ -760,16 +775,20 @@ def test_reconcile_converges_an_existing_bootstrap_contract(monkeypatch) -> None
         for method, url, payload in calls
         if method == "PATCH" and "caseops-ip-journal-watch" in url
     )
+    # Cloud Run v2 jobs.patch replaces the Job resource and rejects updateMask.
     query = urllib_parse.parse_qs(urllib_parse.urlparse(patch_url).query)
-    mask = set(query["updateMask"][0].split(","))
-    assert {
-        "template.template.containers",
-        "template.template.volumes",
-        "template.template.serviceAccount",
-        "template.template.maxRetries",
-        "template.template.timeout",
-    } <= mask
+    assert "updateMask" not in query
+    assert "update_mask" not in query
+    assert "uid" not in patch_payload
+    assert "generation" not in patch_payload
+    assert patch_payload["launchStage"] == "GA"
+    assert patch_payload["template"]["taskCount"] == 1
     task = patch_payload["template"]["template"]
+    assert task["executionEnvironment"] == "EXECUTION_ENVIRONMENT_GEN2"
+    assert task["vpcAccess"] == {"connector": "projects/p/locations/r/connectors/c"}
+    assert task["serviceAccount"] == watch_job["bootstrap"]["service_account"]
+    assert task["maxRetries"] == watch_job["bootstrap"]["max_retries"]
+    assert task["timeout"] == f"{watch_job['task_timeout_seconds']}s"
     assert task["volumes"] == [
         {
             "name": "cloudsql",
