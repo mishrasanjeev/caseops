@@ -42,6 +42,7 @@ __all__ = [
     "firms",
     "operator",
     "own",
+    "pytestmark",
     "test_control_billing_rate_keeps_a_member_of_the_firm_and_stays_optional",
     "test_control_operator_finance_record_keeps_each_record_of_its_own_firm",
     "test_control_operator_finance_records_keep_the_firms_own_records",

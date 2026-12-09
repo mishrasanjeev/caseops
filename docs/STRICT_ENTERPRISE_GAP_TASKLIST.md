@@ -7766,3 +7766,11 @@ Recorded by Sanjeev Kumar.
   These focused results are not a new producer-generation qualification,
   full 57-view SDK acceptance, native app-suite completion, signed AAB,
   Google Play upload, or production login verdict.
+- **Follow-up scan:** run `48295043036` processed all three languages against
+  `12be4bab04134d218144b1c1dd50377fdecd05f0`. The release-ref census confirms
+  all 40 original findings fixed and the 48 historical dismissals unchanged.
+  One new finding, `1060`, identifies the existing `pytestmark` omitted from
+  the PostgreSQL shim's explicit export list. Exporting that existing marker
+  preserves its value and pytest discovery; the follow-up scanner verdict is
+  still pending. No optional producer-fixture changes were added in response
+  to an unmeasured unused-binding hypothesis.
