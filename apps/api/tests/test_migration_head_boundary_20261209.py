@@ -107,10 +107,14 @@ def test_the_refusing_migration_is_named_by_its_own_script(tmp_path: Path) -> No
     assert refusing_revision(config, refused.value) == "step_0002"
 
 
+def _fail_outside_every_migration() -> None:
+    raise RuntimeError("not from a migration")
+
+
 def test_an_error_from_outside_every_migration_names_none(tmp_path: Path) -> None:
     config = _history(tmp_path, BASE)
     with pytest.raises(RuntimeError) as refused:
-        raise RuntimeError("not from a migration")
+        _fail_outside_every_migration()
     assert refusing_revision(config, refused.value) is None
 
 
