@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 
-OWNER_SHA256 = "6ef8ca9da81dbf95ed78e78a7e631b90964815876d753595356c3bc0d5511044"
+OWNER_SHA256 = "eb1d323c0b5c4713a5a3a6087292b4fe84f8a504e0918ec267daf42ab6d8b8cd"
 FIELDS = ("st_dev", "st_ino", "st_uid", "st_gid", "st_mode", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
 
 

@@ -101,10 +101,12 @@ class MacBackend:
         result=self._command(['/usr/sbin/lsof','-nP','-a','-p',str(pid),'-d','cwd','-Fn'],deadline)
         lines=result.stdout.decode('utf-8','strict').splitlines()
         need(result.returncode == 0 and len(lines)==3 and lines[:2]==['p'+str(pid),'fcwd'] and lines[2].startswith('n/'), 'PROCESS_CWD_UNAVAILABLE')
-        cwd=str(Path(lines[2][1:]).resolve(strict=True))
+        # Observed cwd/image names may disappear while their process stays alive.
+        # Declared ROOT cwd/executable paths are still checked strictly below.
+        cwd=str(Path(lines[2][1:]).resolve(strict=False))
         after=self._bsd(pid)
         need(after is not None and all(getattr(before,k)==getattr(after,k) for k in ('pid','pgid','uid','start_sec','start_usec')), 'PROCESS_CHANGED_DURING_ADMISSION')
-        return {'pid':pid,'ppid':after.ppid,'pgid':before.pgid,'uid':before.uid,'createdUtc':utc_created(before.start_sec,before.start_usec),'cwd':cwd,'executable':str(Path(executable_path).resolve(strict=True)),'argv':args}
+        return {'pid':pid,'ppid':after.ppid,'pgid':before.pgid,'uid':before.uid,'createdUtc':utc_created(before.start_sec,before.start_usec),'cwd':cwd,'executable':str(Path(executable_path).resolve(strict=False)),'argv':args}
     def identity(self, pid, deadline):
         try:
             return self._identity(pid, deadline)

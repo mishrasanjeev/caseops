@@ -18,9 +18,9 @@ const SOURCE_PINS = Object.freeze({ 'ios-host-pods.rb': IOS_PODS_SOURCE_SHA256,
   'ios-simulator-build.sh': 'f825762b8a2ab942ad905284c3c772fb659dbf95a81973647f3a781d6fb2d5eb',
   'ios-node-build-env.json': '9d01580fa8fb54bac9cbc7362465a38a06000cc4751429188f946160752ad93d',
   'ios-git-readonly.py': '17b09505fbf0d95e71386d0bfe0f685c2f4c0802b1ddcd9443d1d8042ea207a9',
-  'ios-local-qa-host.py': 'c87b9163e9ddb84e14a87bee7d6642ebcfb4c957d5624561efdb45b26dd9dcf0',
-  'store-packaging-host.py': 'ea8917d99201e5dfb57c135901bd53c273d441666447a7e99defc56e021799fe',
-  'store_process_owner.py': '6ef8ca9da81dbf95ed78e78a7e631b90964815876d753595356c3bc0d5511044' });
+  'ios-local-qa-host.py': 'd25193a7d72abe80d944e6f8139feb3093108e1432def3cf757595a78ec51a77',
+  'store-packaging-host.py': 'f26abada6192a8da5e884f731051ff1666ac8d24ffa3a93c399db499c1215534',
+  'store_process_owner.py': 'eb1d323c0b5c4713a5a3a6087292b4fe84f8a504e0918ec267daf42ab6d8b8cd' });
 const sha = b => createHash('sha256').update(b).digest('hex');
 const fields = ['dev', 'ino', 'mode', 'uid', 'gid', 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
 const identity = ['dev', 'ino', 'mode', 'uid', 'gid'];

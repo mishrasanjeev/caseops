@@ -741,6 +741,67 @@ class ProcessOwnerMacControls(unittest.TestCase):
                 observed = group.sample(body_end)
                 self.assertEqual(observed[process.pid]['cwd'],str(second))
                 self.assertEqual(group.records[process.pid]['cwd'],str(first))
+                # Context names may be unlinked without changing the admitted
+                # kernel lifetime. Strict declared-root admission is separate.
+                for expected_argv, expected_cwd in (
+                        (argv, root/'missing-cwd'),
+                        ([str(root/'missing-executable'), *argv[1:]], second)):
+                    refused = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                    with self.assertRaises(FileNotFoundError):
+                        owner['OwnedGroup'].__init__(refused,process,expected_argv,
+                            str(expected_cwd),deadline=body_end,backend=group.backend)
+                    self.assertEqual(refused.records,{})
+                alias = root/'cwd-alias'
+                alias.symlink_to(second,target_is_directory=True)
+                alias_group = owner['OwnedGroup'](process,argv,str(alias),
+                    deadline=body_end,backend=group.backend)
+                self.assertEqual(alias_group.records[process.pid]['cwd'],str(second))
+                alias.unlink()
+                # Simulate ONLY the kernel's observational image pathname;
+                # this is not an actual unlink of an executable image.
+                image = root/'unlinked-image-context'
+                self.assertFalse(image.exists())
+                actual_pidpath = group.backend.lib.proc_pidpath
+                def missing_image(pid, buffer, size):
+                    self.assertEqual(pid,process.pid)
+                    self.assertGreater(actual_pidpath(pid,buffer,size),0)
+                    encoded = os.fsencode(image)+b'\0'
+                    self.assertLessEqual(len(encoded),size)
+                    owner['ctypes'].memmove(buffer,encoded,len(encoded))
+                    return len(encoded)
+                with patch.object(group.backend.lib,'proc_pidpath',side_effect=missing_image):
+                    image_context = group.sample(body_end)[process.pid]
+                    self.assertEqual(image_context['executable'],str(image))
+                    self.assertEqual(image_context['cwd'],str(second))
+                    self.assertEqual(image_context['argv'],after['argv'])
+                    for key in owner['_STABLE']:
+                        self.assertEqual(before[key],image_context[key])
+                    refused_image = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                    with self.assertRaises(FileNotFoundError):
+                        owner['OwnedGroup'].__init__(refused_image,process,
+                            [str(image),*argv[1:]],str(second),deadline=body_end,
+                            backend=group.backend)
+                    self.assertEqual(refused_image.records,{})
+                restored = group.sample(body_end)[process.pid]
+                self.assertEqual(restored['executable'],after['executable'])
+                self.assertEqual(group.records[process.pid]['executable'],before['executable'])
+                second.rmdir()
+                self.assertFalse(second.exists())
+                self.assertIsNone(process.poll())
+                with self.assertRaises(FileNotFoundError):
+                    second.resolve(strict=True)
+                unlinked = group.sample(body_end)[process.pid]
+                self.assertEqual(unlinked['cwd'],str(second))
+                self.assertEqual(unlinked['executable'],after['executable'])
+                self.assertEqual(unlinked['argv'],after['argv'])
+                for key in owner['_STABLE']:
+                    self.assertEqual(before[key],unlinked[key])
+                self.assertEqual(group.records[process.pid]['cwd'],str(first))
+                refused = owner['OwnedGroup'].__new__(owner['OwnedGroup'])
+                with self.assertRaises(FileNotFoundError):
+                    owner['OwnedGroup'].__init__(refused,process,argv,str(second),
+                        deadline=body_end,backend=group.backend)
+                self.assertEqual(refused.records,{})
                 process.stdin.write(b'EXIT\n');process.stdin.flush()
                 exit_code = process.wait(timeout=max(.001,body_end-time.monotonic()))
                 self.assertEqual(exit_code,0)
@@ -756,7 +817,8 @@ class ProcessOwnerMacControls(unittest.TestCase):
             self.assertEqual(process.returncode,0)
             print(json.dumps({'kind':'caseops-real-bash-cwd-lifetime-regression','legacyRejected':True,
                 'before':owner['public_identity'](before),'after':owner['public_identity'](after),
-                'newMonitorAccepted':True,'naturalExit':process.returncode,'cleanup':cleanup},separators=(',',':')))
+                'newMonitorAccepted':True,'unlinkedCwdAccepted':True,'simulatedImageContextAccepted':True,
+                'declaredMissingRootsRefused':True,'naturalExit':process.returncode,'cleanup':cleanup},separators=(',',':')))
 
 
     def test_real_exec_transition_keeps_kernel_lifetime_identity(self):
