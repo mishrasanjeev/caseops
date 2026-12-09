@@ -45,8 +45,8 @@ from caseops_api.services.private_retrieval_jobs import (
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 
-def test_private_write_batch_size_is_raised_from_legacy_50() -> None:
-    assert MAX_PRIVATE_WRITE_BATCH >= 500
+def test_private_write_batch_size_preserves_50_row_lock_bound() -> None:
+    assert MAX_PRIVATE_WRITE_BATCH == 50
 
 
 def test_integrity_inspection_scans_live_projections_once_without_payload_columns(

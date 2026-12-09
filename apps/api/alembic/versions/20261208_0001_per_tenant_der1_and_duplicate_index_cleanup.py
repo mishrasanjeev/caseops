@@ -1,4 +1,4 @@
-"""Per-tenant DER1 commit locks and exact-duplicate index cleanup.
+"""Per-tenant DER1/DER2 commit locks and exact-duplicate index cleanup.
 
 Revision ID: 20261208_0001
 Revises: 20261204_0001
@@ -58,26 +58,42 @@ DUPLICATE_INDEXES_TO_DROP: tuple[tuple[str, str], ...] = (
     ("users", "ix_users_email"),
 )
 
-_TENANT_DER1_LOCK_SQL = """
-      SELECT DISTINCT hashtext(company_id) AS tenant_key
-      FROM (
-        SELECT company_id FROM public.counsel_read_page_dirty
-          WHERE transaction_id = txid_current() AND record_kind <> 'user' AND company_id <> ''
-        UNION
-        SELECT m.company_id FROM public.company_memberships m
-          JOIN public.counsel_read_page_dirty d
-            ON d.transaction_id = txid_current()
-           AND d.record_kind = 'user'
-           AND d.source_user_id = m.user_id
-        UNION
-        SELECT company_id FROM public.matter_task_queue_dirty
-          WHERE transaction_id = txid_current() AND company_id <> ''
-        UNION
-        SELECT company_id FROM public.matter_readthrough_dirty
-          WHERE transaction_id = txid_current() AND company_id <> ''
-      ) tenant_scopes
-      WHERE company_id IS NOT NULL AND company_id <> ''
-      ORDER BY tenant_key"""
+_TENANT_DER2_LOCK_SQL = """
+          SELECT DISTINCT hashtext(company_id) AS tenant_key
+          FROM (
+            SELECT company_id FROM public.counsel_read_page_dirty
+              WHERE transaction_id = txid_current() AND record_kind <> 'user' AND company_id <> ''
+            UNION
+            SELECT company_id FROM public.matter_task_queue_dirty
+              WHERE transaction_id = txid_current() AND company_id <> ''
+            UNION
+            SELECT company_id FROM public.matter_readthrough_dirty
+              WHERE transaction_id = txid_current() AND company_id <> ''
+          ) tenant_scopes
+          WHERE company_id IS NOT NULL AND company_id <> ''
+          ORDER BY tenant_key"""
+
+
+def _gate_acquire_sql(*, loop_var: str, lock_arg: str) -> str:
+    return f"""      IF current_setting('caseops.der1_exclusive', true) = '1'
+         OR EXISTS (
+           SELECT 1 FROM public.counsel_read_page_dirty
+           WHERE transaction_id = txid_current() AND record_kind = 'user'
+         ) THEN
+        PERFORM pg_advisory_xact_lock(1145393713, 0);
+        PERFORM set_config('caseops.der1_exclusive', '1', true);
+      ELSE
+        PERFORM pg_advisory_xact_lock_shared(1145393713, 0);
+        FOR {loop_var} IN{_TENANT_DER2_LOCK_SQL}
+        LOOP
+          PERFORM pg_advisory_xact_lock(1145393714, {lock_arg});
+        END LOOP;
+      END IF;"""
+
+
+_COUNSEL_GATE_SQL = _gate_acquire_sql(loop_var="target", lock_arg="target.tenant_key")
+_TASK_QUEUE_GATE_SQL = _gate_acquire_sql(loop_var="actual_key", lock_arg="actual_key")
+_READTHROUGH_GATE_SQL = _gate_acquire_sql(loop_var="target", lock_arg="target.tenant_key")
 
 _POSTGRES_FINALIZER_STATEMENTS: tuple[str, ...] = (
     f"""CREATE OR REPLACE FUNCTION public.caseops_counsel_finalize_v1() RETURNS trigger
@@ -86,13 +102,10 @@ _POSTGRES_FINALIZER_STATEMENTS: tuple[str, ...] = (
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM public.counsel_read_page_dirty
                      WHERE transaction_id = txid_current()) THEN RETURN NULL; END IF;
-      FOR target IN{_TENANT_DER1_LOCK_SQL}
-      LOOP
-        PERFORM pg_advisory_xact_lock(1145393713, target.tenant_key);
-      END LOOP;
-      -- Expansion happens AFTER per-tenant DER1 and uses a fresh VOLATILE command
-      -- snapshot. Whichever source/User transaction commits first is visible
-      -- to the later finalizer; no first-reference association can be missed.
+{_COUNSEL_GATE_SQL}
+      -- Expansion happens AFTER the DER1/DER2 gate and uses a fresh VOLATILE command
+      -- snapshot. Whichever first-membership/source or User transaction commits first
+      -- is visible to the later finalizer; no association can be missed.
       INSERT INTO public.counsel_read_page_dirty
         (transaction_id, record_kind, company_id, matter_id, source_user_id)
       SELECT DISTINCT txid_current(), changed.k, changed.c, changed.m, '' FROM (
@@ -138,12 +151,9 @@ _POSTGRES_FINALIZER_STATEMENTS: tuple[str, ...] = (
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM public.matter_task_queue_dirty
                      WHERE transaction_id = txid_current()) THEN RETURN NULL; END IF;
-      -- All three deferred finalizers take per-tenant DER1 in sorted hash order
-      -- at COMMIT, after canonical source/FK/audit writes.
-      FOR actual_key IN{_TENANT_DER1_LOCK_SQL}
-      LOOP
-        PERFORM pg_advisory_xact_lock(1145393713, actual_key);
-      END LOOP;
+      -- All three deferred finalizers take SHARED DER1 + sorted per-tenant DER2
+      -- (or EXCLUSIVE DER1 when users labels change) at COMMIT, after source/FK writes.
+{_TASK_QUEUE_GATE_SQL}
       FOR actual_key IN SELECT DISTINCT hashtext(jsonb_build_array(
         company_id, matter_id, owner_is_null, owner_key)::text) AS lock_key
       FROM public.matter_task_queue_dirty WHERE transaction_id = txid_current() ORDER BY lock_key
@@ -167,10 +177,7 @@ _POSTGRES_FINALIZER_STATEMENTS: tuple[str, ...] = (
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM public.matter_readthrough_dirty
                      WHERE transaction_id = txid_current()) THEN RETURN NULL; END IF;
-      FOR target IN{_TENANT_DER1_LOCK_SQL}
-      LOOP
-        PERFORM pg_advisory_xact_lock(1145393713, target.tenant_key);
-      END LOOP;
+{_READTHROUGH_GATE_SQL}
       FOR target IN SELECT DISTINCT hashtext(company_id || ':' || matter_id) lock_key
         FROM public.matter_readthrough_dirty WHERE transaction_id = txid_current() ORDER BY lock_key
       LOOP PERFORM pg_advisory_xact_lock(1381257265, target.lock_key); END LOOP;

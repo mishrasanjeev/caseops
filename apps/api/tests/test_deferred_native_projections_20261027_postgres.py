@@ -55,7 +55,7 @@ from tests.test_matter_work_queue_20261027_postgres import (
 from tests.test_outside_counsel import _create_matter
 
 pytestmark = pytest.mark.postgres
-GATE = "SELECT pg_advisory_xact_lock(1145393713, hashtext(:company_id))"
+GATE = "SELECT pg_advisory_xact_lock(1145393713,0)"
 MARK = "fixture.mixed_projection_commit"
 
 
@@ -361,7 +361,7 @@ def test_opposite_projection_source_orders_finish_audit_before_shared_commit_gat
 
     with get_engine().connect() as gate, ThreadPoolExecutor(max_workers=2) as pool:
         holder = begin(gate)
-        gate.execute(text(GATE), {"company_id": case["auth"]["company"]["id"]})
+        gate.execute(text(GATE))
         futures = [pool.submit(writer, index) for index in (0, 1)]
         try:
             for index in (0, 1):
@@ -449,9 +449,7 @@ def test_mixed_user_and_new_parent_finalizers_observe_both_commit_orders_after_g
     with get_session_factory()() as main, ThreadPoolExecutor(max_workers=1) as pool:
         holder = session_pid(main)
         first(main)
-        main.execute(
-            text(GATE), {"company_id": case["auth"]["company"]["id"]}
-        )  # Actual commit-stage gate AFTER all source/audit/FKs.
+        main.execute(text(GATE))  # Actual commit-stage gate AFTER all source/audit/FKs.
         future = pool.submit(peer)
         try:
             entered_or_exception(ready, future)
