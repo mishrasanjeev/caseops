@@ -369,7 +369,7 @@ test('SDK lease deadlines and source-sized scope never reset legacy capacity', a
         const extent = 728 + 2 + 745; m.use(0, 22000 - 2 * extent - 1);
         for (let checkpoint = 1; checkpoint <= 2; checkpoint++) {
           const before = m.counts.observations; helpers.heldFrames(m, tree); helpers.globalTreeFrames(tree, m); assert.equal(m.counts.observations - before, extent);
-          for (const [fd, p] of paths) { assert.equal(opened.get(p), checkpoint); assert.equal(named.get(p), checkpoint); }
+          for (const p of paths.values()) { assert.equal(opened.get(p), checkpoint); assert.equal(named.get(p), checkpoint); }
         }
         assert.equal(m.counts.observations, 21999); m.reserveFinal(1); assert.throws(() => m.reserveFinal(2), /ANDROID_SDK_LEASE_FINAL_RESERVATION/);
         m.use(0, 1); assert.equal(m.counts.observations, 22000); assert.throws(() => m.use(0, 1), /ANDROID_SDK_LEASE_BOUND/);
@@ -386,6 +386,59 @@ test('SDK lease deadlines and source-sized scope never reset legacy capacity', a
   assert.ok(performance.now() < end);
 
 }));
+// Fixture-only CLI cycle regression: exact production functions, synthetic host
+// preparation and a fixed owned Node exit stub. This does not admit an SDK or build Gradle.
+function assertMaintainedChildCliEntry() {
+  const keys = ['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
+  function sourceText(name) {
+    const file = new URL(name, import.meta.url), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const before = fs.fstatSync(fd, { bigint: true });
+      assert.ok(before.isFile() && before.uid === BigInt(process.getuid()) && before.nlink === 1n && before.size <= 131072n);
+      assert.ok(keys.every(key => before[key] === fs.lstatSync(file, { bigint: true })[key]));
+      const bytes = fs.readFileSync(fd);
+      for (const after of [fs.fstatSync(fd, { bigint: true }), fs.lstatSync(file, { bigint: true })]) assert.ok(keys.every(key => before[key] === after[key]));
+      return bytes.toString('utf8');
+    } finally { fs.closeSync(fd); assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' }); }
+  }
+  const sdk = sourceText('./android-maintained-sdk.mjs'), host = sourceText('./android-host-launch.mjs');
+  const start = sdk.indexOf('async function dispatchMaintainedGradleChild('), end = sdk.indexOf('if (process.argv[1]', start);
+  assert.ok(start > 0 && end > start); const current = sdk.slice(start, end);
+  const fixed = "await import('./android-host-launch.mjs?caseops-library')", retained = "await import('./android-host-launch.mjs')";
+  assert.equal(current.split(fixed).length, 2);
+  const hostStart = host.indexOf('export async function runAndroidGradle('), hostEnd = host.indexOf('if (process.argv[1]', hostStart);
+  assert.ok(hostStart > 0 && hostEnd > hostStart); const cli = host.slice(hostStart);
+  const helpers = sdk.slice(sdk.indexOf('const same ='), sdk.indexOf('function meter('))
+    + sdk.slice(sdk.indexOf('function owned('), sdk.indexOf('function parents('));
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'caseops-maintained-cli-')); fs.chmodSync(base, 0o700);
+  let complete = false;
+  try {
+    for (const [label, body, expected, started] of [['retained-cycle', current.replace(fixed, retained), 13, false], ['fixed-zero', current, 0, true], ['fixed-nonzero', current, 7, true]]) {
+      const root = path.join(base, label), sdkRoot = path.join(root, 'sdk'), home = path.join(root, 'home'), ack = path.join(root, 'stub-started');
+      fs.mkdirSync(root, { mode: 0o700 }); fs.mkdirSync(sdkRoot, { mode: 0o700 }); fs.mkdirSync(home, { mode: 0o700 }); fs.mkdirSync(path.join(home, 'init.d'), { mode: 0o700 });
+      const stub = path.join(root, 'fixed-gradle-stub.mjs');
+      fs.writeFileSync(stub, `import fs from 'node:fs';fs.writeFileSync(${JSON.stringify(ack)},'started',{flag:'wx',mode:0o400});process.exitCode=${expected};\n`, { flag: 'wx', mode: 0o400 });
+      const leasePath = sdkRoot + '.use', work = process.hrtime.bigint() + 2000000000n;
+      const lease = Buffer.from(JSON.stringify({ kind: 'caseops-sdk-exclusive-use-v1', generationId: 'public-cli-fixture', ownerPid: process.pid, handoff: { sourceRoot: root, hostPolicySha256: 'a'.repeat(64), manifestSha256: 'b'.repeat(64), workEndNs: String(work), hardEndNs: String(work + 30000000000n) } }) + '\n');
+      fs.writeFileSync(leasePath, lease, { flag: 'wx', mode: 0o400 });
+      const reference = { path: leasePath, sha256: sha(lease), sizeBytes: lease.length }, definition = { installationRoot: sdkRoot, installationManifest: { sha256: 'b'.repeat(64) } };
+      // This fixture adapter accepts only the one closed executable/argv and runs a real Node child.
+      const fixtureSdk = `import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import{createHash}from'node:crypto';import{spawn as nativeSpawn}from'node:child_process';\nconst FRAME=${JSON.stringify(keys)},HASH=/^[a-f0-9]{64}$/,SOURCE_ROOT=${JSON.stringify(root)},ANDROID_MAINTAINED_SDK={distribution:'public-fixture'};\n${helpers}function maintainedInit(){return Buffer.from('// synthetic CLI fixture\\n')}\nfunction spawn(file,args,options){assert.equal(file,${JSON.stringify(path.join(sdkRoot, 'public-fixture/bin/gradle'))});assert.deepEqual(args,[]);return nativeSpawn(process.execPath,[${JSON.stringify(stub)}],options);}\n${body}export function runAndroidMaintainedGradleChild(policy,args){return dispatchMaintainedGradleChild('public-cli-fixture',${JSON.stringify(definition)},policy,args);}\n`;
+      fs.writeFileSync(path.join(root, 'android-maintained-sdk.mjs'), fixtureSdk, { flag: 'wx', mode: 0o400 });
+      const entry = path.join(root, 'android-host-launch.mjs'), entered = path.join(root, 'cli-entered');
+      const fixtureHost = `import fs from 'node:fs';import path from 'node:path';import{pathToFileURL}from'node:url';\nconst ANDROID_HOST_ENV={file:'PUBLIC_POLICY_FILE',sha256:'PUBLIC_POLICY_SHA'};\nexport async function prepareAndroidGradleDispatch(){return{cwd:${JSON.stringify(root)},env:{PATH:process.env.PATH,GRADLE_USER_HOME:${JSON.stringify(home)}},executionArgs:['public-unused-launcher'],end:Date.now()+2000};}\nexport function writeAndroidHostOutput(file,bytes){fs.writeFileSync(file,bytes,{flag:'wx',mode:0o400});}\nif(import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)fs.writeFileSync(${JSON.stringify(entered)},'entered',{flag:'wx',mode:0o400});\n${cli}`;
+      fs.writeFileSync(entry, fixtureHost, { flag: 'wx', mode: 0o400 });
+      const fd = fs.openSync(leasePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); let child;
+      try { child = spawnSync(process.execPath, ['--no-addons', entry, 'gradle', '--', 'public-fixture'], { env: { PATH: process.env.PATH, LANG: 'C', LC_ALL: 'C', TZ: 'UTC', CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION: 'public-cli-fixture', CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF: JSON.stringify(reference), PUBLIC_POLICY_FILE: path.join(root, 'synthetic-policy'), PUBLIC_POLICY_SHA: 'a'.repeat(64) }, stdio: ['ignore', 'pipe', 'pipe', fd], timeout: 2000, maxBuffer: 65536, encoding: 'utf8' }); }
+      finally { fs.closeSync(fd); assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' }); }
+      assert.equal(child.error, undefined, root); assert.equal(child.signal, null, root); assert.equal(child.status, expected, child.stderr);
+      assert.equal(fs.readFileSync(entered, 'utf8'), 'entered'); assert.equal(fs.existsSync(ack), started);
+      if (started) { assert.equal(fs.readFileSync(ack, 'utf8'), 'started'); assert.equal(child.stderr, ''); }
+      else assert.match(child.stderr, /Detected unsettled top-level await/);
+    }
+    complete = true;
+  } finally { if (complete) fs.rmSync(base, { recursive: true, force: true }); }
+}
 test('SDK lease explicit maintained selection never falls back to the official wrapper', async () => {
   const old = process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION;
   process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION = 'public-unregistered-generation';
@@ -565,6 +618,10 @@ test('SDK lease explicit maintained selection never falls back to the official w
   }
   finally { if (old === undefined) delete process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION; else process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION = old; }
 });
+test('SDK maintained launcher completes one owned child and propagates its exit status', {
+  skip: process.platform === 'win32' ? 'Inherited POSIX descriptor ownership and permission semantics are required' : false,
+}, () => { assertMaintainedChildCliEntry(); });
+
 
 // Execute exact private function text in a fixture-only scope. This neither
 // edits the production registry nor exports a production execution capability.

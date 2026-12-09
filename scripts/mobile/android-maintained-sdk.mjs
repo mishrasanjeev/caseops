@@ -927,7 +927,7 @@ async function dispatchMaintainedGradleChild(generationId, definition, policyRef
     && value.handoff.manifestSha256 === definition.installationManifest.sha256
     && process.hrtime.bigint() < BigInt(value.handoff.workEndNs), 'ANDROID_SDK_SOURCE_BOUND_HANDOFF');
   assert.ok(same(opened, fs.fstatSync(3, { bigint: true })) && same(opened, fs.lstatSync(reference.path, { bigint: true })), 'ANDROID_SDK_HANDOFF_CHANGED');
-  const host = await import('./android-host-launch.mjs');
+  const host = await import('./android-host-launch.mjs?caseops-library');
   assert.ok(typeof value.handoff.workEndNs === 'string' && /^[0-9]+$/.test(value.handoff.workEndNs)
     && typeof value.handoff.hardEndNs === 'string' && /^[0-9]+$/.test(value.handoff.hardEndNs), 'ANDROID_SDK_ORIGINAL_OWNER_CLOCK_FIELDS');
   const ownerEnds = Object.freeze({ workEndNs: BigInt(value.handoff.workEndNs), hardEndNs: BigInt(value.handoff.hardEndNs) });
