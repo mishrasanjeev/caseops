@@ -121,20 +121,38 @@ def test_like_is_case_sensitive_on_postgres_so_a_lower_case_name_is_left_alone(
     assert courts[lower_id] == sqlite_module.PLACEHOLDER
 
 
+@pytest.mark.parametrize(
+    ("action", "seed", "seeded_key", "expected_rows"),
+    [
+        pytest.param(
+            housekeeping.ACTION_REFILE_PATNA,
+            lambda session: sqlite_module._seed_patna_rows(session, count=3),
+            "refile",
+            3,
+            id="refile-patna",
+        ),
+        pytest.param(
+            housekeeping.ACTION_CLEAR_IMPOSSIBLE_DATES,
+            sqlite_module._seed_date_rows,
+            "cleared",
+            2,
+            id="clear-impossible-dates",
+        ),
+    ],
+)
 def test_an_apply_locks_the_rows_it_changes_and_a_dry_run_does_not(
-    isolated_postgres_client, tmp_path: Path
+    isolated_postgres_client, tmp_path: Path, action, seed, seeded_key, expected_rows
 ) -> None:
     del isolated_postgres_client
     lock_row = text("SELECT id FROM authority_documents WHERE id = :id FOR UPDATE NOWAIT")
     with get_session_factory()() as session:
-        seeded = sqlite_module._seed_patna_rows(session, count=3)
+        seeded = seed(session)
         engine = session.get_bind()
 
         # Control: planning a dry run leaves the row free for another connection.
-        (plan,) = housekeeping.build_plans(
-            session, [housekeeping.ACTION_REFILE_PATNA], lock=False
-        )
-        assert sorted(plan.row_ids) == sorted(seeded["refile"])
+        (plan,) = housekeeping.build_plans(session, [action], lock=False)
+        assert sorted(plan.row_ids) == sorted(seeded[seeded_key])
+        assert len(plan.row_ids) == expected_rows
         with engine.connect() as other:
             assert other.execute(lock_row, {"id": plan.row_ids[0]}).scalar_one() == plan.row_ids[0]
             other.rollback()
@@ -154,10 +172,10 @@ def test_an_apply_locks_the_rows_it_changes_and_a_dry_run_does_not(
         with sqlite_module._with_apply_plan(another_connection_cannot_lock):
             code, printed = sqlite_module._run(
                 session,
-                housekeeping.ACTION_REFILE_PATNA,
+                action,
                 apply=True,
-                receipt=sqlite_module.receipt_folder(tmp_path) / "refile.json",
+                receipt=sqlite_module.receipt_folder(tmp_path) / "locked.json",
             )
         assert code == housekeeping.EXIT_OK, printed
         # lock_not_available for every planned row, before any of them changed.
-        assert refused == ["55P03"] * 3
+        assert refused == ["55P03"] * expected_rows

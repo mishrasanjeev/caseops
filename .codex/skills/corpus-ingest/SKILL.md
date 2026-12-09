@@ -264,6 +264,13 @@ Return a JSON object: {"title": "<case name or null>"}.
 Run on the subset flagged by the SQL detector; do NOT re-extract the
 whole bucket.
 
+The detector also flags every title that is not in Latin letters, and most of
+those are translated copies of Supreme Court judgments (tens of thousands,
+counted on 2026-12-07). Run `caseops-reextract-placeholder-titles --dry-run`
+first, and do not spend on translated copies until plan step HC-7 has decided
+what happens to them: a copy given an English title would pass the
+title-based English filter of research.
+
 ### Principle
 
 In any pipeline where stage N writes a field that stage N+1 trusts to

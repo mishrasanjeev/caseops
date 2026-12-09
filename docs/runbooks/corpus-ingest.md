@@ -244,9 +244,12 @@ chunk it removed. It prints the receipt's SHA-256. Keep the receipt with the
 release sign-off.
 
 - Neither the receipt file nor `<receipt>.pending` may exist beforehand.
-- If the tool says the commit was sent and did not confirm, or stops after the
-  commit, the record is left as `<receipt>.pending`. Run the checks of 6.3 to
-  see whether the change is in the database. Never delete that file.
+- If the tool says the commit was sent and did not confirm, or that the record
+  could not be renamed (exit code 4), the record is left as
+  `<receipt>.pending`. Run the checks of 6.3 to see whether the change is in
+  the database. Do not delete that file unless it is empty and 6.3 shows no
+  change: an empty one means the run was interrupted before anything was
+  committed.
 - When nothing matches, the tool says `Nothing to change.` and writes no
   receipt.
 

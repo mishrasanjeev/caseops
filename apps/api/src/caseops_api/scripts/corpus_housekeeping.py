@@ -37,7 +37,8 @@ Usage::
 Rows are selected by exact predicates, and each action refuses when it would
 touch more rows than its stated bound, so a wrong predicate cannot reach the
 collection at large. A refusal in any selected action applies nothing at all.
-Exit codes: 0 done (or nothing to do), 3 refused.
+Exit codes: 0 done (or nothing to do), 3 refused, 4 committed but the receipt
+could not be renamed from ``<receipt>.pending``.
 
 Runbook: ``docs/runbooks/corpus-ingest.md``, section 6.
 """
@@ -64,6 +65,8 @@ from caseops_api.services.corpus_ingest import HC_COURT_CATALOG
 
 EXIT_OK = 0
 EXIT_REFUSED = 3
+# The change is committed but its record could not be given its final name.
+EXIT_RECORD_NOT_RENAMED = 4
 
 ACTION_REFILE_PATNA = "refile-patna"
 ACTION_CLEAR_IMPOSSIBLE_DATES = "clear-impossible-dates"
@@ -415,7 +418,16 @@ _PLANNERS = {
 def build_plans(
     session: Session, actions: Iterable[str], *, lock: bool = False
 ) -> list[ActionPlan]:
-    return [_PLANNERS[action](session, lock=lock) for action in actions]
+    plans = [_PLANNERS[action](session, lock=lock) for action in actions]
+    # A row can be in both actions; its title chunk is then removed once, by
+    # the first action that claims it.
+    claimed: set[str] = set()
+    for plan in plans:
+        plan.removed_chunks = [
+            chunk for chunk in plan.removed_chunks if chunk["id"] not in claimed
+        ]
+        claimed.update(chunk["id"] for chunk in plan.removed_chunks)
+    return plans
 
 
 def _expect(changed: int, expected: int, what: str) -> None:
@@ -591,9 +603,12 @@ def run(
     # raised may still have reached the database.
     pending_is_ours = False
     commit_sent = False
+    # Taken after the rows are locked, so it is never earlier than a row's
+    # current modification time.
+    changed_at = datetime.now(UTC)
     try:
         for plan in plans:
-            apply_plan(session, plan, changed_at=started_at)
+            apply_plan(session, plan, changed_at=changed_at)
         session.flush()
         body = json.dumps(
             _receipt(plans, database=database, started_at=started_at),
@@ -623,7 +638,14 @@ def run(
             out.write(f"REFUSED: {exc}\n")
             return EXIT_REFUSED
         raise
-    os.replace(pending, receipt_path)
+    try:
+        os.replace(pending, receipt_path)
+    except OSError as exc:
+        out.write(
+            f"Committed. The record could not be renamed ({exc}); it is at {pending}. "
+            "Keep that file with the release sign-off.\n"
+        )
+        return EXIT_RECORD_NOT_RENAMED
     changed = sum(len(plan.rows) for plan in plans)
     out.write(
         f"Applied. Rows changed: {changed}.\n"

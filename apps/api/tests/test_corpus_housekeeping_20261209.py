@@ -643,6 +643,94 @@ def scenario_an_unconfirmed_commit_keeps_its_record(tmp_path: Path) -> None:
         assert _snapshot(session) == before
 
 
+def scenario_a_row_in_both_actions_loses_its_title_chunk_once(tmp_path: Path) -> None:
+    receipt = tmp_path / "both.json"
+    with get_session_factory()() as session:
+        row = _document(
+            court_name=PLACEHOLDER,
+            source_reference=_patna_file_name(7),
+            decision_date=date(2103, 2, 10),
+        )
+        session.add(row)
+        session.flush()
+        # One header carries both values that are about to change.
+        chunk = _chunk(row, 0, _title_header(PLACEHOLDER, date(2103, 2, 10)), "metadata")
+        session.add(chunk)
+        session.commit()
+        row_id, chunk_id = row.id, chunk.id
+
+        code, printed = _run(session, *housekeeping.ACTIONS, apply=True, receipt=receipt)
+        assert code == housekeeping.EXIT_OK, printed
+        after = _snapshot(session)
+        assert after[row_id][1] == PATNA and after[row_id][3] is None
+        assert chunk_id not in _chunk_ids(session)
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        removed = [
+            chunk["id"] for action in record["actions"] for chunk in action["removed_chunks"]
+        ]
+        assert removed == [chunk_id]
+
+
+def _with_os_function(name: str, replacement):
+    """Swap one ``os`` function as the tool sees it, for one scenario."""
+    original = getattr(housekeeping.os, name)
+
+    class _Swap:
+        def __enter__(self):
+            setattr(housekeeping.os, name, replacement)
+
+        def __exit__(self, *_exc):
+            setattr(housekeeping.os, name, original)
+
+    return _Swap()
+
+
+def scenario_a_receipt_that_cannot_be_written_changes_nothing(tmp_path: Path) -> None:
+    with get_session_factory()() as session:
+        _seed_patna_rows(session)
+        before = _snapshot(session)
+        chunks_before = _chunk_ids(session)
+
+        def disk_full(_descriptor):
+            raise OSError("no space left on device")
+
+        with _with_os_function("fsync", disk_full), pytest.raises(OSError):
+            _run(
+                session,
+                housekeeping.ACTION_REFILE_PATNA,
+                apply=True,
+                receipt=tmp_path / "refile.json",
+            )
+        # The rows had been changed in the transaction; nothing was committed,
+        # and the half-written record of this run is gone.
+        assert _snapshot(session) == before
+        assert _chunk_ids(session) == chunks_before
+        assert not list(tmp_path.iterdir())
+
+
+def scenario_a_rename_that_fails_after_the_commit_says_so(tmp_path: Path) -> None:
+    receipt = tmp_path / "refile.json"
+    pending = tmp_path / "refile.json.pending"
+    with get_session_factory()() as session:
+        seeded = _seed_patna_rows(session)
+
+        def rename_refused(_source, _target):
+            raise OSError("the file is in use")
+
+        with _with_os_function("replace", rename_refused):
+            code, printed = _run(
+                session, housekeeping.ACTION_REFILE_PATNA, apply=True, receipt=receipt
+            )
+        assert code == housekeeping.EXIT_RECORD_NOT_RENAMED
+        assert "Committed. The record could not be renamed" in printed
+        assert str(pending) in printed
+        after = _snapshot(session)
+        assert {after[row_id][1] for row_id in seeded["refile"]} == {PATNA}
+        assert pending.exists() and not receipt.exists()
+        record = json.loads(pending.read_text(encoding="utf-8"))
+        assert {row["id"] for row in record["actions"][0]["rows"]} == set(seeded["refile"])
+
+
 SCENARIOS = [
     scenario_refile_patna,
     scenario_refile_refuses_above_its_bound,
@@ -654,6 +742,9 @@ SCENARIOS = [
     scenario_a_failure_after_rows_changed_rolls_everything_back,
     scenario_a_row_changed_under_the_plan_refuses_everything,
     scenario_an_unconfirmed_commit_keeps_its_record,
+    scenario_a_row_in_both_actions_loses_its_title_chunk_once,
+    scenario_a_receipt_that_cannot_be_written_changes_nothing,
+    scenario_a_rename_that_fails_after_the_commit_says_so,
 ]
 
 
