@@ -114,46 +114,50 @@ def _company_or_404(
 
 
 def _used_bytes(session: Session, *, company_id: str) -> int:
-    # A deleted matter document (US-075) is retained, so its file still
-    # occupies storage and counts here; usage listings below exclude it.
-    matter_attachment_bytes = session.scalar(
+    # A deleted matter document (US-075) is retained, so its file (and any
+    # generated translation PDF rendition) still occupies storage and counts
+    # here; usage listings below exclude it.
+    matter_attachment_bytes = (
         select(func.coalesce(func.sum(MatterAttachment.size_bytes), 0))
         .join(Matter, Matter.id == MatterAttachment.matter_id)
         .where(Matter.company_id == company_id)
-        .execution_options(include_removed_matter_documents=True)
+        .scalar_subquery()
     )
-    standalone_notice_bytes = session.scalar(
-        select(func.coalesce(func.sum(CompanyNotice.size_bytes), 0)).where(
-            CompanyNotice.company_id == company_id
-        )
+    standalone_notice_bytes = (
+        select(func.coalesce(func.sum(CompanyNotice.size_bytes), 0))
+        .where(CompanyNotice.company_id == company_id)
+        .scalar_subquery()
     )
     # Retained historical versions still own distinct stored objects. Count
     # each binary once, without multiplying links or filtering lifecycle/ACLs.
-    ip_document_bytes = session.scalar(
-        select(func.coalesce(func.sum(IpDocumentVersion.size_bytes), 0)).where(
-            IpDocumentVersion.company_id == company_id
-        )
+    ip_document_bytes = (
+        select(func.coalesce(func.sum(IpDocumentVersion.size_bytes), 0))
+        .where(IpDocumentVersion.company_id == company_id)
+        .scalar_subquery()
     )
     # Generated translation PDFs are stored objects owned by the workspace.
-    rendition_output_bytes = session.scalar(
-        select(func.coalesce(func.sum(MatterAttachmentRendition.output_size_bytes), 0)).where(
-            MatterAttachmentRendition.company_id == company_id
-        )
+    rendition_output_bytes = (
+        select(func.coalesce(func.sum(MatterAttachmentRendition.output_size_bytes), 0))
+        .where(MatterAttachmentRendition.company_id == company_id)
+        .scalar_subquery()
     )
     # Client KYC files (BUG-003), retired evidence included: each row owns
     # a distinct stored object until the client is deleted.
-    client_kyc_bytes = session.scalar(
-        select(func.coalesce(func.sum(ClientKycDocument.size_bytes), 0)).where(
-            ClientKycDocument.company_id == company_id
-        )
+    client_kyc_bytes = (
+        select(func.coalesce(func.sum(ClientKycDocument.size_bytes), 0))
+        .where(ClientKycDocument.company_id == company_id)
+        .scalar_subquery()
     )
-    return (
-        int(matter_attachment_bytes or 0)
-        + int(standalone_notice_bytes or 0)
-        + int(ip_document_bytes or 0)
-        + int(rendition_output_bytes or 0)
-        + int(client_kyc_bytes or 0)
+    total_bytes = session.scalar(
+        select(
+            matter_attachment_bytes
+            + standalone_notice_bytes
+            + ip_document_bytes
+            + rendition_output_bytes
+            + client_kyc_bytes
+        ).execution_options(include_removed_matter_documents=True)
     )
+    return int(total_bytes or 0)
 
 
 def _base_policy(session: Session, *, company: Company) -> StorageUploadPolicy:
@@ -344,4 +348,4 @@ def update_firm_storage_quota(
             },
         )
     session.commit()
-    return get_firm_storage_summary(session, company_id=company.id, context=context)
+    return summary

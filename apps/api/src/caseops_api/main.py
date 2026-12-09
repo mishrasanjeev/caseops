@@ -5,7 +5,6 @@ from time import perf_counter
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi.middleware import SlowAPIMiddleware
 
 from caseops_api.api.router import register_api_routes
 from caseops_api.core.canonical_redirects import CanonicalSlashRedirectMiddleware
@@ -67,19 +66,21 @@ def create_application() -> FastAPI:
     limiter = configure_limiter()
     application.state.limiter = limiter
     application.add_middleware(CanonicalSlashRedirectMiddleware)
-    application.add_middleware(SlowAPIMiddleware)
     # EG-001 (2026-04-23): CSRF middleware. The bearer-auth path is
     # exempt — see core/csrf.py for the policy. Order matters:
     # Starlette wraps later-added middleware OUTSIDE earlier ones,
     # so we add CSRF before CORS and request context last. Effective flow:
-    # RequestContext → CORS → CSRF → SlowAPI → app. Request context therefore
-    # covers preflight, CSRF, and rate-limit responses while CORS still wraps
-    # CSRF so a 403 picks up
+    # RequestContext → CORS → RateIdentity → CSRF → CanonicalSlashRedirect →
+    # app. Per-route ``@limiter.limit`` decorators enforce limits inside their
+    # own wrappers (``default_limits=[]``, ``application_limits=[]``,
+    # ``headers_enabled=False``), so ``SlowAPIMiddleware`` is not needed.
+    # Request context therefore covers preflight, CSRF, and rate-limit
+    # responses while CORS still wraps CSRF so a 403 picks up
     # ``Access-Control-Allow-Origin`` on the way out and the browser
     # surfaces it as a real HTTP error rather than a generic CORS
     # block.
     application.add_middleware(CSRFMiddleware)
-    # Resolve identity/scheme before CSRF and SlowAPI, with CORS outside errors.
+    # Resolve identity/scheme before CSRF and route limiters, with CORS outside errors.
     application.add_middleware(RateIdentityMiddleware)
     cors_options = dict(
         allow_origins=settings.cors_origins,
