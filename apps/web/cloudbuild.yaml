@@ -1,17 +1,58 @@
 steps:
   - name: gcr.io/cloud-builders/docker
+    id: build-web
+    entrypoint: bash
+    env:
+      - DOCKER_BUILDKIT=1
     args:
-      - build
-      - --file
-      - apps/web/Dockerfile
-      - --tag
-      - ${_WEB_IMAGE}
-      - --build-arg
-      - CASEOPS_RELEASE_SHA=${_RELEASE_SHA}
-      - .
+      - -euo
+      - pipefail
+      - -c
+      - |
+        DEPS_CACHE="asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache-deps"
+        PROD_DEPS_CACHE="asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache-prod-deps"
+        RUNNER_CACHE="asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache"
+        CACHE_ARGS=()
+        for IMG in "$${DEPS_CACHE}" "$${PROD_DEPS_CACHE}" "$${RUNNER_CACHE}"; do
+          if docker pull "$${IMG}"; then
+            CACHE_ARGS+=(--cache-from "$${IMG}")
+          fi
+        done
+        docker build \
+          --file apps/web/Dockerfile \
+          --target deps \
+          $${CACHE_ARGS[@]+"$${CACHE_ARGS[@]}"} \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --tag "$${DEPS_CACHE}" \
+          .
+        docker build \
+          --file apps/web/Dockerfile \
+          --target prod-deps \
+          --cache-from "$${DEPS_CACHE}" \
+          $${CACHE_ARGS[@]+"$${CACHE_ARGS[@]}"} \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --tag "$${PROD_DEPS_CACHE}" \
+          .
+        docker build \
+          --file apps/web/Dockerfile \
+          --cache-from "$${DEPS_CACHE}" \
+          --cache-from "$${PROD_DEPS_CACHE}" \
+          $${CACHE_ARGS[@]+"$${CACHE_ARGS[@]}"} \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --build-arg CASEOPS_RELEASE_SHA=${_RELEASE_SHA} \
+          --tag ${_WEB_IMAGE} \
+          --tag "$${RUNNER_CACHE}" \
+          .
 
 images:
   - ${_WEB_IMAGE}
+  - asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache-deps
+  - asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache-prod-deps
+  - asia-south1-docker.pkg.dev/$PROJECT_ID/caseops-images/caseops-web:buildcache
+
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
 
 substitutions:
   _RELEASE_SHA: unavailable
