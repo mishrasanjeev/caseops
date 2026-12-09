@@ -15,7 +15,6 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -229,6 +228,13 @@ def _memory_backfill(monkeypatch: pytest.MonkeyPatch, count: int = 20):
     sessions: list[object] = []
     snapshots: list[dict] = []
 
+    class _Rows(list):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
     class MemorySession:
         def __init__(self):
             self.commits = 0
@@ -243,8 +249,9 @@ def _memory_backfill(monkeypatch: pytest.MonkeyPatch, count: int = 20):
         def __exit__(self, *_args):
             self.closed = True
 
-        def scalars(self, _statement):
-            return SimpleNamespace(all=lambda: list(docs.values()))
+        def execute(self, _statement):
+            # Triage reads its candidates as a result it closes when done.
+            return _Rows(docs.values())
 
         def get(self, model, doc_id):
             assert model is AuthorityDocument

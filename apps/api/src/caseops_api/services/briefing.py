@@ -89,7 +89,12 @@ def generate_matter_brief(
     payload: MatterBriefGenerateRequest,
 ) -> MatterBriefResponse:
     workspace = get_matter_workspace(session, context=context, matter_id=matter_id)
-    matter_model = _get_matter_model(session, context=context, matter_id=matter_id)
+    matter_model = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        include_attachment_chunks=True,
+    )
     matter = workspace.matter
 
     note_count = len(workspace.notes)

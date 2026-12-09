@@ -33,6 +33,7 @@ if models.__name__ != "caseops_api.db.models":
 # a fresh engine without needing ``clear_engine_cache()``.
 _EngineCacheKey = tuple[str, int, int, int, int, int, int, int]
 _ENGINE_CACHE: dict[_EngineCacheKey, Engine] = {}
+_SESSION_FACTORY_CACHE: dict[Engine, sessionmaker[Session]] = {}
 _SQLITE_WRITE_LOCK = Lock()
 _SQLITE_WRITE_LOCK_HELD_KEY = "caseops_sqlite_write_lock_held"
 _WRITTEN_TRANSACTION_KEY = "caseops_written_transaction"
@@ -126,6 +127,7 @@ def _proven_read_statement(statement) -> bool:
         return statement.text in {
             "SELECT pg_current_xact_id_if_assigned() IS NULL",
             "SET LOCAL statement_timeout = '60000'",
+            "SET LOCAL hnsw.ef_search = 200",
         }
     if not isinstance(statement, SelectBase):
         return False
@@ -152,26 +154,32 @@ def _proven_read_statement(statement) -> bool:
     return True
 
 
-def _connection_owner(connection):
-    owner = connection.info.get(_CONNECTION_OWNER_KEY)
-    if owner is not None and owner[0].get_transaction() is owner[1]:
-        return owner[0]
-    return None
-
-
 @event.listens_for(Engine, "before_execute")
 def _remember_connection_writes(connection, statement, _multiparams, _params, _options) -> None:
-    session = _connection_owner(connection)
-    if session is not None and not _proven_read_statement(statement):
-        session.info[_WRITTEN_TRANSACTION_KEY] = session.get_transaction()
+    owner = connection.info.get(_CONNECTION_OWNER_KEY)
+    if owner is None:
+        return
+    session, transaction = owner
+    if session.get_transaction() is not transaction:
+        return
+    if session.info.get(_WRITTEN_TRANSACTION_KEY) is transaction:
+        return
+    if not _proven_read_statement(statement):
+        session.info[_WRITTEN_TRANSACTION_KEY] = transaction
 
 
 @event.listens_for(Engine, "before_cursor_execute")
 def _remember_driver_writes(connection, _cursor, _sql, _params, context, _many) -> None:
-    session = _connection_owner(connection)
-    if session is not None and context.compiled is None:
-        # exec_driver_sql bypasses SQLAlchemy's structured statement tree.
-        session.info[_WRITTEN_TRANSACTION_KEY] = session.get_transaction()
+    if context.compiled is not None:
+        return
+    owner = connection.info.get(_CONNECTION_OWNER_KEY)
+    if owner is None:
+        return
+    session, transaction = owner
+    if session.get_transaction() is not transaction:
+        return
+    # exec_driver_sql bypasses SQLAlchemy's structured statement tree.
+    session.info[_WRITTEN_TRANSACTION_KEY] = transaction
 
 
 @event.listens_for(CaseOpsSession, "after_begin")
@@ -205,8 +213,28 @@ def _configure_sqlite_connection(dbapi_connection: object, _connection_record: o
         cursor.close()
 
 
+def _begin_sqlite_savepoint_transaction_immediate(connection: Connection, _name: object) -> None:
+    # pysqlite never emits BEGIN for reads, so a SAVEPOINT on an idle
+    # connection opens a DEFERRED transaction. Its reads pin a snapshot, and
+    # the later write must upgrade it: SQLite skips busy_timeout for that
+    # upgrade and fails at once (SQLITE_BUSY / SQLITE_BUSY_SNAPSHOT) when any
+    # other connection is writing or has committed. Releasing that savepoint
+    # also commits it, behind the caller's back. Take the write lock up front
+    # instead: it waits for busy_timeout like every other writer, and the
+    # savepoint stays inside the caller's transaction.
+    dbapi_connection = connection.connection.dbapi_connection
+    if dbapi_connection.in_transaction:
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+    finally:
+        cursor.close()
+
+
 def _install_sqlite_pragmas(engine: Engine) -> None:
     event.listen(engine, "connect", _configure_sqlite_connection)
+    event.listen(engine, "savepoint", _begin_sqlite_savepoint_transaction_immediate)
 
 
 def get_engine(database_url: str | None = None) -> Engine:
@@ -308,12 +336,17 @@ def get_engine(database_url: str | None = None) -> Engine:
 
 
 def get_session_factory(database_url: str | None = None) -> sessionmaker[Session]:
-    return sessionmaker(
-        bind=get_engine(database_url),
-        class_=CaseOpsSession,
-        autoflush=False,
-        expire_on_commit=False,
-    )
+    engine = get_engine(database_url)
+    factory = _SESSION_FACTORY_CACHE.get(engine)
+    if factory is None:
+        factory = sessionmaker(
+            bind=engine,
+            class_=CaseOpsSession,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+        _SESSION_FACTORY_CACHE[engine] = factory
+    return factory
 
 
 def serialize_sqlite_writer(session: Session) -> None:
@@ -355,6 +388,7 @@ def create_database_schema() -> None:
 
 
 def clear_engine_cache() -> None:
+    _SESSION_FACTORY_CACHE.clear()
     for engine in _ENGINE_CACHE.values():
         engine.dispose()
     _ENGINE_CACHE.clear()

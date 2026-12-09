@@ -5,6 +5,12 @@ this document has been built, merged or deployed by writing it.** Two of its
 steps are done: the production count (HC-1 and CIT-0), and the correction of
 two court codes, which is in pull request 756 and not yet merged.
 
+Decided so far: D2 and D12 on 7 December, and **D3 (High Court coverage) on
+8 December 2026**; see section 12. The other decisions are open. D3 starts
+the repair of what is held (HC-13). Its tooling and the rules of the run are
+in `docs/runbooks/hc-repair-run.md`. The run itself has not started: the
+ingest machine is stopped and nothing has been spent.
+
 Source: the minutes "CaseOps.ai | Product Improvement, Market Readiness"
 (meeting of 4 December 2026 with a sales adviser), seven points.
 
@@ -33,7 +39,7 @@ weeks.
 | # | The minutes say | What is true today | What this plan does | First step |
 |---|---|---|---|---|
 | 1 | The interface is not user-friendly | A full rework started on the day of the meeting. It is built and sits in five pull requests. None is merged or deployed, so the adviser saw the old screens | Land it, deploy it, prove it with lawyers, then decide a second round from what they get stuck on | Bring the five pull requests up to date with `main` (UX-1) |
-| 2 | References exist for only five High Courts; cover all | **Close to the truth.** Counted in production on 7 December: research holds the Supreme Court and **seven** High Courts (Bombay, Telangana, Delhi, Madras, Calcutta, Allahabad, Karnataka). The other 18 hold nothing, although the ingest code lists them. The seven hold between 1% and 31% of what the public source has for them, with whole years missing. Outside Delhi, under 15% of judgments show a case name as their title and almost none carry parties, judges or sections. Nothing has been added since June | Repair what is held first (titles, details, dates, translated copies), show coverage honestly in the product, then fill court by court to a chosen depth | Owner picks the repair budget and the depth (D3) |
+| 2 | References exist for only five High Courts; cover all | **Close to the truth.** Counted in production on 7 December: research holds the Supreme Court and **seven** High Courts (Bombay, Telangana, Delhi, Madras, Calcutta, Allahabad, Karnataka). The other 18 hold nothing, although the ingest code lists them. The seven hold between 1% and 31% of what the public source has for them, with whole years missing. Outside Delhi, under 15% of judgments show a case name as their title and almost none carry parties, judges or sections. Nothing has been added since June | Repair what is held first (titles, details, dates, translated copies), show coverage honestly in the product, then fill court by court to a chosen depth | Decided on 8 December (D3). Repair what is held, court by court, Bombay and Telangana first (HC-13) |
 | 3 | Manupatra also offers internships and jobs; add similar services | Half right: Manupatra runs an internship portal; its only jobs are its own vacancies. The useful lesson is that incumbents reach students before they choose tools | Do not build a jobs board now. Choose among a campus programme, a certificate, a small resources programme and a free citation finder | Owner picks from the options (D6) |
 | 4 | Finish SEO before launch; complete company and product information on the site | A lot is done (indexing, sitemap, canonical pages, three resources, a 445-keyword map). Gaps: no About, Contact, Terms or Refund page, no address or registration details, prices invisible to crawlers, no listings, no measured keyword demand, the log stopped on 31 October | A launch checklist of 14 items, each with a pass condition | Server-render the pricing page; collect company facts from the owner (SEO-1, SEO-3) |
 | 5 | Sell the IP and trade mark modules to law colleges | The IP workspace is on for every workspace. The buyer for IP management is the **parent university's IPR cell**, not the law college, and it is patents, not trade marks, that universities file in volume. Law colleges are a teaching and clinic market | Two separate offers: a free campus programme for teaching and clinics, and a paid IP docket for university IPR cells. Ten discovery calls and two pilots before any build | Owner picks which offer to test (D7) |
@@ -334,7 +340,7 @@ The source, from its own pages (section 14):
 | ID | Work | Done when | Needs | Size |
 |---|---|---|---|---|
 | HC-1 | **Count.** One read-only query in production: judgments per court and year, with how many have text, vectors, the second-layer details and a title chunk, and how many titles are not in Latin letters. Compare with the source's own count per court and year from its metadata files. Also read the sweep's progress and ratings logs from the ingest machine | **Done on 7 December 2026** for production: the table above and `docs/CORPUS_COVERAGE_COUNT_2026-12-07.csv`. Still open: the source's count per court and year (its statistics file has only the two totals), and the ingest machine's logs | For the open part: the source's index files; access to the ingest machine | S |
-| HC-2 | **Choose the repair budget and the depth** from the HC-1 numbers (decision D3, options below) | The owner has picked the model for the repair, what happens to short rows and translated copies, a depth option, a money ceiling and a daily cap | Owner | Decision |
+| HC-2 | **Choose the repair budget and the depth** from the HC-1 numbers (decision D3, options below) | **Decided on 8 December 2026** (D3, section 12): the smaller model under a ceiling of Rs 52,000; short rows and translated copies hidden, not removed; option B, stage A1 first; the database sized after HC-6. The daily cap for a filling sweep is set when HC-9 is planned | Owner | Decision |
 | HC-3 | **Show coverage.** A court picker on Research listing the Supreme Court and all 25 High Courts, each with its years, count and "updated on" date, read from the HC-1 data and refreshed by the ingest. A court with little or nothing says so. The same table on a public research page (SEO-4) | A lawyer can see, before searching, what each court holds; a court outside coverage is named as such | Engineering | M |
 | HC-4 | **One list of courts.** The court list lives in eight places (ingest catalogue, court seeds, forum catalogue, bench seed, judge backfill, title checks, the question reader, the web directory). Make one the source and add a test that fails when another disagrees. Add all 25 names and the city aliases to the question reader. Settle one stored name per court and migrate the others. Add Gauhati with its benches at Kohima, Aizawl and Itanagar. The two codes filed under the wrong court are corrected in pull request 756 (`21_11` is Orissa, Himachal Pradesh is `2_5`; `18_6`, Gauhati's, is left out until Gauhati is added here), with a test that pins every code to the source | The test passes with 25 courts in every list and every code checked against the source; a question that names any High Court or its seat is read as that court | Engineering | M |
 | HC-5 | **Small courts are findable.** A PostgreSQL test first: many judgments from a large court, a few from a small one, a search limited to the small court must return them. It should fail today. Then the fix, chosen by measurement: an index scan that keeps going until the filter is satisfied (if the installed pgvector supports it), a larger candidate count for filtered searches, or a candidate set taken from the court filter first | The test passes on PostgreSQL; research P95 on the production-size collection stays inside NFT-002 | Engineering; a PostgreSQL test run | M |
@@ -345,7 +351,7 @@ The source, from its own pages (section 14):
 | HC-10 | **A second quality measure.** The probe checks that a judgment's own title finds it, which says little about a real question. Add twenty real questions for each of the five busiest courts, written by a lawyer, each with the judgments a good answer must surface | A court is called "covered" on the site only when its probe rating is at least 4.8 and its question set passes; otherwise it reads "limited" | One lawyer, about two days; engineering | M |
 | HC-11 | **Keep it current.** The last ingest run was in June 2026 and about 150 judgments dated 2026 are held. A weekly run takes the current year's new judgments for every court. Each court shows "updated on" | No court's newest judgment is older than two weeks behind the source | Engineering | S |
 | HC-12 | **Say it correctly.** The site and the sales sheet give real numbers for research ("Supreme Court and N High Courts, years, count") and name court sync separately as live case tracking for six courts. Until HC-9 changes it, N is seven, with the years of each; never "all High Courts" and never "24" | No public sentence lets the two be confused; the sales team has a one-page coverage sheet | Engineering for the site; sales team | S |
-| HC-13 | **Repair: details and titles for what is held.** Court by court in the house order: second-layer details for the High Court judgments that lack them (654,750 on 7 December), then title chunks rebuilt from the real titles (Madras's 96,206 included), then the probe and a rating. Decide first what happens to rows under 3,000 characters (kept, hidden from the default search, or removed) | Each of the seven courts has details on every kept judgment and a rating on record | A model budget: about Rs 52,000 for all 654,750 on the smaller model, about Rs 13 lakh on the standard one (rates below); the ingest machine | L, mostly machine time |
+| HC-13 | **Repair: details and titles for what is held.** Court by court in the house order: second-layer details for the High Court judgments that lack them (654,750 on 7 December), then title chunks rebuilt from the real titles (Madras's 96,206 included), then the probe and a rating. Rows under 3,000 characters: decided on 8 December, they are hidden from the default search, not removed, and are not sent for details. The run, its stop rules and what it leaves alone are in `docs/runbooks/hc-repair-run.md` | Each of the seven courts has details on every kept judgment and a rating on record | A model budget: a ceiling of Rs 52,000 (590 dollars) on the smaller model, decided on 8 December and enforced by the run. How many of the 654,750 it pays for is not known until the first small run measures a judgment's cost (see the correction under the cost basis below); the ingest machine | L, mostly machine time |
 | HC-14 | **Repair: dates.** Fill the decision date from the date in the source file's name where it is empty. Where the two disagree, read 200 by hand to decide which wins, and keep the old value in the row's history | Every High Court judgment has a date, and the share that agrees with the file name is known | Engineering; no model cost | S to M |
 | HC-15 | **Housekeeping.** Refile the 20 Patna rows. Remove the three test rows and stop whatever writes test judgments into the shared production collection. Correct the five impossible years. Add Bengali, Gujarati and Urdu to the non-English title detector. **Built on 9 December 2026, not released and not run:** one script list for every title check, with Bengali, Gujarati and Urdu added; the correction tool `caseops_api.scripts.corpus_housekeeping` (dry run by default, bounds of 20 and 5, a receipt for every change) and its runbook, `docs/runbooks/corpus-ingest.md` section 6. **Still to run, by the release owner after release:** the refile of the 20 Patna rows, then a fresh count. **Found while building:** (a) the test rows are six, not three, and are written on purpose at every release by the production QA seed for two required production checks (IPLF-063B, IPLF-060B); removing them or stopping the seed fails release verification, so the tool only lists them and the owner decides between keeping them marked and out of lawyer-facing search and counts, or moving the checks' sources out of the shared collection (EH-CORPUS-QA-01); (b) the five years are in the source's file names and the five stored dates are empty, so nothing stored is wrong; the tool clears any stored date after 2100 and never changes a file name; (c) the cause of "High Court of India", an ingest run with no court named, is still open and belongs with HC-4 or HC-9 | None of the four is left in a fresh count. For the test rows that depends on the owner's decision | Engineering; the release owner for the production run; the owner for the test rows | S |
 
@@ -382,6 +388,22 @@ would be about 25 times more); Rs 88 to the dollar, as in the 4 November
 pricing review. At today's cap of 20 dollars a day for embeddings, one million
 documents can take up to 100 days, so a planned sweep needs a higher daily cap
 for its duration.
+
+**Correction, 8 December 2026: the rate for second-layer details is not
+verified.** The 0.0009 dollars is a forecast written on 4 May 2026
+(`docs/GPT5_MINI_BACKLOG_VERIFY_2026-05-04.md`); nothing in the repository
+checks it against recorded spend. The 0.023 dollars is from the header of the
+details tool and describes an earlier model. The extraction sends up to 1,200
+characters of every chunk and asks for an annotation for every chunk, so its
+cost grows with a judgment's length. Read from the prompt, a five-chunk
+judgment on the smaller model is nearer 0.002 to 0.003 dollars. That is an
+estimate, not a measurement. At that rate Rs 52,000 pays for roughly 200,000
+to 300,000 judgments, and all 654,750 would be about Rs 1.2 to 1.7 lakh, less
+once rows under 3,000 characters are left out. The figures in the cost column
+above that include details move the same way. Rs 52,000 is therefore kept as
+a ceiling the repair run enforces, not as the price of the whole repair. The
+run first counts its candidates without cost and then measures a judgment's
+cost on 300 judgments; the owner sees both before the long run.
 
 ### Proof
 
@@ -985,8 +1007,8 @@ What waits:
 | Step | Waits for |
 |---|---|
 | UX-3 to UX-5 | UX-1, UX-2 and the release owner's queue |
-| HC-2 | The owner (D3); the numbers are in section 4 |
-| HC-13 (repair of details and titles) | HC-2 for the model and the rule on short rows |
+| HC-2 | Decided on 8 December (D3) |
+| HC-13 (repair of details and titles) | The release of its tooling; then the owner's word to start the ingest machine and to make the first spend (`docs/runbooks/hc-repair-run.md`) |
 | CIT-1's run over the collection | HC-14 (dates) |
 | HC-9 (filling) | HC-2, HC-4, HC-5, HC-6, HC-8 and HC-13 |
 | SEO-4 research page | HC-3 |
@@ -1047,7 +1069,7 @@ the release sign-off as a caveat, not passed over.
 |---|---|---|
 | D1 | The target date for the market launch | Name one; if it is inside the Founding Firm Programme, launch on the checklist with treatment signals following |
 | D2 | Approve one read-only count in production: judgments per court and year, and citation links and labels | **Approved and run on 7 December 2026.** Results in sections 4 and 8 |
-| D3 | High Court coverage, in four parts. (a) The repair of what is held: which model, and what happens to rows under 3,000 characters. (b) The 57,247 translated Supreme Court copies, a fifth of the index: keep, hide, or remove. (c) The depth option, the money ceiling and the daily cap during a sweep. (d) The database size | (a) The smaller model, about Rs 52,000, with a rating per court deciding whether any court needs the standard one; short rows hidden from the default search, not removed. (b) Hide now, remove once HC-6 confirms the room is needed. (c) Option B in the order given, stage A1 first. (d) After HC-6's measurements |
+| D3 | High Court coverage, in four parts. (a) The repair of what is held: which model, and what happens to rows under 3,000 characters. (b) The 57,247 translated Supreme Court copies, a fifth of the index: keep, hide, or remove. (c) The depth option, the money ceiling and the daily cap during a sweep. (d) The database size | (a) The smaller model, about Rs 52,000, with a rating per court deciding whether any court needs the standard one; short rows hidden from the default search, not removed. (b) Hide now, remove once HC-6 confirms the room is needed. (c) Option B in the order given, stage A1 first. (d) After HC-6's measurements. **Decided on 8 December 2026:** the owner adopted this recommendation as written. Recorded with it on the same day: the Rs 52,000 rests on an unverified rate, so it is applied as a ceiling the repair run enforces (590 dollars), not as a forecast; see the correction in section 4 |
 | D4 | The public home page: adopt the shorter wording of 5 December, or change only the title and description, or leave it. This reopens the decision of 6 December | Change the title and description now; adopt the shorter page after the adviser's walk-through (UX-5) |
 | D5 | The company facts to publish (address, registration number, GSTIN, telephone) and who writes the Terms and Refund wording | Publish all four; counsel writes the two documents |
 | D6 | Value-added services: confirm "not now" for a jobs board, and choose among the campus programme, the certificate, the resources programme and the citation finder | As in section 5 |
@@ -1139,6 +1161,13 @@ plan is not yet approved. Story and test numbers are taken then, after the UX
 rework's
 (which end at US-082, FT-149, NFT-028 and SEC-038), because other open pull
 requests are also taking numbers.
+
+8 December 2026: D3 is decided and the first approved build step, the
+tooling for HC-13, added a PRD entry of its own ("December 8 - High Court
+judgments held are repaired one court at a time"). That entry covers High
+Court coverage only and takes no new story number; its two tests are filed
+as NFT-018A and NFT-018B. The other bullets below still wait for their
+decisions.
 
 > ## December 7 - plan from the sales meeting of 4 December (J05/M04, J06/M05, J07/M06, J11/M10, J14/M14, J19/M21, M15)
 >

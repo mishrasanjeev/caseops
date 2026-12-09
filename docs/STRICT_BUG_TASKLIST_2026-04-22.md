@@ -1,3 +1,24 @@
+## December 4 - adjacent defect from the 7414aad96 release CI (SQLite savepoints)
+
+- SQLite savepoint transactions failed instead of waiting - valid bug, found
+  through the release's full CI (run `47303701045` attempt 1, app-chromium-2,
+  `ram-2026-09-21-bugfixes.spec.ts:129`): bulk-update preview answered 503
+  `database_temporarily_unavailable` in 25 ms while the documents page's GETs
+  committed view audits. pysqlite never sends BEGIN for reads, so a SAVEPOINT
+  on an idle connection opened a DEFERRED transaction; the later write had to
+  upgrade a pinned snapshot, and SQLite fails that upgrade at once
+  (SQLITE_BUSY / SQLITE_BUSY_SNAPSHOT) without `busy_timeout`. The same
+  mechanism made RELEASE of that savepoint commit a write the caller later
+  rolled back. Fix at the engine: a SQLite-only `savepoint` listener sends
+  `BEGIN IMMEDIATE` (`db/session.py`), covering every `begin_nested` caller.
+  Production PostgreSQL is not exposed. A CI-shaped uvicorn probe returned 16
+  of 200 previews as 503 before the fix and 0 of 400 after.
+  `test_sqlite_savepoint_write_race_20261204.py` (3 cases, all fail on
+  `7414aad96`). The SQLite branches in `idempotency.py` and `domain_outbox.py`
+  that avoid a first-write savepoint are now redundant and kept unchanged.
+  Inconclusive until the fix's full CI, including the SQLite Playwright app
+  suite, passes on its merge commit. Recorded by Sanjeev Kumar.
+
 ## December 3 - workbook "Caseops Bugs (5)" (Aishwarya, nova-legal, 6 rows)
 
 Reconciled before triage: one sheet, 6 data rows, IDs 1-6, no screenshots.
@@ -8992,6 +9013,45 @@ No new store artifact or production update is claimed. Release stays **NO-GO**.
 ## December 1 — null-safe capture follow-up (F)
 
 **Partially fixed; fresh F CI pending.** J20/M22, US-MOB-01 through US-MOB-08. E's 30-case runtime pass and one CodeQL note remain retained. F restores the original supervisor assertion, removes only the explicit null-if/throw, and makes exactly three captured field reads optional; the unchanged 30-case file retains malformed-role, getter, receiver, promise and no-coercion assertions. Focused30 passes 30/30 with zero failures/cancellations/skips/todos, with source/runtime/FD finals and natural process cleanup. See [native run claims](mobile/NATIVE_RUN_CLAIMS_2026-11-12.md#december-1--null-safe-capture-follow-up-f). Earlier D full45/40/144 gates retain only their exact scope; fresh F CI and a zero-alert verdict remain unverified. No latest-main parity, native Android/iOS 83-case acceptance, signing or store result is claimed. Both platforms remain 0/83; release stays **NO-GO**.
+
+## December 5 — default audit trail export could not be saved (adjacent to Bug-006, December 2)
+
+**Inconclusive: fixed in code, not proven on the deployed build.** J14, Admin.
+Found on 5 December 2026 while a browser test pressed "Download audit trail"
+for the first time; no tester reported it.
+
+- **What a user saw.** On Admin, "Download audit trail (JSONL)", the default
+  format, sent the request, got the file, and then showed 'Download name
+  "audit-export.jsonl" has no file extension.' Nothing was saved. Choosing CSV
+  worked.
+- **Root cause.** The shared download helper added for Bug-006
+  (`apps/web/lib/download.ts`, 2 December) accepts only file names whose
+  extension is on its list, so that a saved file always opens in the right
+  application. ".jsonl" was not on the list. The server's name fell back to
+  the page's own "audit-export.jsonl", and `saveBlob` refused that too.
+- **Why nothing caught it.** The Admin page test stubbed the object URL and
+  asserted only that the request was made. No browser spec pressed the button;
+  the three specs that read the audit export call the API directly.
+- **Fix.** ".jsonl" is a known extension, and the export's content type,
+  `application/x-ndjson`, maps to it for a name that has none.
+- **Adjacent paths checked.** Every other name the web app builds for a
+  download ends in an extension already on the list: the import and bulk
+  update templates (csv, xlsx), error and result files (csv), the portfolio
+  export (csv), the title report (txt), the control review (html), pleadings
+  (docx, zip) and conversation transcripts (pdf, txt). Stored documents take
+  their extension from the stored name or content type and fall back to a name
+  with a known extension. The matter audit export is a plain link saved by the
+  browser under the server's name and never used the helper.
+- **Regression.** `apps/web/lib/download.test.ts`, "line-delimited JSON
+  exports": the server's `.jsonl` name is kept, a name with no extension takes
+  `.jsonl` from the content type, and the file is handed to the browser. It
+  fails on the list as it was.
+- **Not proven.** Exporting needs `audit:export`, which only a workspace owner
+  holds, and the production test accounts are not owners, so no automated run
+  can press the button on the deployed build. A browser case that saves the
+  file is written against the reworked Admin pages and arrives with them. The
+  verdict stays Inconclusive until an owner saves a JSONL export on the
+  deployed build.
 
 ## December 6 — BUG-016 typography check failed on a random verification token (Ram, test defect)
 
