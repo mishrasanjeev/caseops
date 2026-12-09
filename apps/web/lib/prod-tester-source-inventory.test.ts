@@ -499,6 +499,17 @@ const uxDec05fCases = [
 ] as const;
 const uxDec05fKeys = new Set(uxDec05fCases.map(([project, title]) => JSON.stringify([project, [uxDec05fFile, title]])));
 const isUxDec05f = (row: Case) => row.file === uxDec05fFile;
+// UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card All local-only.
+const uxDec06File = "ux-rework-2026-12-06-closing.spec.ts";
+const uxDec06Cases = [
+  ["app-chromium", "[local-only] the search box finds a notice and opens the Notices page on it, and offers New notice"],
+  ["app-chromium", "[local-only] on a tablet the Hearings date filter and the Intake tiles open from a Filters button"],
+  ["app-chromium", "[local-only] an empty page says what appears there and gives one button to add the first one"],
+  ["app-chromium", "[local-only] the matter Overview shows the three latest documents and opens one"],
+  ["app-mobile", "[mobile][local-only] on a phone the Hearings and Intake filters are behind Filters and nothing runs off the screen"],
+] as const;
+const uxDec06Keys = new Set(uxDec06Cases.map(([project, title]) => JSON.stringify([project, [uxDec06File, title]])));
+const isUxDec06 = (row: Case) => row.file === uxDec06File;
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -633,6 +644,7 @@ describe("complete independent App CI project inventory", () => {
   let uxDec05d: Case[];
   let uxDec05e: Case[];
   let uxDec05f: Case[];
+  let uxDec06: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -660,10 +672,11 @@ describe("complete independent App CI project inventory", () => {
     uxDec05d = all.filter(isUxDec05d);
     uxDec05e = all.filter(isUxDec05e);
     uxDec05f = all.filter(isUxDec05f);
+    uxDec06 = all.filter(isUxDec06);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row));
+      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -700,7 +713,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row),
+          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -751,10 +764,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f, ...uxDec06];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 870, "app-mobile": 93 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 874, "app-mobile": 94 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -899,6 +912,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(uxDec05f.map(row => row.id)).size).toBe(uxDec05fCases.length);
     expect(uxDec05f.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(uxDec05f.map(row => row.project))).toEqual({ "app-chromium": 2 });
+  });
+
+  it("requires every exact UX rework Dec06 identity outside the prior cohorts", () => {
+    expect(uxDec06.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...uxDec06Keys].sort());
+    expect(new Set(uxDec06.map(row => row.id)).size).toBe(uxDec06Cases.length);
+    expect(uxDec06.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(uxDec06.map(row => row.project))).toEqual({ "app-chromium": 4, "app-mobile": 1 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {

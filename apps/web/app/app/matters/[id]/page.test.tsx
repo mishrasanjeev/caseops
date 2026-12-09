@@ -981,4 +981,41 @@ describe("MatterOverviewPage", () => {
     // No open tasks and no order on this matter: nothing sits beside it.
     expect(noHearings.className).toContain("lg:col-span-3");
   });
+
+  // 6 December 2026: the plan's order for the Overview is hearings, open
+  // tasks, latest documents, then the summary.
+  it("shows the three latest documents with a link to each and to the rest", async () => {
+    const doc = (n: number) => ({
+      id: `doc-${n}`,
+      original_filename: `Order ${n}.pdf`,
+      created_at: `2026-07-1${n}T09:00:00Z`,
+    });
+    // Newest first, as the server sends them.
+    useMatterWorkspaceMock.mockReturnValue({
+      data: { ...BASE_DATA, attachments: [doc(5), doc(4), doc(3), doc(2), doc(1)] },
+    });
+    renderOverviewPage();
+    const card = await screen.findByTestId("matter-overview-documents");
+    const links = within(card).getAllByRole("link").filter((link) => /Order \d\.pdf/.test(link.textContent ?? ""));
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Order 5.pdf", "/app/matters/m-1/documents/doc-5/view"],
+      ["Order 4.pdf", "/app/matters/m-1/documents/doc-4/view"],
+      ["Order 3.pdf", "/app/matters/m-1/documents/doc-3/view"],
+    ]);
+    expect(within(card).getByTestId("matter-overview-documents-count")).toHaveTextContent("Showing 3 of 5 documents.");
+    expect(within(card).getByRole("link", { name: "View all documents" })).toHaveAttribute(
+      "href",
+      "/app/matters/m-1/documents",
+    );
+    // It comes before the summary.
+    const summary = screen.getByText("Matter summary");
+    expect(card.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows no documents card when the matter has none, or the payload carries no list", async () => {
+    useMatterWorkspaceMock.mockReturnValue({ data: BASE_DATA });
+    renderOverviewPage();
+    expect(await screen.findByText("Matter summary")).toBeInTheDocument();
+    expect(screen.queryByTestId("matter-overview-documents")).not.toBeInTheDocument();
+  });
 });

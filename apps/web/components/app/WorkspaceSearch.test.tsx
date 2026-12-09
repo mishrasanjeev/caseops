@@ -3,21 +3,29 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capabilities, listClientsMock, listMattersMock, pushMock, toastErrorMock } = vi.hoisted(() => ({
+const { capabilities, listClientsMock, listMattersMock, listNoticesMock, pathname, pushMock, replaceMock, toastErrorMock } = vi.hoisted(() => ({
+  pathname: { current: "/app" },
+  replaceMock: vi.fn(),
   capabilities: { current: [] as string[] },
   listClientsMock: vi.fn(),
   listMattersMock: vi.fn(),
+  listNoticesMock: vi.fn(),
   pushMock: vi.fn(),
   toastErrorMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock }),
+  usePathname: () => pathname.current,
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   listClients: listClientsMock,
   listMatters: listMattersMock,
+}));
+
+vi.mock("@/lib/api/notices", () => ({
+  listNotices: listNoticesMock,
 }));
 
 vi.mock("@/lib/use-session", () => ({
@@ -74,7 +82,10 @@ describe("WorkspaceSearch", () => {
     capabilities.current = ["clients:view", "workspace:admin"];
     listClientsMock.mockReset().mockResolvedValue(CLIENTS);
     listMattersMock.mockReset().mockResolvedValue(MATTERS);
+    listNoticesMock.mockReset().mockResolvedValue({ notices: [], total: 0, next_cursor: null });
     pushMock.mockReset();
+    replaceMock.mockReset();
+    pathname.current = "/app";
     toastErrorMock.mockReset();
   });
 
@@ -175,6 +186,125 @@ describe("WorkspaceSearch", () => {
     expect(within(panel).queryByRole("group", { name: "Actions" })).toBeNull();
   });
 
+  it("lists the notices the register returns, last of the groups, and opens the Notices page on the one picked", async () => {
+    // Matters and clients match too, so the order of the groups is really tested.
+    listNoticesMock.mockResolvedValue({
+      notices: [
+        {
+          id: "n-1",
+          subject: "Rao demand notice",
+          direction: "received",
+          matter_links: [{ matter_id: "m-1", matter_code: "MTR-2026-014", matter_title: "Rao v. Union of India" }],
+        },
+        { id: "n 2/x", subject: "Reply to Rao", direction: "sent", matter_links: [] },
+      ],
+      total: 7,
+      next_cursor: "more",
+    });
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    const panel = await settled("rao");
+    // The register is asked for the same words, five at most, and the read
+    // can be dropped when the person types on.
+    expect(listNoticesMock).toHaveBeenCalledWith({ query: "rao", limit: 5 }, { signal: expect.any(AbortSignal) });
+    expect(within(panel).getAllByRole("group").map((each) => each.getAttribute("aria-label")?.split(".")[0])).toEqual([
+      "Matters",
+      "Clients",
+      "Notices",
+    ]);
+    const group = within(panel).getByRole("group", { name: "Notices. First 2 of 7 shown; type more to narrow." });
+    expect(within(group).getAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Rao demand noticeReceived · MTR-2026-014",
+      "Reply to RaoSent",
+    ]);
+    expect(within(panel).getByTestId("workspace-search-more-notices")).toHaveTextContent("First 2 of 7 shown");
+    expect(optionNames().at(-1)).toBe("Search judgments and statutes for “rao”Enter");
+
+    // The link carries the notice's id, safely encoded, never its words.
+    await user.click(within(group).getByText("Reply to Rao"));
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/notices?find=n%202%2Fx");
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("replaces the address, not adds to it, when the pick leads to the page already open", async () => {
+    // The Notices page takes ?find= out of its address once it has answered.
+    // A pushed entry would then leave two identical ones, and the first Back
+    // would seem to do nothing.
+    pathname.current = "/app/notices";
+    listNoticesMock.mockResolvedValue({
+      notices: [{ id: "n-1", subject: "Rao demand notice", direction: "received", matter_links: [] }],
+      total: 1,
+      next_cursor: null,
+    });
+    const user = userEvent.setup();
+    renderSearch();
+    await user.type(box(), "rao");
+    const panel = await settled("rao");
+    await user.click(within(panel).getByText("Rao demand notice"));
+    expect(replaceMock).toHaveBeenCalledExactlyOnceWith("/app/notices?find=n-1");
+    expect(pushMock).not.toHaveBeenCalled();
+
+    // A pick that leads elsewhere still adds an entry, so Back returns here.
+    await user.type(box(), "rao");
+    await settled("rao");
+    await user.click(screen.getByText("Rao Exports arbitration"));
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters/m-2");
+  });
+
+  it("offers New notice to a person who may add one, beside New matter when both are asked for", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    listClientsMock.mockResolvedValue({ clients: [], next_cursor: null });
+    capabilities.current = ["matters:create", "documents:upload"];
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "new notice");
+    let panel = await settled("new notice");
+    expect(within(within(panel).getByRole("group", { name: "Actions" })).getAllByRole("option")).toHaveLength(1);
+    expect(optionNames()[0]).toBe("New noticeOpen the New notice form");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/notices?new=1");
+
+    // "new" asks for both; each needs its own capability.
+    await user.type(box(), "new");
+    await settled("new");
+    expect(optionNames().slice(0, 2)).toEqual([
+      "New matterOpen the New matter form",
+      "New noticeOpen the New notice form",
+    ]);
+    capabilities.current = ["matters:create"];
+    await user.clear(box());
+    await user.type(box(), "new notice");
+    panel = await settled("new notice");
+    expect(within(panel).queryByRole("option", { name: /^New notice/ })).toBeNull();
+  });
+
+  it("says when the notices could not be searched", async () => {
+    const { ApiError } = await import("@/lib/api/config");
+    listNoticesMock.mockRejectedValue(new ApiError(500, "boom", null));
+    const user = userEvent.setup();
+    renderSearch();
+    await user.type(box(), "rao");
+    await settled("rao");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not search notices. Try again in a moment.");
+  });
+
+  it("names every list that could not be searched in one readable sentence", async () => {
+    const { ApiError } = await import("@/lib/api/config");
+    listMattersMock.mockRejectedValue(new ApiError(500, "boom", null));
+    listClientsMock.mockRejectedValue(new ApiError(500, "boom", null));
+    listNoticesMock.mockRejectedValue(new ApiError(500, "boom", null));
+    const user = userEvent.setup();
+    renderSearch();
+    await user.type(box(), "rao");
+    await settled("rao");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not search matters, clients or notices. Try again in a moment.",
+    );
+  });
+
   it("opens a picked result with the arrow keys and Enter, wrapping at both ends", async () => {
     const user = userEvent.setup();
     renderSearch();
@@ -214,7 +344,7 @@ describe("WorkspaceSearch", () => {
     listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
     await user.clear(box());
     await user.type(box(), "zzqx");
-    expect(await screen.findByText("No page or matter matches “zzqx”.")).toBeInTheDocument();
+    expect(await screen.findByText("No page, matter or notice matches “zzqx”.")).toBeInTheDocument();
     expect(screen.queryByText(/client/i)).toBeNull();
   });
 
@@ -335,7 +465,7 @@ describe("WorkspaceSearch", () => {
     const list = within(panel).getByRole("listbox", { name: "Search results" });
     expect([...list.children].every((child) => ["option", "group"].includes(child.getAttribute("role") ?? ""))).toBe(true);
     expect(within(list).queryByRole("status")).toBeNull();
-    expect(within(panel).getByRole("status")).toHaveTextContent("No page, matter or client matches “zzqx”.");
+    expect(within(panel).getByRole("status")).toHaveTextContent("No page, matter, client or notice matches “zzqx”.");
     expect(box()).toHaveAttribute("aria-controls", list.id);
   });
 
@@ -345,7 +475,7 @@ describe("WorkspaceSearch", () => {
     renderSearch();
 
     await user.type(box(), "zzqx");
-    expect(await screen.findByText("No page, matter or client matches “zzqx”.")).toBeInTheDocument();
+    expect(await screen.findByText("No page, matter, client or notice matches “zzqx”.")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-search-research")).toHaveTextContent(
       "Search judgments and statutes for “zzqx”",
     );

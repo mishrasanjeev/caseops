@@ -659,23 +659,14 @@ export default function CalendarPage() {
             {view === "day" ? `on ${label}` : view === "week" ? `in the week of ${label}` : `in ${label}`}
           </div>
           <div className="text-xs text-[var(--color-mute)]">
-            The calendar populates from hearings, tasks, and deadlines
-            attached to your matters. Schedule a hearing on any
-            matter — it will appear here within seconds.
+            Hearings, tasks and deadlines recorded on your matters appear here.
           </div>
+          {/* One link. There were two, both to Matters. */}
           <div className="flex flex-wrap gap-3">
             <Link
               href="/app/matters"
-              data-testid="calendar-empty-cta-schedule"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] underline-offset-4 hover:underline"
-            >
-              Schedule a hearing
-              <ChevronRight className="h-3 w-3" aria-hidden />
-            </Link>
-            <Link
-              href="/app/matters"
               data-testid="calendar-empty-cta-open-matters"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink-2)] underline-offset-4 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-brand-700)] underline-offset-4 hover:underline"
             >
               Open Matters
               <ChevronRight className="h-3 w-3" aria-hidden />

@@ -11,8 +11,12 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { useCapability } from "@/lib/capabilities";
+import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 
 export default function DraftingHubPage() {
+  const canCreateMatter = useCapability("matters:create");
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -36,7 +40,18 @@ export default function DraftingHubPage() {
             testIdPrefix="drafting-hub"
             hrefFor={(matter) => `/app/matters/${matter.id}/drafts`}
             emptyIcon={FileSignature}
-            noMattersText="Create a matter to start drafting. Every draft is anchored to a matter for citation lineage."
+            noMattersText={
+              canCreateMatter
+                ? "Every draft belongs to a matter, so create a matter to start drafting."
+                : "There is no matter you can open yet. Ask a workspace admin to create one or add you to one."
+            }
+            noMattersAction={
+              canCreateMatter ? (
+                <Button href={NEW_MATTER_LINK} size="sm">
+                  New matter
+                </Button>
+              ) : undefined
+            }
           />
         </CardContent>
       </Card>

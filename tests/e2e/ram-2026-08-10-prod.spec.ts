@@ -267,7 +267,7 @@ test("IPLF-025B production schedules, supersedes, and cancels unknown-time remin
     "Date-based reminder only; no hearing time will be invented.",
   );
   await expect(preview).toContainText("48, 24 hours");
-  await expect(preview).toContainText("email, in_app");
+  await expect(preview).toContainText("Channels: Email, In-app");
 
   const creation = page.waitForResponse(
     (response) =>
@@ -281,8 +281,9 @@ test("IPLF-025B production schedules, supersedes, and cancels unknown-time remin
   expect(creationResponse.status(), await creationResponse.text()).toBe(201);
   const hearingId = ((await creationResponse.json()) as { id: string }).id;
   const outcomes = page.getByLabel("Reminder delivery for Hearing");
-  await expect(outcomes.getByText(/email .* queued/).first()).toBeVisible();
-  await expect(outcomes.getByText(/in_app .* queued/).first()).toBeVisible();
+  await expect(outcomes.getByText(/Email · Queued/).first()).toBeVisible();
+  await expect(outcomes.getByText(/In-app · Queued/).first()).toBeVisible();
+  await expect(outcomes).not.toContainText("in_app");
 
   const initial = await page.request.get(
     `${PROD_API_BASE_URL}/api/ip/hearings?docket_id=${encodeURIComponent(docketId)}`,

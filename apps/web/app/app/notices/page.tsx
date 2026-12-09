@@ -21,7 +21,8 @@ import {
   Send,
 } from "lucide-react";
 import Link from "next/link";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -128,6 +129,11 @@ type NoticeDraft = {
   internalSpoc: string;
   internalRemarks: string;
 };
+
+/** What a notice id in the address may look like: hexadecimal and hyphens. */
+const NOTICE_ID_SHAPE = /^[0-9a-f-]{32,80}$/i;
+/** How long a notice read for a pick is reused before it is read again. */
+const FOUND_FRESH_MS = 60_000;
 
 const EMPTY_FILTERS: NoticeFilters = {
   query: "",
@@ -837,8 +843,10 @@ function SummaryCard({ title, value, description, warning = false, testId }: { t
   );
 }
 
-function NoticeCard({ notice, owners, canUpload, canManage, updating, downloading, onEdit, onUpdate, onUpload, onDownload }: {
+function NoticeCard({ notice, owners, canUpload, canManage, updating, downloading, picked = false, onEdit, onUpdate, onUpload, onDownload }: {
   notice: NoticeRecord;
+  /** The notice a person picked in the search box. */
+  picked?: boolean;
   owners: OwnerOption[];
   canUpload: boolean;
   canManage: boolean;
@@ -853,13 +861,14 @@ function NoticeCard({ notice, owners, canUpload, canManage, updating, downloadin
   const fileInput = useRef<HTMLInputElement | null>(null);
   const canAttach = canUpload && !legacy && (!notice.has_file || canManage);
   return (
-    <article className="rounded-xl border border-[var(--color-line)] bg-white p-5" data-testid={`notice-row-${notice.id}`}>
+    <article className={`rounded-xl border bg-white p-5 ${picked ? "border-[var(--color-brand-500)]" : "border-[var(--color-line)]"}`} aria-current={picked ? "true" : undefined} data-testid={`notice-row-${notice.id}`}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>{notice.direction === "received" ? <Inbox className="h-3.5 w-3.5" aria-hidden /> : <Send className="h-3.5 w-3.5" aria-hidden />}{humanize(notice.direction)}</Badge>
             <Badge tone={legacy ? "warning" : "success"}>{legacy ? "Legacy matter attachment - read-only" : "Global notice"}</Badge>
             {notice.type ? <Badge>{notice.type}</Badge> : null}
+            {picked ? <span data-testid="notice-opened-from-search"><Badge tone="brand">Opened from search</Badge></span> : null}
           </div>
           <h2 className="mt-3 break-words text-lg font-semibold text-[var(--color-ink)]">{notice.subject || notice.filename || "Untitled notice"}</h2>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--color-mute)]">
@@ -905,6 +914,36 @@ function NoticeCard({ notice, owners, canUpload, canManage, updating, downloadin
   );
 }
 
+/**
+ * Two links the search box sends a person here by:
+ *   ?new=1      opens the New notice form;
+ *   ?find=<id>  shows that notice first in the register and marked, on
+ *               its own Received or Sent tab, with the search set to its
+ *               subject.
+ * The page may already be open when one is followed, so the address is read
+ * again whenever the router reports a change to it. Each marker is taken out
+ * of the address once it has been acted on, so a reload does not repeat it.
+ */
+function AnswerNoticeLinks({ onNew, onFind }: { onNew: () => void; onFind: (noticeId: string) => void }) {
+  const params = useSearchParams();
+  const wantsNew = params?.get("new") ?? null;
+  const wantsFind = params?.get("find") ?? null;
+  useEffect(() => {
+    const address = new URL(window.location.href);
+    const findId = address.searchParams.get("find");
+    const isNew = address.searchParams.get("new") === "1";
+    if (!findId && !isNew) return;
+    address.searchParams.delete("find");
+    address.searchParams.delete("new");
+    // A null state, as Next.js documents for the native history calls: the
+    // router then takes the new address as its own.
+    window.history.replaceState(null, "", `${address.pathname}${address.search}${address.hash}`);
+    if (findId) onFind(findId);
+    else onNew();
+  }, [wantsNew, wantsFind, onNew, onFind]);
+  return null;
+}
+
 export default function NoticesPage() {
   const queryClient = useQueryClient();
   const [activeDirection, setActiveDirection] = useState<NoticeDirection>("received");
@@ -926,9 +965,45 @@ export default function NoticesPage() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const canCreate = useCapability("documents:upload");
   const canManage = useCapability("documents:manage");
-  const formOpen = createOpen || Boolean(editingNotice);
+  // A link can ask for the form before the person's permissions are known,
+  // so the request is kept and the form opens only for one who may create.
+  const formOpen = (createOpen && canCreate) || Boolean(editingNotice);
   const deferredMatterSearch = useDeferredValue(matterSearch);
   const currentContext = useMemo(() => getStoredContext(), []);
+  const openNewFromLink = useCallback(() => {
+    setMatterSearch("");
+    setCreateOpen(true);
+  }, []);
+  // A notice picked in the search box is shown first in the register and
+  // marked, with the register searched by its subject. The search alone is
+  // not enough: two notices can share a subject, and a subject does not
+  // always match itself on the server. The pick is remembered with the
+  // filters set for it, so editing a filter, resetting them or changing the
+  // tab makes a new object and drops the mark without each control saying so.
+  const [found, setFound] = useState<{ id: string; direction: NoticeDirection; filters: NoticeFilters } | null>(null);
+  const findOrder = useRef(0);
+  const findFromLink = useCallback((noticeId: string) => {
+    const order = ++findOrder.current;
+    // The id came from the address. Anything not shaped like one is not sent.
+    if (!NOTICE_ID_SHAPE.test(noticeId)) {
+      toast.error("Notice not found.");
+      return;
+    }
+    void queryClient
+      .fetchQuery({ queryKey: ["notices", "found", noticeId], queryFn: () => getNotice(noticeId), staleTime: FOUND_FRESH_MS })
+      .then((notice) => {
+        // Two quick picks: only the later one is shown.
+        if (order !== findOrder.current) return;
+        const next = { ...EMPTY_FILTERS, query: notice.subject.slice(0, 200) };
+        setActiveDirection(notice.direction);
+        setFilters(next);
+        setFound({ id: notice.id, direction: notice.direction, filters: next });
+      })
+      .catch((error) => {
+        if (order === findOrder.current) toast.error(apiErrorMessage(error, "Could not find that notice."));
+      });
+  }, [queryClient]);
+  const pickedId = found && found.filters === filters && found.direction === activeDirection ? found.id : null;
   // ?notice=<id>: the matter Notices duplicate link opens that register notice.
   useEffect(() => {
     const noticeId = new URLSearchParams(window.location.search).get("notice");
@@ -1159,6 +1234,15 @@ export default function NoticesPage() {
     },
   });
 
+  // Every write on this page marks ["notices"] stale, so the picked record
+  // is read again with the register and never keeps an old version.
+  const pickedQuery = useQuery({
+    queryKey: ["notices", "found", pickedId],
+    queryFn: () => getNotice(pickedId as string),
+    enabled: pickedId !== null,
+    staleTime: FOUND_FRESH_MS,
+  });
+
   const notices = useMemo(() => {
     const records = new Map<string, NoticeRecord>();
     for (const page of noticesQuery.data?.pages ?? []) {
@@ -1206,7 +1290,15 @@ export default function NoticesPage() {
   // The backend is the sole filter authority. Cursor pages are already sorted
   // and filtered; applying the filters again here would make unloaded matches
   // look absent and would turn `total` into a misleading client-page count.
-  const visibleNotices = notices;
+  // The loaded rows, with a picked notice first. A picked notice that the
+  // search did not return, or that has since left this tab or can no longer
+  // be read, is not invented from an old copy.
+  const visibleNotices = useMemo(() => {
+    if (!pickedId) return notices;
+    const picked = notices.find((notice) => notice.id === pickedId) ?? (pickedQuery.isError ? undefined : pickedQuery.data);
+    if (!picked || picked.id !== pickedId || picked.direction !== activeDirection) return notices;
+    return [picked, ...notices.filter((notice) => notice.id !== pickedId)];
+  }, [activeDirection, notices, pickedId, pickedQuery.data, pickedQuery.isError]);
   const hasFilters = Object.entries(filters).some(([key, value]) =>
     key === "matterId" || key === "ownerId" ? value !== "all" : Boolean(value),
   );
@@ -1246,6 +1338,11 @@ export default function NoticesPage() {
 
   return (
     <div className="flex flex-col gap-6" data-testid="notices-page">
+      {/* Reading the address suspends while a page is prepared ahead of time;
+          the boundary keeps that to this one reader. */}
+      <Suspense fallback={null}>
+        <AnswerNoticeLinks onNew={openNewFromLink} onFind={findFromLink} />
+      </Suspense>
       <PageHeader eyebrow="Workspace" title="Notice management" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
       {!canCreate ? <div className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]" data-testid="notices-read-only">You have read-only notice access. Ask a workspace administrator for document upload permission to create notices.</div> : null}
       <>
@@ -1260,7 +1357,7 @@ export default function NoticesPage() {
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-owner-filter">Filter by owner</Label><select id="notice-owner-filter" className={selectClass} value={filters.ownerId} aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined} onChange={(event) => setFilters((current) => ({ ...current, ownerId: event.target.value }))}><option value="all">All owners</option>{ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}</select>{!canManage ? <p id="notice-owner-filter-scope" data-testid="notice-owner-filter-scope" className="text-xs leading-4 text-[var(--color-mute)]">Owner choices are limited to you and owners in the loaded results. Document management access is required to browse the full active-member directory.</p> : null}</div>
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-from">Due from</Label><Input id="notice-due-from" type="date" value={filters.dueFrom} onChange={(event) => setFilters((current) => ({ ...current, dueFrom: event.target.value }))} /></div>
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-to">Due to</Label><Input id="notice-due-to" type="date" value={filters.dueTo} onChange={(event) => setFilters((current) => ({ ...current, dueTo: event.target.value }))} /></div>
-              <div className="flex items-end gap-2 xl:col-span-2"><span className="inline-flex h-10 items-center gap-2 text-sm text-[var(--color-mute)]"><Filter className="h-4 w-4" aria-hidden /> {visibleNotices.length} of {matchingTotal} loaded</span>{hasFilters ? <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(EMPTY_FILTERS)}><RotateCcw className="h-4 w-4" aria-hidden /> Reset</Button> : null}</div>
+              <div className="flex items-end gap-2 xl:col-span-2"><span className="inline-flex h-10 items-center gap-2 text-sm text-[var(--color-mute)]"><Filter className="h-4 w-4" aria-hidden /> {notices.length} of {matchingTotal} loaded</span>{hasFilters ? <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(EMPTY_FILTERS)}><RotateCcw className="h-4 w-4" aria-hidden /> Reset</Button> : null}</div>
             </div>
             {noticesQuery.isPending ? (
               <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--color-line)] p-8 text-sm text-[var(--color-mute)]" role="status" aria-label="Loading matching notices">
@@ -1268,7 +1365,7 @@ export default function NoticesPage() {
               </div>
             ) : noticesQuery.isError ? (
               <QueryErrorState title="Could not load notices from this workspace" error={noticesQuery.error} onRetry={noticesQuery.refetch} />
-            ) : visibleNotices.length === 0 ? <EmptyState icon={activeDirection === "received" ? Inbox : Send} title={hasFilters ? "No notices match these filters" : `No ${activeDirection} notices`} description={hasFilters ? "Reset or adjust the workspace notice filters." : canCreate ? `Create a ${activeDirection} notice here; linking a matter is optional.` : `There are no ${activeDirection} notices visible in this workspace.`} action={hasFilters ? <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_FILTERS)}><RotateCcw className="h-4 w-4" aria-hidden /> Reset filters</Button> : canCreate ? <Button type="button" variant="outline" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> Create notice</Button> : null} /> : <div className="flex flex-col gap-3" aria-live="polite">{visibleNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} owners={directoryOwners} canUpload={canCreate} canManage={canManage} updating={(updateMutation.isPending && updateMutation.variables?.noticeId === notice.id) || (fileMutation.isPending && fileMutation.variables?.noticeId === notice.id)} downloading={downloadingId === notice.id} onEdit={(notice) => { setMatterSearch(""); setEditingNotice(notice); }} onUpdate={(noticeId, input) => updateMutation.mutate({ noticeId, input })} onUpload={(noticeId, file, expectedUpdatedAt) => fileMutation.mutate({ noticeId, file, expectedUpdatedAt })} onDownload={download} />)}</div>}
+            ) : visibleNotices.length === 0 ? <EmptyState icon={activeDirection === "received" ? Inbox : Send} title={hasFilters ? "No notices match these filters" : `No ${activeDirection} notices`} description={hasFilters ? "Reset or adjust the workspace notice filters." : canCreate ? `Create a ${activeDirection} notice here; linking a matter is optional.` : `There are no ${activeDirection} notices visible in this workspace.`} action={hasFilters ? <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_FILTERS)}><RotateCcw className="h-4 w-4" aria-hidden /> Reset filters</Button> : canCreate ? <Button type="button" variant="outline" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> Create notice</Button> : null} /> : <div className="flex flex-col gap-3" aria-live="polite">{visibleNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} picked={notice.id === pickedId} owners={directoryOwners} canUpload={canCreate} canManage={canManage} updating={(updateMutation.isPending && updateMutation.variables?.noticeId === notice.id) || (fileMutation.isPending && fileMutation.variables?.noticeId === notice.id)} downloading={downloadingId === notice.id} onEdit={(notice) => { setMatterSearch(""); setEditingNotice(notice); }} onUpdate={(noticeId, input) => updateMutation.mutate({ noticeId, input })} onUpload={(noticeId, file, expectedUpdatedAt) => fileMutation.mutate({ noticeId, file, expectedUpdatedAt })} onDownload={download} />)}</div>}
             {noticesQuery.hasNextPage ? (
               <div className="flex justify-center">
                 <Button

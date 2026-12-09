@@ -119,6 +119,8 @@ export default defineConfig({
     /ux-rework-2026-12-05-followups\.spec\.ts$/,
     // UX rework follow-up (5 Dec 2026): the text contrast of every kind of notice (toast) and its keyboard focus outline.
     /ux-rework-2026-12-05-toast-contrast\.spec\.ts$/,
+    // UX rework: the closing items: notices in search and the New notice action, the Filters button on Hearings and Intake, one-button empty states, and the latest-documents card
+    /ux-rework-2026-12-06-closing\.spec\.ts$,
     /ram-2026-11-14-prod\.spec\.ts$/,
     /draft-quality20261114\.spec\.ts$/,
     /drafting-formats20261115\.spec\.ts$/,
@@ -225,6 +227,7 @@ export default defineConfig({
         /ux-rework-2026-12-05-forms\.spec\.ts$/,
         /ux-rework-2026-12-05-first-run\.spec\.ts$/,
         /ux-rework-2026-12-05-followups\.spec\.ts$/,
+        /ux-rework-2026-12-06-closing\.spec\.ts$/,
         /ram-2026-11-14-prod\.spec\.ts$/,
         /draft-quality20261114\.spec\.ts$/,
         /drafting-formats20261115\.spec\.ts$/,

@@ -1,23 +1,25 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Plus, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Bell, Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Plus, Search } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/Input";
 import { listClients, listMatters } from "@/lib/api/endpoints";
+import { listNotices } from "@/lib/api/notices";
 import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
 import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 
-// One box for finding things in the workspace: a page, a matter, a client, or
-// judgments and statutes. It adds no endpoint. Matters come from the Matters
-// list and clients from the Clients list, so this box shows a person exactly
-// what those two pages already show them and nothing more: a matter behind an
+// One box for finding things in the workspace: a page, a matter, a client, a
+// notice, or judgments and statutes. It adds no endpoint. Matters come from
+// the Matters list, clients from the Clients list and notices from the
+// Notices register, so this box shows a person exactly what those three pages
+// already show them and nothing more: a matter behind an
 // ethical wall or a restriction is never sent to this browser, and the client
 // list is offered only to a person who may open Clients. (The server leaves
 // out a client whose matters are all walled off from the person, on the
@@ -31,18 +33,19 @@ const RESEARCH = "research";
 
 type Result = {
   id: string;
-  group: "Actions" | "Pages" | "Matters" | "Clients";
+  group: "Actions" | "Pages" | "Matters" | "Clients" | "Notices";
   label: string;
   detail: string;
   href: string;
 };
 
-const GROUPS = ["Actions", "Pages", "Matters", "Clients"] as const;
-const GROUP_ICON = { Actions: Plus, Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact } as const;
+const GROUPS = ["Actions", "Pages", "Matters", "Clients", "Notices"] as const;
+const GROUP_ICON = { Actions: Plus, Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact, Notices: Bell } as const;
 
 // Things to do, as distinct from places to go. An action is listed only when
 // the page it lands on opens its form from the link, and only to a person who
-// may do it. New hearing, New draft and New notice have no such link yet.
+// may do it. A hearing and a draft are made on a matter, so they have no
+// link of their own to open.
 const ACTIONS: readonly {
   id: string;
   label: string;
@@ -58,6 +61,14 @@ const ACTIONS: readonly {
     href: NEW_MATTER_LINK,
     words: "new matter create add open start case file",
     capability: "matters:create",
+  },
+  {
+    id: "new-notice",
+    label: "New notice",
+    detail: "Open the New notice form",
+    href: "/app/notices?new=1",
+    words: "new notice create add record log",
+    capability: "documents:upload",
   },
 ];
 
@@ -110,6 +121,7 @@ export function matchingPages(query: string, allows: (capability: Capability) =>
 
 export function WorkspaceSearch() {
   const router = useRouter();
+  const pathname = usePathname();
   const listId = `workspace-search${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
@@ -144,6 +156,15 @@ export function WorkspaceSearch() {
     queryFn: () => listClients(),
     enabled: searching && canSeeClients,
     staleTime: 60_000,
+  });
+
+  // The Notices page shows this person the same register, and needs no
+  // capability to open.
+  const noticesQuery = useQuery({
+    queryKey: ["workspace-search", "notices", query],
+    queryFn: ({ signal }) => listNotices({ query, limit: PER_GROUP }, { signal }),
+    enabled: searching,
+    staleTime: 30_000,
   });
 
   // Each group shows its first five and says so when there are more, so a
@@ -195,6 +216,18 @@ export function WorkspaceSearch() {
     detail: client.primary_contact_name ?? "",
     href: `/app/clients/${client.id}`,
   }));
+  // The server returns at most five notices and the number that match.
+  const noticeMatches = searching ? (noticesQuery.data?.notices ?? []) : [];
+  const notices: Result[] = noticeMatches.map((notice) => ({
+    id: `notice-${notice.id}`,
+    group: "Notices" as const,
+    label: notice.subject,
+    detail: [notice.direction === "sent" ? "Sent" : "Received", notice.matter_links[0]?.matter_code]
+      .filter(Boolean)
+      .join(" · "),
+    // By its id, never its words: a subject does not belong in an address.
+    href: `/app/notices?find=${encodeURIComponent(notice.id)}`,
+  }));
   const firstOf = (shown: number, total: number) =>
     total > shown ? `First ${shown} of ${total} shown` : null;
   const capNote: Record<Result["group"], string | null> = {
@@ -203,17 +236,23 @@ export function WorkspaceSearch() {
     Matters:
       searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
     Clients: firstOf(shownClients.length, clientMatches.length),
+    Notices: firstOf(notices.length, searching ? (noticesQuery.data?.total ?? 0) : 0),
   };
-  const results = [...actions, ...pages, ...matters, ...clients];
+  const results = [...actions, ...pages, ...matters, ...clients, ...notices];
   // The last option is always Research; it is also what Enter does unpicked.
   const optionIds = [...results.map((result) => result.id), RESEARCH];
-  const loading = searching && (mattersQuery.isFetching || (canSeeClients && clientsQuery.isPending));
+  const loading =
+    searching &&
+    (mattersQuery.isFetching || noticesQuery.isFetching || (canSeeClients && clientsQuery.isPending));
   const failed = [
     mattersQuery.isError ? "matters" : null,
     canSeeClients && clientsQuery.isError ? "clients" : null,
-  ].filter(Boolean);
-  const lists = canSeeClients ? "matters and clients" : "matters";
-  const kinds = canSeeClients ? "page, matter or client" : "page or matter";
+    noticesQuery.isError ? "notices" : null,
+  ].filter((name): name is string => name !== null);
+  const failedList =
+    failed.length > 2 ? `${failed.slice(0, -1).join(", ")} or ${failed[failed.length - 1]}` : failed.join(" or ");
+  const lists = canSeeClients ? "matters, clients and notices" : "matters and notices";
+  const kinds = canSeeClients ? "page, matter, client or notice" : "page, matter or notice";
 
   const domId = (id: string) => `${listId}-${id}`;
   const pickedShown = searching && picked !== null && optionIds.includes(picked) ? picked : null;
@@ -256,7 +295,8 @@ export function WorkspaceSearch() {
     setOpen(false);
     setPicked(null);
     setValue("");
-    router.push(result.href);
+    if (result.href.split(/[?#]/)[0] === pathname && result.href !== pathname) router.replace(result.href);
+    else router.push(result.href);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -312,7 +352,7 @@ export function WorkspaceSearch() {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search matters, clients, pages and judgments"
+          placeholder="Search matters, clients, notices, pages and judgments"
           className="pl-8 md:pr-16"
           aria-label="Search the workspace"
           type="search"
@@ -427,7 +467,7 @@ export function WorkspaceSearch() {
           </p>
           {failed.length > 0 ? (
             <p role="alert" className="px-2.5 py-2 text-xs text-[var(--color-danger-700)]">
-              Could not search {failed.join(" or ")}. Try again in a moment.
+              Could not search {failedList}. Try again in a moment.
             </p>
           ) : null}
         </div>

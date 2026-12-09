@@ -154,6 +154,61 @@ describe("IntakePage", () => {
     },
   );
 
+  // 6 December 2026. The All tile counted the list as filtered, so choosing
+  // a status made "All" read that status's count. Below 1024 px the tiles
+  // open from a Filters button (jsdom applies no stylesheet, so the classes
+  // that do the hiding are pinned here; the browser spec proves what is seen).
+  it("keeps the All count when a status is chosen, shows priority in words, and puts the tiles behind Filters", async () => {
+    const user = userEvent.setup();
+    const row = (id: string, status: string, priority: string) => ({
+      id, status, title: `Request ${id}`, category: "other",
+      requester_name: "X", requester_email: null, description: "", priority,
+      submitted_by_membership_id: null, submitted_by_name: null,
+      assigned_to_membership_id: null, assigned_to_name: null,
+      linked_matter_id: null, linked_matter_code: null, promotable: true,
+      triage_notes: null, business_unit: null, desired_by: null,
+      created_at: "2026-04-22T00:00:00Z", updated_at: "2026-04-22T00:00:00Z",
+    });
+    listIntakeMock.mockResolvedValue({
+      requests: [row("r1", "new", "urgent"), row("r2", "new", "low"), row("r3", "in_progress", "medium")],
+    });
+    render(withClient(<IntakePage />));
+
+    const tile = (label: string) => screen.getByRole("button", { name: new RegExp(`^${label}\\s*\\d+$`) });
+    await waitFor(() => expect(tile("All")).toHaveTextContent("3"));
+    const toggle = screen.getByTestId("intake-filters-toggle");
+    const tiles = document.getElementById("intake-filters") as HTMLElement;
+    expect(toggle.parentElement).toHaveClass("lg:hidden");
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(tiles).toHaveClass("hidden", "lg:grid");
+
+    // A stored priority is never printed as it is stored.
+    expect(screen.getByText("Urgent")).toBeInTheDocument();
+    expect(screen.getByText("Low")).toBeInTheDocument();
+    expect(screen.queryByText("urgent")).toBeNull();
+
+    await user.click(toggle);
+    expect(tiles).toHaveClass("grid");
+    expect(tiles).not.toHaveClass("hidden");
+    await user.click(tile("In progress"));
+    // One request is listed, and every tile still counts the whole queue.
+    expect(screen.getByTestId("intake-request-list").children).toHaveLength(1);
+    expect(tile("All")).toHaveTextContent("3");
+    expect(tile("New")).toHaveTextContent("2");
+    expect(tile("In progress")).toHaveAttribute("aria-pressed", "true");
+    // Choosing closes the tiles, counts the filter on the button, and keeps focus on it.
+    expect(toggle).toHaveAccessibleName("Filters (1)");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(tiles).toHaveClass("hidden", "lg:grid");
+    expect(toggle).toHaveFocus();
+
+    await user.click(toggle);
+    await user.click(tile("All"));
+    expect(toggle).toHaveAccessibleName("Filters");
+    expect(screen.getByTestId("intake-request-list").children).toHaveLength(3);
+  });
+
   it("blocks promote-to-matter when the matter code contains spaces or symbols", async () => {
     const user = userEvent.setup();
     listIntakeMock.mockResolvedValue({

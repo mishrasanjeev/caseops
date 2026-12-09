@@ -263,7 +263,7 @@ test.describe("Ram batch 2026-04-26 — prod verification of c58305b fixes", () 
       return;
     }
     await expect(banner).toBeVisible();
-    await expect(banner).toContainText(/calendar populates from hearings/i);
+    await expect(banner).toContainText(/recorded on your matters appear here/i);
     await expect(banner.getByRole("link", { name: /open matters/i })).toBeVisible();
   });
 
@@ -664,7 +664,7 @@ test.describe("Ram batch 2026-04-26 — prod verification of c58305b fixes", () 
     await page.goto(`${PROD_BASE_URL}/app/calendar`, { waitUntil: "networkidle" });
     const banner = page.getByTestId("calendar-empty-state");
     await expect(banner).toBeVisible({ timeout: 15_000 });
-    await expect(banner).toContainText(/calendar populates from hearings/i);
+    await expect(banner).toContainText(/recorded on your matters appear here/i);
     const cta = banner.getByRole("link", { name: /open matters/i });
     await expect(cta).toBeVisible();
     expect(await cta.getAttribute("href")).toContain("/app/matters");

@@ -225,6 +225,7 @@ vi.mock("@/lib/use-session", () => ({
   useSession: () => ({ context: { membership: { id: "membership-1" } } }),
 }));
 
+import { toast } from "sonner";
 import IpDocketPage from "@/app/app/ip/page";
 import { availableGovernance } from "@/test/ip-governance-fixtures";
 
@@ -1332,7 +1333,7 @@ describe("IpDocketPage", () => {
     const saved = await screen.findByTestId("ip-hearing-hearing-1");
     expect(within(saved).getByText("Source: registry_notice")).toBeVisible();
     expect(within(saved).getByText("Reminder offsets: 48, 24 hours")).toBeVisible();
-    expect(within(saved).getByText("Channels: in_app")).toBeVisible();
+    expect(within(saved).getByText("Channels: In-app")).toBeVisible();
     expect(within(saved).getByText("Date-based delivery: 18:00:00 · Asia/Kolkata")).toBeVisible();
     expect(within(saved).getByTestId("ip-hearing-policy-recipients")).toHaveAttribute(
       "data-recipient-membership-ids", "membership-1",
@@ -1342,7 +1343,7 @@ describe("IpDocketPage", () => {
       "Current reminder owner — reminder-owner@example.com",
     );
     expect(listCompanyUsersMock).not.toHaveBeenCalled();
-    expect(within(saved).getByRole("group", { name: "Reminder delivery for Opposition hearing" })).toHaveTextContent("queued");
+    expect(within(saved).getByRole("group", { name: "Reminder delivery for Opposition hearing" })).toHaveTextContent("In-app · Queued");
     expect(within(saved).queryByText(/confirmed delivery/i)).not.toBeInTheDocument();
   });
 
@@ -1534,12 +1535,14 @@ describe("IpDocketPage", () => {
 
     await waitFor(() => expect(createIpSharedHearingMock).toHaveBeenCalledTimes(1));
     const delivery = await within(workflow).findByLabelText("Reminder delivery for Hearing");
-    expect(within(delivery).getByText("email").parentElement).toHaveTextContent(
-      "email · queued",
+    // The channel is named in words, never by its stored code.
+    expect(within(delivery).getByText("Email").parentElement).toHaveTextContent(
+      "Email · Queued",
     );
-    expect(within(delivery).getByText("in_app").parentElement).toHaveTextContent(
-      "in_app · queued",
+    expect(within(delivery).getByText("In-app").parentElement).toHaveTextContent(
+      "In-app · Queued",
     );
+    expect(delivery).not.toHaveTextContent("in_app");
     expect(fetchIpSharedHearingsMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1907,6 +1910,33 @@ describe("IpDocketPage", () => {
     await waitFor(() => expect(enableIpWorkspaceMock).toHaveBeenCalledExactlyOnceWith({
       version: 4, enabledAutomations: ["registry_sync"],
     }));
+  });
+
+  it("says a self-test's result in words on its card and in the notice, never as stored codes", async () => {
+    const base = setupReadiness(renewalConfiguration());
+    const status = base.configuration_status;
+    if (!status) throw new Error("the fixture has no configuration status");
+    const failed = {
+      id: "test-1", configuration_id: "config-1", config_version: 4, test_kind: "connection" as const,
+      feature_id: "registry_sync" as const, provider_key: "ipindia-registry", status: "failed" as const,
+      failure_code: "provider_terms_not_accepted", details_json: {},
+      performed_by_membership_id: "membership-1", performed_at: "2026-08-07T00:00:00Z",
+    };
+    fetchIpWorkspaceReadinessMock.mockResolvedValue({ ...base, configuration_status: { ...status, tests: [failed] } });
+    runIpWorkspaceTestMock.mockResolvedValue(failed);
+    render(withClient(<IpDocketPage />));
+    const card = await screen.findByTestId("ip-workspace-configuration");
+    expect(within(card).getByText("Failed · Provider terms not accepted")).toBeVisible();
+    expect(card).not.toHaveTextContent("provider_terms_not_accepted");
+
+    await userEvent.click(within(card).getByRole("button", { name: "Test provider connection" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      "Test provider connection failed: Provider terms not accepted.",
+    ));
+
+    runIpWorkspaceTestMock.mockResolvedValue({ ...failed, test_kind: "source_open" as const, status: "passed" as const, failure_code: null });
+    await userEvent.click(within(card).getByRole("button", { name: "Test source open" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Test source open: passed."));
   });
 
   it("preserves configured renewal policy and provider consent during an unrelated configuration save", async () => {

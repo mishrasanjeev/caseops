@@ -11,6 +11,11 @@ vi.mock("@/lib/api/endpoints", () => ({
   listMatters: listMattersMock,
 }));
 
+const { canCreateMatter } = vi.hoisted(() => ({ canCreateMatter: { current: false } }));
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: (capability: string) => capability === "matters:create" && canCreateMatter.current,
+}));
+
 import DraftingHubPage from "@/app/app/drafting/page";
 
 function withClient(children: ReactNode) {
@@ -45,6 +50,27 @@ describe("DraftingHubPage", () => {
     expect(screen.getByText(/Drafting studio/i)).toBeInTheDocument();
     await waitFor(() => expect(listMattersMock).toHaveBeenCalled());
     expect(await screen.findByText(/Acme v Smith/i)).toBeInTheDocument();
+  });
+
+  it("with no matter, says why in one sentence and gives one button to a person who may create one", async () => {
+    canCreateMatter.current = true;
+    try {
+      listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+      render(withClient(<DraftingHubPage />));
+      expect(await screen.findByText("Every draft belongs to a matter, so create a matter to start drafting.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "New matter" })).toHaveAttribute("href", "/app/matters?new=1");
+    } finally {
+      canCreateMatter.current = false;
+    }
+  });
+
+  it("with no matter, tells a person who cannot create one whom to ask, with no button", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    render(withClient(<DraftingHubPage />));
+    // True whether the firm has no matter or has many this person cannot open.
+    expect(await screen.findByText("There is no matter you can open yet. Ask a workspace admin to create one or add you to one.")).toBeVisible();
+    expect(screen.getByText("No matters to show")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "New matter" })).not.toBeInTheDocument();
   });
 
   it("surfaces an error state when listMatters fails", async () => {
