@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
@@ -79,6 +80,7 @@ def issue_auth_session_under_fence(
     company_id: str,
     membership_id: str,
     submitted_password: str | None = None,
+    verified_password_hash: str | None = None,
     source_token_issued_at: float | None = None,
 ) -> AuthSessionResponse:
     """Mint a session only while holding the canonical identity fence.
@@ -92,8 +94,11 @@ def issue_auth_session_under_fence(
     Identifiers do not change during minting. NO KEY UPDATE still excludes
     identity updates, but allows unrelated historical FK key-share holders.
 
-    Login supplies ``submitted_password`` so a reset that wins the fence also
-    changes the refreshed hash and makes the stale login fail. Refresh supplies
+    Login supplies ``submitted_password`` (and optionally
+    ``verified_password_hash`` already verified before the fence) so a reset
+    that wins the fence changes the refreshed hash and forces re-verification
+    (failing the stale login), while an unchanged hash avoids running a second
+    expensive scrypt derivation on every login. Refresh supplies
     ``source_token_issued_at`` so a cutoff that wins cannot be bypassed by
     minting a newer token from an already-revoked session.
     """
@@ -117,11 +122,17 @@ def issue_auth_session_under_fence(
         _raise_unauthorized("The current session is no longer valid.")
     if not membership.is_active or not user.is_active or not company.is_active:
         _raise_forbidden("The current session is no longer active.")
-    if submitted_password is not None and not verify_password(
-        submitted_password,
-        user.password_hash,
-    ):
-        _raise_unauthorized("Invalid email or password.")
+    if submitted_password is not None:
+        hash_unchanged = (
+            bool(verified_password_hash)
+            and isinstance(user.password_hash, str)
+            and hmac.compare_digest(verified_password_hash, user.password_hash)
+        )
+        if not hash_unchanged and not verify_password(
+            submitted_password,
+            user.password_hash,
+        ):
+            _raise_unauthorized("Invalid email or password.")
     if source_token_issued_at is not None and _token_precedes_membership_cutoff(
         membership,
         token_issued_at=source_token_issued_at,
@@ -222,6 +233,7 @@ def authenticate_user(
     user = session.scalar(select(User).where(User.email == email.lower()))
     if not user or not user.is_active or not verify_password(password, user.password_hash):
         _raise_unauthorized("Invalid email or password.")
+    verified_password_hash = str(user.password_hash)
 
     membership_query = (
         select(CompanyMembership)
@@ -268,6 +280,7 @@ def authenticate_user(
         company_id=membership.company_id,
         membership_id=membership.id,
         submitted_password=password,
+        verified_password_hash=verified_password_hash,
     )
 
 

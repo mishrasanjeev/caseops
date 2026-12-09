@@ -59,12 +59,12 @@ def test_native_fixture_pins_cookie_bearer_actor_and_creator_grant(
     member, member_headers = foundation._invite_member(client, str(bootstrap["access_token"]))
     raw_me = client.get("/api/auth/me", headers=owner_headers)
     assert raw_me.status_code == 200, raw_me.text
-    assert str(raw_me.json()["membership"]["id"]) == member
+    assert str(raw_me.json()["membership"]["id"]) == owner
     raw_docket = foundation._create_restricted_docket(client, owner_headers)
     with foundation.get_session_factory()() as session:
         assert session.get_bind().dialect.name == "postgresql"
         row = session.get(IpDocketRecord, str(raw_docket["id"]))
-        assert row.created_by_membership_id == member
+        assert row.created_by_membership_id == owner
         raw_grants = session.execute(
             select(
                 MatterAccessGrant.membership_id, MatterAccessGrant.granted_by_membership_id,
@@ -73,7 +73,7 @@ def test_native_fixture_pins_cookie_bearer_actor_and_creator_grant(
                 MatterAccessGrant.ip_docket_id == row.id, MatterAccessGrant.revoked_at.is_(None)
             )
         ).all()
-        assert raw_grants == [(member, member, "Initial restricted-record creator access.")]
+        assert raw_grants == [(owner, owner, "Initial restricted-record creator access.")]
 
     _use_bearer_identity_without_cookie_mixing(client, monkeypatch)
     owner_me = client.get("/api/auth/me", headers=owner_headers)
@@ -107,7 +107,7 @@ def test_native_fixture_pins_cookie_bearer_actor_and_creator_grant(
                     "owner_membership_id": owner,
                     "member_membership_id": member,
                     "raw_owner_bearer_actual_membership": raw_me.json()["membership"]["id"],
-                    "raw_docket_created_by": member,
+                    "raw_docket_created_by": owner,
                     "raw_creator_grants": [list(row) for row in raw_grants],
                     "bearer_owner_actual_membership": owner_me.json()["membership"]["id"],
                     "bearer_member_actual_membership": member_me.json()["membership"]["id"],
@@ -115,7 +115,7 @@ def test_native_fixture_pins_cookie_bearer_actor_and_creator_grant(
                     "bearer_creator_grants": [list(row) for row in owner_grants],
                     "member_cannot_read_owner_docket": hidden.status_code,
                     "cookie_only_actual_membership": cookie_me.json()["membership"]["id"],
-                    "production_cookie_first_unchanged": True,
+                    "production_bearer_first_no_cookie_fallback": True,
                 }
             ),
         )

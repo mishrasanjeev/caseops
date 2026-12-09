@@ -523,18 +523,23 @@ def _apply_pgvector_batch(
     chunks: list[AuthorityDocumentChunk],
     vectors: list[list[float]],
 ) -> None:
-    """Populate the pgvector column for Postgres deployments."""
+    """Populate the pgvector column for Postgres deployments in one batch."""
     from sqlalchemy import text
 
-    for chunk, vector in zip(chunks, vectors, strict=False):
-        session.execute(
-            text(
-                "UPDATE authority_document_chunks "
-                "SET embedding_vector = :vec "
-                "WHERE id = :id"
-            ),
-            {"vec": vector, "id": chunk.id},
-        )
+    params = [
+        {"vec": vector, "id": chunk.id}
+        for chunk, vector in zip(chunks, vectors, strict=False)
+    ]
+    if not params:
+        return
+    session.execute(
+        text(
+            "UPDATE authority_document_chunks "
+            "SET embedding_vector = :vec "
+            "WHERE id = :id"
+        ),
+        params,
+    )
 
 
 def _apply_pgvector_batch_for_matter(
@@ -543,18 +548,23 @@ def _apply_pgvector_batch_for_matter(
     chunks: list,  # list[MatterAttachmentChunk] — untyped to avoid circular import
     vectors: list[list[float]],
 ) -> None:
-    """Populate pgvector for matter_attachment_chunks on Postgres."""
+    """Populate pgvector for matter_attachment_chunks on Postgres in one batch."""
     from sqlalchemy import text
 
-    for chunk, vector in zip(chunks, vectors, strict=False):
-        session.execute(
-            text(
-                "UPDATE matter_attachment_chunks "
-                "SET embedding_vector = :vec "
-                "WHERE id = :id"
-            ),
-            {"vec": vector, "id": chunk.id},
-        )
+    params = [
+        {"vec": vector, "id": chunk.id}
+        for chunk, vector in zip(chunks, vectors, strict=False)
+    ]
+    if not params:
+        return
+    session.execute(
+        text(
+            "UPDATE matter_attachment_chunks "
+            "SET embedding_vector = :vec "
+            "WHERE id = :id"
+        ),
+        params,
+    )
 
 
 # ---------------------------------------------------------------------------

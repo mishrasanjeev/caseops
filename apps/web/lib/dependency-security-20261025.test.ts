@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,21 +11,32 @@ const readJson = (file: string) => JSON.parse(readFileSync(path.join(root, file)
 const manifest = readJson("apps/web/package.json");
 const rootManifest = readJson("package.json");
 const lock = readJson("package-lock.json") as {
-  packages: Record<string, { version?: string; dependencies?: Record<string, string> }>;
+  packages: Record<string, { version?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>;
 };
 const require = createRequire(import.meta.url);
 
 describe("October25 security advisory closure (#559)", () => {
-  for (const [name, version] of [["zod", "4.6.7"], ["nodemailer", "10.2.1"]]) {
-    it(`pins reviewed ${name} in manifest, lock and every installed copy`, () => {
-      expect(manifest.dependencies[name]).toBe(version);
-      expect(lock.packages["apps/web"].dependencies?.[name]).toBe(version);
-      const copies = Object.entries(lock.packages).filter(([key]) => key.endsWith(`/node_modules/${name}`) || key === `node_modules/${name}`);
-      expect(copies.length).toBeGreaterThan(0);
-      for (const [key, value] of copies) expect(value.version, key).toBe(version);
-      expect(require(`${name}/package.json`).version).toBe(version);
-    });
-  }
+  it("pins reviewed zod in manifest, lock and every installed copy", () => {
+    expect(manifest.dependencies.zod).toBe("4.6.7");
+    expect(lock.packages["apps/web"].dependencies?.zod).toBe("4.6.7");
+    const copies = Object.entries(lock.packages).filter(([key]) => key.endsWith("/node_modules/zod") || key === "node_modules/zod");
+    expect(copies.length).toBeGreaterThan(0);
+    for (const [key, value] of copies) expect(value.version, key).toBe("4.6.7");
+    expect(require("zod/package.json").version).toBe("4.6.7");
+  });
+
+  it("removes unused nodemailer and its type package from manifest, lock and node_modules", () => {
+    expect(manifest.dependencies.nodemailer).toBeUndefined();
+    expect(manifest.devDependencies["@types/nodemailer"]).toBeUndefined();
+    expect(lock.packages["apps/web"].dependencies?.nodemailer).toBeUndefined();
+    expect(lock.packages["apps/web"].devDependencies?.["@types/nodemailer"]).toBeUndefined();
+    const copies = Object.keys(lock.packages).filter((key) =>
+      /(?:^|\/)node_modules\/(?:@types\/)?nodemailer$/.test(key),
+    );
+    expect(copies).toEqual([]);
+    expect(existsSync(path.join(root, "node_modules/nodemailer"))).toBe(false);
+    expect(existsSync(path.join(root, "apps/web/node_modules/nodemailer"))).toBe(false);
+  });
 
   it("excludes every vulnerable undici copy while preserving the supported Node runtime", () => {
     expect(rootManifest.overrides.undici).toBe("7.30.2");
@@ -45,11 +56,5 @@ describe("October25 security advisory closure (#559)", () => {
       probeUndiciRedirect: (client: typeof fetch) => Promise<void>;
     };
     await probeUndiciRedirect(fetch);
-  });
-
-  it("does not turn nested address comments into a different notification recipient", () => {
-    const addressparser = require("nodemailer/lib/addressparser");
-    expect(addressparser("Victim (x(y) <evil@example.net>) <v@example.org>"))
-      .toEqual([{ address: "v@example.org", name: "Victim" }]);
   });
 });

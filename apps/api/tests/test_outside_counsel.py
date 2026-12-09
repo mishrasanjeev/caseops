@@ -772,12 +772,12 @@ def test_recommendation_history_follows_live_matter_access(client: TestClient) -
     admin_id, admin_token = _invite_admin(client, token)
     admin_headers = auth_headers(admin_token)
 
-    # Send both credentials through the real client to exercise cookie priority.
-    # The SQLite fixture's request wrapper would otherwise strip the cookie.
+    # Send both credentials through the real client to exercise strict Bearer priority
+    # (Authorization: Bearer never falls back to a session cookie).
     both = client.send(client.build_request("GET", "/api/auth/me", headers=owner_headers))
     assert "cookie" in both.request.headers
     assert both.status_code == 200
-    assert both.json()["membership"]["id"] == admin_id
+    assert both.json()["membership"]["id"] == owner_id
 
     client.cookies.clear()
     for headers, expected_id in ((owner_headers, owner_id), (admin_headers, admin_id)):

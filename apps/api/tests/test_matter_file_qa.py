@@ -2048,6 +2048,7 @@ def test_matter_file_qa_export_rechecks_disposal_and_history_stays_readable(
         context,
         matter_id,
         lock_for_update=False,
+        **kwargs,
     ):
         nonlocal disposed_before_lock
         if lock_for_update and not disposed_before_lock:
@@ -2058,6 +2059,7 @@ def test_matter_file_qa_export_rechecks_disposal_and_history_stays_readable(
             context=context,
             matter_id=matter_id,
             lock_for_update=lock_for_update,
+            **kwargs,
         )
 
     monkeypatch.setattr(
