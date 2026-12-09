@@ -12,6 +12,7 @@
 name: "CodeQL Advanced"
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "main" ]
   pull_request:
@@ -64,6 +65,18 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        ref: b6b78deaee70585fe385a2e56acf69552bc2cc66
+
+    # The workflow run belongs to the helper branch; the analyzed source is B6.
+    - name: Verify frozen B6 source before analysis
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "b6b78deaee70585fe385a2e56acf69552bc2cc66"
+        test "$(git rev-parse HEAD^{tree})" = "1b7f3baa7ebfb7788cddd37752443d11b1989215"
+        test -z "$(git status --porcelain=v1 --untracked-files=all)"
+        printf 'Workflow control commit: %s\nAnalyzed source commit: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD)"
 
     # Add any setup steps before running the `github/codeql-action/init` action.
     # This includes steps like installing compilers or runtimes (`actions/setup-node`
@@ -103,6 +116,29 @@ jobs:
         exit 1
 
     - name: Perform CodeQL Analysis
+      id: codeql
       uses: github/codeql-action/analyze@v4
       with:
         category: "/language:${{matrix.language}}"
+        upload: never
+        ref: refs/heads/codex/android-play-release-20261208
+        sha: b6b78deaee70585fe385a2e56acf69552bc2cc66
+
+    - name: Verify frozen B6 source before upload
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "b6b78deaee70585fe385a2e56acf69552bc2cc66"
+        test "$(git rev-parse HEAD^{tree})" = "1b7f3baa7ebfb7788cddd37752443d11b1989215"
+        test -z "$(git status --porcelain=v1 --untracked-files=all)"
+        test "$(git -c 'http.https://github.com/.extraheader=X-CaseOps-Automated-Test: no-paid-providers' ls-remote --exit-code origin refs/heads/codex/android-play-release-20261208)" = $'b6b78deaee70585fe385a2e56acf69552bc2cc66\trefs/heads/codex/android-play-release-20261208'
+
+    - name: Upload frozen B6 analysis
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.codeql.outputs.sarif-output }}
+        checkout_path: ${{ github.workspace }}
+        category: "/language:${{matrix.language}}"
+        ref: refs/heads/codex/android-play-release-20261208
+        sha: b6b78deaee70585fe385a2e56acf69552bc2cc66
+        wait-for-processing: true
