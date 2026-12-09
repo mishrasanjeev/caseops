@@ -1,7 +1,7 @@
 """Record the language a judgment's source file is tagged with.
 
 Revision ID: 20261209_0001
-Revises: 20261208_0001
+Revises: 20261205_0001
 DATA-GOVERNANCE-MAP: updated
 Map: docs/ip-implementation/DATA_GOVERNANCE_MAP.yaml.
 ``authority_documents.language`` holds the language tag the public source put
@@ -35,7 +35,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261209_0001"
-down_revision = "20261208_0001"
+down_revision = "20261205_0001"
 branch_labels = None
 depends_on = None
 

@@ -389,12 +389,12 @@ def prove_stopped(
                     return item, "ok", payload
                 except TransientMonitoringError as exc:
                     return item, "transient", exc
-                except BaseException as exc:
+                except Exception as exc:
                     abort.set()
                     return item, "fatal", exc
 
             outcomes: list[tuple[tuple[str, str, datetime, datetime], str, object]] = []
-            fatal_exc: BaseException | None = None
+            fatal_exc: Exception | None = None
             executor = ThreadPoolExecutor(max_workers=max_workers)
             try:
                 futures = [executor.submit(_fetch_one, item) for item in ready]

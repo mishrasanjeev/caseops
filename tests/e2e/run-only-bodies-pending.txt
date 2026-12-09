@@ -265,4 +265,12 @@ teams-admin.spec.ts
 uday-2026-11-29-api-only-fields.spec.ts
 uday-2026-11-29-bugs.spec.ts
 uday-2026-11-29-guide.spec.ts
+ux-rework-2026-12-04-hearings.spec.ts
+ux-rework-2026-12-05-first-run.spec.ts
+ux-rework-2026-12-05-followups.spec.ts
+ux-rework-2026-12-05-forms.spec.ts
+ux-rework-2026-12-05-matter.spec.ts
+ux-rework-2026-12-05-navigation.spec.ts
+ux-rework-2026-12-05-toast-contrast.spec.ts
+ux-rework-2026-12-06-closing.spec.ts
 watch-acl-query-states.spec.ts

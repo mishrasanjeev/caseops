@@ -59,7 +59,7 @@ TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
 _TOKEN_TTL_SECONDS = 2700.0
 _SECRET_TEXT = re.compile(r"(?i)bearer\s+\S+|ya29\.[0-9A-Za-z._~+/=-]+")
 _TOKEN_LOCK = threading.Lock()
-_CACHED_TOKEN: tuple[str, float] | None = None
+_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 _PRINT_LOCK = threading.Lock()
 
 
@@ -78,9 +78,8 @@ class _NoRedirect(urllib_request.HTTPRedirectHandler):
 
 def clear_access_token_cache() -> None:
     """Clear the process-level access token cache (primarily for unit tests)."""
-    global _CACHED_TOKEN
     with _TOKEN_LOCK:
-        _CACHED_TOKEN = None
+        _TOKEN_CACHE.clear()
 
 
 def _validate_access_token(token: object) -> str:
@@ -94,18 +93,14 @@ def _validate_access_token(token: object) -> str:
 
 def get_access_token(*, timeout: float = 60.0, force_refresh: bool = False) -> str:
     """Fetch and cache an OAuth access token once per process for GCP REST calls."""
-    global _CACHED_TOKEN
     with _TOKEN_LOCK:
-        if (
-            not force_refresh
-            and _CACHED_TOKEN is not None
-            and time.monotonic() < _CACHED_TOKEN[1]
-        ):
-            return _CACHED_TOKEN[0]
+        cached = _TOKEN_CACHE.get("default")
+        if not force_refresh and cached is not None and time.monotonic() < cached[1]:
+            return cached[0]
         token = _validate_access_token(
             run_gcloud(["auth", "print-access-token"], timeout=timeout)
         )
-        _CACHED_TOKEN = (token, time.monotonic() + _TOKEN_TTL_SECONDS)
+        _TOKEN_CACHE["default"] = (token, time.monotonic() + _TOKEN_TTL_SECONDS)
         return token
 
 
@@ -1410,7 +1405,7 @@ def reconcile(
             abort_event.set()
             raise
 
-    first_error: BaseException | None = None
+    first_error: Exception | None = None
     if worker_count == 1:
         for job in jobs:
             run_job_reconcile(job)
@@ -1420,7 +1415,7 @@ def reconcile(
             for future in futures:
                 try:
                     future.result()
-                except BaseException as exc:
+                except Exception as exc:
                     if first_error is None:
                         first_error = exc
         if first_error is not None:
