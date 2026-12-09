@@ -43,6 +43,7 @@ from caseops_api.db.models import (
     AuthorityIngestionRun,
     AuthorityIngestionStatus,
 )
+from caseops_api.services.authority_search_defaults import language_from_source_reference
 from caseops_api.services.embeddings import (
     EmbeddingMoneyBudgetError,
     EmbeddingProvider,
@@ -441,6 +442,7 @@ def persist_judgment(
         summary=parsed.summary,
         document_text=parsed.document_text,
         extracted_char_count=len(parsed.document_text),
+        language=language_from_source_reference(parsed.source_reference),
         ingested_at=datetime.now(UTC),
     )
     session.add(document)

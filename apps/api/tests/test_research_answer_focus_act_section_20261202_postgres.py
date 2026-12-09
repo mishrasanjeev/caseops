@@ -30,6 +30,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.db.session import get_session_factory
 from caseops_api.services import research_answers as service
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import bootstrap_company
 from tests.test_authority_name_query_20261129_postgres import SECTION_138
 from tests.test_authority_name_query_20261129_postgres import _seed as _seed_mixed_corpus
@@ -70,7 +71,7 @@ def _crowd_with_newer_off_topic_judgments() -> None:
                 document_text=text,
                 parties_json=json.dumps([f"Oriental Marine Claim {index}", "Insurer"]),
                 sections_cited_json=json.dumps(["Section 12 Consumer Protection Act"]),
-                extracted_char_count=len(text),
+                extracted_char_count=ORDINARY_JUDGMENT_CHARS,
                 retrieved_at=datetime(2026, 11, 1, tzinfo=UTC),
             )
             document.chunks = [

@@ -54,6 +54,7 @@ from caseops_api.schemas.authorities import (
     AuthoritySourceRecord,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.authority_search_defaults import default_search_clauses
 from caseops_api.services.authority_sources import (
     AuthoritySourceDocument,
     get_authority_source_adapter,
@@ -466,6 +467,7 @@ def _record_contextual_search_audit(
             "timing_signal_count": len(plan.timing_signals),
             "result_count": result_count,
             "language": payload.language,
+            "include_short": payload.include_short,
             "forum_level": payload.forum_level,
             "document_type": payload.document_type,
             "court_name_present": bool(payload.court_name),
@@ -1023,7 +1025,19 @@ def search_authority_catalog(
     search_mode: str = "keyword",
     suppress_unreadable: bool = True,
     name_query: str | None = None,
+    include_short: bool = False,
+    include_other_languages: bool = False,
 ) -> list[AuthoritySearchResult]:
+    # Owner decision D3 (2026-12-08): short judgments and copies in another
+    # language are kept and are left out here unless the caller asks. The
+    # two flags default to "leave out", so every feature that grounds a
+    # model on this function's results follows the rule without saying so;
+    # only the Research search passes what the lawyer chose. The same
+    # conditions go into each of the three reads below.
+    scope = {
+        "include_short": include_short,
+        "include_other_languages": include_other_languages,
+    }
     # Parties / title exact-match boost: case-name queries ("Wahid State
     # Govt of NCT of Delhi") carry a distinctive proper noun that
     # almost certainly appears verbatim in the target doc's parties_json
@@ -1060,6 +1074,7 @@ def search_authority_catalog(
             court_name=court_name,
             document_type=document_type,
             limit=candidate_limit,
+            **scope,
         )
     )
 
@@ -1109,6 +1124,7 @@ def search_authority_catalog(
             court_name=court_name,
             document_type=document_type,
             limit=candidate_limit,
+            **scope,
         )
         if variant_hits is None:
             continue
@@ -1175,6 +1191,9 @@ def search_authority_catalog(
     mode_clause = _authority_mode_filter_clause(search_mode, query)
     if mode_clause is not None:
         stmt = stmt.where(mode_clause)
+    # Applied here even when the ids came from the two reads above, which
+    # already applied it: this is the read every mode goes through.
+    stmt = stmt.where(*default_search_clauses(AuthorityDocument, **scope))
 
     stmt = stmt.limit(candidate_limit)
     documents = list(session.scalars(stmt))
@@ -1481,6 +1500,8 @@ def search_authorities(
             # The contextual plan adds Act and jurisdiction words; party names
             # are read from what the person typed.
             name_query=payload.query,
+            include_short=payload.include_short,
+            include_other_languages=payload.language == "any",
         )
     except EmbeddingProviderError:
         raw = []
@@ -1584,6 +1605,7 @@ def search_authorities(
                 "has_forum_filter": bool(payload.forum_level),
                 "has_document_type_filter": bool(payload.document_type),
                 "language": payload.language,
+                "include_short": payload.include_short,
                 "coverage_ms": coverage_ms,
                 "retrieval_ms": retrieval_ms,
             },
@@ -1887,6 +1909,8 @@ def _exact_name_match_document_ids(
     court_name: str | None,
     document_type: str | None,
     limit: int,
+    include_short: bool = False,
+    include_other_languages: bool = False,
 ) -> list[str]:
     """Return doc ids whose parties_json OR title contains every proper-
     noun token from the query. Empty list if the query is topical or
@@ -1927,6 +1951,15 @@ def _exact_name_match_document_ids(
         filters.append(court_clause)
     if document_type is not None:
         filters.append(AuthorityDocument.document_type == document_type)
+    # Before the limit: a name shared by hidden copies must not use up the
+    # ids this read may return.
+    filters.extend(
+        default_search_clauses(
+            AuthorityDocument,
+            include_short=include_short,
+            include_other_languages=include_other_languages,
+        )
+    )
 
     read_only_before = _authority_read_can_release(session)
     try:
@@ -2043,11 +2076,20 @@ def _pg_prefilter_document_hits(
     court_name: str | None,
     document_type: str | None,
     limit: int,
+    include_short: bool = False,
+    include_other_languages: bool = False,
 ) -> list[_VectorDocumentHit] | None:
     """Return the best HNSW chunk for each candidate document.
 
     Returning the chunk identity is important: the old document-only result
     forced the caller to reload *every* chunk for every selected judgment.
+
+    The default-search conditions are applied with the other document
+    filters, after the index has picked its nearest chunks. A chunk of a
+    hidden judgment therefore still takes one of those places: when a
+    query's nearest chunks are mostly hidden copies, fewer judgments come
+    back. Scanning further is a change to the index read itself and is
+    measured separately (plan step HC-5).
     """
     if not query_vector:
         return None
@@ -2100,6 +2142,11 @@ def _pg_prefilter_document_hits(
                 .like(literal(court_pattern, Text), escape="\\"),
             ),
             or_(document_type_value.is_(None), documents.c.document_type == document_type_value),
+            *default_search_clauses(
+                documents.c,
+                include_short=include_short,
+                include_other_languages=include_other_languages,
+            ),
         )
         .cte("filtered")
     )

@@ -43,6 +43,7 @@ from caseops_api.schemas.litigation_strategy import (
     assert_no_forbidden_phrases,
     assert_no_probability_language,
 )
+from tests.authority_fixtures import ORDINARY_JUDGMENT_CHARS
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 # ---------------------------------------------------------------
@@ -73,7 +74,7 @@ def _seed_authorities(records: Iterable[dict]) -> None:
                 source_reference=record.get("source_reference"),
                 canonical_key=record.get("canonical_key", canonical),
                 document_text=record["document_text"],
-                extracted_char_count=len(record["document_text"]),
+                extracted_char_count=ORDINARY_JUDGMENT_CHARS,
                 ingested_at=datetime.datetime.now(datetime.UTC),
             )
             session.add(doc)

@@ -10696,6 +10696,11 @@ class AuthorityDocument(Base):
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     document_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     extracted_char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The language tag the source's file name carries ("en", "hin", "pun",
+    # ...), lower-cased; NULL when the name carries none. A default search
+    # leaves out a tag other than "en"
+    # (services/authority_search_defaults.py).
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Layer 2 structured extraction — JSON blobs populated by the
     # OpenAI extraction model structured-extraction pass. ``structured_version`` tracks
     # which pipeline revision produced the payload so a future prompt

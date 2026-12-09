@@ -116,7 +116,8 @@ with get_session_factory()() as session:
             decision_date=date(2026, 5, 1), canonical_key=key,
             source_reference=f"https://official.example.test/{key}.pdf",
             summary=text.split("\n\n")[-1][:200], document_text=text,
-            sections_cited_json=json.dumps(cited), extracted_char_count=len(text),
+            # An ordinary length: research leaves out judgments under 3,000 characters.
+            sections_cited_json=json.dumps(cited), extracted_char_count=12000,
             retrieved_at=datetime.datetime(2026, 11, 1, tzinfo=datetime.UTC),
         )
         document.chunks = [AuthorityDocumentChunk(chunk_index=0, content=text.split("\n\n")[-1], token_count=60)]

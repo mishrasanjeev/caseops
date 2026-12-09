@@ -183,6 +183,10 @@ test("IPLF-063B production proves the exact UJ-18 release", async ({
         query: "IPLF 063B production QA",
         mode: "keyword",
         language: "any",
+        // The review fixtures are one-sentence synthetic judgments. A
+        // search leaves out judgments under 3,000 characters unless it is
+        // asked for them (owner decision D3, 8 December 2026).
+        include_short: true,
       },
     }),
     200,

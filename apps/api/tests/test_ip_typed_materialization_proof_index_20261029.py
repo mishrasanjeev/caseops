@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from caseops_api.db.models import AuditEvent, BulkImportJob, IpDocketRecord, IpImportRow
+from tests.migration_head_boundary import capture_current_head, refusing_revision
 from tests.migration_index_catalog import (
     interrupted_index_catalog,
     require_index_additions,
@@ -42,12 +42,10 @@ PATH = (
     / "alembic/versions/20261029_0002_audit_typed_source_proof_seek.py"
 )
 
-# Current head 20261205_0001 (communication client firm key) refuses downgrade
-# first.
-HEAD_REFUSAL = (
-    "The communication client firm key is restore-forward only; dropping it "
-    "would let a communication name another firm's client again."
-)
+# The step this file is about. The test that runs at the current head takes
+# whatever the newest migration is and requires only that this step is still
+# in its history; it never names the newest migration.
+RETAINED_ANCESTRY = ((HEAD, PARENT),)
 STAMP = datetime(2026, 10, 29, 1, 2, 3, 123456, tzinfo=UTC)
 
 
@@ -269,8 +267,7 @@ def test_actual_current_head_typed_source_proof_index_and_complete_index_health(
 
     with fresh_engine(kind, tmp_path) as engine:
         config = migration_config(engine, monkeypatch)
-        current_head = ScriptDirectory.from_config(config).get_current_head()
-        assert current_head == "20261205_0001"
+        current_head = capture_current_head(config, RETAINED_ANCESTRY)
         command.upgrade(config, "head")
         require_revision(engine, current_head)
         shape(engine)
@@ -294,8 +291,11 @@ def test_actual_current_head_typed_source_proof_index_and_complete_index_health(
             command.downgrade(config, PARENT)
         # The current head refuses on its retained contract values
         # before any retained row or index changes. The historical index's own
-        # conflict guard is exercised separately.
-        assert str(refused.value) == HEAD_REFUSAL
+        # conflict guard is exercised separately. The refusal must come from
+        # the head's own script, whichever migration that is.
+        assert str(refused.value)
+        refused_by = refusing_revision(config, refused.value)
+        assert refused_by == current_head
         retained_rows, retained_catalog = _rows(engine, retained), schema_catalog(engine)
         assert retained_rows == preserved and retained_catalog == conflicting
         require_revision(engine, current_head)
