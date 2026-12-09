@@ -41,7 +41,10 @@ from sqlalchemy.orm import Session
 
 from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk
 from caseops_api.services.corpus_structured import completion_cost_usd
-from caseops_api.services.corpus_title_validation import title_is_case_name
+from caseops_api.services.corpus_title_validation import (
+    NON_LATIN_CHARACTER_CLASS,
+    title_is_case_name,
+)
 from caseops_api.services.llm import (
     PURPOSE_METADATA_EXTRACT,
     LLMCallContext,
@@ -66,12 +69,9 @@ _BENCH_PLACEHOLDER_CITIES = (
     "INDORE|GWALIOR|RANCHI|JABALPUR|GUWAHATI|SHILLONG|IMPHAL|AIZAWL|"
     "KOHIMA|GANGTOK|ITANAGAR"
 )
-# Non-Latin Unicode ranges common in Indian-court translations (Hindi,
-# Gurmukhi, Oriya, Tamil, Telugu, Kannada, Malayalam).
-_NON_LATIN_RANGES = (
-    "\\u0900-\\u097F\\u0A00-\\u0A7F\\u0B00-\\u0B7F\\u0B80-\\u0BFF"
-    "\\u0C00-\\u0C7F\\u0C80-\\u0CFF\\u0D00-\\u0D7F"
-)
+# The non-Latin scripts come from the predicate's own definition
+# (``NON_LATIN_CHARACTER_CLASS``), so this SQL and the Python predicate
+# flag the same titles.
 _DETECTOR_SQL = text("""
     SELECT id, title, COALESCE(document_text, '') AS document_text
     FROM authority_documents
@@ -90,7 +90,7 @@ _DETECTOR_SQL = text("""
 _DETECTOR_SQL_PARAMS = {
     "bench_placeholder_pattern": rf"^({_BENCH_PLACEHOLDER_CITIES})\s*BEN\s?CH$",
     "cid_placeholder_pattern": r"\(cid:[0-9]+\)",
-    "non_latin_pattern": f"[{_NON_LATIN_RANGES}]",
+    "non_latin_pattern": NON_LATIN_CHARACTER_CLASS,
 }
 
 

@@ -34,6 +34,8 @@ from __future__ import annotations
 import logging
 import re
 
+from caseops_api.services.corpus_title_validation import NON_LATIN_SCRIPT_RANGES
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -195,15 +197,12 @@ def normalise_bench_query(q: str) -> str | None:
 # Non-English script detector
 # ---------------------------------------------------------------------------
 
-# (inclusive-start, inclusive-end) Unicode ranges for Indic scripts we
-# expect in party names / cause titles. Gurmukhi = Punjabi.
-_INDIC_SCRIPT_RANGES: tuple[tuple[int, int], ...] = (
-    (0x0900, 0x097F),  # Devanagari
-    (0x0980, 0x09FF),  # Bengali
-    (0x0A00, 0x0A7F),  # Gurmukhi (Punjabi)
-    (0x0B80, 0x0BFF),  # Tamil
-    (0x0C00, 0x0C7F),  # Telugu
-    (0x0C80, 0x0CFF),  # Kannada
+# (inclusive-start, inclusive-end) Unicode ranges for the scripts we
+# expect in party names / cause titles. They come from the corpus title
+# predicate so a query and a stored title are judged by the same list
+# (this list used to lack Gujarati, Oriya, Malayalam and Urdu).
+_INDIC_SCRIPT_RANGES: tuple[tuple[int, int], ...] = tuple(
+    (first, last) for first, last, _script in NON_LATIN_SCRIPT_RANGES
 )
 
 

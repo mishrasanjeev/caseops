@@ -7,7 +7,14 @@ Usage::
     caseops-reextract-placeholder-titles --tenant aster-demo --budget-usd 2 --limit 50
 
 Budget is OpenAI extraction spend only. ~$0.006/doc observed in prior passes, so
-$5 covers ~800 docs — more than the detector's typical flag count.
+$5 covers ~800 docs. That is no longer more than the detector flags: the
+count of 2026-12-07 found tens of thousands of translated Supreme Court copies
+whose titles are not in Latin letters (Hindi 15,691, Punjabi 11,704, and, since
+the detector learned those scripts on 2026-12-09, Bengali 5,097 and Gujarati
+1,217). Always run ``--dry-run`` first. Decide what happens to translated
+copies (plan step HC-7 of docs/SALES_MEETING_PLAN_2026-12-07.md) before
+spending on them: a copy given an English title would pass the title-based
+English filter of research.
 Re-running is idempotent; the detector re-reads the current ``title``
 each call.
 

@@ -16,7 +16,10 @@ import re
 
 __all__ = [
     "title_is_case_name",
+    "contains_non_latin_script",
     "BENCH_HEADER_TOKENS",
+    "NON_LATIN_CHARACTER_CLASS",
+    "NON_LATIN_SCRIPT_RANGES",
 ]
 
 
@@ -51,12 +54,47 @@ _CITATION_RE = re.compile(
 )
 # PDF OCR placeholder glyphs seen in the corpus.
 _CID_MARKER_RE = re.compile(r"\(cid:\d+\)")
-# Non-Latin script ranges common in Indian-court PDFs (Devanagari,
-# Gurmukhi, Tamil, Telugu, Kannada, Malayalam, Bengali).
-_NON_LATIN_RE = re.compile(
-    "[\u0900-\u097F\u0A00-\u0A7F\u0B00-\u0B7F\u0B80-\u0BFF"
-    "\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]"
+# The one definition of "this text is not written in Latin letters" for
+# the judgment collection: (first code point, last code point, script).
+# The Supreme Court publishes translated copies in these scripts and the
+# collection holds them (5,480 Bengali and 1,612 Gujarati copies were
+# counted on 2026-12-07 while Bengali, Gujarati and Urdu were missing
+# here). Urdu text reaches us both as Arabic letters and, from PDF
+# extraction, as Arabic presentation forms. U+FEFF, the byte-order mark,
+# sits at the end of the last block and is left out on purpose.
+#
+# Every reader of this decision builds on this tuple; the agreement test
+# is ``tests/test_corpus_non_latin_detector_20261209.py``.
+NON_LATIN_SCRIPT_RANGES: tuple[tuple[int, int, str], ...] = (
+    (0x0600, 0x06FF, "Arabic (Urdu)"),
+    (0x0750, 0x077F, "Arabic Supplement"),
+    (0x0870, 0x08FF, "Arabic Extended-B and Extended-A"),
+    (0x0900, 0x097F, "Devanagari"),
+    (0x0980, 0x09FF, "Bengali and Assamese"),
+    (0x0A00, 0x0A7F, "Gurmukhi"),
+    (0x0A80, 0x0AFF, "Gujarati"),
+    (0x0B00, 0x0B7F, "Oriya"),
+    (0x0B80, 0x0BFF, "Tamil"),
+    (0x0C00, 0x0C7F, "Telugu"),
+    (0x0C80, 0x0CFF, "Kannada"),
+    (0x0D00, 0x0D7F, "Malayalam"),
+    (0xFB50, 0xFDFF, "Arabic Presentation Forms-A"),
+    (0xFE70, 0xFEFC, "Arabic Presentation Forms-B"),
 )
+# One bracket expression, written with ``\uXXXX`` escapes that Python's
+# ``re`` and PostgreSQL's regular expressions both read the same way, so
+# the Python predicate and the SQL detector cannot drift apart.
+NON_LATIN_CHARACTER_CLASS = (
+    "["
+    + "".join(f"\\u{first:04X}-\\u{last:04X}" for first, last, _ in NON_LATIN_SCRIPT_RANGES)
+    + "]"
+)
+_NON_LATIN_RE = re.compile(NON_LATIN_CHARACTER_CLASS)
+
+
+def contains_non_latin_script(text: str | None) -> bool:
+    """True when ``text`` holds a character from :data:`NON_LATIN_SCRIPT_RANGES`."""
+    return bool(text) and _NON_LATIN_RE.search(text) is not None
 
 
 def title_is_case_name(title: str | None) -> tuple[bool, str]:

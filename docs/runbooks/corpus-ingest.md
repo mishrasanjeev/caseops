@@ -187,3 +187,140 @@ below when a run completes.
   jurisdiction into a dev DB you had populated for tests, the test
   suite's cross-tenant assertions still hold because the data is
   shared-public anyway.
+
+## 6. Housekeeping corrections (plan step HC-15)
+
+The count of production on 7 December 2026
+(`docs/SALES_MEETING_PLAN_2026-12-07.md`, section 4, finding 12) found three
+small groups of odd rows. `caseops_api.scripts.corpus_housekeeping` corrects
+two of them and reports the third. It is a dry run unless `--apply` is given,
+selects rows by exact predicates, and refuses an action that would touch more
+rows than its bound (20 and 5, the counted numbers). A refusal in any selected
+action applies nothing and exits with code 3. It has no action that removes a
+judgment. The only rows it deletes are stale title chunks of the judgments it
+changes, and it keeps their text in the receipt.
+
+Run it from `apps/api` with the database environment of the corpus-ingest
+skill (Cloud SQL proxy on port 25432, `CASEOPS_DATABASE_URL` set). It makes no
+provider call and needs no embedding or model key. Run it while no ingest or
+backfill is running.
+
+### 6.1 Dry run
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping
+```
+
+The dry run reads the whole judgment table twice, because neither the test
+marker nor the file-name year is indexed. Allow up to a minute. If the
+database stops the statement first, the tool ends with an error and has
+changed nothing.
+
+Expected in production, from the count of 7 December:
+
+| Section | Expected lines | Meaning |
+| --- | --- | --- |
+| `[refile-patna]` | `rows: 20 (bound 20)` and `other rows stored as "High Court of India", left alone: 0` | The 20 rows of 17 April 2026 whose file names start `BRHC01` |
+| `[clear-impossible-dates]` | `rows: 0 (bound 5)` and `file names that carry a year after 2100 ...: 5, stored date empty in 5` | The five years are in the source's file names; no stored date is wrong |
+| `[test-rows]` | `authority_status = 'synthetic_qa': 6`, with `Synthetic QA Court: 3` and one each under Bombay, Delhi and Madras High Court; `without the marker: 0` | Listed only. See 6.4 |
+
+The run must end with `Dry run complete. Nothing was changed.` and exit code 0.
+If a count differs from the table, stop and find out why before applying
+anything.
+
+### 6.2 Apply
+
+Give `--receipt` a file in an existing folder outside the repository checkout,
+so the record does not sit in the release tree:
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping --action refile-patna --apply --receipt "$HOME/caseops-receipts/hc15-refile-patna.json"
+```
+
+The tool locks the rows, prints the same list again, makes the change, writes
+the receipt and then commits. The receipt holds every row's id with its old
+and new court name and `updated_at`, and the id and full text of each title
+chunk it removed. It prints the receipt's SHA-256. Keep the receipt with the
+release sign-off.
+
+- Neither the receipt file nor `<receipt>.pending` may exist beforehand.
+- If the tool says the commit was sent and did not confirm, or that the record
+  could not be renamed (exit code 4), the record is left as
+  `<receipt>.pending`. Run the checks of 6.3 to see whether the change is in
+  the database. Do not delete that file unless it is empty and 6.3 shows no
+  change: an empty one means the run was interrupted before anything was
+  committed.
+- When nothing matches, the tool says `Nothing to change.` and writes no
+  receipt.
+
+Apply `clear-impossible-dates` the same way only if its dry run shows one or
+more rows:
+
+```bash
+uv run --no-sync python -m caseops_api.scripts.corpus_housekeeping --action clear-impossible-dates --apply --receipt "$HOME/caseops-receipts/hc15-clear-dates.json"
+```
+
+### 6.3 Check afterwards
+
+```sql
+SELECT count(*) FROM authority_documents WHERE court_name = 'High Court of India';   -- 0
+SELECT count(*) FROM authority_documents
+ WHERE court_name = 'Patna High Court' AND source_reference LIKE 'BRHC01%';          -- 20
+SELECT count(*) FROM authority_documents WHERE decision_date > DATE '2100-12-31';    -- 0
+```
+
+Run the dry run again: `[refile-patna]` must show `rows: 0 (bound 20)`.
+
+What a changed row looks like afterwards:
+
+- Its `updated_at` is the time the run started; the old value is in the
+  receipt.
+- It has lost a title chunk only where that chunk carried the old court name
+  (or the cleared date) on a line of its own and every other line of it is
+  one of the judgment's own stored values (title, case reference, citation,
+  court, bench, date, party names), which is how a generated title chunk is
+  built. A chunk of the judgment's own text is never removed, even when the
+  details pass has given it the `metadata` role and it names the court on a
+  line of its own. The dry run counts such look-alikes as `left in place`; a
+  generated chunk whose other lines the row no longer holds is counted there
+  too and keeps the old name until title chunks are refreshed. The title-chunk backfill has no
+  per-court option; it rebuilds a title chunk only for a judgment that has no
+  other `metadata` chunk and has a case-name title or parties. Leave the
+  rebuild to Patna's batch of the repair (HC-13), in the house order: details
+  first, then title chunks.
+
+### 6.4 What the tool does not do, and why
+
+- **The test rows stay; that is an owner decision.** The three "Synthetic QA
+  Court" rows, and three more stored under Delhi, Bombay and Madras, are
+  written on every production release by `caseops-bootstrap-ip-production-qa`
+  (`scripts/deploy-prod.sh`), as inputs of two required production checks
+  (IPLF-063B and IPLF-060B). Removing them fails the next release's
+  verification, and the seed writes them again at the release after. The
+  choice is between keeping them, clearly marked and kept out of lawyer-facing
+  search and counts, and moving the checks' sources out of the shared
+  collection, which needs the seed and both checks redesigned
+  (EH-CORPUS-QA-01 in `docs/STRICT_ENTERPRISE_GAP_TASKLIST.md`). All six carry
+  `authority_status = 'synthetic_qa'`; a count of the collection should
+  exclude that marker.
+- **File names are never changed.** A file name is the source's own and is the
+  row's identity for de-duplication. Five High Court file names carry a year
+  after 2100 (2103, 2109, 2201); their stored decision dates are empty. Any job
+  that reads a date from a file name must treat a year after the current one
+  as no date.
+- **The cause of "High Court of India" is still open.** A High Court ingest
+  with no `--hc-courts` stores every judgment under that placeholder. Always
+  name the courts (the sweep scripts do). The check in 6.3 shows a new
+  occurrence.
+
+### 6.5 The title detector and the paid title re-extract
+
+The same change adds Bengali, Gujarati and Urdu to the one script list that
+decides "this title is not in Latin letters". `caseops-reextract-placeholder-titles`
+therefore now selects titles in those scripts, as it already selects Hindi,
+Punjabi, Tamil and the others. The count of 7 December found about 6,700
+translated Supreme Court copies with such titles (Bengali 5,097, Assamese 288
+in the same script, Gujarati 1,217, Urdu 58). Run it with `--dry-run` first,
+and decide what happens to
+translated copies (plan step HC-7) before spending on them: a copy given an
+English title would pass the title-based English filter of research.
