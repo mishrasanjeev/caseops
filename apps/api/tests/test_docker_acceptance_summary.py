@@ -321,7 +321,8 @@ def test_cleanup_regression_is_required_by_standard_ci():
         "node --experimental-strip-types --test scripts/summary-fixture-support.test.mjs"
     )
     assert "if" not in selected[0] and not selected[0].get("continue-on-error", False)
-    assert "if" not in job and not job.get("continue-on-error", False)
+    assert job["if"] == "needs.changes.outputs.run_web == 'true'"
+    assert not job.get("continue-on-error", False)
     assert (root / "scripts/summary-fixture-support.test.mjs").is_file()
 
 

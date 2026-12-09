@@ -441,3 +441,351 @@ def test_ai_admission_refuses_a_job_without_the_model_key(harness):
     with pytest.raises(module.inventory.InventoryError, match="CASEOPS_LLM_API_KEY"):
         activate(module, state, capture)
     assert state["admission"] == "false"
+
+
+def _batch_harness(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    module = importlib.import_module("document_worker_release")
+    by_job = {ex.job: name for name, ex in module.EXECUTORS.items()}
+    state = {
+        "current": PRIOR,
+        "exists": {"document": True, "court": True, "ai": True},
+        "scheduler_exists": {"document": True, "court": True, "ai": True},
+        "admission": {"document": "true", "court": "true", "ai": "true"},
+        "protocol": {"document": "1", "court": "1", "ai": "1"},
+        "image": {"document": OLD_IMAGE, "court": OLD_IMAGE, "ai": OLD_IMAGE},
+        "legacy": {"document": False, "court": False, "ai": False},
+        "api_env": _rows(RETRIEVAL_ENV),
+        "ai_job_env": _rows(RETRIEVAL_ENV),
+        "fail_enable_worker": None,
+        "fail_enable_mode": None,
+        "calls": [],
+        "prove_calls": 0,
+    }
+
+    def revision(name):
+        new = name == CURRENT
+        env = [
+            {"name": "CASEOPS_RELEASE_SHA", "value": SHA if new else OLD_SHA},
+            {"name": "CASEOPS_GCP_PROJECT_ID", "value": PROJECT},
+        ]
+        for wname, ex in module.EXECUTORS.items():
+            mode = "cloud_run_job" if new or not state["legacy"][wname] else "local_background"
+            env.extend([
+                {"name": ex.mode_key, "value": mode},
+                {"name": ex.target_key, "value": ex.job},
+                {"name": ex.region_key, "value": REGION},
+            ])
+        if new:
+            env.extend(state["api_env"])
+        return {
+            "metadata": {"name": name, "labels": {"serving.knative.dev/service": "caseops-api"}},
+            "spec": {"containers": [{"image": IMAGE if new else OLD_IMAGE, "env": env}]},
+        }
+
+    def call(arguments, **kwargs):
+        state["calls"].append(arguments)
+        if arguments[:3] == ["run", "services", "describe"]:
+            current = state["current"]
+            return {
+                "metadata": {"annotations": {}},
+                "spec": {"traffic": [{"latestRevision": True, "percent": 100}]},
+                "status": {
+                    "latestReadyRevisionName": current,
+                    "latestCreatedRevisionName": current,
+                    "traffic": [
+                        {"revisionName": current, "percent": 100, "latestRevision": True}
+                    ],
+                    "conditions": [
+                        {"type": key, "status": "True"}
+                        for key in ["Ready", "RoutesReady", "ConfigurationsReady"]
+                    ],
+                },
+            }
+        if arguments[:3] == ["run", "revisions", "describe"]:
+            return revision(arguments[3])
+        if arguments[:3] == ["run", "revisions", "list"]:
+            names = [state["current"], "caseops-api-00487-old"]
+            if state["current"] != PRIOR:
+                names.append(PRIOR)
+            retired = state.setdefault(
+                "retired_at",
+                (datetime.now(UTC) - timedelta(minutes=60)).isoformat(),
+            )
+            return [
+                {
+                    "metadata": {"name": name, "annotations": {}},
+                    "spec": {"timeoutSeconds": 120},
+                    "status": {
+                        "conditions": [
+                            {
+                                "type": "Active",
+                                "status": "True" if name == state["current"] else "False",
+                                "reason": "Retired",
+                                "lastTransitionTime": retired,
+                            }
+                        ]
+                    },
+                }
+                for name in names
+            ]
+        if arguments[:3] == ["run", "jobs", "update"]:
+            wname = by_job[arguments[3]]
+            value = arguments[arguments.index("--update-env-vars") + 1].split("=", 1)[1]
+            state["admission"][wname] = value
+            if (
+                value == "true"
+                and state["fail_enable_worker"] == wname
+                and state["fail_enable_mode"] == "transport"
+            ):
+                raise module.inventory.InventoryError(f"ambiguous update on {wname}")
+            return ""
+        if arguments[:3] == ["run", "jobs", "describe"]:
+            wname = by_job[arguments[3]]
+            ex = module.EXECUTORS[wname]
+            if (
+                state["admission"][wname] == "true"
+                and state["fail_enable_worker"] == wname
+                and state["fail_enable_mode"] == "readback"
+            ):
+                raise module.inventory.InventoryError(f"readback failed on {wname}")
+            env = [
+                {"name": ex.protocol, "value": state["protocol"][wname]},
+                {"name": ex.admission, "value": state["admission"][wname]},
+            ]
+            if wname == "ai":
+                env.extend(state["ai_job_env"])
+            container = {
+                "image": state["image"][wname],
+                "command": [ex.command],
+                "args": list(ex.args),
+                "env": env,
+            }
+            return {
+                "spec": {"template": {"spec": {"template": {"spec": {"containers": [container]}}}}}
+            }
+        raise AssertionError(arguments)
+
+    def prove(revisions, **kwargs):
+        state["prove_calls"] += 1
+        return {name: {"active": 0, "idle": 0, "retired_at": at} for name, at in revisions.items()}
+
+    monkeypatch.setattr(module, "_call", call)
+    monkeypatch.setattr(module, "prove_stopped", prove)
+    monkeypatch.setattr(
+        module.inventory,
+        "run_job_exists",
+        lambda job, **_: state["exists"][by_job[job]],
+    )
+    monkeypatch.setattr(
+        module.inventory,
+        "scheduler_exists",
+        lambda sched, **_: state["scheduler_exists"][
+            next(name for name, ex in module.EXECUTORS.items() if ex.scheduler == sched)
+        ],
+    )
+    return module, state
+
+
+def test_batch_prepare_and_activate_share_single_revision_and_stop_proof_sweep(monkeypatch):
+    module, state = _batch_harness(monkeypatch)
+    capture = module.prepare_batch(
+        project=PROJECT, region=REGION, release_sha=SHA, worker_names=("document", "court", "ai"),
+    )
+    assert state["prove_calls"] == 1
+    list_calls = [c for c in state["calls"] if c[:3] == ["run", "revisions", "list"]]
+    assert len(list_calls) == 2
+    assert all(v == "false" for v in state["admission"].values())
+    assert set(capture["workers"]) == {"document", "court", "ai"}
+
+    state["calls"].clear()
+    state["prove_calls"] = 0
+    state["current"] = CURRENT
+    state["image"] = {"document": IMAGE, "court": IMAGE, "ai": IMAGE}
+    receipt = module.activate_batch(
+        capture,
+        project=PROJECT,
+        region=REGION,
+        release_sha=SHA,
+        image=IMAGE,
+        worker_names=("document", "court", "ai"),
+    )
+    assert state["prove_calls"] == 1
+    list_calls = [c for c in state["calls"] if c[:3] == ["run", "revisions", "list"]]
+    assert len(list_calls) == 2
+    assert all(v == "true" for v in state["admission"].values())
+    assert receipt["admission_enabled"] is True
+    assert all(row["admission_enabled"] is True for row in receipt["workers"].values())
+
+
+def test_batch_prepare_validates_all_workers_before_mutating_any(monkeypatch):
+    module, state = _batch_harness(monkeypatch)
+    state["protocol"]["ai"] = "0"
+    with pytest.raises(module.inventory.InventoryError, match="protocol 1"):
+        module.prepare_batch(
+            project=PROJECT, region=REGION, release_sha=SHA,
+            worker_names=("document", "court", "ai"),
+        )
+    assert not any(c[:3] == ["run", "jobs", "update"] for c in state["calls"])
+    assert all(v == "true" for v in state["admission"].values())
+
+
+def test_batch_activate_enforces_ai_parity_before_mutating_any_worker(monkeypatch):
+    module, state = _batch_harness(monkeypatch)
+    capture = module.prepare_batch(
+        project=PROJECT, region=REGION, release_sha=SHA, worker_names=("document", "court", "ai"),
+    )
+    state["calls"].clear()
+    state["current"] = CURRENT
+    state["image"] = {"document": IMAGE, "court": IMAGE, "ai": IMAGE}
+    state["ai_job_env"] = _rows({**RETRIEVAL_ENV, "CASEOPS_LLM_MODEL": "wrong-model"})
+    with pytest.raises(module.inventory.InventoryError, match="research settings differ"):
+        module.activate_batch(
+            capture, project=PROJECT, region=REGION, release_sha=SHA, image=IMAGE,
+            worker_names=("document", "court", "ai"),
+        )
+    assert not any(c[:3] == ["run", "jobs", "update"] for c in state["calls"])
+    assert all(v == "false" for v in state["admission"].values())
+
+
+@pytest.mark.parametrize("mode", ["transport", "readback"])
+def test_batch_activate_rolls_back_all_attempted_workers_on_partial_failure(monkeypatch, mode):
+    module, state = _batch_harness(monkeypatch)
+    capture = module.prepare_batch(
+        project=PROJECT, region=REGION, release_sha=SHA, worker_names=("document", "court", "ai"),
+    )
+    state["current"] = CURRENT
+    state["image"] = {"document": IMAGE, "court": IMAGE, "ai": IMAGE}
+    state["fail_enable_worker"] = "ai"
+    state["fail_enable_mode"] = mode
+    with pytest.raises(module.inventory.InventoryError):
+        module.activate_batch(
+            capture, project=PROJECT, region=REGION, release_sha=SHA, image=IMAGE,
+            worker_names=("document", "court", "ai"),
+        )
+    assert state["admission"] == {"document": "false", "court": "false", "ai": "false"}
+
+
+def test_batch_cli_supports_workers_flag_and_rejects_conflicts(monkeypatch, tmp_path, capsys):
+    import json
+
+    module, state = _batch_harness(monkeypatch)
+    # Conflict between --worker and --workers fails closed.
+    assert module.main([
+        "prepare", "--project", PROJECT, "--region", REGION, "--release-sha", SHA,
+        "--worker", "document", "--workers", "document,court,ai",
+    ]) == 1
+    # quiesce-qa rejects --workers.
+    assert module.main([
+        "quiesce-qa", "--project", PROJECT, "--region", REGION, "--release-sha", SHA,
+        "--image", IMAGE, "--workers", "document,court",
+    ]) == 1
+
+    # Batch prepare + activate via CLI.
+    capsys.readouterr()
+    assert module.main([
+        "prepare", "--project", PROJECT, "--region", REGION, "--release-sha", SHA,
+        "--workers", "document,court,ai",
+    ]) == 0
+    capture_json = capsys.readouterr().out
+    state_file = tmp_path / "workers-state.json"
+    state_file.write_text(capture_json, encoding="utf-8")
+
+    state["current"] = CURRENT
+    state["image"] = {"document": IMAGE, "court": IMAGE, "ai": IMAGE}
+    assert module.main([
+        "activate", "--project", PROJECT, "--region", REGION, "--release-sha", SHA,
+        "--workers", "document,court,ai", "--state", str(state_file), "--image", IMAGE,
+    ]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["admission_enabled"] is True
+    assert set(receipt["workers"]) == {"document", "court", "ai"}
+
+
+def test_call_uses_cloud_run_v1_rest_and_paginates_revisions_fail_closed(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    module = importlib.import_module("document_worker_release")
+    module.inventory.clear_access_token_cache()
+
+    rest_urls: list[str] = []
+    gcloud_calls: list[list[str]] = []
+
+    def fake_rest(method, url, *, access_token, **kwargs):
+        assert method == "GET" and access_token == "rest-token"
+        rest_urls.append(url)
+        if "/services/caseops-api" in url:
+            return {"kind": "Service"}
+        if "/revisions/caseops-api-00488-5sd" in url:
+            return {"kind": "Revision"}
+        if "/revisions?" in url:
+            if "continue=page-2" in url:
+                return {"items": [{"metadata": {"name": "caseops-api-00487-old"}}]}
+            return {
+                "metadata": {"continue": "page-2"},
+                "items": [{"metadata": {"name": "caseops-api-00488-5sd"}}],
+            }
+        if "/jobs/caseops-document-processing" in url:
+            return {"kind": "Job"}
+        if "/executions/caseops-document-processing-abc12" in url:
+            return {"kind": "Execution"}
+        raise AssertionError(url)
+
+    def fake_gcloud(args, **kwargs):
+        if args == ["auth", "print-access-token"]:
+            return "rest-token"
+        gcloud_calls.append(args)
+        return ""
+
+    monkeypatch.setattr(module.inventory, "_gcp_rest_request", fake_rest)
+    monkeypatch.setattr(module.inventory, "run_gcloud", fake_gcloud)
+
+    assert module._call(
+        ["run", "services", "describe", "caseops-api", "--format=json"],
+        project=PROJECT, region=REGION,
+    ) == {"kind": "Service"}
+    assert module._call(
+        ["run", "revisions", "describe", "caseops-api-00488-5sd", "--format=json"],
+        project=PROJECT, region=REGION,
+    ) == {"kind": "Revision"}
+    listed = module._call(
+        [
+            "run", "revisions", "list", "--service", "caseops-api",
+            "--limit=1001", "--format=json(metadata.name)",
+        ],
+        project=PROJECT, region=REGION,
+    )
+    assert [row["metadata"]["name"] for row in listed] == [
+        "caseops-api-00488-5sd", "caseops-api-00487-old",
+    ]
+    assert module._call(
+        ["run", "jobs", "describe", "caseops-document-processing", "--format=json"],
+        project=PROJECT, region=REGION,
+    ) == {"kind": "Job"}
+    assert module._call(
+        [
+            "run", "jobs", "executions", "describe", "caseops-document-processing-abc12",
+            "--format=json",
+        ],
+        project=PROJECT, region=REGION,
+    ) == {"kind": "Execution"}
+    assert gcloud_calls == []
+    assert len(rest_urls) == 6
+
+    # Mutations still go through run_gcloud.
+    module._call(
+        ["run", "jobs", "update", "caseops-document-processing", "--update-env-vars", "X=1"],
+        project=PROJECT, region=REGION, json_result=False,
+    )
+    assert len(gcloud_calls) == 1
+
+    # Duplicate continue token fails closed.
+    monkeypatch.setattr(
+        module.inventory,
+        "_gcp_rest_request",
+        lambda *_, **__: {"metadata": {"continue": "loop"}, "items": [{"metadata": {"name": "a"}}]},
+    )
+    with pytest.raises(module.inventory.InventoryError, match="pagination token is invalid"):
+        module._call(
+            ["run", "revisions", "list", "--service", "caseops-api", "--format=json"],
+            project=PROJECT, region=REGION,
+        )

@@ -283,9 +283,11 @@ elif [[ "${IP_RULE_GOVERNANCE_ENABLED}" != "false" ]]; then
 fi
 echo "  rule governance from ${IP_RULE_GOVERNANCE_STATE_FILE}: enabled=${IP_RULE_GOVERNANCE_ENABLED}${IP_RULE_GOVERNANCE_EXPIRES_AT:+ until ${IP_RULE_GOVERNANCE_EXPIRES_AT}}"
 
+INITIAL_ORIGIN_MAIN_FETCHED=false
+
 assert_current_main() {
   local phase="$1"
-  local current_branch local_main_sha origin_main_sha
+  local current_branch local_main_sha origin_main_sha ls_remote_out
 
   if ! current_branch=$(git symbolic-ref --quiet --short HEAD) || \
       [[ "${current_branch}" != "main" ]]; then
@@ -297,13 +299,27 @@ assert_current_main() {
     echo "ERROR: local main does not match candidate ${HEAD_SHA} at ${phase}."
     exit 1
   fi
-  if ! git fetch --quiet origin main; then
-    echo "ERROR: could not refresh origin/main at ${phase}; refusing production mutation."
-    exit 1
-  fi
-  if ! origin_main_sha=$(git rev-parse --verify refs/remotes/origin/main 2>/dev/null); then
-    echo "ERROR: origin/main cannot be resolved at ${phase}; refusing production mutation."
-    exit 1
+  if [[ "${INITIAL_ORIGIN_MAIN_FETCHED}" != "true" ]]; then
+    if ! git fetch --quiet origin main; then
+      echo "ERROR: could not refresh origin/main at ${phase}; refusing production mutation."
+      exit 1
+    fi
+    if ! origin_main_sha=$(git rev-parse --verify refs/remotes/origin/main 2>/dev/null); then
+      echo "ERROR: origin/main cannot be resolved at ${phase}; refusing production mutation."
+      exit 1
+    fi
+    INITIAL_ORIGIN_MAIN_FETCHED=true
+  else
+    if ! ls_remote_out=$(git ls-remote --heads origin refs/heads/main 2>/dev/null); then
+      echo "ERROR: could not refresh origin/main at ${phase}; refusing production mutation."
+      exit 1
+    fi
+    ls_remote_out="${ls_remote_out//$'\r'/}"
+    if [[ ! "${ls_remote_out}" =~ ^([0-9a-f]{40})[[:space:]]+refs/heads/main$ ]]; then
+      echo "ERROR: origin/main cannot be resolved at ${phase}; refusing production mutation."
+      exit 1
+    fi
+    origin_main_sha="${BASH_REMATCH[1]}"
   fi
   if [[ "${origin_main_sha}" != "${HEAD_SHA}" ]]; then
     echo "ERROR: main advanced during release at ${phase}."
@@ -554,6 +570,8 @@ if [[ ! -f "${WEB_GCLOUDIGNORE_PATH}" ]]; then
 fi
 
 gcloud builds submit "${API_SOURCE_DIR}" \
+  --region "${REGION}" \
+  --default-buckets-behavior=regional-user-owned-bucket \
   --ignore-file "${API_GCLOUDIGNORE_FILE}" \
   --config "${API_CLOUD_BUILD_CONFIG}" \
   --substitutions "_API_IMAGE=${API_IMAGE},_RELEASE_SHA=${HEAD_SHA}" \
@@ -563,6 +581,8 @@ API_BUILD_PID=$!
 # install from the committed workspace lockfile. The Cloud Build config names
 # the nested Dockerfile and immutable output image explicitly.
 gcloud builds submit "${WEB_SOURCE_DIR}" \
+  --region "${REGION}" \
+  --default-buckets-behavior=regional-user-owned-bucket \
   --ignore-file "${WEB_GCLOUDIGNORE_FILE}" \
   --config "${WEB_CLOUD_BUILD_CONFIG}" \
   --substitutions "_WEB_IMAGE=${WEB_IMAGE},_RELEASE_SHA=${HEAD_SHA}" \
@@ -580,21 +600,11 @@ python scripts/release_security_gate.py --sha "${HEAD_SHA}" --phase post-build
 # An image repin does not stop executions already using the previous protocol.
 # Keep this paid scheduler paused on failure; never launch a paid release canary.
 echo "--- drain tracked-case provider workers before migration ---"
-DOCUMENT_WORKER_RELEASE_STATE=$(mktemp)
-python scripts/document_worker_release.py prepare \
+WORKER_RELEASE_STATE=$(mktemp)
+python scripts/document_worker_release.py prepare --workers document,court,ai \
   --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  > "${DOCUMENT_WORKER_RELEASE_STATE}"
-cat "${DOCUMENT_WORKER_RELEASE_STATE}"
-COURT_WORKER_RELEASE_STATE=$(mktemp)
-python scripts/document_worker_release.py prepare --worker court \
-  --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  > "${COURT_WORKER_RELEASE_STATE}"
-cat "${COURT_WORKER_RELEASE_STATE}"
-AI_WORKER_RELEASE_STATE=$(mktemp)
-python scripts/document_worker_release.py prepare --worker ai \
-  --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  > "${AI_WORKER_RELEASE_STATE}"
-cat "${AI_WORKER_RELEASE_STATE}"
+  > "${WORKER_RELEASE_STATE}"
+cat "${WORKER_RELEASE_STATE}"
 python scripts/scheduler_inventory.py quiesce \
   --scheduler caseops-document-processing-cadence --allow-missing \
   --project "${PROJECT}" --region "${REGION}" --wait-seconds 600
@@ -1208,7 +1218,7 @@ LIVE_API_SERVICE_JSON=$(gcloud run services describe caseops-api \
   --region "${REGION}" \
   --project "${PROJECT}" \
   --format=json)
-if ! LIVE_API_REVISION=$(python - \
+if ! LIVE_API_READBACK=$(python - \
   "${HEAD_SHA}" \
   "${API_MIN_INSTANCES}" \
   "${MACHINE_READINESS_EVIDENCE_SECRET}" \
@@ -1479,12 +1489,22 @@ else:
 if errors:
     print("; ".join(errors), file=sys.stderr)
     raise SystemExit(1)
-print(latest_ready)
+clamav_rows = [row for row in containers if isinstance(row, dict) and row.get("name") == "clamav"]
+clamav_present = len(clamav_rows)
+clamav_probe = (clamav_rows[0].get("startupProbe") or {}) if clamav_present == 1 else {}
+clamav_delay = "" if clamav_probe.get("initialDelaySeconds") is None else str(clamav_probe.get("initialDelaySeconds"))
+clamav_period = "" if clamav_probe.get("periodSeconds") is None else str(clamav_probe.get("periodSeconds"))
+clamav_timeout = "" if clamav_probe.get("timeoutSeconds") is None else str(clamav_probe.get("timeoutSeconds"))
+clamav_failures = "" if clamav_probe.get("failureThreshold") is None else str(clamav_probe.get("failureThreshold"))
+print(f"{latest_ready}|{clamav_present}|{clamav_delay}|{clamav_period}|{clamav_timeout}|{clamav_failures}")
 PY
 ); then
   echo "TRAFFIC/REVISION DRIFT: caseops-api did not converge to the declared runtime contract, exact service capacity and one untagged exact-HEAD latest revision at 100%."
   exit 1
 fi
+LIVE_API_READBACK="${LIVE_API_READBACK//$'\r'/}"
+IFS='|' read -r LIVE_API_REVISION SIDECAR_PRESENT CLAMAV_PROBE_DELAY CLAMAV_PROBE_PERIOD \
+  CLAMAV_PROBE_TIMEOUT CLAMAV_PROBE_FAILURES <<< "${LIVE_API_READBACK}"
 LIVE_API_REVISION_IMAGE=$(gcloud run revisions describe "${LIVE_API_REVISION}" \
   --region "${REGION}" \
   --project "${PROJECT}" \
@@ -1519,15 +1539,11 @@ echo "  api=${LIVE_API_TAG} revision=${LIVE_API_REVISION} web=${LIVE_WEB_TAG} (m
 # it. If the sidecar is missing, fail the deploy script — the operator
 # must re-run scripts/eg003-apply-clamav.sh before the deploy is
 # considered safe.
-SIDECAR_PRESENT=$(gcloud run services describe caseops-api --project "${PROJECT}" --region "${REGION}" --format='value(spec.template.spec.containers[].name)' | tr ';' '\n' | grep -c '^clamav$' || true)
+# EG-003 regression guard (values parsed from cached LIVE_API_SERVICE_JSON above).
 if [[ "${SIDECAR_PRESENT}" != "1" ]]; then
   echo "EG-003 REGRESSION: clamav sidecar missing from caseops-api. Run scripts/eg003-apply-clamav.sh and redeploy."
   exit 1
 fi
-CLAMAV_PROBE_DELAY=$(gcloud run services describe caseops-api --project "${PROJECT}" --region "${REGION}" --format='value(spec.template.spec.containers[1].startupProbe.initialDelaySeconds)')
-CLAMAV_PROBE_PERIOD=$(gcloud run services describe caseops-api --project "${PROJECT}" --region "${REGION}" --format='value(spec.template.spec.containers[1].startupProbe.periodSeconds)')
-CLAMAV_PROBE_TIMEOUT=$(gcloud run services describe caseops-api --project "${PROJECT}" --region "${REGION}" --format='value(spec.template.spec.containers[1].startupProbe.timeoutSeconds)')
-CLAMAV_PROBE_FAILURES=$(gcloud run services describe caseops-api --project "${PROJECT}" --region "${REGION}" --format='value(spec.template.spec.containers[1].startupProbe.failureThreshold)')
 # Cloud Run omits zero-valued protobuf fields when serializing a service, so
 # an empty initialDelaySeconds is the canonical representation of zero.
 CLAMAV_PROBE_DELAY=${CLAMAV_PROBE_DELAY:-0}
@@ -1546,18 +1562,10 @@ assert_current_main "post-route pre-certification gate"
 # Drain retained QA work before the canary captures its final private generation.
 # Workers stay enabled for the later document-indexing acceptance journeys.
 assert_current_main "pre-provider-scheduler-resume gate"
-python scripts/document_worker_release.py activate \
+python scripts/document_worker_release.py activate --workers document,court,ai \
   --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  --state "${DOCUMENT_WORKER_RELEASE_STATE}" --image "${API_IMMUTABLE_IMAGE}"
-rm -f -- "${DOCUMENT_WORKER_RELEASE_STATE}"
-python scripts/document_worker_release.py activate --worker court \
-  --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  --state "${COURT_WORKER_RELEASE_STATE}" --image "${API_IMMUTABLE_IMAGE}"
-rm -f -- "${COURT_WORKER_RELEASE_STATE}"
-python scripts/document_worker_release.py activate --worker ai \
-  --project "${PROJECT}" --region "${REGION}" --release-sha "${HEAD_SHA}" \
-  --state "${AI_WORKER_RELEASE_STATE}" --image "${API_IMMUTABLE_IMAGE}"
-rm -f -- "${AI_WORKER_RELEASE_STATE}"
+  --state "${WORKER_RELEASE_STATE}" --image "${API_IMMUTABLE_IMAGE}"
+rm -f -- "${WORKER_RELEASE_STATE}"
 python scripts/scheduler_inventory.py resume \
   --scheduler caseops-document-processing-cadence \
   --project "${PROJECT}" --region "${REGION}" --image "${API_IMMUTABLE_IMAGE}"

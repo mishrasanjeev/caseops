@@ -351,7 +351,7 @@ def test_uv_verifier_upgrade_preserves_clean_stores_and_existing_install_contrac
     assert "--system-certs" not in source
     assert source.count("uv pip install --system") == 2
     assert "--requirements /app/pylock.toml" in source
-    assert "uv pip install --system --no-deps ." in source
+    assert "uv pip install --system --no-deps --editable ." in source
     export = source.split("RUN uv export", 1)[1].split("&& uv pip install", 1)[0]
     assert all(flag in export for flag in ["--offline", "--frozen", "--format pylock.toml"])
 

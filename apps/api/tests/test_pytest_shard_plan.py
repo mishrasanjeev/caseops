@@ -426,10 +426,10 @@ def test_ci_workflow_keeps_coverage_shards_and_aggregation_fail_closed() -> None
     parsed = yaml.safe_load(workflow)
     shard_job = parsed["jobs"]["api-test-shards"]
     aggregate_job = parsed["jobs"]["api"]
-    total_shards = 10 + len(EVIDENCE_ISOLATED_TEST_FILES)
+    total_shards = 8
 
     assert shard_job["timeout-minutes"] == 90
-    assert shard_job["strategy"]["max-parallel"] == 10
+    assert shard_job["strategy"]["max-parallel"] == 8
     assert shard_job["strategy"]["matrix"] == {
         "shard": list(range(1, total_shards + 1)),
         "total_shards": [total_shards],
@@ -441,18 +441,27 @@ def test_ci_workflow_keeps_coverage_shards_and_aggregation_fail_closed() -> None
         for line in selection["run"].splitlines()
         if line.strip().startswith("--isolated-file ")
     )
-    assert isolated_flags == EVIDENCE_ISOLATED_TEST_FILES
+    assert isolated_flags == ()
+    pytest_step = next(step for step in shard_job["steps"] if step.get("id") == "pytest")
+    assert "-n 4" in pytest_step["run"]
+    assert "--dist=loadfile" in pytest_step["run"]
     prepare = steps_by_name["Prepare coverage shard artifact"]
     upload = steps_by_name["Upload coverage shard data"]
     assert prepare["if"] == "always()"
     assert upload["if"] == "always()"
     assert upload["with"]["name"] == "api-coverage-shard-${{ matrix.shard }}"
 
-    assert aggregate_job["needs"] == ["api-ruff", "api-test-shards", "statute-evidence"]
+    assert aggregate_job["needs"] == [
+        "changes",
+        "api-ruff",
+        "api-test-shards",
+        "statute-evidence",
+    ]
     assert aggregate_job["if"] == "github.event_name != 'push' && always() && !cancelled()"
     prerequisite = aggregate_job["steps"][0]
     assert prerequisite["name"] == "Fail if API prerequisites failed"
-    assert "needs['api-test-shards'].result != 'success'" in prerequisite["if"]
+    assert prerequisite["env"]["API_SHARDS_RESULT"] == "${{ needs['api-test-shards'].result }}"
+    assert 'test "$API_SHARDS_RESULT" = success || exit 1' in prerequisite["run"]
     combine = next(
         step
         for step in aggregate_job["steps"]
