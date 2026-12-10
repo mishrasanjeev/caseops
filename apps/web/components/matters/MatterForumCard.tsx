@@ -27,7 +27,7 @@ const ForumSelector = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-24 animate-pulse rounded-md bg-[var(--color-surface-subtle)]" />
+      <div className="h-24 animate-pulse rounded-md bg-[var(--color-bg-2)]" />
     ),
   },
 );
