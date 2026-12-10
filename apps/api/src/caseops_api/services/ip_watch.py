@@ -7,12 +7,12 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy import case, false, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -63,6 +63,16 @@ from caseops_api.services.matters import create_matter
 from caseops_api.services.notification_delivery import (
     enqueue_notification_delivery_intent,
     process_notification_delivery_intent,
+)
+from caseops_api.services.pagination import (
+    Cursor,
+    decode_keyset_payload,
+    decode_timestamp_cursor,
+    encode_cursor,
+    encode_keyset_payload,
+    keyset_3_desc,
+    keyset_desc_desc,
+    validate_cursor_offset_exclusivity,
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.shared_work import (
@@ -1674,18 +1684,81 @@ def _count(session: Session, statement: Any) -> int:
     return session.scalar(select(func.count()).select_from(statement.subquery())) or 0
 
 
+def _encode_watch_hit_cursor(hit_date: date, created_at: datetime, hit_id: str) -> str:
+    return encode_keyset_payload(
+        {"d": hit_date.isoformat(), "c": created_at.isoformat(), "i": hit_id}
+    )
+
+
+def _decode_watch_hit_cursor(value: str) -> tuple[date, datetime, str]:
+    detail = "Invalid watch hits pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"d", "c", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_d, raw_c, raw_i = payload.get("d"), payload.get("c"), payload.get("i")
+    if (
+        type(raw_d) is not str
+        or not raw_d
+        or type(raw_c) is not str
+        or not raw_c
+        or type(raw_i) is not str
+        or not raw_i
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    try:
+        parsed_d = date.fromisoformat(raw_d)
+        parsed_c = datetime.fromisoformat(raw_c)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        ) from exc
+    return parsed_d, parsed_c, raw_i
+
+
 def _counted_evidence_page(
-    session: Session, statement: Any, model: Any, *, limit: int, offset: int = 0
-) -> tuple[list[Any], int]:
+    session: Session,
+    statement: Any,
+    model: Any,
+    *,
+    limit: int,
+    offset: int = 0,
+    cursor: Cursor | None = None,
+    include_total: bool = True,
+) -> tuple[list[Any], int | None, bool]:
+    if not include_total:
+        page_stmt = statement
+        if cursor is not None:
+            page_stmt = page_stmt.where(
+                keyset_desc_desc(model.created_at, model.id, cursor.updated_at, cursor.id)
+            )
+        page_stmt = page_stmt.order_by(model.created_at.desc(), model.id.desc())
+        if cursor is None and offset > 0:
+            page_stmt = page_stmt.offset(offset)
+        items = list(
+            session.scalars(
+                page_stmt.limit(limit + 1).execution_options(populate_existing=True)
+            ).all()
+        )
+        has_more = len(items) > limit
+        return items[:limit], None, has_more
+
     candidates = statement.with_only_columns(model.id, model.created_at).cte()
     totals = select(func.count().label("total")).select_from(candidates).subquery()
-    page = (
-        select(candidates)
-        .order_by(candidates.c.created_at.desc(), candidates.c.id.desc())
-        .limit(limit)
-        .offset(offset)
-        .subquery()
-    )
+    page_stmt = select(candidates)
+    if cursor is not None:
+        page_stmt = page_stmt.where(
+            keyset_desc_desc(
+                candidates.c.created_at,
+                candidates.c.id,
+                cursor.updated_at,
+                cursor.id,
+            )
+        )
+    page_stmt = page_stmt.order_by(candidates.c.created_at.desc(), candidates.c.id.desc())
+    if cursor is None and offset > 0:
+        page_stmt = page_stmt.offset(offset)
+    page = page_stmt.limit(limit + 1).subquery()
     rows = session.execute(
         select(model, totals.c.total)
         .select_from(totals)
@@ -1694,7 +1767,9 @@ def _counted_evidence_page(
         .order_by(page.c.created_at.desc(), page.c.id.desc())
         .execution_options(populate_existing=True)
     ).all()
-    return [row for row, _ in rows if row is not None], rows[0].total
+    items = [row for row, _ in rows if row is not None]
+    has_more = len(items) > limit
+    return items[:limit], int(rows[0].total), has_more
 
 
 def list_watch_workspace(
@@ -1704,14 +1779,36 @@ def list_watch_workspace(
     docket_id: str | None = None,
     limit: int = 100,
     offset: int = 0,
+    profiles_cursor: str | None = None,
+    hits_cursor: str | None = None,
+    publications_cursor: str | None = None,
+    include_total: bool = True,
 ) -> IpWatchWorkspaceResponse:
-    """One page of each watch list with its whole-list total (B4-ADJ-05).
+    """One page of each watch list with optional whole-list totals (B4-ADJ-05).
 
     The lists used to stop at `limit` with no total, and hits were read only
     for the profiles on that page, so hits on later profiles never appeared.
     """
     if docket_id:
         _docket_or_404(session, context=context, docket_id=docket_id, for_update=False)
+    for cursor_value in (profiles_cursor, hits_cursor, publications_cursor):
+        validate_cursor_offset_exclusivity(cursor=cursor_value, offset=offset)
+    decoded_profiles_cursor = (
+        decode_timestamp_cursor(profiles_cursor, detail="Invalid watch profiles pagination cursor.")
+        if profiles_cursor is not None
+        else None
+    )
+    decoded_hits_cursor = (
+        _decode_watch_hit_cursor(hits_cursor) if hits_cursor is not None else None
+    )
+    decoded_publications_cursor = (
+        decode_timestamp_cursor(
+            publications_cursor,
+            detail="Invalid watch publications pagination cursor.",
+        )
+        if publications_cursor is not None
+        else None
+    )
     company_id = context.company.id
     visible_dockets = watch_visible_dockets(session, context=context)
     profile_statement = select(IpWatchProfile).where(
@@ -1719,20 +1816,42 @@ def list_watch_workspace(
     )
     if docket_id:
         profile_statement = profile_statement.where(IpWatchProfile.docket_id == docket_id)
-    profiles = list(
-        session.scalars(
-            profile_statement.order_by(IpWatchProfile.updated_at.desc(), IpWatchProfile.id.desc())
-            .offset(offset)
-            .limit(limit)
+    profile_page_stmt = profile_statement
+    if decoded_profiles_cursor is not None:
+        profile_page_stmt = profile_page_stmt.where(
+            keyset_desc_desc(
+                IpWatchProfile.updated_at,
+                IpWatchProfile.id,
+                decoded_profiles_cursor.updated_at,
+                decoded_profiles_cursor.id,
+            )
         )
+    profile_page_stmt = profile_page_stmt.order_by(
+        IpWatchProfile.updated_at.desc(), IpWatchProfile.id.desc()
     )
-    profile_total = _count(session, profile_statement.with_only_columns(IpWatchProfile.id))
-    paused_profile_total = _count(
-        session,
-        profile_statement.with_only_columns(IpWatchProfile.id).where(
-            IpWatchProfile.poll_status != "active"
-        ),
+    if decoded_profiles_cursor is None and offset > 0:
+        profile_page_stmt = profile_page_stmt.offset(offset)
+    profile_rows = list(session.scalars(profile_page_stmt.limit(limit + 1)))
+    profiles_has_more = len(profile_rows) > limit
+    profiles = profile_rows[:limit]
+    next_profiles_cursor = (
+        encode_cursor(profiles[-1].updated_at, profiles[-1].id)
+        if profiles_has_more and profiles
+        else None
     )
+    if include_total:
+        profile_total: int | None = _count(
+            session, profile_statement.with_only_columns(IpWatchProfile.id)
+        )
+        paused_profile_total: int | None = _count(
+            session,
+            profile_statement.with_only_columns(IpWatchProfile.id).where(
+                IpWatchProfile.poll_status != "active"
+            ),
+        )
+    else:
+        profile_total = None
+        paused_profile_total = None
     hit_candidates = (
         _visible_hits_statement(
             company_id,
@@ -1742,41 +1861,95 @@ def list_watch_workspace(
         .with_only_columns(IpWatchHit.id, IpWatchHit.hit_date, IpWatchHit.created_at)
         .cte("watch_workspace_hits")
     )
-    hit_page = (
-        select(hit_candidates.c.id)
-        .order_by(hit_candidates.c.hit_date.desc(), hit_candidates.c.created_at.desc(),
-                  hit_candidates.c.id.desc())
-        .offset(offset).limit(limit)
-        .cte("watch_workspace_hit_page")
+    hit_page_stmt = select(
+        hit_candidates.c.id, hit_candidates.c.hit_date, hit_candidates.c.created_at
     )
-    hit_stats = select(func.count().label("hit_total")).select_from(hit_candidates).subquery()
+    if decoded_hits_cursor is not None:
+        h_date, h_created, h_id = decoded_hits_cursor
+        hit_page_stmt = hit_page_stmt.where(
+            keyset_3_desc(
+                hit_candidates.c.hit_date,
+                hit_candidates.c.created_at,
+                hit_candidates.c.id,
+                h_date,
+                h_created,
+                h_id,
+            )
+        )
+    hit_page_stmt = hit_page_stmt.order_by(
+        hit_candidates.c.hit_date.desc(),
+        hit_candidates.c.created_at.desc(),
+        hit_candidates.c.id.desc(),
+    )
+    if decoded_hits_cursor is None and offset > 0:
+        hit_page_stmt = hit_page_stmt.offset(offset)
+    hit_page_stmt = hit_page_stmt.limit(limit + 1)
+
+    if include_total:
+        hit_page = hit_page_stmt.subquery("watch_workspace_hit_page")
+        hit_stats = select(func.count().label("hit_total")).select_from(hit_candidates).subquery()
+        raw_hit_rows = session.execute(
+            select(
+                hit_stats.c.hit_total,
+                hit_page.c.id,
+                hit_page.c.hit_date,
+                hit_page.c.created_at,
+            )
+            .select_from(hit_stats)
+            .outerjoin(hit_page, true())
+            .order_by(
+                hit_page.c.hit_date.desc(),
+                hit_page.c.created_at.desc(),
+                hit_page.c.id.desc(),
+            )
+        ).all()
+        hit_total: int | None = int(raw_hit_rows[0][0]) if raw_hit_rows else 0
+        page_hit_entries = [
+            (row_id, row_date, row_created)
+            for _total, row_id, row_date, row_created in raw_hit_rows
+            if row_id is not None
+        ]
+    else:
+        hit_total = None
+        page_hit_entries = [
+            (row_id, row_date, row_created)
+            for row_id, row_date, row_created in session.execute(hit_page_stmt).all()
+        ]
+
+    hits_has_more = len(page_hit_entries) > limit
+    page_hit_entries = page_hit_entries[:limit]
+    next_hits_cursor = (
+        _encode_watch_hit_cursor(
+            page_hit_entries[-1][1], page_hit_entries[-1][2], page_hit_entries[-1][0]
+        )
+        if hits_has_more and page_hit_entries
+        else None
+    )
+    page_hit_ids = [row_id for row_id, _row_date, _row_created in page_hit_entries]
     listed_profile_ids = {item.id for item in profiles}
     hits, handoffs = {}, {}
     hit_profiles, hit_publications = {}, {}
-    hit_total = 0
-    for total, hit, profile, publication, handoff in session.execute(
-        select(
-            hit_stats.c.hit_total, IpWatchHit, IpWatchProfile, IpJournalPublication, IpWatchHandoff
-        )
-        .select_from(hit_stats)
-        .outerjoin(hit_page, true())
-        .outerjoin(IpWatchHit, IpWatchHit.id == hit_page.c.id)
-        .outerjoin(IpWatchProfile, IpWatchProfile.id == IpWatchHit.profile_id)
-        .outerjoin(IpJournalPublication, IpJournalPublication.id == IpWatchHit.publication_id)
-        .outerjoin(IpWatchHandoff, IpWatchHandoff.hit_id == IpWatchHit.id)
-        .order_by(IpWatchHit.hit_date.desc(), IpWatchHit.created_at.desc(), IpWatchHit.id.desc(),
-                  IpWatchHandoff.created_at.desc())
-        .execution_options(populate_existing=True)
-    ):
-        hit_total = total
-        if hit is None:
-            continue
-        hits[hit.id] = hit
-        if profile.id not in listed_profile_ids:
-            hit_profiles[profile.id] = profile
-        hit_publications[publication.id] = publication
-        if handoff is not None:
-            handoffs[handoff.id] = handoff
+    if page_hit_ids:
+        for hit, profile, publication, handoff in session.execute(
+            select(IpWatchHit, IpWatchProfile, IpJournalPublication, IpWatchHandoff)
+            .join(IpWatchProfile, IpWatchProfile.id == IpWatchHit.profile_id)
+            .join(IpJournalPublication, IpJournalPublication.id == IpWatchHit.publication_id)
+            .outerjoin(IpWatchHandoff, IpWatchHandoff.hit_id == IpWatchHit.id)
+            .where(IpWatchHit.id.in_(page_hit_ids))
+            .order_by(
+                IpWatchHit.hit_date.desc(),
+                IpWatchHit.created_at.desc(),
+                IpWatchHit.id.desc(),
+                IpWatchHandoff.created_at.desc(),
+            )
+            .execution_options(populate_existing=True)
+        ):
+            hits[hit.id] = hit
+            if profile.id not in listed_profile_ids:
+                hit_profiles[profile.id] = profile
+            hit_publications[publication.id] = publication
+            if handoff is not None:
+                handoffs[handoff.id] = handoff
     publication_condition = _visible_publications_condition(
         session, context=context, visible_dockets=visible_dockets
     )
@@ -1786,15 +1959,28 @@ def list_watch_workspace(
         IpJournalPublication.company_id == context.company.id,
         publication_condition,
     )
-    recent_publications, publication_total = _counted_evidence_page(
-        session, recent_statement, IpJournalPublication, limit=limit, offset=offset
+    recent_publications, publication_total, publications_has_more = _counted_evidence_page(
+        session,
+        recent_statement,
+        IpJournalPublication,
+        limit=limit,
+        offset=offset,
+        cursor=decoded_publications_cursor,
+        include_total=include_total,
+    )
+    next_publications_cursor = (
+        encode_cursor(recent_publications[-1].created_at, recent_publications[-1].id)
+        if publications_has_more and recent_publications
+        else None
     )
     publications = sorted(
         {**hit_publications, **{item.id: item for item in recent_publications}}.values(),
         key=lambda item: (item.journal_date, item.created_at),
         reverse=True,
     )
-    intake_profile_count = _intake_profile_count(session, context=context)
+    intake_profile_count: int | None = (
+        (_intake_profile_count(session, context=context) or 0) if include_total else None
+    )
     run_statement = select(IpJournalIngestionRun).where(
         IpJournalIngestionRun.company_id == context.company.id,
         _visible_runs_condition(
@@ -1807,8 +1993,12 @@ def list_watch_workspace(
             & IpJournalIngestionRun.idempotency_key.startswith(SCHEDULER_RUN_PREFIX)
         ),
     )
-    runs, run_total = _counted_evidence_page(
-        session, run_statement, IpJournalIngestionRun, limit=WATCH_RUN_LIMIT
+    runs, run_total, _runs_has_more = _counted_evidence_page(
+        session,
+        run_statement,
+        IpJournalIngestionRun,
+        limit=WATCH_RUN_LIMIT,
+        include_total=include_total,
     )
     publication_rows, hit_rows, handoff_rows = _evidence_responses(
         session, context=context, publications=publications, hits=hits.values(),
@@ -1820,18 +2010,21 @@ def list_watch_workspace(
         profiles=[IpWatchProfileResponse.model_validate(item) for item in profiles],
         profile_total=profile_total,
         paused_profile_total=paused_profile_total,
+        next_profiles_cursor=next_profiles_cursor,
         hits=hit_rows,
         hit_total=hit_total,
+        next_hits_cursor=next_hits_cursor,
         hit_profiles=[
             IpWatchProfileResponse.model_validate(item) for item in hit_profiles.values()
         ],
         publications=publication_rows,
         publication_total=publication_total,
+        next_publications_cursor=next_publications_cursor,
         ingestion_runs=[IpJournalIngestionRunResponse.model_validate(item) for item in runs],
         ingestion_run_total=run_total,
         ingestion_run_limit=WATCH_RUN_LIMIT,
         handoffs=handoff_rows,
-        intake_profile_count=intake_profile_count or 0,
+        intake_profile_count=intake_profile_count,
     )
 
 

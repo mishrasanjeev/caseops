@@ -1,4 +1,5 @@
 import type { ProviderAdapterContractRecord } from "./schemas-admin";
+import type { MatterAuditEvent } from "./schemas-matters";
 
 export type IpTrademarkParticularVersion = {
   id: string;
@@ -207,21 +208,53 @@ export type IpPortfolioRow = IpPortfolioDatesRecord & {
   updated_at: string;
 };
 
+export type IpPortfolioCounts = {
+  total: number;
+  complete_records: number;
+  incomplete_records: number;
+  unconfirmed_deadline_records: number;
+  overdue_records: number;
+  stale_sync_records: number;
+  sync_failure_records: number | null;
+  registry_sync_state: "available" | "unavailable";
+};
+
 export type IpPortfolioResponse = {
   rows: IpPortfolioRow[];
-  counts: {
-    total: number;
-    complete_records: number;
-    incomplete_records: number;
-    unconfirmed_deadline_records: number;
-    overdue_records: number;
-    stale_sync_records: number;
-    sync_failure_records: number | null;
-    registry_sync_state: "available" | "unavailable";
-  };
+  counts?: IpPortfolioCounts | null;
   filters: IpPortfolioFilters;
   limit: number;
   next_cursor: string | null;
+};
+
+export type IpDocumentListParams = {
+  includeHistory?: boolean;
+  limit?: number;
+  cursor?: string | null;
+  include_total?: boolean;
+  signal?: AbortSignal;
+};
+
+export type IpDocumentListResponse = {
+  items: IpDocument[];
+  total?: number | null;
+  next_cursor?: string | null;
+};
+
+export type IpDocketAuditFilters = {
+  limit?: number;
+  offset?: number;
+  cursor?: string | null;
+  include_total?: boolean;
+};
+
+export type IpDocketAuditList = {
+  ip_docket_id: string;
+  events: MatterAuditEvent[];
+  total?: number | null;
+  limit: number;
+  offset: number;
+  next_cursor?: string | null;
 };
 
 export type IpPortfolioFamilyMember = {
@@ -768,32 +801,44 @@ export type IpWatchHandoff = {
 };
 
 /**
- * One page (`limit` rows from `offset`) of each watch list. Every `*_total`
- * counts the whole visible list, so a reader states "N of M" and asks for the
- * next offset instead of silently stopping at the page.
+ * One page (`limit` rows from `offset` or keyset cursor) of each watch list.
+ * Every `*_total` counts the whole visible list when `include_total` is true,
+ * so a reader states "N of M" and pages instead of silently stopping.
  */
+export type IpWatchWorkspacePageParams = {
+  offset?: number;
+  limit?: number;
+  profiles_cursor?: string | null;
+  hits_cursor?: string | null;
+  publications_cursor?: string | null;
+  include_total?: boolean;
+};
+
 export type IpWatchWorkspace = {
   limit: number;
   offset: number;
   profiles: IpWatchProfile[];
-  profile_total: number;
+  profile_total?: number | null;
   /** Visible profiles that are not running. */
-  paused_profile_total: number;
+  paused_profile_total?: number | null;
+  next_profiles_cursor?: string | null;
   /** Hits on every visible profile in scope, newest first. */
   hits: IpWatchHit[];
-  hit_total: number;
+  hit_total?: number | null;
+  next_hits_cursor?: string | null;
   /** The profiles these hits were compared with when they are on another page. */
   hit_profiles: IpWatchProfile[];
   /** Hit-linked entries plus this page of recorded entries, hits or not. */
   publications: IpJournalPublication[];
-  publication_total: number;
+  publication_total?: number | null;
+  next_publications_cursor?: string | null;
   /** The most recent `ingestion_run_limit` runs of `ingestion_run_total`. */
   ingestion_runs: IpJournalIngestionRun[];
-  ingestion_run_total: number;
+  ingestion_run_total?: number | null;
   ingestion_run_limit: number;
   handoffs: IpWatchHandoff[];
   /** Visible profiles a capture is compared with, firm-wide; 0 means intake cannot run. */
-  intake_profile_count: number;
+  intake_profile_count?: number | null;
 };
 
 export type IpJournalIngestResult = {

@@ -266,11 +266,15 @@ export async function fetchMatterHearingPortfolio(params?: {
   /** Only hearings on or after the workspace's calendar day (ignored with `date`). */
   upcoming?: boolean;
   limit?: number;
+  cursor?: string | null;
+  include_total?: boolean;
 }, options?: EndpointRequestOptions): Promise<MatterHearingPortfolio> {
   const qs = new URLSearchParams();
   if (params?.date) qs.set("date", params.date);
   if (params?.upcoming) qs.set("upcoming", "true");
   if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.cursor) qs.set("cursor", params.cursor);
+  if (params?.include_total !== undefined) qs.set("include_total", String(params.include_total));
   const path = qs.toString()
     ? `/api/matters/hearing-portfolio?${qs.toString()}`
     : "/api/matters/hearing-portfolio";
@@ -282,12 +286,17 @@ export async function fetchMatterHearingFollowUp(params?: {
   limit?: number;
   /** Rows to skip in each returned queue. */
   offset?: number;
-  /** Read one queue's rows only; both counts are always returned. */
+  /** Keyset cursor for one queue (`queue` must be set when using `cursor`). */
+  cursor?: string | null;
+  include_total?: boolean;
+  /** Read one queue's rows only; both counts are returned when include_total is true. */
   queue?: "overdue" | "missing_date";
 }, options?: EndpointRequestOptions): Promise<MatterHearingFollowUp> {
   const qs = new URLSearchParams();
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
+  if (params?.cursor) qs.set("cursor", params.cursor);
+  if (params?.include_total !== undefined) qs.set("include_total", String(params.include_total));
   if (params?.queue) qs.set("queue", params.queue);
   const path = qs.toString()
     ? `/api/matters/hearing-follow-up?${qs.toString()}`
@@ -628,6 +637,8 @@ export type MatterAuditFilters = {
   keyword?: string;
   limit?: number;
   offset?: number;
+  cursor?: string | null;
+  include_total?: boolean;
 };
 
 function matterAuditParams(filters?: MatterAuditFilters): URLSearchParams {

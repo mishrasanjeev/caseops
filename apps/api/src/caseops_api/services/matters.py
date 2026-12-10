@@ -2905,6 +2905,112 @@ def get_matter_portfolio_health(
     )
 
 
+def _encode_hearing_portfolio_cursor(
+    next_hearing_on: date,
+    matter_code: str,
+    matter_id: str,
+) -> str:
+    from caseops_api.services.pagination import encode_keyset_payload
+
+    return encode_keyset_payload(
+        {"d": next_hearing_on.isoformat(), "c": matter_code, "i": matter_id}
+    )
+
+
+def _decode_hearing_portfolio_cursor(value: str) -> tuple[date, str, str]:
+    from caseops_api.services.pagination import decode_keyset_payload
+
+    detail = "Invalid hearing portfolio pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"d", "c", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_d, raw_c, raw_i = payload.get("d"), payload.get("c"), payload.get("i")
+    if (
+        type(raw_d) is not str
+        or not raw_d
+        or type(raw_c) is not str
+        or not raw_c
+        or type(raw_i) is not str
+        or not raw_i
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    try:
+        parsed_date = date.fromisoformat(raw_d)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        ) from exc
+    return parsed_date, raw_c, raw_i
+
+
+def _encode_hearing_follow_up_cursor(queue: str, matter: Matter) -> str:
+    from caseops_api.services.pagination import encode_keyset_payload
+
+    if queue == "overdue":
+        assert matter.next_hearing_on is not None
+        return encode_keyset_payload(
+            {
+                "q": "overdue",
+                "d": matter.next_hearing_on.isoformat(),
+                "c": matter.matter_code,
+                "i": matter.id,
+            }
+        )
+    return encode_keyset_payload(
+        {
+            "q": "missing_date",
+            "t": matter.created_at.isoformat(),
+            "i": matter.id,
+        }
+    )
+
+
+def _decode_hearing_follow_up_cursor(
+    value: str,
+    *,
+    expected_queue: str,
+) -> tuple[date, str, str] | tuple[datetime, str]:
+    from caseops_api.services.pagination import decode_keyset_payload
+
+    detail = "Invalid hearing follow-up pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if payload.get("q") != expected_queue:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    if expected_queue == "overdue":
+        if set(payload.keys()) != {"q", "d", "c", "i"}:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+        raw_d, raw_c, raw_i = payload.get("d"), payload.get("c"), payload.get("i")
+        if (
+            type(raw_d) is not str
+            or not raw_d
+            or type(raw_c) is not str
+            or not raw_c
+            or type(raw_i) is not str
+            or not raw_i
+        ):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+        try:
+            return date.fromisoformat(raw_d), raw_c, raw_i
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=detail,
+            ) from exc
+    if set(payload.keys()) != {"q", "t", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_t, raw_i = payload.get("t"), payload.get("i")
+    if type(raw_t) is not str or not raw_t or type(raw_i) is not str or not raw_i:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    try:
+        return datetime.fromisoformat(raw_t), raw_i
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        ) from exc
+
+
 def list_matter_hearing_portfolio(
     session: Session,
     *,
@@ -2912,6 +3018,8 @@ def list_matter_hearing_portfolio(
     hearing_date: date | None = None,
     upcoming: bool = False,
     limit: int = 500,
+    cursor: str | None = None,
+    include_total: bool = True,
     today: date | None = None,
 ) -> MatterHearingPortfolioResponse:
     """Visible operational matters with a next-hearing date.
@@ -2923,7 +3031,9 @@ def list_matter_hearing_portfolio(
     matter exactly once. An exact ``hearing_date`` is the user's explicit
     choice and is applied as given.
     """
+    from caseops_api.services.pagination import keyset_3_asc
 
+    decoded_cursor = _decode_hearing_portfolio_cursor(cursor) if cursor is not None else None
     effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 1000))
     visible_filter = visible_matters_filter(session, context=context)
@@ -2938,7 +3048,24 @@ def list_matter_hearing_portfolio(
         filters.append(Matter.next_hearing_on == hearing_date)
     elif upcoming:
         filters.append(Matter.next_hearing_on >= effective_today)
-    total_count = session.scalar(select(func.count(Matter.id)).where(*filters)) or 0
+    total_count: int | None = (
+        int(session.scalar(select(func.count(Matter.id)).where(*filters)) or 0)
+        if include_total
+        else None
+    )
+    page_filters = list(filters)
+    if decoded_cursor is not None:
+        c_date, c_code, c_id = decoded_cursor
+        page_filters.append(
+            keyset_3_asc(
+                Matter.next_hearing_on,
+                Matter.matter_code,
+                Matter.id,
+                c_date,
+                c_code,
+                c_id,
+            )
+        )
     rows = list(
         session.execute(
             select(
@@ -2949,20 +3076,32 @@ def list_matter_hearing_portfolio(
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
             )
-            .where(*filters)
+            .where(*page_filters)
             .order_by(Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc())
-            .limit(page_size)
+            .limit(page_size + 1)
         ).all()
+    )
+    has_more = len(rows) > page_size
+    page_rows = rows[:page_size]
+    next_cursor = (
+        _encode_hearing_portfolio_cursor(
+            page_rows[-1][0].next_hearing_on,
+            page_rows[-1][0].matter_code,
+            page_rows[-1][0].id,
+        )
+        if has_more and page_rows and page_rows[-1][0].next_hearing_on is not None
+        else None
     )
     return MatterHearingPortfolioResponse(
         company_id=context.company.id,
         matters=[
             _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
-            for matter, has_stay, has_interim in rows
+            for matter, has_stay, has_interim in page_rows
         ],
         total_count=total_count,
         limit=page_size,
-        truncated=total_count > len(rows),
+        truncated=has_more,
+        next_cursor=next_cursor,
         today=effective_today,
     )
 
@@ -2974,11 +3113,30 @@ def list_matter_hearing_follow_up(
     today: date | None = None,
     limit: int = 200,
     offset: int = 0,
+    cursor: str | None = None,
+    include_total: bool = True,
     queue: str | None = None,
 ) -> MatterHearingFollowUpResponse:
+    from caseops_api.services.pagination import (
+        keyset_3_asc,
+        keyset_desc_desc,
+        validate_cursor_offset_exclusivity,
+    )
+
     effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 500))
     offset = max(0, offset)
+    validate_cursor_offset_exclusivity(cursor=cursor, offset=offset)
+    if cursor is not None and queue not in ("overdue", "missing_date"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Specify queue ('overdue' or 'missing_date') when using cursor pagination.",
+        )
+    decoded_cursor = (
+        _decode_hearing_follow_up_cursor(cursor, expected_queue=queue)
+        if cursor is not None and queue is not None
+        else None
+    )
     visible_filter = visible_matters_filter(session, context=context)
     scope_filters = [Matter.company_id == context.company.id, visible_filter]
     # Past listing date: every operational matter (Intake and On hold too), the
@@ -2997,50 +3155,99 @@ def list_matter_hearing_follow_up(
         Matter.next_hearing_on.is_(None),
     ]
 
-    overdue_count = session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
-    missing_count = session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
+    if include_total:
+        overdue_count: int | None = int(
+            session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
+        )
+        missing_count: int | None = int(
+            session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
+        )
+    else:
+        overdue_count = None
+        missing_count = None
+
     overdue: list[tuple[Matter, bool, bool]] = []
+    overdue_more = False
     if queue in (None, "overdue"):
-        overdue = [
+        overdue_stmt = (
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
+            .options(
+                selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+            )
+            .where(*overdue_filters)
+        )
+        if queue == "overdue" and decoded_cursor is not None:
+            c_date, c_code, c_id = decoded_cursor  # type: ignore[misc]
+            overdue_stmt = overdue_stmt.where(
+                keyset_3_asc(
+                    Matter.next_hearing_on,
+                    Matter.matter_code,
+                    Matter.id,
+                    c_date,
+                    c_code,
+                    c_id,
+                )
+            )
+        overdue_stmt = overdue_stmt.order_by(
+            Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc()
+        )
+        if decoded_cursor is None and offset > 0:
+            overdue_stmt = overdue_stmt.offset(offset)
+        overdue_rows = [
             (matter, bool(has_stay), bool(has_interim))
             for matter, has_stay, has_interim in session.execute(
-                select(
-                    Matter,
-                    _matter_has_stay_expr().label("has_stay"),
-                    _matter_has_interim_expr().label("has_interim_order"),
-                )
-                .options(
-                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                )
-                .where(*overdue_filters)
-                .order_by(
-                    Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc()
-                )
-                .offset(offset)
-                .limit(page_size)
+                overdue_stmt.limit(page_size + 1)
             ).all()
         ]
+        overdue_more = len(overdue_rows) > page_size
+        overdue = overdue_rows[:page_size]
+
     missing: list[tuple[Matter, bool, bool]] = []
+    missing_more = False
     if queue in (None, "missing_date"):
-        missing = [
+        missing_stmt = (
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
+            .options(
+                selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+            )
+            .where(*missing_filters)
+        )
+        if queue == "missing_date" and decoded_cursor is not None:
+            c_created_at, c_id = decoded_cursor  # type: ignore[misc]
+            missing_stmt = missing_stmt.where(
+                keyset_desc_desc(
+                    Matter.created_at,
+                    Matter.id,
+                    c_created_at,
+                    c_id,
+                )
+            )
+        missing_stmt = missing_stmt.order_by(Matter.created_at.desc(), Matter.id.desc())
+        if decoded_cursor is None and offset > 0:
+            missing_stmt = missing_stmt.offset(offset)
+        missing_rows = [
             (matter, bool(has_stay), bool(has_interim))
             for matter, has_stay, has_interim in session.execute(
-                select(
-                    Matter,
-                    _matter_has_stay_expr().label("has_stay"),
-                    _matter_has_interim_expr().label("has_interim_order"),
-                )
-                .options(
-                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                )
-                .where(*missing_filters)
-                .order_by(Matter.created_at.desc(), Matter.id.desc())
-                .offset(offset)
-                .limit(page_size)
+                missing_stmt.limit(page_size + 1)
             ).all()
         ]
-    overdue_more = queue in (None, "overdue") and overdue_count > offset + len(overdue)
-    missing_more = queue in (None, "missing_date") and missing_count > offset + len(missing)
+        missing_more = len(missing_rows) > page_size
+        missing = missing_rows[:page_size]
+
+    next_cursor: str | None = None
+    if queue == "overdue" and overdue_more and overdue:
+        next_cursor = _encode_hearing_follow_up_cursor("overdue", overdue[-1][0])
+    elif queue == "missing_date" and missing_more and missing:
+        next_cursor = _encode_hearing_follow_up_cursor("missing_date", missing[-1][0])
+
     return MatterHearingFollowUpResponse(
         company_id=context.company.id,
         overdue_matters=[
@@ -3056,6 +3263,7 @@ def list_matter_hearing_follow_up(
         limit=page_size,
         offset=offset,
         truncated=overdue_more or missing_more,
+        next_cursor=next_cursor,
         today=effective_today,
     )
 

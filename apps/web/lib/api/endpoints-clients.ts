@@ -99,6 +99,7 @@ export type ClientUpdateInput = Partial<ClientCreateInput> & {
 export type ClientListParams = {
   q?: string;
   limit?: number;
+  cursor?: string | null;
   signal?: AbortSignal;
 };
 
@@ -108,6 +109,7 @@ export async function listClients(
   const qs = new URLSearchParams();
   if (options?.q) qs.set("q", options.q);
   if (options?.limit !== undefined) qs.set("limit", String(options.limit));
+  if (options?.cursor) qs.set("cursor", options.cursor);
   const path = qs.toString() ? `/api/clients/?${qs.toString()}` : "/api/clients/";
   return options?.signal
     ? apiRequest<ClientListResponse>(path, { signal: options.signal })

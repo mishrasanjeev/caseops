@@ -3,6 +3,13 @@ import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/down
 
 export type NoticeDirection = "received" | "sent";
 export type NoticeSourceKind = "standalone" | "legacy_attachment";
+export type NoticeReplyStatus =
+  | "reply_pending"
+  | "reply_sent"
+  | "reply_overdue"
+  | "reply_due_today"
+  | "reply_due_in_days"
+  | "not_required";
 
 export type NoticeMatterLink = {
   matter_id: string;
@@ -58,16 +65,36 @@ export type NoticeRecord = {
 
 export type NoticeListResponse = {
   notices: NoticeRecord[];
-  total: number;
-  next_cursor: string | null;
+  total?: number | null;
+  next_cursor?: string | null;
+};
+
+export type NoticeSummaryResponse = {
+  received_count: number;
+  sent_count: number;
+  pending_reply_count: number;
+  overdue_reply_count: number;
+  due_today_reply_count: number;
+  due_this_week_reply_count: number;
+  statuses: string[];
+};
+
+export type NoticeSummaryParams = {
+  matter_id?: string;
+  source_kind?: NoticeSourceKind;
 };
 
 export type NoticeListParams = {
   limit?: number;
   cursor?: string | null;
+  include_total?: boolean;
   query?: string;
   direction?: NoticeDirection;
+  source_kind?: NoticeSourceKind;
   status?: string;
+  reply_status?: NoticeReplyStatus;
+  authority?: string;
+  department?: string;
   matter_id?: string;
   owner_membership_id?: string;
   due_from?: string;
@@ -161,6 +188,22 @@ export async function listNotices(
   return options.signal
     ? apiRequest<NoticeListResponse>(path, { signal: options.signal })
     : apiRequest<NoticeListResponse>(path);
+}
+
+export async function fetchNoticeSummary(
+  params: NoticeSummaryParams = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<NoticeSummaryResponse> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const path = `/api/notices/summary${query.size > 0 ? `?${query.toString()}` : ""}`;
+  return options.signal
+    ? apiRequest<NoticeSummaryResponse>(path, { signal: options.signal })
+    : apiRequest<NoticeSummaryResponse>(path);
 }
 
 /** The upload allow-list and size cap the API enforces for notice files. */

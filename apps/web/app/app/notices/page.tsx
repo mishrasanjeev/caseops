@@ -1060,7 +1060,14 @@ export default function NoticesPage() {
     queryKey: ["notices", "register", registerParams],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
-      listNotices({ ...registerParams, cursor: pageParam }, { signal }),
+      listNotices(
+        {
+          ...registerParams,
+          cursor: pageParam,
+          include_total: pageParam == null,
+        },
+        { signal },
+      ),
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
   // Keep initial mount within the 2-in-flight read budget: register + owners
@@ -1173,7 +1180,10 @@ export default function NoticesPage() {
                   : index === 0
                     ? [notice, ...page.notices]
                     : page.notices,
-                total: page.total + (alreadyPresent ? 0 : 1),
+                total:
+                  typeof page.total === "number"
+                    ? page.total + (alreadyPresent ? 0 : 1)
+                    : page.total,
               })),
             };
           },
@@ -1186,7 +1196,7 @@ export default function NoticesPage() {
               ...current,
               notices: [notice],
               total:
-                current.total +
+                (typeof current.total === "number" ? current.total : 0) +
                 (current.notices.some((row) => row.id === notice.id) ? 0 : 1),
             }
           : current,
@@ -1351,20 +1361,30 @@ export default function NoticesPage() {
     // finishes reconciling, make its server-authoritative total win over any
     // optimistic increment without issuing another supporting request.
     const firstPage = noticesQuery.data?.pages[0];
-    if (hasFilters || hasAppliedFilters || noticesQuery.isFetching || !firstPage) return;
+    if (
+      hasFilters ||
+      hasAppliedFilters ||
+      noticesQuery.isFetching ||
+      !firstPage ||
+      typeof firstPage.total !== "number"
+    ) {
+      return;
+    }
+    const firstTotal = firstPage.total;
     queryClient.setQueryData<NoticeListResponse>(
       ["notices", "direction-total", activeDirection],
       (current) => {
         const firstNotice = firstPage.notices[0];
         if (
-          current?.total === firstPage.total &&
+          current &&
+          current.total === firstTotal &&
           current.notices[0]?.id === firstNotice?.id
         ) {
           return current;
         }
         return {
           notices: firstNotice ? [firstNotice] : [],
-          total: firstPage.total,
+          total: firstTotal,
           next_cursor: null,
         };
       },
