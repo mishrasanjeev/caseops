@@ -216,22 +216,10 @@ class PlatformReportAuditEvent(Base):
 
 class PlatformAdminAuditEvent(Base):
     __tablename__ = "platform_admin_audit_events"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["actor_membership_id", "company_id"],
-            ["company_memberships.id", "company_memberships.company_id"],
-            name="fk_platform_admin_audit_events_actor_membership_company",
-            match="SIMPLE",
-            deferrable=True,
-            initially="DEFERRED",
-        ),
-        Index(
-            "ix_fk_platform_admin_audit_events_actor_membershi_44a14e6d",
-            "actor_membership_id",
-            "company_id",
-        ),
-    )
 
+    # Intentionally NOT constrained by a composite (actor_membership_id, company_id) FK:
+    # platform administrators belong to their home company while administering target
+    # customer companies (company_id != actor's company_id).
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -246,6 +234,7 @@ class PlatformAdminAuditEvent(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
     company_id: Mapped[str | None] = mapped_column(
         ForeignKey("companies.id", ondelete="SET NULL"),

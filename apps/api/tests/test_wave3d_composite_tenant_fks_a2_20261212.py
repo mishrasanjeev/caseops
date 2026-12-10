@@ -544,14 +544,6 @@ def _assert_wave3d_runtime_semantics(engine, *, is_postgres: bool) -> None:
             forum_level="high_court",
             next_hearing_updated_by_membership_id=firm_b["owner_membership_id"],
         ),
-        # Batch 3: platform_admin_audit_events (nullable company_id) -> company_memberships
-        PlatformAdminAuditEvent(
-            id=str(uuid4()),
-            company_id=firm_a["company_id"],
-            actor_membership_id=firm_b["owner_membership_id"],
-            action="cross.pa",
-            target_type="company",
-        ),
         # Batch 3: matter_portal_grants.granted_by_membership_id -> company_memberships
         MatterPortalGrant(
             id=str(uuid4()),
@@ -567,6 +559,21 @@ def _assert_wave3d_runtime_semantics(engine, *, is_postgres: bool) -> None:
         _assert_cross_tenant_model_insert_fails_at_commit(
             engine, instance, expect_pg_fk_violation=is_postgres
         )
+
+    # 1b. Cross-company platform admin audit events MUST remain permitted:
+    #     a platform administrator in Firm B legitimately administers target Firm A.
+    cross_company_pa_id = str(uuid4())
+    with Session(engine) as session:
+        session.add(
+            PlatformAdminAuditEvent(
+                id=cross_company_pa_id,
+                company_id=firm_a["company_id"],
+                actor_membership_id=firm_b["owner_membership_id"],
+                action="platform.credits.granted",
+                target_type="billing_credit_ledger",
+            )
+        )
+        session.commit()
 
     # 2. DELETE FROM parent fires immediate single-col SET NULL, preserves company_id,
     #    and passes the deferred composite MATCH SIMPLE check at COMMIT!
@@ -690,6 +697,15 @@ def _assert_wave3d_runtime_semantics(engine, *, is_postgres: bool) -> None:
         ).one()
         assert pa_row == (None, None)
 
+        cross_pa_row = conn.execute(
+            text(
+                "SELECT company_id, actor_membership_id "
+                "FROM platform_admin_audit_events WHERE id = :id"
+            ),
+            {"id": cross_company_pa_id},
+        ).one()
+        assert cross_pa_row == (None, firm_b["owner_membership_id"])
+
 
 def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
     loaded = _load_wave3d_migrations()
@@ -697,7 +713,7 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         # batch: (fks, child_tables, lock_tables, new_indexes, dropped_indexes)
         1: (53, 34, 41, 53, 53),
         2: (48, 34, 38, 48, 48),
-        3: (51, 33, 36, 49, 49),
+        3: (50, 32, 35, 48, 48),
     }
 
     with warnings.catch_warnings(record=True) as caught:
@@ -754,11 +770,11 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         assert lock_positions == sorted(lock_positions)
 
     all_fks = _all_wave3d_fks(loaded)
-    assert len(all_fks) == 152
-    assert len(all_child_tables) == 101
+    assert len(all_fks) == 151
+    assert len(all_child_tables) == 100
     assert len(all_parents) == 11
-    assert len(all_new_indexes) == 150
-    assert len(all_dropped_indexes) == 150
+    assert len(all_new_indexes) == 149
+    assert len(all_dropped_indexes) == 149
 
     for table_name, col_name, parent_table, fk_name in all_fks:
         assert len(fk_name) <= 63, fk_name
@@ -821,7 +837,10 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
                 and (cols[0], ref_tbl) not in comp_pairs
             ):
                 remaining.append((tname, cols[0], ref_tbl, (fk.ondelete or "").upper()))
-    assert remaining == [], remaining
+    # Only intentionally cross-company platform administrator audit events remain single-col.
+    assert remaining == [
+        ("platform_admin_audit_events", "actor_membership_id", "company_memberships", "SET NULL"),
+    ], remaining
 
     # SQLite create_all() and drop_all() must emit ZERO SAWarnings!
     mem_engine = sa.create_engine("sqlite+pysqlite:///:memory:")

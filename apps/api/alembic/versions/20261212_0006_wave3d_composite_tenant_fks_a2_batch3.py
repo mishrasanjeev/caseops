@@ -241,12 +241,6 @@ WAVE3D_BATCH3_COMPOSITE_FKS: tuple[tuple[str, str, str, str], ...] = (
         "fk_outside_counsel_spend_records_recorded_by_membership_company",
     ),
     (
-        "platform_admin_audit_events",
-        "actor_membership_id",
-        "company_memberships",
-        "fk_platform_admin_audit_events_actor_membership_company",
-    ),
-    (
         "portal_publications",
         "revoked_by_membership_id",
         "company_memberships",
@@ -617,14 +611,6 @@ COMPOSITE_INDEXES_TO_CREATE: tuple[tuple[str, str, str, str], ...] = (
         "outside_counsel_spend_records (recorded_by_membership_id, company_id)",
     ),
     (
-        "platform_admin_audit_events",
-        "ix_fk_platform_admin_audit_events_actor_membershi_44a14e6d",
-        "actor_membership_id",
-        "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
-        "ix_fk_platform_admin_audit_events_actor_membershi_44a14e6d ON "
-        "platform_admin_audit_events (actor_membership_id, company_id)",
-    ),
-    (
         "portal_publications",
         "ix_fk_portal_publications_revoked_by_memb_d39722f7",
         "revoked_by_membership_id",
@@ -812,7 +798,6 @@ SHADOWED_SINGLE_COL_INDEXES_TO_DROP: tuple[tuple[str, str], ...] = (
     ("notification_delivery_intents", "ix_notification_delivery_intents_recipient_portal_user_id"),
     ("notification_rules", "ix_notification_rules_created_by_membership_id"),
     ("outside_counsel_spend_records", "ix_outside_counsel_spend_records_recorded_by_membership_id"),
-    ("platform_admin_audit_events", "ix_platform_admin_audit_events_actor_membership_id"),
     ("portal_publications", "ix_portal_publications_revoked_by_membership_id"),
     ("portal_users", "ix_portal_users_invited_by_membership_id"),
     ("predictive_signal_runs", "ix_predictive_signal_runs_actor_membership_id"),
@@ -851,7 +836,7 @@ _POSTGRES_TRUNCATED_SHADOWED_INDEXES_TO_DROP: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# All 36 tables in Batch 3 (parents + children) in topological
+# All 35 tables in Batch 3 (parents + children) in topological
 # parent-before-child order for deadlock-free upfront PostgreSQL locking.
 _POSTGRES_LOCK_TABLES: tuple[str, ...] = (
     "company_memberships",
@@ -859,7 +844,6 @@ _POSTGRES_LOCK_TABLES: tuple[str, ...] = (
     "matter_tags",
     "matters",
     "notification_rules",
-    "platform_admin_audit_events",
     "portal_users",
     "provider_spend_reservations",
     "source_link_reports",

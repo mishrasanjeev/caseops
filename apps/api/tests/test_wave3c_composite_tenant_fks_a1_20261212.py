@@ -752,8 +752,12 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
                 else:
                     remaining_non_set_null.append((tname, cols[0], ref_tbl, ondel))
     assert remaining_non_set_null == [], remaining_non_set_null
-    # Wave 3D (migrations 20261212_0004..0006) backfilled all 152 Wave A-2 SET NULL FKs.
-    assert remaining_set_null == [], remaining_set_null
+    # Wave 3D (migrations 20261212_0004..0006) backfilled all 151 tenant-scoped Wave A-2
+    # SET NULL FKs; platform_admin_audit_events.actor_membership_id is intentionally
+    # cross-company because platform admins administer target customer companies.
+    assert remaining_set_null == [
+        ("platform_admin_audit_events", "actor_membership_id", "company_memberships"),
+    ], remaining_set_null
 
 
 def test_wave3c_downgrade_refuses_before_ddl() -> None:
