@@ -270,6 +270,7 @@ def generate_matter_summary(
         lock_for_write=False,
     )
 
+    resolved_matter_id = matter.id
     dossier = _load_matter_context(session, matter)
     messages = [
         LLMMessage(role="system", content=_SYSTEM_PROMPT),
@@ -279,54 +280,22 @@ def generate_matter_summary(
 
     call_ctx = LLMCallContext(
         tenant_id=context.company.id,
-        matter_id=matter.id,
+        matter_id=resolved_matter_id,
         actor_membership_id=context.membership.id,
         purpose="matter_summary",
     )
 
-    # ``generate_structured`` invokes this after the provider returns and
-    # before its billing write. Refresh-and-lock the Matter at that boundary:
-    # disposal either wins and this whole unit of work rolls back, or summary
-    # persistence wins while holding the parent lock. The callback itself must
-    # not write; the response still needs schema validation first.
-    final_guard_succeeded = False
-    final_guard_errors: list[Exception] = []
-
-    def _on_model_run(completion, _ctx, _msgs) -> None:
-        nonlocal final_guard_succeeded, matter
-        try:
-            matter = require_operational_matter(
-                session,
-                matter=matter,
-                operation="generate a matter summary",
-            )
-        except Exception as exc:  # re-raised after generate_structured unwinds
-            final_guard_errors.append(exc)
-            return
-        final_guard_succeeded = True
-
     def _call(p: LLMProvider) -> Any:
-        try:
-            result = generate_structured(
-                p,
-                session=session,
-                schema=_LLMSummary,
-                messages=messages,
-                context=call_ctx,
-                temperature=0.0,
-                max_tokens=4096,
-                on_model_run=_on_model_run,
-            )
-        finally:
-            if final_guard_errors:
-                # generate_structured deliberately isolates callback failures;
-                # undo any later usage debit before surfacing the guard error.
-                session.rollback()
-                raise final_guard_errors[0]
-        if not final_guard_succeeded:
-            session.rollback()
-            raise RuntimeError("Matter summary persistence guard did not run.")
-        return result
+        return generate_structured(
+            p,
+            session=session,
+            schema=_LLMSummary,
+            messages=messages,
+            context=call_ctx,
+            temperature=0.0,
+            max_tokens=4096,
+            release_session_before_provider=True,
+        )
 
     # 2026-04-30: gpt-5.1-only path. Single primary call → 502 on
     # failure. LLMProviderError is the parent of quota / format /
@@ -349,6 +318,16 @@ def generate_matter_summary(
                 "Please retry in a minute." + fallback_refusal_suffix(exc)
             ),
         ) from exc
+
+    # Phase 2: re-load and lock the operational matter after the transaction-free
+    # provider call so concurrent disposal rejects cache/ModelRun writes cleanly.
+    matter = _get_matter_model(session, context=context, matter_id=resolved_matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="generate a matter summary",
+        lock_for_write=True,
+    )
 
     summary = MatterExecutiveSummary(
         overview=parsed.overview,

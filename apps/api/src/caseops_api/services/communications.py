@@ -88,7 +88,10 @@ from caseops_api.services.email_templates import (
     template_placeholders,
 )
 from caseops_api.services.matter_access import assert_access
-from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.matter_operational_guard import (
+    matter_is_operational,
+    require_operational_matter,
+)
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
     require_read_only_upload_session,
@@ -1106,13 +1109,14 @@ def send_matter_email(
         session,
         matter=matter,
         operation="send an email",
+        lock_for_write=False,
     )
     # Resolved again here, before the transport: the preview's approval does
     # not prove the client is still this caller's to name.
     client_id = _named_client_id(session, context=context, client_id=payload.client_id)
 
     rendered, template = _render_matter_email(
-        session, context=context, matter=matter, payload=payload, lock_template=True,
+        session, context=context, matter=matter, payload=payload, lock_template=False,
     )
     require_preview_token(
         payload.preview_token, context=context, matter=matter, template=template,
@@ -1171,33 +1175,72 @@ def send_matter_email(
             ),
         )
 
+    company_id = context.company.id
+    actor_membership_id = context.membership.id
+    resolved_matter_id = matter.id
+    template_id = template.id if template else None
+    template_name = template.name if template else None
+    composition_mode = "template" if template else "manual"
+    recipient_email = str(payload.recipient_email)
+    recipient_name = payload.recipient_name
+    rendered_subject = rendered.subject
+    rendered_body = rendered.body
+
+    # Release the read-only preflight transaction so neither a DB connection nor
+    # any Matter/EmailTemplate row lock is held across external SendGrid HTTP.
+    guard = getattr(session, "require_read_only_transaction", None)
+    if callable(guard):
+        guard()
+    if session.new or session.dirty or session.deleted:
+        raise RuntimeError(
+            "Cannot release the database session before outbound email delivery "
+            "while ORM writes are pending."
+        )
+    if session.in_transaction():
+        session.rollback()
+
     success, message_id, error = _send_via_sendgrid(
-        to_email=str(payload.recipient_email),
-        recipient_name=payload.recipient_name,
-        subject=rendered.subject,
-        body_text=rendered.body,
+        to_email=recipient_email,
+        recipient_name=recipient_name,
+        subject=rendered_subject,
+        body_text=rendered_body,
     )
+
+    # Phase 2: re-load/lock the matter in a short write transaction and always
+    # persist the delivery receipt so an already-dispatched email is never lost
+    # even if the matter was disposed concurrently during transport.
+    current_matter = session.scalar(
+        select(Matter)
+        .where(Matter.id == resolved_matter_id, Matter.company_id == company_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    disposed_during_dispatch = current_matter is None or not matter_is_operational(current_matter)
+    metadata: dict[str, object] = {
+        "template_id": template_id,
+        "template_name": template_name,
+        "composition_mode": composition_mode,
+        "send_error": error,
+    }
+    if disposed_during_dispatch:
+        metadata["disposed_during_dispatch"] = True
+
     now = datetime.now(UTC)
     row = Communication(
-        company_id=context.company.id,
-        matter_id=matter.id,
+        company_id=company_id,
+        matter_id=resolved_matter_id,
         client_id=client_id,
         direction=CommunicationDirection.OUTBOUND,
         channel=CommunicationChannel.EMAIL,
-        subject=rendered.subject,
-        body=rendered.body,
-        recipient_name=payload.recipient_name,
-        recipient_email=str(payload.recipient_email),
+        subject=rendered_subject,
+        body=rendered_body,
+        recipient_name=recipient_name,
+        recipient_email=recipient_email,
         status=CommunicationStatus.SENT if success else CommunicationStatus.FAILED,
         occurred_at=now,
         external_message_id=message_id,
-        metadata_json={
-            "template_id": template.id if template else None,
-            "template_name": template.name if template else None,
-            "composition_mode": "template" if template else "manual",
-            "send_error": error,
-        },
-        created_by_membership_id=context.membership.id,
+        metadata_json=metadata,
+        created_by_membership_id=actor_membership_id,
     )
     session.add(row)
     session.commit()

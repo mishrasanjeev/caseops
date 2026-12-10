@@ -757,7 +757,7 @@ def _lock_export_company(session: Session, *, company_id: str) -> Company | None
     if session.get_bind().dialect.name == "sqlite":
         session.serialize_sqlite_writer()
     return session.scalar(
-        select(Company).where(Company.id == company_id).with_for_update()
+        select(Company).where(Company.id == company_id).with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
 

@@ -4,8 +4,9 @@ import csv
 import hashlib
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from threading import Lock
 from time import perf_counter
 from typing import get_args
@@ -13,7 +14,7 @@ from typing import get_args
 from fastapi import HTTPException, status
 from sqlalchemy import Float, String, Text, cast, func, literal, or_, select, table, text
 from sqlalchemy import column as core_column
-from sqlalchemy.orm import Session, defer, raiseload
+from sqlalchemy.orm import Session, defer, load_only, raiseload
 from sqlalchemy.types import UserDefinedType
 
 from caseops_api.core.redaction import redact_provider_error
@@ -110,6 +111,28 @@ _AUTHORITY_MIN_DOCUMENT_CANDIDATES = 30
 _AUTHORITY_DOCUMENT_CANDIDATE_MULTIPLIER = 3
 _AUTHORITY_FALLBACK_CHUNKS_PER_DOCUMENT = 2
 _AUTHORITY_COVERAGE_CACHE_TTL_SECONDS = 300.0
+
+
+@dataclass(frozen=True, slots=True)
+class _AuthorityDocumentSnapshot:
+    id: str
+    title: str
+    court_name: str
+    forum_level: str
+    document_type: str
+    decision_date: date
+    case_reference: str | None
+    neutral_citation: str | None
+    bench_name: str | None
+    summary: str
+    source: str
+    source_reference: str | None
+    source_version: str | None
+    content_hash: str | None
+    source_access_state: str | None
+    legal_review_status: str | None
+    updated_at: datetime | None
+    grounding_chunks: tuple[tuple[str, int, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -547,19 +570,109 @@ def _extract_citation_candidates(text: str) -> list[tuple[str, str]]:
     return candidates
 
 
-def _build_authority_resolution_index(session: Session) -> dict[str, AuthorityDocument]:
+_CITATION_NUMBER_YEAR_RE = re.compile(
+    r"(?P<number>\d{1,6}[A-Za-z]?)\s*/\s*(?P<year>\d{4})\s*$"
+)
+_CITATION_RESOLUTION_BATCH_SIZE = 15
+_CITATION_RESOLUTION_BATCH_ROW_LIMIT = 400
+
+
+def _citation_match_patterns(citation_text: str) -> tuple[str, ...]:
+    match = _CITATION_NUMBER_YEAR_RE.search(citation_text)
+    if match is None:
+        return ()
+    num_core = match.group("number").lstrip("0") or "0"
+    year = match.group("year")
+    escaped_num = _escape_sql_like(num_core)
+    return (
+        f"%{escaped_num}/{year}%",
+        f"%{escaped_num}-{year}%",
+        f"%{escaped_num} of {year}%",
+        f"%{escaped_num} / {year}%",
+        f"%{escaped_num} - {year}%",
+        f"%{escaped_num}/ {year}%",
+        f"%{escaped_num} /{year}%",
+    )
+
+
+def _build_authority_resolution_index(
+    session: Session,
+    *,
+    citation_candidates: Iterable[tuple[str, str]] = (),
+    seed_documents: Iterable[AuthorityDocument] = (),
+) -> dict[str, AuthorityDocument]:
+    candidate_list = list(citation_candidates)
+    needed_tokens = {
+        normalized_reference
+        for _citation_text, normalized_reference in candidate_list
+        if normalized_reference
+    }
     resolution_index: dict[str, AuthorityDocument] = {}
-    documents = list(session.scalars(select(AuthorityDocument)))
-    for document in documents:
+
+    def _register(document: AuthorityDocument) -> None:
         tokens = _authority_reference_tokens(
             document.case_reference,
             document.neutral_citation,
             document.title,
         )
         for token in tokens:
+            if token not in needed_tokens:
+                continue
             current = resolution_index.get(token)
             if current is None or document.decision_date >= current.decision_date:
                 resolution_index[token] = document
+
+    if not needed_tokens:
+        return resolution_index
+
+    for document in seed_documents:
+        _register(document)
+
+    unique_pattern_groups: list[tuple[str, ...]] = []
+    seen_groups: set[tuple[str, ...]] = set()
+    for citation_text, _normalized_reference in candidate_list:
+        patterns = _citation_match_patterns(citation_text)
+        if patterns and patterns not in seen_groups:
+            seen_groups.add(patterns)
+            unique_pattern_groups.append(patterns)
+
+    if not unique_pattern_groups:
+        return resolution_index
+
+    citation_expr = _indexed_search_text(
+        AuthorityDocument.case_reference,
+        AuthorityDocument.neutral_citation,
+    )
+    title_expr = _indexed_search_text(
+        AuthorityDocument.parties_json,
+        AuthorityDocument.title,
+    )
+    for start in range(0, len(unique_pattern_groups), _CITATION_RESOLUTION_BATCH_SIZE):
+        batch = unique_pattern_groups[start : start + _CITATION_RESOLUTION_BATCH_SIZE]
+        patterns = tuple(dict.fromkeys(pattern for group in batch for pattern in group))
+        stmt = (
+            select(AuthorityDocument)
+            .options(
+                load_only(
+                    AuthorityDocument.id,
+                    AuthorityDocument.case_reference,
+                    AuthorityDocument.neutral_citation,
+                    AuthorityDocument.title,
+                    AuthorityDocument.decision_date,
+                )
+            )
+            .where(
+                or_(
+                    *(citation_expr.ilike(pattern, escape="\\") for pattern in patterns),
+                    *(title_expr.ilike(pattern, escape="\\") for pattern in patterns),
+                )
+            )
+            .order_by(AuthorityDocument.decision_date.desc())
+            .limit(_CITATION_RESOLUTION_BATCH_ROW_LIMIT)
+        )
+        for document in session.scalars(stmt):
+            _register(document)
+
     return resolution_index
 
 
@@ -568,7 +681,12 @@ def _rebuild_authority_citations(
     *,
     documents: list[AuthorityDocument],
 ) -> None:
-    resolution_index = _build_authority_resolution_index(session)
+    if not documents:
+        return
+
+    extracted_by_document: list[tuple[AuthorityDocument, list[tuple[str, str]]]] = []
+    all_candidates: list[tuple[str, str]] = []
+    seen_candidates: set[str] = set()
 
     for document in documents:
         own_tokens = _authority_reference_tokens(
@@ -585,10 +703,30 @@ def _rebuild_authority_citations(
             ]
             if part
         )
-        citations: list[AuthorityCitation] = []
+        doc_candidates: list[tuple[str, str]] = []
         for citation_text, normalized_reference in _extract_citation_candidates(text_source):
             if normalized_reference in own_tokens:
                 continue
+            doc_candidates.append((citation_text, normalized_reference))
+            if normalized_reference not in seen_candidates:
+                seen_candidates.add(normalized_reference)
+                all_candidates.append((citation_text, normalized_reference))
+        extracted_by_document.append((document, doc_candidates))
+
+    if not all_candidates:
+        for document, _ in extracted_by_document:
+            document.outgoing_citations = []
+        return
+
+    resolution_index = _build_authority_resolution_index(
+        session,
+        citation_candidates=all_candidates,
+        seed_documents=documents,
+    )
+
+    for document, doc_candidates in extracted_by_document:
+        citations: list[AuthorityCitation] = []
+        for citation_text, normalized_reference in doc_candidates:
             cited_document = resolution_index.get(normalized_reference)
             citations.append(
                 AuthorityCitation(
@@ -1111,6 +1249,8 @@ def search_authority_catalog(
         # One bounded provider call embeds every normalised query variant. The
         # previous loop made one external call per variant and then made the
         # original call again in ``_embed_query`` during reranking.
+        # Release a clean, unlocked read-only transaction before external I/O.
+        _release_read_only_authority_session_before_io(session)
         query_embedding_attempted = True
         query_vectors = _embed_query_variants(query_variants)
         if query_vectors:
@@ -1202,7 +1342,7 @@ def search_authority_catalog(
     if normalized_query:
         query_ref_tokens.add(normalized_query)
     candidates: list[RetrievalCandidate] = []
-    candidate_to_document: dict[str, AuthorityDocument] = {}
+    candidate_to_document: dict[str, _AuthorityDocumentSnapshot] = {}
     chunks_by_document = (
         {}
         if structured_mode
@@ -1215,6 +1355,33 @@ def search_authority_catalog(
 
     for document in documents:
         document_chunks = chunks_by_document.get(document.id, [])
+        doc_snapshot = _AuthorityDocumentSnapshot(
+            id=document.id,
+            title=document.title,
+            court_name=document.court_name,
+            forum_level=document.forum_level,
+            document_type=document.document_type,
+            decision_date=document.decision_date,
+            case_reference=document.case_reference,
+            neutral_citation=document.neutral_citation,
+            bench_name=document.bench_name,
+            summary=document.summary,
+            source=document.source,
+            source_reference=document.source_reference,
+            source_version=document.source_version,
+            content_hash=document.content_hash,
+            source_access_state=document.source_access_state,
+            legal_review_status=document.legal_review_status,
+            updated_at=document.updated_at,
+            grounding_chunks=tuple(
+                (
+                    chunk.id,
+                    chunk.chunk_index,
+                    hashlib.sha256(chunk.content.encode("utf-8")).hexdigest(),
+                )
+                for chunk in document_chunks
+            ),
+        )
         if document_chunks:
             for chunk in document_chunks:
                 candidate_id = f"{document.id}:{chunk.chunk_index}"
@@ -1247,7 +1414,7 @@ def search_authority_catalog(
                         embedding=_decode_embedding(chunk.embedding_json),
                     )
                 )
-                candidate_to_document[candidate_id] = document
+                candidate_to_document[candidate_id] = doc_snapshot
             continue
 
         candidate_id = f"{document.id}:summary"
@@ -1274,8 +1441,12 @@ def search_authority_catalog(
                 snippet_text=document.summary or document.title,
             )
         )
-        candidate_to_document[candidate_id] = document
+        candidate_to_document[candidate_id] = doc_snapshot
 
+    if not structured_mode and not query_embedding_attempted and any(
+        c.embedding is not None for c in candidates
+    ):
+        _release_read_only_authority_session_before_io(session)
     query_vector = (
         None
         if structured_mode
@@ -1366,10 +1537,7 @@ def search_authority_catalog(
             document.legal_review_status,
             document.updated_at,
         )
-        frozen._grounding_chunks = tuple(
-            (chunk.id, chunk.chunk_index, hashlib.sha256(chunk.content.encode("utf-8")).hexdigest())
-            for chunk in chunks_by_document.get(document.id, [])
-        )
+        frozen._grounding_chunks = document.grounding_chunks
 
     results = sorted(best_by_document.values(), key=lambda item: item.score, reverse=True)
     # Optional rerank pass (CASEOPS_RERANK_ENABLED=true). Over-fetch the
@@ -1387,6 +1555,7 @@ def search_authority_catalog(
                 build_reranker,
             )
 
+            _release_read_only_authority_session_before_io(session)
             reranker = build_reranker()
             cands = [
                 RerankerCandidate(
@@ -1997,6 +2166,17 @@ def _authority_read_can_release(session: Session) -> bool:
     except RuntimeError:
         return False
     return True
+
+
+def _release_read_only_authority_session_before_io(session: Session) -> None:
+    """Release an open read-only, unlocked DB transaction before external I/O.
+
+    Leaves transactions with uncommitted/flushed writes OR caller-acquired row
+    locks (such as Phase-2 Matter FOR UPDATE validation) untouched.
+    """
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
 
 def _pg_embedding_scope_available(

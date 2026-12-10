@@ -10,6 +10,7 @@ from caseops_api.core.cookies import issue_session_cookies
 from caseops_api.core.rate_limit import bootstrap_rate_limit, limiter
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import BillingEnrollment, Company
+from caseops_api.db.session import CaseOpsSession
 from caseops_api.schemas.companies import BootstrapCompanyRequest
 from caseops_api.schemas.saas_billing import (
     AddOnCheckoutRequest,
@@ -73,7 +74,8 @@ def get_billing_plans(session: DbSession) -> BillingPlansResponse:
 @router.get("/current", response_model=BillingCurrentResponse)
 def get_current_billing(context: CurrentContext, session: DbSession) -> BillingCurrentResponse:
     state = current_billing_state(session, context)
-    session.commit()
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
     return BillingCurrentResponse(**state)
 
 
@@ -128,7 +130,8 @@ def get_billing_usage(
     session: DbSession,
 ) -> BillingUsageReportResponse:
     report = usage_report(session, context=context)
-    session.commit()
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
     return report
 
 
@@ -138,7 +141,8 @@ def get_credit_ledger(
     session: DbSession,
 ) -> BillingCreditLedgerResponse:
     response = credit_ledger(session, context=context)
-    session.commit()
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
     return response
 
 
@@ -255,7 +259,8 @@ def download_billing_statement(
 @router.get("/reports/spend", response_model=BillingUsageReportResponse)
 def get_spend_report(context: CurrentContext, session: DbSession) -> BillingUsageReportResponse:
     report = usage_report(session, context=context)
-    session.commit()
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
     return report
 
 

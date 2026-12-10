@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     AuditResult,
+    Company,
     CompanyMembership,
     Matter,
     ModelRun,
@@ -125,9 +126,19 @@ def _policy_or_default(
         statement = statement.with_for_update()
     row = session.scalar(statement.execution_options(populate_existing=True))
     if row is None and create:
-        row = TenantAIPolicy(company_id=company_id)
-        session.add(row)
-        session.flush()
+        if for_update:
+            # Serialize first-policy creation via NO KEY UPDATE on Company
+            # (matching ContractAIPhase.finalize without blocking FOR KEY SHARE).
+            session.scalar(
+                select(Company.id)
+                .where(Company.id == company_id)
+                .with_for_update(key_share=True)
+            )
+            row = session.scalar(statement.execution_options(populate_existing=True))
+        if row is None:
+            row = TenantAIPolicy(company_id=company_id)
+            session.add(row)
+            session.flush()
     return row
 
 

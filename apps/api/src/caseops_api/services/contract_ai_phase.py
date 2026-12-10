@@ -228,10 +228,14 @@ class ContractAIPhase:
         ).with_for_update(of=TenantAIPolicy, nowait=True).execution_options(populate_existing=True)
         policy_row = self.session.scalar(statement)
         if policy_row is None:
-            # NO KEY UPDATE does not fence insertion of a first policy row.
-            # Upgrade without waiting, then re-read under the FK admission fence.
-            self.session.scalar(select(Company).where(Company.id == self.company_id)
-                                .with_for_update(of=Company, nowait=True))
+            # Serialize against concurrent first-policy insertion via NO KEY UPDATE
+            # on Company (without blocking FOR KEY SHARE on unrelated tenant INSERTs),
+            # then re-read the policy row.
+            self.session.scalar(
+                select(Company)
+                .where(Company.id == self.company_id)
+                .with_for_update(of=Company, key_share=True, nowait=True)
+            )
             self.session.scalar(statement)
         self.load_source()
         policy = resolve_tenant_policy(self.session, company_id=self.company_id)

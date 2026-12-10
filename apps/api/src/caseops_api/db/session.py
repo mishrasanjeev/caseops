@@ -40,6 +40,7 @@ _SESSION_FACTORY_CACHE: dict[Engine, sessionmaker[Session]] = {}
 _SQLITE_WRITE_LOCK = Lock()
 _SQLITE_WRITE_LOCK_HELD_KEY = "caseops_sqlite_write_lock_held"
 _WRITTEN_TRANSACTION_KEY = "caseops_written_transaction"
+_LOCKED_TRANSACTION_KEY = "caseops_locked_transaction"
 _CONNECTION_OWNER_KEY = "caseops_transaction_owner"
 _OWNED_CONNECTIONS_KEY = "caseops_owned_connection_info"
 _READ_FUNCTIONS = frozenset({
@@ -69,6 +70,29 @@ class CaseOpsSession(Session):
             or (transaction is not None and self.info.get(_WRITTEN_TRANSACTION_KEY) is transaction)
         ):
             raise RuntimeError("The caller transaction contains writes and cannot be released.")
+
+    def has_transaction_writes(self) -> bool:
+        transaction = self.get_transaction()
+        return bool(
+            self.new
+            or self.dirty
+            or self.deleted
+            or (
+                transaction is not None
+                and self.info.get(_WRITTEN_TRANSACTION_KEY) is transaction
+            )
+        )
+
+    def has_read_only_unlocked_transaction(self) -> bool:
+        """Return True when the active transaction has neither writes nor row locks."""
+        transaction = self.get_transaction()
+        if transaction is None:
+            return False
+        try:
+            self.require_read_only_transaction()
+        except RuntimeError:
+            return False
+        return self.info.get(_LOCKED_TRANSACTION_KEY) is not transaction
 
     def _uses_sqlite_bind(self) -> bool:
         bind = self.get_bind()
@@ -157,6 +181,15 @@ def _proven_read_statement(statement) -> bool:
     return True
 
 
+def _statement_acquires_row_lock(statement) -> bool:
+    if not isinstance(statement, SelectBase):
+        return False
+    return any(
+        getattr(node, "_for_update_arg", None) is not None
+        for node in visitors.iterate(statement)
+    )
+
+
 @event.listens_for(Engine, "before_execute")
 def _remember_connection_writes(connection, statement, _multiparams, _params, _options) -> None:
     owner = connection.info.get(_CONNECTION_OWNER_KEY)
@@ -165,6 +198,8 @@ def _remember_connection_writes(connection, statement, _multiparams, _params, _o
     session, transaction = owner
     if session.get_transaction() is not transaction:
         return
+    if _statement_acquires_row_lock(statement):
+        session.info[_LOCKED_TRANSACTION_KEY] = transaction
     if session.info.get(_WRITTEN_TRANSACTION_KEY) is transaction:
         return
     if not _proven_read_statement(statement):
@@ -197,6 +232,7 @@ def _track_connection_owner(session, _transaction, connection) -> None:
 def _forget_ended_writes(session, transaction) -> None:
     if transaction.parent is None:
         session.info.pop(_WRITTEN_TRANSACTION_KEY, None)
+        session.info.pop(_LOCKED_TRANSACTION_KEY, None)
         for information, owner in session.info.pop(_OWNED_CONNECTIONS_KEY, ()):
             if information.get(_CONNECTION_OWNER_KEY) is owner:
                 information.pop(_CONNECTION_OWNER_KEY, None)

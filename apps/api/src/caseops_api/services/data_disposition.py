@@ -68,7 +68,9 @@ def _approved_private_operation(
     if company_id is None:
         raise DataDispositionInvariantError("Approved data operation does not exist.")
     # Preservation and disposition share this tenant-first serialization point.
-    session.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
+    session.scalar(
+        select(Company.id).where(Company.id == company_id).with_for_update(key_share=True)
+    )
     operation = session.scalar(
         select(TenantDataOperation).where(TenantDataOperation.id == operation_id).with_for_update()
         .execution_options(populate_existing=True)
