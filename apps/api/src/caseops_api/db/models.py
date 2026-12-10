@@ -14852,13 +14852,13 @@ class ReportArtifact(Base):
             ["generated_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_report_artifact_generator_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
         ),
         ForeignKeyConstraint(
             ["approved_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_report_artifact_approver_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
         ),
         UniqueConstraint("id", "company_id", name="uq_report_artifact_id_company"),
         UniqueConstraint(
@@ -14933,7 +14933,7 @@ class PortalPublication(Base):
             ["approved_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_portal_publication_approver_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
         ),
         UniqueConstraint("id", "company_id", name="uq_portal_publication_id_company"),
         CheckConstraint(
@@ -15943,7 +15943,7 @@ class IpDocketRecord(Base):
             ["created_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_ip_docket_creator_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
         ),
         ForeignKeyConstraint(
             ["successor_docket_id", "company_id"],
@@ -18785,11 +18785,17 @@ class IpTrademarkParticularVersion(Base):
             name="fk_ip_tm_version_docket_company",
             ondelete="CASCADE",
         ),
+        # Two hops below companies (companies -> ip_docket_records -> versions):
+        # DEFERRABLE INITIALLY DEFERRED keeps standalone membership deletes
+        # refused (NO ACTION) while letting whole-firm DELETE FROM companies
+        # finish its hop-2 cascade on PostgreSQL before the FK check runs.
         ForeignKeyConstraint(
             ["created_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_ip_tm_version_creator_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         UniqueConstraint("docket_id", "version", name="uq_ip_tm_docket_version"),
         Index("ix_ip_tm_versions_company_docket", "company_id", "docket_id"),
@@ -19004,11 +19010,17 @@ class IpEvidenceCandidate(Base):
             name="fk_ip_evidence_candidate_docket_company",
             ondelete="CASCADE",
         ),
+        # Two hops below companies (companies -> ip_docket_records -> candidates):
+        # DEFERRABLE INITIALLY DEFERRED keeps standalone membership deletes
+        # refused (NO ACTION) while letting whole-firm DELETE FROM companies
+        # finish its hop-2 cascade on PostgreSQL before the FK check runs.
         ForeignKeyConstraint(
             ["reviewed_by_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_ip_evidence_candidate_reviewer_company",
-            ondelete="SET NULL",
+            ondelete="NO ACTION",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         UniqueConstraint(
             "company_id",
@@ -23034,6 +23046,7 @@ NativeRefreshToken = native_auth_models.NativeRefreshToken
 from caseops_api.db import account_privacy_models as _privacy_models  # noqa: E402
 from caseops_api.db import (  # noqa: E402
     deferred_finalize_v2,  # noqa: E402, F401
+    deferred_trigger_narrowing_v2,  # noqa: E402, F401
     matter_readthrough_page_schema_v1,  # noqa: E402, F401
     task_queue_page_schema_v1,  # noqa: E402, F401
 )
@@ -23085,6 +23098,9 @@ event.listen(
     Base.metadata, "after_create", matter_readthrough_page_schema_v1.install_model_schema
 )
 event.listen(Base.metadata, "after_create", deferred_finalize_v2.install_model_schema)
+event.listen(
+    Base.metadata, "after_create", deferred_trigger_narrowing_v2.install_model_schema
+)
 
 from caseops_api.db import document_rendition_models as _rendition_models  # noqa: E402
 
