@@ -1,3 +1,58 @@
+## December 10 - workbook "Caseops Bugs (6)" (115 rows) + Outside Counsel, Team Management & Shepard's Enhancement Specs
+
+Reconciled before triage: one sheet, 115 data rows (`BUG-001`–`BUG-115`,
+`sha256=f7c783ac8554ce0d7041f7058d86cb62d476fc47dafe8c54904df348eafbae2d`),
+plus three Word specs (`CaseOps_Outside_Counsel_Enhancement.docx`,
+`CaseOps_Team_Management_Enhancement.docx`,
+`CaseOps_Shepards_Citation_Rule_Implementation.docx`). Branch
+`feat/bugs6-and-enhancements-20261210`. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-10_BUGS6.md`; summary workbook:
+`outputs/CaseOps_Bug_Fix_Summary_Bugs6_2026-12-10.xlsx`.
+
+- **Classification**: 71 valid defects, 43 valid enhancements (including
+  Policy A1 `DD-MM-YYYY`, Policy A2 auto-conflict hold, Policy A3 KYC
+  `Verification required` default & unverified-client gate, Policy A4 past
+  hearings auto-completion + Edit/Complete controls, Policy A5 OC §7
+  `Outside Counsel – <Task>` & Team §13 defaults & in-app viewer/ephemeral
+  previews), and 1 rejected row (`BUG-099`, typo "Outside Console" rename of
+  Unclassified superseded by OC Enhancement §7).
+- **Real product defects caught during local Docker Playwright replay**
+  (after all unit tests passed):
+  1. `_attachment_record` in `services/matters.py` read non-column derived
+     attributes `getattr(attachment, "oc_task_title", None)` and
+     `oc_counsel_name`, returning `None` on `/api/matters/{id}/workspace` so
+     Matter Documents rendered `"Outside Counsel – Submission"` instead of
+     `"Outside Counsel – Draft"`. Fixed via zero-N+1 batch hydrator
+     `_load_oc_attachment_metadata` + workspace API regression test.
+  2. `DraftCompareView` froze `prev`/`next` at `1 -> 1` when Revision 2 was
+     created in place after initial mount. Fixed via `useEffect` sync +
+     `[1] -> [1, 2]` rerender unit test.
+  3. `EditEmployeeDialog` hid `employee-dialog-teams` for workspace owners
+     because it sat inside the non-owner-only `EmployeeMatterAccessPanel`.
+     Fixed by rendering owner team badges independently in `EditEmployeeDialog`.
+- **Verification**:
+  - Whole-API `ruff check`: PASS (0 errors).
+  - Web typecheck (`next typegen && tsc --noEmit`) + `npm run typecheck:e2e`: PASS (0 errors).
+  - All 10 web static invariant audits: PASS (83/83).
+  - Workflow & deploy hardening (`test_prod_verification_workflow.py` + `test_deploy_prod_hardening.py`): PASS (987 passed, 0 failed).
+  - Local Docker Playwright E2E (`playwright.docker.config.ts`, `test-legal`
+    on local PostgreSQL 17 / Valkey 8.1 / API / Web / Worker, `retries=0`):
+    **PASS (19/19 desktop 1440×900 + mobile 393×851 Pixel 5)** across
+    `bugs6-2026-12-10-core-workflows.spec.ts` (9/9),
+    `bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts` (5/5), and
+    `bugs6-2026-12-10-oc-and-teams.spec.ts` (5/5).
+- **Production verdict**: **Local Docker Playwright Verified — Pending
+  Production Deploy (Inconclusive on live production until deployed & verified)**.
+  Production (`https://caseops.ai`) currently serves `e20eaeb`; deploying
+  `feat/bugs6-and-enhancements-20261210` requires merge to `main` and valid
+  GCP credentials for `perfect-period-305406` / `asia-south1`
+  (`CLOUDSDK_AUTH_ACCESS_TOKEN` in this VM returned
+  `UNAUTHENTICATED: ACCESS_TOKEN_TYPE_UNSUPPORTED` and omits
+  `asia-south1-run.googleapis.com` / `cloudbuild.googleapis.com`). Every row
+  remains honestly marked pending production verification until
+  `scripts/deploy-prod.sh`, `scripts/verify_deployed_release.py`, and all 19
+  Playwright tests pass against the deployed live release SHA.
+
 ## December 4 - adjacent defect from the 7414aad96 release CI (SQLite savepoints)
 
 - SQLite savepoint transactions failed instead of waiting - valid bug, found

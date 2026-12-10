@@ -1180,6 +1180,8 @@ def _attachment_record(
     attachment: MatterAttachment,
     *,
     latest_job: DocumentProcessingJobRecord | None = None,
+    oc_task_title: str | None = None,
+    oc_counsel_name: str | None = None,
 ) -> MatterAttachmentRecord:
     reply_status, reply_days_remaining = _notice_reply_tracking_status(attachment)
     return MatterAttachmentRecord(
@@ -1239,8 +1241,16 @@ def _attachment_record(
         hearing_id=attachment.hearing_id,
         outside_counsel_task_id=getattr(attachment, "outside_counsel_task_id", None),
         outside_counsel_id=getattr(attachment, "outside_counsel_id", None),
-        oc_task_title=getattr(attachment, "oc_task_title", None),
-        oc_counsel_name=getattr(attachment, "oc_counsel_name", None),
+        oc_task_title=(
+            oc_task_title
+            if oc_task_title is not None
+            else getattr(attachment, "oc_task_title", None)
+        ),
+        oc_counsel_name=(
+            oc_counsel_name
+            if oc_counsel_name is not None
+            else getattr(attachment, "oc_counsel_name", None)
+        ),
         oc_review_status=getattr(attachment, "oc_review_status", None),
         oc_submission_version=getattr(attachment, "oc_submission_version", None),
         oc_submitted_at=getattr(attachment, "oc_submitted_at", None),
@@ -1421,6 +1431,65 @@ def _clean_attachment_text(value: str | None) -> str | None:
     return stripped or None
 
 
+def _load_oc_attachment_metadata(
+    session: Session,
+    attachments: list[MatterAttachment],
+) -> tuple[dict[str, tuple[str, str | None, str | None]], dict[str, str], dict[str, str]]:
+    """Batch-load Outside Counsel task titles and counsel/portal-user names for OC attachments."""
+    task_ids = {
+        att.outside_counsel_task_id
+        for att in attachments
+        if getattr(att, "outside_counsel_task_id", None)
+    }
+    direct_counsel_ids = {
+        att.outside_counsel_id
+        for att in attachments
+        if getattr(att, "outside_counsel_id", None)
+    }
+    if not task_ids and not direct_counsel_ids:
+        return {}, {}, {}
+
+    from caseops_api.db.models import OutsideCounsel, PortalUser
+    from caseops_api.db.outside_counsel_workflow_models import OutsideCounselTask
+
+    task_map: dict[str, tuple[str, str | None, str | None]] = {}
+    counsel_ids = set(direct_counsel_ids)
+    portal_user_ids: set[str] = set()
+    if task_ids:
+        rows = session.execute(
+            select(
+                OutsideCounselTask.id,
+                OutsideCounselTask.title,
+                OutsideCounselTask.outside_counsel_id,
+                OutsideCounselTask.portal_user_id,
+            ).where(OutsideCounselTask.id.in_(task_ids))
+        ).all()
+        for tid, title, cid, puid in rows:
+            task_map[tid] = (title, cid, puid)
+            if cid:
+                counsel_ids.add(cid)
+            if puid:
+                portal_user_ids.add(puid)
+
+    counsel_map: dict[str, str] = {}
+    if counsel_ids:
+        for cid, cname in session.execute(
+            select(OutsideCounsel.id, OutsideCounsel.name).where(
+                OutsideCounsel.id.in_(counsel_ids)
+            )
+        ).all():
+            counsel_map[cid] = cname
+
+    portal_user_map: dict[str, str] = {}
+    if portal_user_ids:
+        for puid, pname in session.execute(
+            select(PortalUser.id, PortalUser.full_name).where(PortalUser.id.in_(portal_user_ids))
+        ).all():
+            portal_user_map[puid] = pname
+
+    return task_map, counsel_map, portal_user_map
+
+
 def _attachment_record_map(
     session: Session,
     attachments: list[MatterAttachment],
@@ -1434,10 +1503,28 @@ def _attachment_record_map(
             target_type=DocumentProcessingTargetType.MATTER_ATTACHMENT,
             attachment_ids=[attachment.id for attachment in attachments],
         )
-        return [
-            _attachment_record(attachment, latest_job=latest_jobs.get(attachment.id))
-            for attachment in attachments
-        ]
+        task_map, counsel_map, portal_user_map = _load_oc_attachment_metadata(
+            session, attachments
+        )
+        records: list[MatterAttachmentRecord] = []
+        for attachment in attachments:
+            oc_task_id = getattr(attachment, "outside_counsel_task_id", None)
+            oc_id = getattr(attachment, "outside_counsel_id", None)
+            task_info = task_map.get(oc_task_id) if oc_task_id else None
+            task_title = task_info[0] if task_info else None
+            resolved_counsel_id = oc_id or (task_info[1] if task_info else None)
+            counsel_name = counsel_map.get(resolved_counsel_id) if resolved_counsel_id else None
+            if counsel_name is None and task_info and task_info[2]:
+                counsel_name = portal_user_map.get(task_info[2])
+            records.append(
+                _attachment_record(
+                    attachment,
+                    latest_job=latest_jobs.get(attachment.id),
+                    oc_task_title=task_title,
+                    oc_counsel_name=counsel_name,
+                )
+            )
+        return records
 
 
 def _task_sort_key(task: MatterTask) -> tuple[int, date, datetime]:
@@ -7207,13 +7294,11 @@ def update_matter_attachment_metadata(
                 )
     session.commit()
     session.refresh(attachment)
-    latest_jobs = load_latest_processing_jobs(
+    return _attachment_record_map(
         session,
+        [attachment],
         company_id=context.company.id,
-        target_type=DocumentProcessingTargetType.MATTER_ATTACHMENT,
-        attachment_ids=[attachment.id],
-    )
-    return _attachment_record(attachment, latest_job=latest_jobs.get(attachment.id))
+    )[0]
 
 
 def request_matter_attachment_processing(

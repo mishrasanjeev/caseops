@@ -1126,6 +1126,19 @@ def test_oc_workflows_16_to_18_permissions_failures_revocation_expiry_and_data_s
         == 200
     )
 
+    # OC Enhancement §7: Firm Matter Workspace MUST hydrate oc_task_title & oc_counsel_name
+    # so Matter Documents displays "Outside Counsel – Alpha Brief" (never "Submission").
+    ws_resp = client.get(f"/api/matters/{matter_a['id']}/workspace", headers=headers)
+    assert ws_resp.status_code == 200
+    oc_atts = [
+        att
+        for att in ws_resp.json()["attachments"]
+        if att.get("outside_counsel_task_id") == task_a_id
+    ]
+    assert len(oc_atts) == 1
+    assert oc_atts[0]["oc_task_title"] == "Alpha Brief"
+    assert oc_atts[0]["oc_counsel_name"] == "Counsel One"
+
     # Test 16 & 18: Switch to Counsel 2 -> CANNOT see Counsel 1's task or download Counsel 1's file!
     client.cookies.clear()
     _verify_and_session(client, inv2["debug_token"])

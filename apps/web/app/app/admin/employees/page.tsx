@@ -1484,6 +1484,28 @@ function EditEmployeeDialog({
               membershipId={employee.membership_id}
               displayName={employee.full_name}
             />
+          ) : ((employee as EmployeeRecordEnhanced).teams ?? []).length > 0 ? (
+            <div
+              className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs"
+              data-testid="employee-dialog-teams"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-[var(--color-mute)]">Teams:</span>
+                {((employee as EmployeeRecordEnhanced).teams ?? []).map((team) => (
+                  <Badge key={team.team_id} tone={team.is_lead ? "brand" : "neutral"}>
+                    {team.team_name}
+                    {team.is_lead ? " (Team Leader)" : ""}
+                    {!team.is_active ? " · Inactive" : ""}
+                  </Badge>
+                ))}
+              </div>
+              <Link
+                href="/app/admin/teams"
+                className="font-medium text-[var(--color-ink-2)] underline hover:text-[var(--color-ink)]"
+              >
+                Manage teams
+              </Link>
+            </div>
           ) : null}
           <EmployeeHistoryPanel
             events={auditQuery.data?.events ?? []}

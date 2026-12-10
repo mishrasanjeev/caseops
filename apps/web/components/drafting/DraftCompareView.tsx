@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Card,
@@ -40,6 +40,23 @@ export function DraftCompareView({ matterId, draftId, revisions }: Props) {
 
   const [prev, setPrev] = useState<number>(defaultPrev);
   const [next, setNext] = useState<number>(defaultNext);
+  const lastRevisionCountRef = useRef<number>(sorted.length);
+
+  useEffect(() => {
+    const countChanged = sorted.length !== lastRevisionCountRef.current;
+    lastRevisionCountRef.current = sorted.length;
+    if (sorted.length < 2) {
+      setPrev(defaultPrev);
+      setNext(defaultNext);
+      return;
+    }
+    const invalidSelection =
+      prev === next || !sorted.includes(prev) || !sorted.includes(next);
+    if (countChanged || invalidSelection) {
+      setPrev(defaultPrev);
+      setNext(defaultNext);
+    }
+  }, [defaultPrev, defaultNext, sorted.length]);
 
   const enabled = revisions.length >= 2 && prev !== next;
 
