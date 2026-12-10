@@ -74,9 +74,15 @@ export type SessionValue = SessionState & {
 const SessionContext = createContext<SessionValue | null>(null);
 
 function useOptionalPathname(): string | null {
-  // Partial unit-test mocks of `next/navigation` sometimes only stub `useRouter`.
+  // Partial Vitest mocks of `next/navigation` wrap the module in a Proxy that
+  // throws on property access for unmocked exports like `usePathname`.
   // In Next.js runtime `usePathname` is always defined, so the hook order is constant.
-  const readPathname = (nextNavigation as { usePathname?: () => string | null }).usePathname;
+  let readPathname: (() => string | null) | undefined;
+  try {
+    readPathname = (nextNavigation as { usePathname?: () => string | null }).usePathname;
+  } catch {
+    return null;
+  }
   return typeof readPathname === "function" ? readPathname() : null;
 }
 
