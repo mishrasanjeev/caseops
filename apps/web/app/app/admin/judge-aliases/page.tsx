@@ -41,6 +41,7 @@ const SELECT_CLASS =
 export default function JudgeAliasesAdminPage() {
   const canCurate = useCapability("court_sync:run");
   const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState("reviews");
   const [judgeCatalogSearch, setJudgeCatalogSearch] = useState("");
   const [benchCatalogSearch, setBenchCatalogSearch] = useState("");
   const deferredJudgeSearch = useDeferredValue(judgeCatalogSearch.trim());
@@ -53,20 +54,20 @@ export default function JudgeAliasesAdminPage() {
   const reviewsQuery = useQuery({
     queryKey: ["admin", "judge-mapping-reviews", "open"],
     queryFn: () => listJudgeMappingReviews("open", 100),
-    enabled: canCurate,
+    enabled: canCurate && activeTab === "reviews",
   });
   const judgesQuery = useQuery({
     queryKey: ["admin", "judge-curator-catalog", deferredJudgeSearch],
     queryFn: () =>
       listCuratorJudges({ q: deferredJudgeSearch || undefined, limit: 200 }),
-    enabled: canCurate,
+    enabled: canCurate && (activeTab === "aliases" || activeTab === "merge"),
     staleTime: 5 * 60_000,
   });
   const benchesQuery = useQuery({
     queryKey: ["admin", "bench-curator-catalog", deferredBenchSearch],
     queryFn: () =>
       listCuratorBenches({ q: deferredBenchSearch || undefined, limit: 200 }),
-    enabled: canCurate,
+    enabled: canCurate && activeTab === "aliases",
     staleTime: 5 * 60_000,
   });
 
@@ -123,7 +124,7 @@ export default function JudgeAliasesAdminPage() {
           <AliasCatalog grouped={grouped} />
         </div>
       ) : (
-        <Tabs defaultValue="reviews" className="min-w-0">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0">
           <TabsList className="h-auto w-full min-w-0 flex-wrap justify-start">
             <TabsTrigger value="reviews">Review queue</TabsTrigger>
             <TabsTrigger value="aliases">Aliases</TabsTrigger>

@@ -15,7 +15,7 @@ from uuid import uuid4
 import jwt
 from fastapi import HTTPException, status
 from jwt import InvalidTokenError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.redaction import redact_provider_error
@@ -1414,7 +1414,38 @@ def list_drive_candidates(
         filters.append(DriveFileCandidate.status == status_filter)
     if q:
         filters.append(DriveFileCandidate.name.ilike(f"%{q.strip()}%"))
-    rows = list(
+    visible_clause = visible_matters_filter(session, context=context)
+    target_matter_id = func.coalesce(
+        DriveFileCandidate.linked_matter_id,
+        DriveFileCandidate.suggested_matter_id,
+    )
+    visible_target = (
+        select(Matter.id)
+        .where(
+            Matter.id == target_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    visible_suggested = (
+        select(Matter.id)
+        .where(
+            Matter.id == DriveFileCandidate.suggested_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    filters.append(or_(target_matter_id.is_(None), visible_target))
+    filters.append(
+        or_(
+            DriveFileCandidate.suggested_matter_id.is_(None),
+            DriveFileCandidate.suggested_matter_id == DriveFileCandidate.linked_matter_id,
+            visible_suggested,
+        )
+    )
+    visible = list(
         session.scalars(
             select(DriveFileCandidate)
             .where(*filters)
@@ -1422,20 +1453,6 @@ def list_drive_candidates(
             .limit(max(1, min(limit, 100)))
         )
     )
-    visible: list[DriveFileCandidate] = []
-    for row in rows:
-        target_matter_id = row.linked_matter_id or row.suggested_matter_id
-        if target_matter_id is None:
-            visible.append(row)
-            continue
-        matter = session.get(Matter, target_matter_id)
-        if matter is None:
-            continue
-        try:
-            assert_access(session, context=context, matter=matter)
-        except HTTPException:
-            continue
-        visible.append(row)
     return DriveCandidateListResponse(
         candidates=[_candidate_record(row) for row in visible],
         pending_count=sum(1 for row in visible if row.status == ReviewCandidateStatus.NEW),

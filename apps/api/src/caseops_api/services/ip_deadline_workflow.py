@@ -882,14 +882,20 @@ def _responsibility_dict(row: IpResponsibilityAssignment) -> dict:
     }
 
 
-def _deadline_record(session: Session, row: IpDeadline) -> IpDeadlineRecord:
-    responsibilities = list(
-        session.scalars(
-            select(IpResponsibilityAssignment)
-            .where(IpResponsibilityAssignment.deadline_id == row.id)
-            .order_by(IpResponsibilityAssignment.created_at)
-        ).all()
-    )
+def _deadline_record(
+    session: Session,
+    row: IpDeadline,
+    *,
+    responsibilities: list[IpResponsibilityAssignment] | None = None,
+) -> IpDeadlineRecord:
+    if responsibilities is None:
+        responsibilities = list(
+            session.scalars(
+                select(IpResponsibilityAssignment)
+                .where(IpResponsibilityAssignment.deadline_id == row.id)
+                .order_by(IpResponsibilityAssignment.created_at)
+            ).all()
+        )
     return IpDeadlineRecord(
         id=row.id,
         docket_id=row.docket_id,
@@ -3362,18 +3368,53 @@ def deadline_workspace(
         ).all()
     )
     today = company_today(context.company)
+    assignments_by_deadline: dict[str, list[IpResponsibilityAssignment]] = {}
+    if deadlines:
+        deadline_ids = [row.id for row in deadlines]
+        for item in session.scalars(
+            select(IpResponsibilityAssignment)
+            .where(IpResponsibilityAssignment.deadline_id.in_(deadline_ids))
+            .order_by(IpResponsibilityAssignment.created_at)
+        ).all():
+            assignments_by_deadline.setdefault(item.deadline_id, []).append(item)
+
+    rules_by_id: dict[str, IpRuleVersion] = {row.id: row for _rule_set, row, _ in rule_rows}
+    missing_rule_ids = {
+        row.rule_version_id
+        for row in deadlines
+        if row.rule_version_id and row.rule_version_id not in rules_by_id
+    }
+    if missing_rule_ids:
+        for rule_row in session.scalars(
+            select(IpRuleVersion).where(IpRuleVersion.id.in_(missing_rule_ids))
+        ).all():
+            rules_by_id[rule_row.id] = rule_row
+
+    calendars_by_id: dict[str, LegalWorkingCalendarVersion] = {
+        row.id: row for _cal, row in calendar_rows
+    }
+    missing_calendar_ids = {
+        row.calendar_version_id
+        for row in deadlines
+        if row.calendar_version_id and row.calendar_version_id not in calendars_by_id
+    }
+    if missing_calendar_ids:
+        for cal_row in session.scalars(
+            select(LegalWorkingCalendarVersion).where(
+                LegalWorkingCalendarVersion.id.in_(missing_calendar_ids)
+            )
+        ).all():
+            calendars_by_id[cal_row.id] = cal_row
+
     exceptions: list[IpDeadlineExceptionRecord] = []
     for row in deadlines:
         if row.state in {"completed", "superseded", "cancelled"}:
             continue
-        assignments = list(
-            session.scalars(
-                select(IpResponsibilityAssignment).where(
-                    IpResponsibilityAssignment.deadline_id == row.id,
-                    IpResponsibilityAssignment.effective_until.is_(None),
-                )
-            ).all()
-        )
+        assignments = [
+            item
+            for item in assignments_by_deadline.get(row.id, [])
+            if item.effective_until is None
+        ]
         kinds: list[str] = []
         if (
             row.is_critical
@@ -3390,8 +3431,10 @@ def deadline_workspace(
             kinds.append("conflicting")
         elif row.certainty in {"uncertain", "unknown"}:
             kinds.append("uncertain")
-        rule = session.get(IpRuleVersion, row.rule_version_id)
-        calendar = session.get(LegalWorkingCalendarVersion, row.calendar_version_id)
+        rule = rules_by_id.get(row.rule_version_id) if row.rule_version_id else None
+        calendar = (
+            calendars_by_id.get(row.calendar_version_id) if row.calendar_version_id else None
+        )
         if rule is None or rule.status == "disabled":
             kinds.append("rule_disabled")
         elif rule.status == "retired" and row.state in _RULE_CANDIDATE_STATES:
@@ -3436,7 +3479,14 @@ def deadline_workspace(
             session, context=context, docket=docket
         ),
         calendars=[_calendar_record(calendar, row, viewer) for calendar, row in calendar_rows],
-        deadlines=[_deadline_record(session, row) for row in deadlines],
+        deadlines=[
+            _deadline_record(
+                session,
+                row,
+                responsibilities=assignments_by_deadline.get(row.id, []),
+            )
+            for row in deadlines
+        ],
         exceptions=exceptions,
         governance=viewer.projection(),
     )
@@ -3624,17 +3674,26 @@ def preview_deadline_notifications(
     zone = ZoneInfo(row.timezone)
     offsets = sorted({int(value) for value in payload.reminder_offsets_days if value >= 0})
 
+    membership_ids = {item.membership_id for item in payload.responsibilities}
+    members_by_id = (
+        {
+            member.id: member
+            for member in session.scalars(
+                select(CompanyMembership)
+                .options(joinedload(CompanyMembership.user))
+                .where(
+                    CompanyMembership.id.in_(membership_ids),
+                    CompanyMembership.company_id == context.company.id,
+                )
+            ).unique()
+        }
+        if membership_ids
+        else {}
+    )
     planned: list[IpNotificationPlanEntry] = []
     withheld = 0
     for item in payload.responsibilities:
-        member = session.scalar(
-            select(CompanyMembership)
-            .options(joinedload(CompanyMembership.user))
-            .where(
-                CompanyMembership.id == item.membership_id,
-                CompanyMembership.company_id == context.company.id,
-            )
-        )
+        member = members_by_id.get(item.membership_id)
         label = ""
         withheld_reason: str | None = None
         if member is None:

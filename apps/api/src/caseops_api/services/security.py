@@ -777,7 +777,9 @@ def update_tenant_security_policy(
     context: SessionContext,
     payload: TenantSecurityPolicyUpdateRequest,
 ) -> TenantSecurityPolicyRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    from caseops_api.services.capabilities import membership_has_capability
+
+    if not membership_has_capability(session, context.membership, "workspace:admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only tenant admins can update MFA policy.",

@@ -43,10 +43,11 @@ from typing import Literal
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, defer, selectinload
+from sqlalchemy.orm import Session, defer, joinedload, load_only, selectinload
 
 from caseops_api.db.models import (
     AuthorityDocument,
+    CompanyMembership,
     Draft,
     DraftReview,
     DraftReviewAction,
@@ -165,7 +166,12 @@ class _LLMDraftResponse(BaseModel):
 
 def _load_matter(session: Session, context: SessionContext, matter_id: str) -> Matter:
     matter = session.scalar(
-        select(Matter).where(Matter.id == matter_id, Matter.company_id == context.company.id)
+        select(Matter)
+        .options(
+            joinedload(Matter.responsible_lawyer_membership).joinedload(CompanyMembership.user),
+            joinedload(Matter.assignee_membership).joinedload(CompanyMembership.user),
+        )
+        .where(Matter.id == matter_id, Matter.company_id == context.company.id)
     )
     if matter is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
@@ -1455,7 +1461,16 @@ def _verify_version_citations(
         return [], 0
     docs = list(
         session.scalars(
-            select(AuthorityDocument).where(
+            select(AuthorityDocument)
+            .options(
+                load_only(
+                    AuthorityDocument.id,
+                    AuthorityDocument.neutral_citation,
+                    AuthorityDocument.case_reference,
+                    AuthorityDocument.summary,
+                )
+            )
+            .where(
                 (AuthorityDocument.neutral_citation.in_(unique))
                 | (AuthorityDocument.case_reference.in_(unique))
                 | (AuthorityDocument.id.in_(unique))

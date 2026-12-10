@@ -370,10 +370,11 @@ def _hearings(
     today: date,
     horizon_end: date,
     *,
+    matter_id: str | None = None,
     limit: int | None = None,
 ) -> list[TodayHearing]:
     stmt = (
-        select(MatterHearing, Matter)
+        select(MatterHearing, Matter.id, Matter.title, Matter.matter_code)
         .join(Matter, Matter.id == MatterHearing.matter_id)
         .where(
             Matter.company_id == context.company.id,
@@ -386,19 +387,21 @@ def _hearings(
         )
         .order_by(MatterHearing.hearing_on.asc())
     )
+    if matter_id is not None:
+        stmt = stmt.where(Matter.id == matter_id)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     return [
         TodayHearing(
             id=h.id,
-            matter=_matter_ref(m),
+            matter=MatterRef(id=m_id, title=m_title, matter_code=m_code),
             hearing_on=h.hearing_on,
             forum_name=h.forum_name,
             judge_name=h.judge_name,
             purpose=h.purpose,
         )
-        for h, m in rows
+        for h, m_id, m_title, m_code in rows
     ]
 
 
@@ -408,11 +411,21 @@ def _tasks(
     today: date,
     horizon_end: date,
     *,
+    matter_id: str | None = None,
+    require_due_on: bool = False,
     limit: int | None = None,
 ) -> list[TodayTask]:
     membership_id = context.membership.id
+    due_clause = (
+        MatterTask.due_on.is_not(None) & (MatterTask.due_on <= horizon_end)
+        if require_due_on
+        else or_(
+            MatterTask.due_on.is_(None),
+            MatterTask.due_on <= horizon_end,
+        )
+    )
     stmt = (
-        select(MatterTask, Matter)
+        select(MatterTask, Matter.id, Matter.title, Matter.matter_code)
         .join(Matter, Matter.id == MatterTask.matter_id)
         .where(
             Matter.company_id == context.company.id,
@@ -428,10 +441,7 @@ def _tasks(
                 MatterTask.owner_membership_id == membership_id,
                 MatterTask.owner_membership_id.is_(None),
             ),
-            or_(
-                MatterTask.due_on.is_(None),
-                MatterTask.due_on <= horizon_end,
-            ),
+            due_clause,
         )
         .order_by(
             # Priority sort: overdue first, then due-soon, then no-date.
@@ -440,20 +450,22 @@ def _tasks(
             MatterTask.created_at.asc(),
         )
     )
+    if matter_id is not None:
+        stmt = stmt.where(Matter.id == matter_id)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     return [
         TodayTask(
             id=t.id,
-            matter=_matter_ref(m),
+            matter=MatterRef(id=m_id, title=m_title, matter_code=m_code),
             title=t.title,
             due_on=t.due_on,
             status=t.status,
             priority=t.priority,
             overdue=bool(t.due_on and t.due_on < today),
         )
-        for t, m in rows
+        for t, m_id, m_title, m_code in rows
     ]
 
 
@@ -461,10 +473,11 @@ def _drafts_in_review(
     session: Session,
     context: SessionContext,
     *,
+    matter_id: str | None = None,
     limit: int | None = None,
 ) -> list[TodayDraftInReview]:
     stmt = (
-        select(Draft, Matter)
+        select(Draft, Matter.id, Matter.title, Matter.matter_code)
         .join(Matter, Matter.id == Draft.matter_id)
         .where(
             Matter.company_id == context.company.id,
@@ -475,19 +488,21 @@ def _drafts_in_review(
         )
         .order_by(Draft.updated_at.desc())
     )
+    if matter_id is not None:
+        stmt = stmt.where(Matter.id == matter_id)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     return [
         TodayDraftInReview(
             id=d.id,
-            matter=_matter_ref(m),
+            matter=MatterRef(id=m_id, title=m_title, matter_code=m_code),
             title=d.title,
             draft_type=str(d.draft_type),
             template_type=d.template_type,
             updated_at_iso=d.updated_at.isoformat() if d.updated_at else "",
         )
-        for d, m in rows
+        for d, m_id, m_title, m_code in rows
     ]
 
 
@@ -496,10 +511,11 @@ def _overdue_invoices(
     context: SessionContext,
     today: date,
     *,
+    matter_id: str | None = None,
     limit: int | None = None,
 ) -> list[TodayInvoice]:
     stmt = (
-        select(MatterInvoice, Matter)
+        select(MatterInvoice, Matter.id, Matter.title, Matter.matter_code)
         .join(Matter, Matter.id == MatterInvoice.matter_id)
         .where(
             Matter.company_id == context.company.id,
@@ -514,13 +530,15 @@ def _overdue_invoices(
         )
         .order_by(MatterInvoice.due_on.asc())
     )
+    if matter_id is not None:
+        stmt = stmt.where(Matter.id == matter_id)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     return [
         TodayInvoice(
             id=inv.id,
-            matter=_matter_ref(m),
+            matter=MatterRef(id=m_id, title=m_title, matter_code=m_code),
             invoice_number=inv.invoice_number,
             total_amount_minor=int(inv.total_amount_minor or 0),
             currency=inv.currency,
@@ -528,7 +546,7 @@ def _overdue_invoices(
             days_overdue=(today - inv.due_on).days,
             status=inv.status,
         )
-        for inv, m in rows
+        for inv, m_id, m_title, m_code in rows
         if inv.due_on  # narrow `due_on` null check for the type-checker
     ]
 
@@ -539,10 +557,11 @@ def _deadlines(
     today: date,
     horizon_end: date,
     *,
+    matter_id: str | None = None,
     limit: int | None = None,
 ) -> list[TodayDeadline]:
     stmt = (
-        select(MatterDeadline, Matter)
+        select(MatterDeadline, Matter.id, Matter.title, Matter.matter_code)
         .join(Matter, Matter.id == MatterDeadline.matter_id)
         .where(
             Matter.company_id == context.company.id,
@@ -555,18 +574,20 @@ def _deadlines(
         )
         .order_by(MatterDeadline.due_on.asc())
     )
+    if matter_id is not None:
+        stmt = stmt.where(Matter.id == matter_id)
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     out: list[TodayDeadline] = []
-    for d, m in rows:
+    for d, m_id, m_title, m_code in rows:
         days_until = (d.due_on - today).days
         # Severity is on the model in some schemas; tolerate absence.
         severity = getattr(d, "severity", None) or "normal"
         out.append(
             TodayDeadline(
                 id=d.id,
-                matter=_matter_ref(m),
+                matter=MatterRef(id=m_id, title=m_title, matter_code=m_code),
                 title=getattr(d, "title", "") or "",
                 due_on=d.due_on,
                 severity=str(severity),
@@ -639,37 +660,25 @@ def build_matter_next_action(
     today = today or company_today(context.company)
     horizon_end = today + timedelta(days=7)
 
-    # Reuse the per-stream queries by reading just one matter's slice.
-    # Each helper applies visible_matters_filter, so a matter the
-    # caller is not entitled to (restricted / team-scoped / walled)
-    # yields zero candidates here and next-action returns None — the
-    # same isolation the Today feed gets. (Per-matter SQL scoping to
-    # avoid the whole-tenant scan is a separate perf change, P1-3.)
-    hearings = [
-        h for h in _hearings(
-            session, context, today, horizon_end,
-        ) if h.matter.id == matter_id
-    ]
-    tasks = [
-        t for t in _tasks(
-            session, context, today, horizon_end,
-        ) if t.matter.id == matter_id
-    ]
-    drafts = [
-        d for d in _drafts_in_review(
-            session, context,
-        ) if d.matter.id == matter_id
-    ]
-    invoices = [
-        i for i in _overdue_invoices(
-            session, context, today,
-        ) if i.matter.id == matter_id
-    ]
-    deadlines = [
-        d for d in _deadlines(
-            session, context, today, horizon_end,
-        ) if d.matter.id == matter_id
-    ]
+    # Push Matter.id == matter_id + LIMIT 1 directly into SQL on each stream.
+    # Each helper applies visible_matters_filter and orders earliest-first
+    # (or latest updated_at for drafts), so taking 1 row per stream preserves
+    # exact priority and tie-breaking without scanning other matters in the tenant.
+    invoices = _overdue_invoices(
+        session, context, today, matter_id=matter_id, limit=1,
+    )
+    tasks = _tasks(
+        session,
+        context,
+        today,
+        horizon_end,
+        matter_id=matter_id,
+        require_due_on=True,
+        limit=1,
+    )
+    deadlines = _deadlines(
+        session, context, today, horizon_end, matter_id=matter_id, limit=1,
+    )
 
     candidates: list[NextAction] = []
 
@@ -722,49 +731,59 @@ def build_matter_next_action(
             )
         )
 
-    for h in hearings:
-        days_until = (h.hearing_on - today).days
-        if days_until <= 1:
-            severity = "soon"
-        else:
-            severity = "normal"
-        candidates.append(
-            NextAction(
-                kind="hearing",
-                label=f"Hearing — {h.purpose}",
-                detail=f"{h.forum_name} · {h.hearing_on.isoformat()} (in {days_until}d)",
-                severity=severity,
-                href=f"/app/matters/{matter_id}/hearings",
-                due_on_iso=h.hearing_on.isoformat(),
-            )
+    # Hearings and drafts can never be "urgent", so only query them when no
+    # urgent invoice, task, or deadline already wins.
+    if not any(c.severity == "urgent" for c in candidates):
+        hearings = _hearings(
+            session, context, today, horizon_end, matter_id=matter_id, limit=1,
+        )
+        drafts = _drafts_in_review(
+            session, context, matter_id=matter_id, limit=1,
         )
 
-    for t in tasks:
-        if not t.overdue and t.due_on is not None:
-            days_until = (t.due_on - today).days
-            severity = "soon" if days_until <= 1 else "normal"
+        for h in hearings:
+            days_until = (h.hearing_on - today).days
+            if days_until <= 1:
+                severity = "soon"
+            else:
+                severity = "normal"
             candidates.append(
                 NextAction(
-                    kind="task",
-                    label=t.title,
-                    detail=f"Task due in {days_until}d",
+                    kind="hearing",
+                    label=f"Hearing — {h.purpose}",
+                    detail=f"{h.forum_name} · {h.hearing_on.isoformat()} (in {days_until}d)",
                     severity=severity,
-                    href=matter_task_href(matter_id, t.id),
-                    due_on_iso=t.due_on.isoformat(),
+                    href=f"/app/matters/{matter_id}/hearings",
+                    due_on_iso=h.hearing_on.isoformat(),
                 )
             )
 
-    for d in drafts:
-        candidates.append(
-            NextAction(
-                kind="draft",
-                label=f"{d.title} — pending review",
-                detail=f"{d.template_type or d.draft_type} · waiting for partner sign-off",
-                severity="soon",
-                href=f"/app/matters/{matter_id}/drafts/{d.id}",
-                due_on_iso=None,
+        for t in tasks:
+            if not t.overdue and t.due_on is not None:
+                days_until = (t.due_on - today).days
+                severity = "soon" if days_until <= 1 else "normal"
+                candidates.append(
+                    NextAction(
+                        kind="task",
+                        label=t.title,
+                        detail=f"Task due in {days_until}d",
+                        severity=severity,
+                        href=matter_task_href(matter_id, t.id),
+                        due_on_iso=t.due_on.isoformat(),
+                    )
+                )
+
+        for d in drafts:
+            candidates.append(
+                NextAction(
+                    kind="draft",
+                    label=f"{d.title} — pending review",
+                    detail=f"{d.template_type or d.draft_type} · waiting for partner sign-off",
+                    severity="soon",
+                    href=f"/app/matters/{matter_id}/drafts/{d.id}",
+                    due_on_iso=None,
+                )
             )
-        )
 
     if not candidates:
         return None

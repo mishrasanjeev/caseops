@@ -582,8 +582,14 @@ def _download_disposition(doc: ClientKycDocument, inline: bool) -> tuple[str, st
     return media_type, "inline"
 
 
-def _resolve_bytes(doc: ClientKycDocument) -> str:
-    path = resolve_storage_path(doc.storage_key)
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
+def _resolve_bytes(storage_key: str) -> str:
+    path = resolve_storage_path(storage_key)
     if not path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -774,13 +780,18 @@ def get_client_kyc_document_download(
         document_id=document_id, include_retired=True,
     )
     media_type, disposition = _download_disposition(doc, inline)
-    path = _resolve_bytes(doc)
+    client_id_val = client.id
+    doc_id = doc.id
+    doc_type = doc.document_type
+    storage_key = doc.storage_key
+    _release_read_only_tx_before_io(session)
+    path = _resolve_bytes(storage_key)
     record_from_context(
         session, context,
         action="client.kyc_document_viewed" if inline else "client.kyc_document_downloaded",
         target_type="client",
-        target_id=client.id,
-        metadata={"document_id": doc.id, "document_type": doc.document_type},
+        target_id=client_id_val,
+        metadata={"document_id": doc_id, "document_type": doc_type},
         commit=True,
     )
     return doc, path, media_type, disposition
@@ -1039,13 +1050,33 @@ def get_portal_kyc_document_download(
     if doc.uploaded_by_portal_user_id != portal_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     media_type, disposition = _download_disposition(doc, inline)
-    path = _resolve_bytes(doc)
-    _portal_audit(
-        session, portal_user=portal_user,
+    client_id_val = client.id
+    matter_id_val = matter.id
+    doc_id = doc.id
+    doc_type = doc.document_type
+    storage_key = doc.storage_key
+    portal_company_id = portal_user.company_id
+    portal_email = portal_user.email
+    portal_user_id = portal_user.id
+    _release_read_only_tx_before_io(session)
+    path = _resolve_bytes(storage_key)
+    record_audit(
+        session,
+        company_id=portal_company_id,
+        actor_type=AuditActorType.SYSTEM,
+        actor_label=f"portal:{portal_email}",
         action="portal.kyc_document_viewed" if inline else "portal.kyc_document_downloaded",
-        client=client, matter_id=matter.id,
-        metadata={"document_id": doc.id, "document_type": doc.document_type},
-        ip=request_ip, commit=True,
+        target_type="client",
+        target_id=client_id_val,
+        matter_id=matter_id_val,
+        result=AuditResult.SUCCESS,
+        metadata={
+            "portal_user_id": portal_user_id,
+            "document_id": doc_id,
+            "document_type": doc_type,
+        },
+        ip=request_ip,
+        commit=True,
     )
     return doc, path, media_type, disposition
 

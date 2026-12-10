@@ -294,23 +294,34 @@ function MatterDetail({
   );
 }
 
-/** The responsible lawyer's name from the staff directory, or the raw id. */
-function ResponsibleLawyerDetail({ membershipId }: { membershipId: string | null | undefined }) {
+/** The responsible lawyer's name from the workspace payload or staff directory. */
+function ResponsibleLawyerDetail({
+  membershipId,
+  embeddedName,
+  hasEmbeddedName = false,
+}: {
+  membershipId: string | null | undefined;
+  embeddedName?: string | null;
+  hasEmbeddedName?: boolean;
+}) {
   const users = useQuery({
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
-    enabled: Boolean(membershipId),
+    enabled: Boolean(membershipId) && !hasEmbeddedName,
+    staleTime: 5 * 60_000,
   });
   const person = (users.data?.users ?? []).find((user) => user.membership_id === membershipId);
   const value = !membershipId
     ? null
-    : person
-      ? personLabel(person)
-      : users.isPending
-        ? "Loading…"
-        : users.isError
-          ? "Could not load the staff list"
-          : "A former member of this workspace";
+    : hasEmbeddedName
+      ? embeddedName || "A former member of this workspace"
+      : person
+        ? personLabel(person)
+        : users.isPending
+          ? "Loading…"
+          : users.isError
+            ? "Could not load the staff list"
+            : "A former member of this workspace";
   return <MatterDetail label="Responsible lawyer" value={value} />;
 }
 
@@ -508,6 +519,17 @@ export default function MatterOverviewPage() {
   const hearingsSpan =
     cardsBesideHearings === 0 ? "lg:col-span-3" : cardsBesideHearings === 1 ? "lg:col-span-2" : "";
 
+  const hasEmbeddedNextAction =
+    "next_action" in data && data.next_action !== undefined;
+  const effectiveSupportStage = hasEmbeddedNextAction
+    ? Math.max(supportStage, 1)
+    : supportStage;
+  const hasEmbeddedResponsibleLawyerName =
+    data.responsible_lawyer_name !== undefined ||
+    data.matter.responsible_lawyer_name !== undefined;
+  const embeddedResponsibleLawyerName =
+    data.responsible_lawyer_name ?? data.matter.responsible_lawyer_name ?? null;
+
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       {/* PG-004 follow-up (2026-05-01) — single highest-priority
@@ -517,6 +539,8 @@ export default function MatterOverviewPage() {
       <div className="lg:col-span-3">
         <NextActionCard
           matterId={data.matter.id}
+          embeddedAction={data.next_action}
+          hasEmbeddedAction={hasEmbeddedNextAction}
           onLoadSettled={() => advanceSupportSequence(data.matter.id, 1)}
         />
       </div>
@@ -725,7 +749,7 @@ export default function MatterOverviewPage() {
 
       <MatterIpLinksPanel
         matterId={data.matter.id}
-        loadEnabled={supportStage >= 1}
+        loadEnabled={effectiveSupportStage >= 1}
         onLoadSettled={() => advanceSupportSequence(data.matter.id, 2)}
       />
 
@@ -1248,6 +1272,8 @@ export default function MatterOverviewPage() {
                 />
                 <ResponsibleLawyerDetail
                   membershipId={data.matter.responsible_lawyer_membership_id}
+                  embeddedName={embeddedResponsibleLawyerName}
+                  hasEmbeddedName={hasEmbeddedResponsibleLawyerName}
                 />
               </div>
               <MatterTagsSection matter={data.matter} />
@@ -1261,7 +1287,7 @@ export default function MatterOverviewPage() {
         matterId={data.matter.id}
         matterLifecycleVersion={data.matter.lifecycle_version}
         opposingParty={data.matter.opposing_party}
-        loadEnabled={supportStage >= 2}
+        loadEnabled={effectiveSupportStage >= 2}
         onLoadSettled={() => advanceSupportSequence(data.matter.id, 3)}
       />
 
@@ -1276,14 +1302,14 @@ export default function MatterOverviewPage() {
       <div className="min-w-0 lg:col-span-2">
         <BenchStrategyPanel
           matterId={data.matter.id}
-          loadEnabled={supportStage >= 4}
+          loadEnabled={effectiveSupportStage >= 4}
         />
       </div>
 
       <CounselRecommendationsCard
         className="lg:col-span-3"
         matterId={data.matter.id}
-        loadEnabled={supportStage >= 3}
+        loadEnabled={effectiveSupportStage >= 3}
         onLoadSettled={() => advanceSupportSequence(data.matter.id, 4)}
       />
 

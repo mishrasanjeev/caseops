@@ -1217,13 +1217,19 @@ def get_ip_document_download(
         document_id=document_id,
         version_number=version_number,
     )
-    storage_path = resolve_storage_path(version.storage_key)
+    storage_key = version.storage_key
+    filename = version.original_filename
+    media_type = version.content_type or "application/octet-stream"
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+    storage_path = resolve_storage_path(storage_key)
     if not storage_path.exists():
         raise HTTPException(status_code=404, detail="Document file is no longer available.")
     return FileResponse(
         storage_path,
-        filename=version.original_filename,
-        media_type=version.content_type or "application/octet-stream",
+        filename=filename,
+        media_type=media_type,
     )
 
 

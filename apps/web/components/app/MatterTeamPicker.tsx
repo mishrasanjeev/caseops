@@ -35,7 +35,7 @@ export function MatterTeamPicker({
     queryKey: ["teams", "list"],
     queryFn: ({ signal }) => listTeams({ signal }),
     enabled: canManage,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const mutation = useMutation({

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime
 from typing import BinaryIO
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -64,6 +66,7 @@ from caseops_api.services.document_jobs import (
     load_latest_processing_jobs,
 )
 from caseops_api.services.document_storage import (
+    delete_stored_document,
     persist_contract_attachment,
     resolve_storage_path,
     sanitize_filename,
@@ -76,6 +79,15 @@ from caseops_api.services.matter_access import (
 )
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.upload_session import require_read_only_upload_session
+
+logger = logging.getLogger(__name__)
+
+
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
 
 def _normalize_contract_type_label(value: str | None) -> str:
@@ -1962,7 +1974,24 @@ def create_contract_attachment(
     document_date: date | None = None,
     notes: str | None = None,
 ) -> tuple[ContractAttachmentRecord, str]:
-    contract = _get_contract_model(session, context=context, contract_id=contract_id)
+    require_read_only_upload_session(
+        session,
+        detail="Contract attachment upload requires a read-only session before its I/O boundary.",
+    )
+    company_id = context.company.id
+    actor_id = context.membership.id
+    user_id = context.user.id
+    token_issued_at = context.token_issued_at
+
+    contract_exists = session.scalar(
+        select(Contract.id).where(
+            Contract.id == contract_id,
+            Contract.company_id == company_id,
+        )
+    )
+    if contract_exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contract not found.")
+
     # §6.3: reject uploads that lie about themselves before disk write.
     from caseops_api.services.file_security import verify_upload
 
@@ -1978,13 +2007,15 @@ def create_contract_attachment(
     validated_parent_attachment_id = _validated_contract_attachment_id(
         session,
         context=context,
-        contract_id=contract.id,
+        contract_id=contract_exists,
         attachment_id=parent_attachment_id,
         not_found_detail="Parent contract attachment was not found in this workspace.",
     )
+    attachment_id = str(uuid4())
     attachment = ContractAttachment(
-        contract_id=contract.id,
-        uploaded_by_membership_id=context.membership.id,
+        id=attachment_id,
+        contract_id=contract_exists,
+        uploaded_by_membership_id=actor_id,
         original_filename=sanitize_filename(filename),
         storage_key="pending",
         content_type=content_type,
@@ -1995,16 +2026,29 @@ def create_contract_attachment(
         document_date=document_date,
         notes=notes.strip() if notes else None,
     )
-    session.add(attachment)
-    session.flush()
+    # Keep the attachment transient until Phase 2 admission: release the
+    # read-only DB transaction before ClamAV scanning and GCS object upload.
+    session.rollback()
+    stored_key: str | None = None
+    commit_attempted = False
+
+    def discard_unpublished_object() -> None:
+        if stored_key is not None:
+            try:
+                delete_stored_document(stored_key)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Could not remove unpublished contract attachment %s",
+                    attachment_id,
+                )
 
     try:
         from caseops_api.services.virus_scan import reject_if_infected
 
         stored = persist_contract_attachment(
-            company_id=context.company.id,
-            contract_id=contract.id,
-            attachment_id=attachment.id,
+            company_id=company_id,
+            contract_id=contract_exists,
+            attachment_id=attachment_id,
             filename=filename,
             stream=stream,
             validate_temp_file=lambda path: reject_if_infected(
@@ -2012,22 +2056,71 @@ def create_contract_attachment(
                 filename=filename,
             ),
         )
+        stored_key = stored.storage_key
+
+        # Phase 2: re-lock actor and contract in a fresh short write transaction
+        # and verify authorization and target rows before persisting.
+        actors = lock_company_memberships_for_assignment(
+            session,
+            company_id=company_id,
+            membership_ids=(actor_id,),
+            no_key_update=True,
+        )
+        actor = actors.get(actor_id)
+        if actor is None or actor.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Contract access is no longer available.",
+            )
+        require_locked_membership_capability(session, actor, "documents:upload")
+        current = get_session_context(session, actor_id, token_issued_at=token_issued_at)
+        if current.company.id != company_id or current.user.id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Contract access is no longer available.",
+            )
+        context.company, context.membership, context.user = (
+            current.company,
+            current.membership,
+            current.user,
+        )
+        contract = session.scalar(
+            select(Contract)
+            .where(Contract.id == contract_exists, Contract.company_id == company_id)
+            .options(raiseload("*"))
+            .with_for_update(of=Contract, key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        if contract is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Contract not found.",
+            )
+        attachment.parent_attachment_id = _validated_contract_attachment_id(
+            session,
+            context=context,
+            contract_id=contract.id,
+            attachment_id=parent_attachment_id,
+            not_found_detail="Parent contract attachment was not found in this workspace.",
+        )
         attachment.storage_key = stored.storage_key
         attachment.size_bytes = stored.size_bytes
         attachment.sha256_hex = stored.sha256_hex
+        session.add(attachment)
+        session.flush()
         job = enqueue_processing_job(
             session,
-            company_id=context.company.id,
-            requested_by_membership_id=context.membership.id,
+            company_id=company_id,
+            requested_by_membership_id=actor_id,
             target_type=DocumentProcessingTargetType.CONTRACT_ATTACHMENT,
             attachment_id=attachment.id,
             action=DocumentProcessingAction.INITIAL_INDEX,
         )
-        session.add(attachment)
+        job_id = job.id
         _append_activity(
             session,
             contract_id=contract.id,
-            actor_membership_id=context.membership.id,
+            actor_membership_id=actor_id,
             event_type="contract_attachment_added",
             title="Contract document uploaded",
             detail=(
@@ -2049,9 +2142,17 @@ def create_contract_attachment(
                 target_id=attachment.id,
                 metadata={"after": _attachment_metadata_snapshot(attachment)},
             )
+        commit_attempted = True
         session.commit()
     except Exception:
         session.rollback()
+        if not commit_attempted:
+            discard_unpublished_object()
+        else:
+            logger.warning(
+                "Contract attachment upload commit outcome is uncertain: %s",
+                attachment_id,
+            )
         raise
 
     refreshed_attachment = session.scalar(
@@ -2061,12 +2162,12 @@ def create_contract_attachment(
                 CompanyMembership.user
             )
         )
-        .where(ContractAttachment.id == attachment.id)
+        .where(ContractAttachment.id == attachment_id)
     )
     assert refreshed_attachment is not None
     latest_jobs = load_latest_processing_jobs(
         session,
-        company_id=context.company.id,
+        company_id=company_id,
         target_type=DocumentProcessingTargetType.CONTRACT_ATTACHMENT,
         attachment_ids=[refreshed_attachment.id],
     )
@@ -2075,7 +2176,7 @@ def create_contract_attachment(
             refreshed_attachment,
             latest_job=latest_jobs.get(refreshed_attachment.id),
         ),
-        job.id,
+        job_id,
     )
 
 
@@ -2170,7 +2271,9 @@ def get_contract_attachment_download(
             detail="Contract attachment not found.",
         )
 
-    storage_path = resolve_storage_path(attachment.storage_key)
+    storage_key = attachment.storage_key
+    _release_read_only_tx_before_io(session)
+    storage_path = resolve_storage_path(storage_key)
     if not storage_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

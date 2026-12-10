@@ -74,6 +74,7 @@ export default function TeamsAdminPage() {
   const teamsQuery = useQuery({
     queryKey: ["teams", "list"],
     queryFn: () => listTeams(),
+    staleTime: 5 * 60_000,
   });
 
   const scopingMutation = useMutation({

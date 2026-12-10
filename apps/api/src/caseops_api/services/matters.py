@@ -114,6 +114,7 @@ from caseops_api.schemas.matters import (
     MatterTaskUpdateRequest,
     MatterUpdateRequest,
     MatterWorkspaceMembership,
+    MatterWorkspaceNextAction,
     MatterWorkspaceResponse,
     ResolvedBenchMember,
     normalize_matter_code,
@@ -372,7 +373,46 @@ def _order_is_interim(order: MatterCourtOrder) -> bool:
     return bool(order.is_interim_order) or order.order_kind == "interim_order"
 
 
-def _matter_record(matter: Matter) -> MatterRecord:
+def _matter_has_stay_expr():
+    return (
+        select(MatterCourtOrder.id)
+        .where(
+            MatterCourtOrder.matter_id == Matter.id,
+            MatterCourtOrder.stay_status.in_(ACTIVE_STAY_STATUSES),
+        )
+        .exists()
+    )
+
+
+def _matter_has_interim_expr():
+    return (
+        select(MatterCourtOrder.id)
+        .where(
+            MatterCourtOrder.matter_id == Matter.id,
+            or_(
+                MatterCourtOrder.is_interim_order.is_(True),
+                MatterCourtOrder.order_kind == "interim_order",
+            ),
+        )
+        .exists()
+    )
+
+
+def _court_order_flags_loader():
+    return selectinload(Matter.court_orders).load_only(
+        MatterCourtOrder.id,
+        MatterCourtOrder.matter_id,
+        MatterCourtOrder.stay_status,
+        MatterCourtOrder.is_interim_order,
+        MatterCourtOrder.order_kind,
+    )
+
+
+def _matter_record(
+    matter: Matter,
+    *,
+    order_flags: tuple[bool, bool] | None = None,
+) -> MatterRecord:
     # Read serialization must never dirty lifecycle state. Legacy "closed"
     # rows are projected as disposed and inactive without mutating the ORM row;
     # only the lifecycle endpoint may persist a transition and its audit event.
@@ -394,9 +434,12 @@ def _matter_record(matter: Matter) -> MatterRecord:
         )
         if assignment.tag is not None
     ]
-    orders = list(getattr(matter, "court_orders", []) or [])
-    record.has_stay = any(_order_has_active_stay(order) for order in orders)
-    record.has_interim_order = any(_order_is_interim(order) for order in orders)
+    if order_flags is not None:
+        record.has_stay, record.has_interim_order = order_flags
+    else:
+        orders = list(getattr(matter, "court_orders", []) or [])
+        record.has_stay = any(_order_has_active_stay(order) for order in orders)
+        record.has_interim_order = any(_order_is_interim(order) for order in orders)
     # court_website_url stays None here: mutation responses and dashboards do
     # not render the court badge, and resolving it per record would add
     # catalogue queries to every pinned matter read. Badge read paths call
@@ -2586,10 +2629,13 @@ def list_matters(
     )
 
     stmt = (
-        select(Matter)
+        select(
+            Matter,
+            _matter_has_stay_expr().label("has_stay"),
+            _matter_has_interim_expr().label("has_interim_order"),
+        )
         .options(
             selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-            selectinload(Matter.court_orders),
         )
         .where(*scope)
         .order_by(Matter.updated_at.desc(), Matter.id.desc())
@@ -2615,15 +2661,21 @@ def list_matters(
             )
         )
 
-    rows = list(session.scalars(stmt.limit(page_size + 1)))
+    rows = list(session.execute(stmt.limit(page_size + 1)).all())
     has_more = len(rows) > page_size
     if has_more:
         rows = rows[:page_size]
-    next_cursor = encode_cursor(rows[-1].updated_at, rows[-1].id) if has_more and rows else None
+    next_cursor = (
+        encode_cursor(rows[-1][0].updated_at, rows[-1][0].id) if has_more and rows else None
+    )
     return MatterListResponse(
         company_id=context.company.id,
         matters=_with_court_websites(
-            session, [(matter, _matter_record(matter)) for matter in rows]
+            session,
+            [
+                (matter, _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim))))
+                for matter, has_stay, has_interim in rows
+            ],
         ),
         next_cursor=next_cursor,
         total_count=total_count,
@@ -2681,11 +2733,14 @@ def get_matter_dashboard_summary(
         )
     ) or 0
     upcoming_hearings = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(
                 tenant_filter,
@@ -2695,19 +2750,22 @@ def get_matter_dashboard_summary(
             )
             .order_by(Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc())
             .limit(upcoming_page_size)
-        )
+        ).all()
     )
     recent_matters = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(tenant_filter, visible_filter)
             .order_by(Matter.created_at.desc(), Matter.id.desc())
             .limit(recent_page_size)
-        )
+        ).all()
     )
     return MatterDashboardSummaryResponse(
         company_id=context.company.id,
@@ -2716,9 +2774,15 @@ def get_matter_dashboard_summary(
         intake_matters_count=intake_matters_count,
         hearings_next_7_days_count=hearings_next_7_days_count,
         upcoming_hearings_total_count=upcoming_hearings_total_count,
-        upcoming_hearings=[_matter_record(matter) for matter in upcoming_hearings],
+        upcoming_hearings=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in upcoming_hearings
+        ],
         upcoming_hearings_limit=upcoming_page_size,
-        recent_matters=[_matter_record(matter) for matter in recent_matters],
+        recent_matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in recent_matters
+        ],
         recent_matters_limit=recent_page_size,
     )
 
@@ -2784,16 +2848,19 @@ def get_matter_portfolio_health(
         select(func.count(Matter.id)).where(*scope, *idle_filter)
     ) or 0
     idle_active_matters = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(*scope, *idle_filter)
             .order_by(Matter.updated_at.asc(), Matter.id.asc())
             .limit(idle_page_size)
-        )
+        ).all()
     )
     return MatterPortfolioHealthResponse(
         company_id=context.company.id,
@@ -2806,7 +2873,10 @@ def get_matter_portfolio_health(
         practice_area_counts=buckets(Matter.practice_area),
         idle_after_days=PORTFOLIO_IDLE_DAYS,
         idle_active_count=idle_active_count,
-        idle_active_matters=[_matter_record(matter) for matter in idle_active_matters],
+        idle_active_matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in idle_active_matters
+        ],
         idle_active_limit=idle_page_size,
     )
 
@@ -2846,20 +2916,26 @@ def list_matter_hearing_portfolio(
         filters.append(Matter.next_hearing_on >= effective_today)
     total_count = session.scalar(select(func.count(Matter.id)).where(*filters)) or 0
     rows = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(*filters)
             .order_by(Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc())
             .limit(page_size)
-        )
+        ).all()
     )
     return MatterHearingPortfolioResponse(
         company_id=context.company.id,
-        matters=[_matter_record(matter) for matter in rows],
+        matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in rows
+        ],
         total_count=total_count,
         limit=page_size,
         truncated=total_count > len(rows),
@@ -2899,14 +2975,18 @@ def list_matter_hearing_follow_up(
 
     overdue_count = session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
     missing_count = session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
-    overdue: list[Matter] = []
+    overdue: list[tuple[Matter, bool, bool]] = []
     if queue in (None, "overdue"):
-        overdue = list(
-            session.scalars(
-                select(Matter)
+        overdue = [
+            (matter, bool(has_stay), bool(has_interim))
+            for matter, has_stay, has_interim in session.execute(
+                select(
+                    Matter,
+                    _matter_has_stay_expr().label("has_stay"),
+                    _matter_has_interim_expr().label("has_interim_order"),
+                )
                 .options(
                     selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                    selectinload(Matter.court_orders),
                 )
                 .where(*overdue_filters)
                 .order_by(
@@ -2914,29 +2994,39 @@ def list_matter_hearing_follow_up(
                 )
                 .offset(offset)
                 .limit(page_size)
-            )
-        )
-    missing: list[Matter] = []
+            ).all()
+        ]
+    missing: list[tuple[Matter, bool, bool]] = []
     if queue in (None, "missing_date"):
-        missing = list(
-            session.scalars(
-                select(Matter)
+        missing = [
+            (matter, bool(has_stay), bool(has_interim))
+            for matter, has_stay, has_interim in session.execute(
+                select(
+                    Matter,
+                    _matter_has_stay_expr().label("has_stay"),
+                    _matter_has_interim_expr().label("has_interim_order"),
+                )
                 .options(
                     selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                    selectinload(Matter.court_orders),
                 )
                 .where(*missing_filters)
                 .order_by(Matter.created_at.desc(), Matter.id.desc())
                 .offset(offset)
                 .limit(page_size)
-            )
-        )
+            ).all()
+        ]
     overdue_more = queue in (None, "overdue") and overdue_count > offset + len(overdue)
     missing_more = queue in (None, "missing_date") and missing_count > offset + len(missing)
     return MatterHearingFollowUpResponse(
         company_id=context.company.id,
-        overdue_matters=[_matter_record(matter) for matter in overdue],
-        missing_date_matters=[_matter_record(matter) for matter in missing],
+        overdue_matters=[
+            _matter_record(matter, order_flags=(has_stay, has_interim))
+            for matter, has_stay, has_interim in overdue
+        ],
+        missing_date_matters=[
+            _matter_record(matter, order_flags=(has_stay, has_interim))
+            for matter, has_stay, has_interim in missing
+        ],
         overdue_count=overdue_count,
         missing_date_count=missing_count,
         limit=page_size,
@@ -3167,7 +3257,7 @@ def update_matter(
         .options(
             raiseload("*"),
             selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-            selectinload(Matter.court_orders),
+            _court_order_flags_loader(),
         )
         .where(Matter.id == matter_id, Matter.company_id == context.company.id)
         .execution_options(populate_existing=True)
@@ -3580,7 +3670,7 @@ def update_matter(
             .options(
                 raiseload("*"),
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
+                _court_order_flags_loader(),
             )
             .where(
                 Matter.id == response_matter_id,
@@ -4179,11 +4269,47 @@ def get_matter_workspace(
             .execution_options(populate_existing=refresh_existing)
         )
     )
+    memberships_by_id = {membership.id: membership for membership in memberships}
     available_assignees = [
         _membership_summary(membership)
         for membership in memberships
         if membership.is_active and membership.user.is_active
     ]
+    responsible_membership_id = (
+        matter.responsible_lawyer_membership_id or matter.assignee_membership_id
+    )
+    responsible_membership = (
+        memberships_by_id.get(responsible_membership_id)
+        if responsible_membership_id
+        else None
+    )
+    if responsible_membership is None and matter.assignee_membership is not None:
+        if not matter.responsible_lawyer_membership_id:
+            responsible_membership = matter.assignee_membership
+    responsible_lawyer_name = (
+        responsible_membership.user.full_name
+        if responsible_membership is not None and responsible_membership.user is not None
+        else None
+    )
+    from caseops_api.services.today_view import build_matter_next_action
+
+    next_action_item = (
+        build_matter_next_action(session, context=context, matter_id=matter.id)
+        if matter.is_active and _status_value(matter.status) not in ("closed", "disposed")
+        else None
+    )
+    next_action = (
+        MatterWorkspaceNextAction(
+            kind=next_action_item.kind,
+            label=next_action_item.label,
+            detail=next_action_item.detail,
+            severity=next_action_item.severity,
+            href=next_action_item.href,
+            due_on_iso=next_action_item.due_on_iso,
+        )
+        if next_action_item is not None
+        else None
+    )
     return MatterWorkspaceResponse(
         matter=_with_court_websites(session, [(matter, _matter_record(matter))])[0],
         assignee=(
@@ -4214,6 +4340,8 @@ def get_matter_workspace(
         ],
         hearings=[_hearing_record(hearing) for hearing in matter.hearings],
         activity=[_activity_record(activity) for activity in matter.activity_events],
+        responsible_lawyer_name=responsible_lawyer_name,
+        next_action=next_action,
     )
 
 

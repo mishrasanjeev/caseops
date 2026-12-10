@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -56,9 +57,13 @@ from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
 )
 
+logger = logging.getLogger(__name__)
+
 DOCUMENT_JOB_CLAIM_MINUTES = 15
 MAX_DOCUMENT_JOB_BATCH = 100
 MAX_DOCUMENT_JOB_RECOVERY_BATCH = 5
+MAX_DOCUMENT_JOB_ATTEMPTS = 3
+MAX_ATTEMPTS = MAX_DOCUMENT_JOB_ATTEMPTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,6 +509,63 @@ def recover_stale_document_processing_jobs(
             return 0
 
         for job in jobs:
+            if job.attempt_count >= MAX_DOCUMENT_JOB_ATTEMPTS:
+                prior_attempts = job.attempt_count
+                dead_letter_message = (
+                    f"Dead-lettered after {prior_attempts} attempts "
+                    f"(max {MAX_DOCUMENT_JOB_ATTEMPTS}): "
+                    "job repeatedly stalled during processing."
+                )
+                if session.get_bind().dialect.name == "postgresql":
+                    # Satisfy the document_execution_protocol trigger atomically:
+                    # processing (stale) -> queued -> processing (fresh) -> failed.
+                    _set_attempt_context(session, _Attempt(
+                        id=job.id, company_id=job.company_id,
+                        number=job.attempt_count, started_at=job.started_at,
+                    ))
+                    job.status = DocumentProcessingJobStatus.QUEUED
+                    job.error_message = "Recovered stale processing job for retry."
+                    job.started_at = None
+                    job.completed_at = None
+                    session.add(job)
+                    session.flush([job])
+
+                    now = utcnow()
+                    next_attempt = job.attempt_count + 1
+                    _set_attempt_context(session, _Attempt(
+                        id=job.id, company_id=job.company_id,
+                        number=next_attempt, started_at=now,
+                    ))
+                    job.status = DocumentProcessingJobStatus.PROCESSING
+                    job.attempt_count = next_attempt
+                    job.started_at = now
+                    job.completed_at = None
+                    job.processed_char_count = 0
+                    job.error_message = None
+                    session.flush([job])
+
+                    _set_attempt_context(session, _Attempt(
+                        id=job.id, company_id=job.company_id,
+                        number=next_attempt, started_at=now,
+                    ))
+                    job.status = DocumentProcessingJobStatus.FAILED
+                    job.error_message = dead_letter_message
+                    job.completed_at = now
+                    session.flush([job])
+                else:
+                    job.status = DocumentProcessingJobStatus.FAILED
+                    job.error_message = dead_letter_message
+                    job.completed_at = utcnow()
+                    session.add(job)
+                    session.flush([job])
+                logger.warning(
+                    "document_job_dead_lettered job_id=%s attempts=%d max_attempts=%d",
+                    job.id,
+                    prior_attempts,
+                    MAX_DOCUMENT_JOB_ATTEMPTS,
+                )
+                continue
+
             _set_attempt_context(session, _Attempt(
                 id=job.id, company_id=job.company_id,
                 number=job.attempt_count, started_at=job.started_at,
@@ -669,6 +731,16 @@ def run_document_processing_job(job_id: str) -> bool:
             if job.no_paid_providers or paid_providers_blocked_for_request() else None
         )
         try:
+            if job.attempt_count > MAX_DOCUMENT_JOB_ATTEMPTS:
+                _mark_job_failed(
+                    session,
+                    job,
+                    error_message=(
+                        f"Dead-lettered after exceeding max attempts "
+                        f"({MAX_DOCUMENT_JOB_ATTEMPTS})."
+                    ),
+                )
+                return True
             _assert_company_active(session, company_id=job.company_id)
             if job.target_type == DocumentProcessingTargetType.MATTER_ATTACHMENT:
                 _process_matter_attachment_job(session, job)

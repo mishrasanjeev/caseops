@@ -42,6 +42,7 @@ export function TeamMembersDialog({ team }: { team: Team }) {
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
     enabled: open,
+    staleTime: 5 * 60_000,
   });
   const selectedIsValid = !directory.isError && directory.data?.users.some((user) =>
     user.membership_id === membershipId && user.membership_active && user.user_active &&

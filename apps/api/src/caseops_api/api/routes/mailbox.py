@@ -6,10 +6,13 @@ route is token-verified and stores only hashed provider references.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import json
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from caseops_api.api.dependencies import DbSession, require_capability
@@ -72,6 +75,32 @@ router = APIRouter(route_class=OAuthCallbackRoute)
 MailboxViewer = Annotated[SessionContext, Depends(require_capability("calendar:view"))]
 MailboxOperator = Annotated[SessionContext, Depends(require_capability("calendar:sync"))]
 WorkspaceAdmin = Annotated[SessionContext, Depends(require_capability("workspace:admin"))]
+
+MAX_WEBHOOK_BODY_BYTES = 1_048_576  # 1 MiB bounded webhook payload cap
+
+
+async def _read_bounded_webhook_body(
+    request: Request,
+    *,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        stripped = content_length.strip()
+        if stripped.isdigit() and int(stripped) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+        body.extend(chunk)
+    return bytes(body)
 
 
 @router.get(
@@ -174,12 +203,26 @@ def watch_gmail(
     response_model=MailboxWebhookIngestResponse,
     summary="Ingest a token-verified Gmail Pub/Sub webhook.",
 )
-def gmail_webhook(
+async def gmail_webhook(
+    request: Request,
     session: DbSession,
-    payload: dict[str, Any],
     token: str | None = Query(default=None),
 ) -> MailboxWebhookIngestResponse:
-    return ingest_gmail_webhook(
+    raw_body = await _read_bounded_webhook_body(request)
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Malformed Gmail webhook JSON payload.",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Expected a JSON object.",
+        )
+    return await run_in_threadpool(
+        ingest_gmail_webhook,
         session,
         verification_token=token,
         payload=payload,
@@ -326,11 +369,14 @@ def patch_inbound_email_alias(
 )
 async def post_inbound_email_webhook(
     request: Request,
-    payload: InboundEmailWebhookRequest,
     session: DbSession,
     signature: str | None = Header(default=None, alias="X-CaseOps-Inbound-Signature"),
 ) -> InboundEmailWebhookResponse:
-    raw_body = await request.body()
+    raw_body = await _read_bounded_webhook_body(request)
+    try:
+        payload = InboundEmailWebhookRequest.model_validate_json(raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
     return await run_in_threadpool(
         ingest_inbound_email_webhook,
         session,

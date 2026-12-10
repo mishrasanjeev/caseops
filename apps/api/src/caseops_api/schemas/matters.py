@@ -1321,6 +1321,15 @@ class MatterAttachmentMetadataUpdateRequest(BaseModel):
     allow_duplicate: bool = False
 
 
+class MatterWorkspaceNextAction(BaseModel):
+    kind: str  # "hearing" | "task" | "draft" | "invoice" | "deadline"
+    label: str
+    detail: str
+    severity: str  # "urgent" | "soon" | "normal"
+    href: str
+    due_on_iso: str | None = None
+
+
 class MatterWorkspaceResponse(BaseModel):
     matter: MatterRecord
     assignee: MatterWorkspaceMembership | None
@@ -1337,3 +1346,5 @@ class MatterWorkspaceResponse(BaseModel):
     notes: list[MatterNoteRecord]
     hearings: list[MatterHearingRecord]
     activity: list[MatterActivityRecord]
+    responsible_lawyer_name: str | None = None
+    next_action: MatterWorkspaceNextAction | None = None

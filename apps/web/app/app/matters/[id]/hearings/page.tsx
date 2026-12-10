@@ -177,10 +177,44 @@ export default function MatterHearingsPage() {
   const [mockResponseDraft, setMockResponseDraft] = useState("");
   const [coachAcknowledged, setCoachAcknowledged] = useState(false);
   const { data } = useMatterWorkspace(matterId);
+  const workspaceReady = Boolean(matterId && data);
+  const hasSyncableHearings = Boolean(
+    data?.hearings.some((hearing) => hearing.status !== "cancelled"),
+  );
   const currentDocumentIds = useMemo(
     () => (data?.attachments ? new Set(data.attachments.map((row) => row.id)) : null),
     [data?.attachments],
   );
+  // Honor the 2-in-flight Cloud Run read budget on mount: wait for the shared
+  // matter workspace before sequencing secondary panels in pairs (provenance +
+  // compliance -> mock hearings + readiness -> reminders + outlook status ->
+  // proceeding intelligence + hearing coach).
+  const nextHearingHistoryQuery = useQuery({
+    queryKey: ["matters", matterId, "next-hearing-history"],
+    queryFn: () => fetchNextHearingHistory(matterId),
+    enabled: workspaceReady,
+  });
+  const complianceQuery = useQuery({
+    queryKey: ["matters", matterId, "compliance"],
+    queryFn: () => fetchMatterCompliance(matterId),
+    enabled: workspaceReady,
+  });
+  const stage1Ready =
+    workspaceReady && nextHearingHistoryQuery.isFetched && complianceQuery.isFetched;
+  const mockHearingQuery = useQuery({
+    queryKey: ["matters", matterId, "mock-hearings"],
+    queryFn: () => fetchMockHearings({ matterId }),
+    enabled: stage1Ready,
+  });
+  // Nov 27 row 7: Start session is enabled only when the server says the
+  // start path's prerequisites hold; the panel offers the next action.
+  const mockReadinessQuery = useQuery({
+    queryKey: ["matters", matterId, "mock-hearing-readiness"],
+    queryFn: () => fetchMockHearingReadiness({ matterId }),
+    enabled: stage1Ready,
+  });
+  const stage2Ready =
+    stage1Ready && mockHearingQuery.isFetched && mockReadinessQuery.isFetched;
   // Strict Ledger #5 (BUG-013 in-app visibility, 2026-04-22):
   // per-matter reminder rows. Poll every 30s only while at least one
   // reminder is still in flight (queued/pending/scheduled/retrying) so
@@ -195,44 +229,27 @@ export default function MatterHearingsPage() {
         ? 30_000
         : false;
     },
-    enabled: Boolean(matterId),
+    enabled: stage2Ready,
   });
+  const outlookSyncEnabled = stage2Ready && canSyncOutlook && hasSyncableHearings;
+  const outlookStatusQuery = useQuery({
+    queryKey: ["calendar", "sync-status"],
+    queryFn: fetchCalendarSyncStatus,
+    enabled: outlookSyncEnabled,
+  });
+  const stage3Ready =
+    stage2Ready &&
+    remindersQuery.isFetched &&
+    (!outlookSyncEnabled || outlookStatusQuery.isFetched);
   const proceedingQuery = useQuery({
     queryKey: ["matters", matterId, "proceeding-intelligence"],
     queryFn: () => fetchProceedingIntelligence({ matterId }),
-    enabled: Boolean(matterId),
-  });
-  const complianceQuery = useQuery({
-    queryKey: ["matters", matterId, "compliance"],
-    queryFn: () => fetchMatterCompliance(matterId),
-    enabled: Boolean(matterId),
-  });
-  const nextHearingHistoryQuery = useQuery({
-    queryKey: ["matters", matterId, "next-hearing-history"],
-    queryFn: () => fetchNextHearingHistory(matterId),
-    enabled: Boolean(matterId),
-  });
-  const mockHearingQuery = useQuery({
-    queryKey: ["matters", matterId, "mock-hearings"],
-    queryFn: () => fetchMockHearings({ matterId }),
-    enabled: Boolean(matterId),
-  });
-  // Nov 27 row 7: Start session is enabled only when the server says the
-  // start path's prerequisites hold; the panel offers the next action.
-  const mockReadinessQuery = useQuery({
-    queryKey: ["matters", matterId, "mock-hearing-readiness"],
-    queryFn: () => fetchMockHearingReadiness({ matterId }),
-    enabled: Boolean(matterId),
+    enabled: stage3Ready,
   });
   const hearingCoachQuery = useQuery({
     queryKey: ["matters", matterId, "hearing-coach"],
     queryFn: () => fetchHearingCoach({ matterId }),
-    enabled: Boolean(matterId),
-  });
-  const outlookStatusQuery = useQuery({
-    queryKey: ["calendar", "sync-status"],
-    queryFn: fetchCalendarSyncStatus,
-    enabled: canSyncOutlook,
+    enabled: stage3Ready,
   });
   // A sync record names its connection, and the connection names the
   // calendar. Each record is shown under its own calendar: a Google record

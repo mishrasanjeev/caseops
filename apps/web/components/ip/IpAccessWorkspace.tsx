@@ -41,10 +41,12 @@ export function IpAccessWorkspace({
   const companyUsers = useQuery({
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
+    staleTime: 5 * 60_000,
   });
   const teams = useQuery({
-    queryKey: ["teams", "ip-access-subjects"],
-    queryFn: listTeams,
+    queryKey: ["teams", "list"],
+    queryFn: () => listTeams(),
+    staleTime: 5 * 60_000,
   });
   const [subjectType, setSubjectType] = useState<IpAccessSubjectType>("membership");
   const [subjectId, setSubjectId] = useState("");

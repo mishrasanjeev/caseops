@@ -22,7 +22,6 @@ from caseops_api.db.models import (
     MatterActivity,
     MatterInvoice,
     MatterOutsideCounselAssignment,
-    MembershipRole,
     OutsideCounsel,
     OutsideCounselAssignmentStatus,
     OutsideCounselPanelStatus,
@@ -51,6 +50,7 @@ from caseops_api.schemas.outside_counsel import (
     OutsideCounselSpendRecord as OutsideCounselSpendRecordResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.counsel_read_pages import counsel_page_statement, source_row_from_page
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
@@ -112,9 +112,9 @@ def _decode_string_list(value: str | None) -> list[str]:
     return _normalize_string_list([str(item) for item in loaded])
 
 
-def _require_management_role(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
-        _raise_forbidden("Only owners and admins can manage outside counsel profiles.")
+def _require_management_role(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "outside_counsel:manage"):
+        _raise_forbidden("Managing outside counsel profiles requires outside_counsel:manage.")
 
 
 def _get_company_matter(session: Session, *, context: SessionContext, matter_id: str) -> Matter:
@@ -822,7 +822,7 @@ def create_outside_counsel_profile(
     context: SessionContext,
     payload: OutsideCounselCreateRequest,
 ) -> OutsideCounselRecord:
-    _require_management_role(context)
+    _require_management_role(session, context)
     existing = session.scalar(
         select(OutsideCounsel).where(
             OutsideCounsel.company_id == context.company.id,
@@ -872,7 +872,7 @@ def update_outside_counsel_profile(
     counsel_id: str,
     payload: OutsideCounselUpdateRequest,
 ) -> OutsideCounselRecord:
-    _require_management_role(context)
+    _require_management_role(session, context)
     counsel = _get_outside_counsel_model(
         session,
         company_id=context.company.id,

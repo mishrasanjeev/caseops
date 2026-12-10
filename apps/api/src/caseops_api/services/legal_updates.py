@@ -763,17 +763,69 @@ def _authority_candidate_query(rule: LegalUpdateWatchlist):
     ).limit(_CANDIDATE_SCAN_LIMIT)
 
 
+@dataclass(frozen=True)
+class _WatchlistRelevanceContext:
+    rule_statute: Statute | None
+    matter: Matter | None
+    matter_section_ids: frozenset[str]
+    matter_statute_ids: frozenset[str]
+    contract: Contract | None
+    contract_refs: tuple[ContractLegalReference, ...]
+
+
+def _build_watchlist_relevance_context(
+    session: Session,
+    *,
+    rule: LegalUpdateWatchlist,
+) -> _WatchlistRelevanceContext:
+    rule_statute = session.get(Statute, rule.statute_id) if rule.statute_id else None
+    matter = session.get(Matter, rule.matter_id) if rule.matter_id else None
+    matter_section_ids: frozenset[str] = frozenset()
+    matter_statute_ids: frozenset[str] = frozenset()
+    if matter is not None:
+        rows = session.execute(
+            select(MatterStatuteReference.section_id, StatuteSection.statute_id)
+            .outerjoin(StatuteSection, StatuteSection.id == MatterStatuteReference.section_id)
+            .where(MatterStatuteReference.matter_id == matter.id)
+        ).all()
+        matter_section_ids = frozenset(section_id for section_id, _ in rows if section_id)
+        matter_statute_ids = frozenset(statute_id for _, statute_id in rows if statute_id)
+    contract = session.get(Contract, rule.contract_id) if rule.contract_id else None
+    contract_refs: tuple[ContractLegalReference, ...] = ()
+    if contract is not None:
+        contract_refs = tuple(
+            session.scalars(
+                select(ContractLegalReference).where(
+                    ContractLegalReference.company_id == rule.company_id,
+                    ContractLegalReference.contract_id == contract.id,
+                )
+            )
+        )
+    return _WatchlistRelevanceContext(
+        rule_statute=rule_statute,
+        matter=matter,
+        matter_section_ids=matter_section_ids,
+        matter_statute_ids=matter_statute_ids,
+        contract=contract,
+        contract_refs=contract_refs,
+    )
+
+
 def _matter_relevance_notes(
     session: Session,
     *,
     rule: LegalUpdateWatchlist,
     statute_id: str | None,
     section_id: str | None,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> list[str]:
     if rule.matter_id is None:
         return []
     notes: list[str] = []
-    matter = session.get(Matter, rule.matter_id)
+    if relevance_ctx is not None:
+        matter = relevance_ctx.matter
+    else:
+        matter = session.get(Matter, rule.matter_id)
     if matter is None:
         return notes
     if rule.practice_area and matter.practice_area:
@@ -794,20 +846,26 @@ def _matter_relevance_notes(
         if rule.jurisdiction.casefold() in matter_forum:
             notes.append("jurisdiction matched matter forum metadata")
     if statute_id or section_id:
-        ref_stmt = select(MatterStatuteReference).where(
-            MatterStatuteReference.matter_id == matter.id
-        )
-        refs = list(session.scalars(ref_stmt))
-        if any(ref.section_id == section_id for ref in refs):
-            notes.append("matter statute references matched watched section")
-        elif statute_id:
-            section_ids = set(
-                session.scalars(
-                    select(StatuteSection.id).where(StatuteSection.statute_id == statute_id)
-                )
-            )
-            if any(ref.section_id in section_ids for ref in refs):
+        if relevance_ctx is not None:
+            if section_id and section_id in relevance_ctx.matter_section_ids:
+                notes.append("matter statute references matched watched section")
+            elif statute_id and statute_id in relevance_ctx.matter_statute_ids:
                 notes.append("matter statute references matched watched Act")
+        else:
+            ref_stmt = select(MatterStatuteReference).where(
+                MatterStatuteReference.matter_id == matter.id
+            )
+            refs = list(session.scalars(ref_stmt))
+            if any(ref.section_id == section_id for ref in refs):
+                notes.append("matter statute references matched watched section")
+            elif statute_id:
+                section_ids = set(
+                    session.scalars(
+                        select(StatuteSection.id).where(StatuteSection.statute_id == statute_id)
+                    )
+                )
+                if any(ref.section_id in section_ids for ref in refs):
+                    notes.append("matter statute references matched watched Act")
     return notes
 
 
@@ -817,21 +875,28 @@ def _contract_relevance_notes(
     rule: LegalUpdateWatchlist,
     statute_id: str | None,
     search_text: str,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> list[str]:
     if rule.contract_id is None:
         return []
-    contract = session.get(Contract, rule.contract_id)
+    contract = relevance_ctx.contract if relevance_ctx is not None else session.get(
+        Contract, rule.contract_id
+    )
     if contract is None:
         return []
     notes: list[str] = []
     if rule.jurisdiction and contract.jurisdiction:
         if rule.jurisdiction.casefold() in contract.jurisdiction.casefold():
             notes.append("jurisdiction matched contract metadata")
-    refs = list(
-        session.scalars(
-            select(ContractLegalReference).where(
-                ContractLegalReference.company_id == rule.company_id,
-                ContractLegalReference.contract_id == contract.id,
+    refs = (
+        relevance_ctx.contract_refs
+        if relevance_ctx is not None
+        else tuple(
+            session.scalars(
+                select(ContractLegalReference).where(
+                    ContractLegalReference.company_id == rule.company_id,
+                    ContractLegalReference.contract_id == contract.id,
+                )
             )
         )
     )
@@ -854,6 +919,7 @@ def _relevance_explanation(
     statute_id: str | None,
     section_id: str | None,
     search_text: str,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> str:
     reasons: list[str] = []
     if rule.statute_id:
@@ -876,6 +942,7 @@ def _relevance_explanation(
             rule=rule,
             statute_id=statute_id,
             section_id=section_id,
+            relevance_ctx=relevance_ctx,
         )
     )
     reasons.extend(
@@ -884,6 +951,7 @@ def _relevance_explanation(
             rule=rule,
             statute_id=statute_id,
             search_text=search_text,
+            relevance_ctx=relevance_ctx,
         )
     )
     joined = "; ".join(dict.fromkeys(reasons)) or "bounded watchlist filters"
@@ -894,8 +962,24 @@ def _source_record_matches(
     session: Session,
     *,
     rule: LegalUpdateWatchlist,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> list[_LegalUpdateMatch]:
     allowed_types = set(_normalize_update_types(rule.update_types_json))
+    statute_terms: list[str] = []
+    if rule.statute_id:
+        statute = (
+            relevance_ctx.rule_statute
+            if relevance_ctx is not None
+            else session.get(Statute, rule.statute_id)
+        )
+        statute_terms = [
+            part
+            for part in (
+                statute.short_name if statute else None,
+                statute.long_name if statute else None,
+            )
+            if part
+        ]
     matches: list[_LegalUpdateMatch] = []
     for record in session.scalars(_source_record_candidate_query(rule)):
         if record.update_type not in allowed_types:
@@ -917,15 +1001,6 @@ def _source_record_matches(
             if rule.jurisdiction.casefold() not in jurisdiction.casefold():
                 continue
         if rule.statute_id:
-            statute = session.get(Statute, rule.statute_id)
-            statute_terms = [
-                part
-                for part in (
-                    statute.short_name if statute else None,
-                    statute.long_name if statute else None,
-                )
-                if part
-            ]
             if record.statute_id != rule.statute_id and not any(
                 term.casefold() in search_text for term in statute_terms
             ):
@@ -956,6 +1031,7 @@ def _source_record_matches(
                 statute_id=record.statute_id,
                 section_id=None,
                 search_text=search_text,
+                relevance_ctx=relevance_ctx,
             ),
             snippet=_snippet(
                 summary.get("plain_english_summary") if summary else None,
@@ -973,6 +1049,7 @@ def _section_matches(
     session: Session,
     *,
     rule: LegalUpdateWatchlist,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> list[_LegalUpdateMatch]:
     if "amendment" not in _normalize_update_types(rule.update_types_json):
         return []
@@ -1020,6 +1097,7 @@ def _section_matches(
                     statute_id=statute.id,
                     section_id=section.id,
                     search_text=search_text,
+                    relevance_ctx=relevance_ctx,
                 ),
                 snippet=_snippet(section.section_label, section.section_text),
                 published_date=row_date,
@@ -1032,6 +1110,7 @@ def _authority_matches(
     session: Session,
     *,
     rule: LegalUpdateWatchlist,
+    relevance_ctx: _WatchlistRelevanceContext | None = None,
 ) -> list[_LegalUpdateMatch]:
     allowed_types = set(_normalize_update_types(rule.update_types_json))
     matches: list[_LegalUpdateMatch] = []
@@ -1079,6 +1158,7 @@ def _authority_matches(
                     statute_id=None,
                     section_id=None,
                     search_text=search_text,
+                    relevance_ctx=relevance_ctx,
                 ),
                 snippet=_snippet(document.summary, *[c.content for c in document.chunks[:4]]),
                 decision_date=document.decision_date,
@@ -1164,10 +1244,11 @@ def _matches_for_watchlist(
     *,
     rule: LegalUpdateWatchlist,
 ) -> list[_LegalUpdateMatch]:
+    relevance_ctx = _build_watchlist_relevance_context(session, rule=rule)
     matches = [
-        *_source_record_matches(session, rule=rule),
-        *_section_matches(session, rule=rule),
-        *_authority_matches(session, rule=rule),
+        *_source_record_matches(session, rule=rule, relevance_ctx=relevance_ctx),
+        *_section_matches(session, rule=rule, relevance_ctx=relevance_ctx),
+        *_authority_matches(session, rule=rule, relevance_ctx=relevance_ctx),
     ]
     deduped: dict[str, _LegalUpdateMatch] = {}
     for match in matches:
@@ -1217,10 +1298,21 @@ def _enqueue_legal_update_notifications(
     watchlist: LegalUpdateWatchlist,
     alert: LegalUpdateAlert,
     match: _LegalUpdateMatch,
+    matter: Matter | None = None,
+    memberships: list[CompanyMembership] | None = None,
 ) -> int:
-    matter = session.get(Matter, watchlist.matter_id) if watchlist.matter_id else None
+    resolved_matter = (
+        matter
+        if matter is not None
+        else (session.get(Matter, watchlist.matter_id) if watchlist.matter_id else None)
+    )
+    resolved_memberships = (
+        memberships
+        if memberships is not None
+        else _active_internal_memberships(session, company_id=context.company.id)
+    )
     created_or_existing = 0
-    for membership in _active_internal_memberships(session, company_id=context.company.id):
+    for membership in resolved_memberships:
         intent = enqueue_notification_delivery_intent(
             session,
             context=context,
@@ -1229,7 +1321,7 @@ def _enqueue_legal_update_notifications(
             event_type="legal_update.watchlist_matched",
             source_type="legal_update_alert",
             source_id=alert.id,
-            matter=matter,
+            matter=resolved_matter,
             title=f"Legal update matched: {match.title}"[:255],
             body=_notification_body(match),
         )
@@ -1318,17 +1410,26 @@ def run_legal_update_watchlist(
     )
     created_count = 0
     notification_intent_count = 0
-    if not payload.preview_only:
-        for match in matches:
-            existing = session.scalar(
-                select(LegalUpdateAlert).where(
+    if not payload.preview_only and matches:
+        match_keys = [match.source_record_key for match in matches]
+        existing_keys = set(
+            session.scalars(
+                select(LegalUpdateAlert.source_record_key).where(
                     LegalUpdateAlert.company_id == context.company.id,
                     LegalUpdateAlert.watchlist_id == watchlist.id,
-                    LegalUpdateAlert.source_record_key == match.source_record_key,
+                    LegalUpdateAlert.source_record_key.in_(match_keys),
                 )
             )
-            if existing is not None:
-                continue
+        )
+        new_matches = [
+            match for match in matches if match.source_record_key not in existing_keys
+        ]
+        memberships = (
+            _active_internal_memberships(session, company_id=context.company.id)
+            if new_matches
+            else []
+        )
+        for match in new_matches:
             alert = LegalUpdateAlert(
                 company_id=context.company.id,
                 watchlist_id=watchlist.id,
@@ -1379,6 +1480,8 @@ def run_legal_update_watchlist(
                 watchlist=watchlist,
                 alert=alert,
                 match=match,
+                matter=matter,
+                memberships=memberships,
             )
             created_count += 1
         session.flush()

@@ -75,6 +75,7 @@ from caseops_api.services.assignment_memberships import (
     require_locked_membership_capability,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.employee_deactivation import (
     assert_no_operational_ip_work_before_deactivation,
     operational_ip_docket_deadlines_for_membership,
@@ -3248,8 +3249,8 @@ def commit_employee_offboarding(
     membership_id: str,
     payload: EmployeeOffboardingRequest,
 ) -> EmployeeOffboardingCommitResponse:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
-        _raise_forbidden("Only fixed owners or admins can commit employee offboarding.")
+    if not membership_has_capability(session, context.membership, "company:manage_users"):
+        _raise_forbidden("Only authorized user managers can commit employee offboarding.")
     if not payload.deactivate or not payload.revoke_sessions:
         _raise_bad_request("Offboarding commit must deactivate and revoke sessions.")
     if payload.reassign_to_membership_id is None:
@@ -3319,13 +3320,13 @@ def commit_employee_offboarding(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Employee not found.",
         )
-    if (
-        locked_actor is None
-        or not locked_actor.is_active
-        or not locked_actor.user.is_active
-        or locked_actor.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}
-    ):
-        _raise_forbidden("Only active owners or admins can commit employee offboarding.")
+    if locked_actor is None:
+        _raise_forbidden("Only active authorized user managers can commit employee offboarding.")
+    require_locked_membership_capability(
+        session,
+        locked_actor,
+        "company:manage_users",
+    )
     lock_user_for_membership_deactivation(session, membership=target)
     if not reassign_to.is_active or not reassign_to.user.is_active:
         _raise_bad_request("Replacement employee must be active.")

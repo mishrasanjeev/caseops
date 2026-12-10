@@ -576,7 +576,10 @@ function appendMatterListParam(
   qs.set(key, String(value));
 }
 
-export async function listMatters(params?: MatterListParams): Promise<MattersList> {
+export async function listMatters(
+  params?: MatterListParams,
+  options?: { signal?: AbortSignal },
+): Promise<MattersList> {
   const qs = new URLSearchParams();
   appendMatterListParam(qs, "id", params?.id);
   appendMatterListParam(qs, "limit", params?.limit);
@@ -598,7 +601,9 @@ export async function listMatters(params?: MatterListParams): Promise<MattersLis
   appendMatterListParam(qs, "max_claim_amount_minor", params?.max_claim_amount_minor);
   if (params?.include_total) qs.set("include_total", "true");
   const path = qs.toString() ? `/api/matters/?${qs.toString()}` : "/api/matters/";
-  const data = await apiRequest<unknown>(path);
+  const data = options?.signal
+    ? await apiRequest<unknown>(path, { signal: options.signal })
+    : await apiRequest<unknown>(path);
   return mattersList.parse(data);
 }
 
@@ -7597,8 +7602,22 @@ export type ClientUpdateInput = Partial<ClientCreateInput> & {
   is_active?: boolean;
 };
 
-export async function listClients(): Promise<ClientListResponse> {
-  return apiRequest<ClientListResponse>("/api/clients/");
+export type ClientListParams = {
+  q?: string;
+  limit?: number;
+  signal?: AbortSignal;
+};
+
+export async function listClients(
+  options?: ClientListParams,
+): Promise<ClientListResponse> {
+  const qs = new URLSearchParams();
+  if (options?.q) qs.set("q", options.q);
+  if (options?.limit !== undefined) qs.set("limit", String(options.limit));
+  const path = qs.toString() ? `/api/clients/?${qs.toString()}` : "/api/clients/";
+  return options?.signal
+    ? apiRequest<ClientListResponse>(path, { signal: options.signal })
+    : apiRequest<ClientListResponse>(path);
 }
 
 export async function fetchClient(clientId: string): Promise<ClientRecord> {

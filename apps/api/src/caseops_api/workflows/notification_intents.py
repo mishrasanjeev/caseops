@@ -75,7 +75,7 @@ class NotificationIntentRuntimeProbeWorkflow:
 
 
 @activity.defn(name=DELIVERY_ACTIVITY_TYPE)
-async def notification_delivery_intent_activity(
+def notification_delivery_intent_activity(
     payload: NotificationDeliveryWorkflowInput,
 ) -> NotificationDeliveryWorkflowResult:
     from caseops_api.services.notification_delivery import (
@@ -124,7 +124,7 @@ class NotificationDeliveryIntentWorkflow:
 
 
 @activity.defn(name=OUTLOOK_DURABLE_SYNC_ACTIVITY_TYPE)
-async def outlook_durable_sync_activity(
+def outlook_durable_sync_activity(
     payload: OutlookDurableSyncWorkflowInput,
 ) -> OutlookDurableSyncWorkflowResult:
     from datetime import date

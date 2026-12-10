@@ -67,6 +67,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
     enabled: !blockedReason,
+    staleTime: 5 * 60_000,
   });
   const available = (catalog.data?.tags ?? []).filter((tag) => !assignedIds.has(tag.id));
   const [pickerValue, setPickerValue] = useState("");

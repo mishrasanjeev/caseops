@@ -70,7 +70,11 @@ function createErrorFor(err: unknown): { field: keyof FieldErrors; message: stri
   return { field: "form", message: apiErrorMessage(err, "The wall could not be set up."), stop: true };
 }
 
-export function MatterEthicalWallsCard() {
+export function MatterEthicalWallsCard({
+  loadEnabled = true,
+}: {
+  loadEnabled?: boolean;
+} = {}) {
   const canManage = useCapability("matter_access:manage");
   return (
     <Card data-testid="matter-ethical-walls">
@@ -88,7 +92,7 @@ export function MatterEthicalWallsCard() {
       </CardHeader>
       <CardContent>
         {canManage ? (
-          <MatterEthicalWallsWorkspace />
+          <MatterEthicalWallsWorkspace loadEnabled={loadEnabled} />
         ) : (
           <p className="text-sm text-[var(--color-mute)]" data-testid="matter-ethical-walls-denied">
             Your role does not include <code>matter_access:manage</code>. Ask a
@@ -100,13 +104,19 @@ export function MatterEthicalWallsCard() {
   );
 }
 
-function MatterEthicalWallsWorkspace() {
+function MatterEthicalWallsWorkspace({ loadEnabled }: { loadEnabled: boolean }) {
   const queryClient = useQueryClient();
   const walls = useQuery({
     queryKey: WALLS_QUERY_KEY,
     queryFn: ({ signal }) => listMatterEthicalWalls(signal),
+    enabled: loadEnabled,
   });
-  const people = useQuery({ queryKey: ["company-users"], queryFn: () => listCompanyUsers() });
+  const people = useQuery({
+    queryKey: ["company-users"],
+    queryFn: () => listCompanyUsers(),
+    enabled: loadEnabled,
+    staleTime: 5 * 60_000,
+  });
   const refreshWalls = () => queryClient.invalidateQueries({ queryKey: WALLS_QUERY_KEY });
 
   return (
@@ -117,6 +127,7 @@ function MatterEthicalWallsWorkspace() {
         people={people.data?.users ?? []}
         peopleLoading={people.isPending}
         peopleError={people.isError ? people.error : null}
+        matterPickerEnabled={loadEnabled && walls.isFetched}
         onRetryPeople={() => people.refetch()}
         onChanged={refreshWalls}
       />
@@ -163,6 +174,7 @@ function CreateWallForm({
   people,
   peopleLoading,
   peopleError,
+  matterPickerEnabled,
   onRetryPeople,
   onChanged,
 }: {
@@ -171,6 +183,7 @@ function CreateWallForm({
   people: CompanyUserRecord[];
   peopleLoading: boolean;
   peopleError: unknown;
+  matterPickerEnabled: boolean;
   onRetryPeople: () => void;
   onChanged: () => Promise<unknown>;
 }) {
@@ -292,6 +305,7 @@ function CreateWallForm({
           value={matterId}
           error={errors.matter ?? null}
           disabled={reviewing || create.isPending}
+          enabled={matterPickerEnabled}
           onChange={(id, picked) => {
             setMatterId(id);
             setMatter(picked);

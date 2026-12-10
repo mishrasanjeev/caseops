@@ -238,26 +238,47 @@ export default function CalendarPage() {
     enabled: isYear,
   });
   const activeQuery = isYear ? summaryQuery : query;
+  // Honor the 2-in-flight concurrent read budget on mount: load the active
+  // calendar range first (1 read), then provider readiness status (2 reads),
+  // then connections and email candidates (2 reads). Latch once settled so
+  // subsequent view/date switches never re-gate already-loaded side panels.
+  const [primaryCalendarSettled, setPrimaryCalendarSettled] = useState(false);
+  if (!primaryCalendarSettled && activeQuery.isFetched) {
+    setPrimaryCalendarSettled(true);
+  }
   const daysByDate = useMemo(() => {
     const map = new Map<string, CalendarDaySummary>();
     for (const day of summaryQuery.data?.days ?? []) map.set(day.occurs_on, day);
     return map;
   }, [summaryQuery.data]);
-  const connectionsQuery = useQuery({
-    queryKey: ["calendar", "connections"],
-    queryFn: listCalendarConnections,
-  });
   const syncStatusQuery = useQuery({
     queryKey: ["calendar", "sync-status"],
     queryFn: fetchCalendarSyncStatus,
+    enabled: primaryCalendarSettled,
+  });
+  const connectionsQuery = useQuery({
+    queryKey: ["calendar", "connections"],
+    queryFn: listCalendarConnections,
+    enabled: primaryCalendarSettled,
+  });
+  const [statusQueriesSettled, setStatusQueriesSettled] = useState(false);
+  if (
+    !statusQueriesSettled &&
+    primaryCalendarSettled &&
+    syncStatusQuery.isFetched &&
+    connectionsQuery.isFetched
+  ) {
+    setStatusQueriesSettled(true);
+  }
+  const gmailStatusQuery = useQuery({
+    queryKey: ["mailbox", "gmail", "status"],
+    queryFn: fetchGmailMailboxStatus,
+    enabled: statusQueriesSettled,
   });
   const emailCandidatesQuery = useQuery({
     queryKey: ["calendar", "email-invitation-candidates"],
     queryFn: () => listEmailInvitationCandidates({ limit: 20 }),
-  });
-  const gmailStatusQuery = useQuery({
-    queryKey: ["mailbox", "gmail", "status"],
-    queryFn: fetchGmailMailboxStatus,
+    enabled: statusQueriesSettled,
   });
   const extractCandidatesMutation = useMutation({
     mutationFn: () => extractEmailInvitationCandidates({ limit: 50 }),

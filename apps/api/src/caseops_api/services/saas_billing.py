@@ -9,8 +9,8 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
@@ -580,28 +580,27 @@ def _projected_ai_credit_balance(
             if period_end <= now:
                 balance = max(balance - included, 0)
 
-    expired_grants = list(
-        session.scalars(
-            select(BillingCreditLedger).where(
+    expiry_ledger = aliased(BillingCreditLedger)
+    unexpired_due_total = int(
+        session.scalar(
+            select(func.coalesce(func.sum(BillingCreditLedger.delta), 0)).where(
                 BillingCreditLedger.company_id == company_id,
                 BillingCreditLedger.delta > 0,
                 BillingCreditLedger.expires_at.is_not(None),
                 BillingCreditLedger.expires_at <= now,
+                ~exists(
+                    select(1).where(
+                        expiry_ledger.company_id == company_id,
+                        expiry_ledger.event_type == BillingCreditLedgerEventType.EXPIRY,
+                        expiry_ledger.source_object_type == "billing_credit_ledger",
+                        expiry_ledger.source_object_id == BillingCreditLedger.id,
+                    )
+                ),
             )
         )
+        or 0
     )
-    for grant in expired_grants:
-        already_expired = session.scalar(
-            select(BillingCreditLedger.id).where(
-                BillingCreditLedger.company_id == company_id,
-                BillingCreditLedger.event_type == BillingCreditLedgerEventType.EXPIRY,
-                BillingCreditLedger.source_object_type == "billing_credit_ledger",
-                BillingCreditLedger.source_object_id == grant.id,
-            )
-        )
-        if already_expired is None:
-            balance = max(balance - grant.delta, 0)
-    return balance
+    return max(balance - unexpired_due_total, 0)
 
 
 def _append_credit_ledger(
@@ -647,41 +646,74 @@ def _append_credit_ledger(
 
 def expire_due_ai_credits(session: Session, *, company_id: str) -> None:
     now = _now()
-    expired_rows = list(
+    expiry_ledger = aliased(BillingCreditLedger)
+    unexpired_rows = list(
         session.scalars(
-            select(BillingCreditLedger).where(
+            select(BillingCreditLedger)
+            .where(
                 BillingCreditLedger.company_id == company_id,
                 BillingCreditLedger.delta > 0,
                 BillingCreditLedger.expires_at.is_not(None),
                 BillingCreditLedger.expires_at <= now,
+                ~exists(
+                    select(1).where(
+                        expiry_ledger.company_id == company_id,
+                        expiry_ledger.event_type == BillingCreditLedgerEventType.EXPIRY,
+                        expiry_ledger.source_object_type == "billing_credit_ledger",
+                        expiry_ledger.source_object_id == BillingCreditLedger.id,
+                    )
+                ),
+            )
+            .order_by(
+                BillingCreditLedger.expires_at.asc(),
+                BillingCreditLedger.created_at.asc(),
+                BillingCreditLedger.id.asc(),
             )
         )
     )
-    for grant in expired_rows:
-        already_expired = session.scalar(
-            select(BillingCreditLedger.id).where(
-                BillingCreditLedger.company_id == company_id,
-                BillingCreditLedger.event_type == BillingCreditLedgerEventType.EXPIRY,
-                BillingCreditLedger.source_object_type == "billing_credit_ledger",
-                BillingCreditLedger.source_object_id == grant.id,
+    if not unexpired_rows:
+        return
+    latest_row = session.scalar(
+        select(BillingCreditLedger)
+        .where(BillingCreditLedger.company_id == company_id)
+        .order_by(BillingCreditLedger.created_at.desc(), BillingCreditLedger.id.desc())
+        .limit(1)
+    )
+    balance = int(latest_row.balance_after if latest_row else 0)
+    if balance <= 0:
+        return
+    base_ts = now
+    if latest_row is not None and latest_row.created_at is not None:
+        latest_ts = (
+            latest_row.created_at
+            if latest_row.created_at.tzinfo is not None
+            else latest_row.created_at.replace(tzinfo=UTC)
+        )
+        if latest_ts >= base_ts:
+            base_ts = latest_ts + timedelta(microseconds=1)
+    expiry_entries: list[BillingCreditLedger] = []
+    for offset, grant in enumerate(unexpired_rows):
+        if balance <= 0:
+            break
+        expiry_delta = -min(grant.delta, balance)
+        balance += expiry_delta
+        expiry_entries.append(
+            BillingCreditLedger(
+                company_id=company_id,
+                subscription_id=grant.subscription_id,
+                credit_bucket=grant.credit_bucket,
+                event_type=BillingCreditLedgerEventType.EXPIRY,
+                delta=expiry_delta,
+                balance_after=balance,
+                reason="Credit grant expired.",
+                source_object_type="billing_credit_ledger",
+                source_object_id=grant.id,
+                created_at=base_ts + timedelta(microseconds=offset),
             )
         )
-        if already_expired:
-            continue
-        balance = _latest_credit_balance(session, company_id)
-        if balance <= 0:
-            continue
-        _append_credit_ledger(
-            session,
-            company_id=company_id,
-            subscription_id=grant.subscription_id,
-            credit_bucket=grant.credit_bucket,
-            event_type=BillingCreditLedgerEventType.EXPIRY,
-            delta=-min(grant.delta, balance),
-            reason="Credit grant expired.",
-            source_object_type="billing_credit_ledger",
-            source_object_id=grant.id,
-        )
+    if expiry_entries:
+        session.add_all(expiry_entries)
+        session.flush()
 
 
 def grant_included_monthly_credits(

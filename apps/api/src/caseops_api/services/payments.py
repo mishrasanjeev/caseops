@@ -15,7 +15,6 @@ from caseops_api.db.models import (
     Matter,
     MatterInvoice,
     MatterInvoicePaymentAttempt,
-    MembershipRole,
     PaymentAttemptStatus,
     PaymentWebhookEvent,
 )
@@ -25,6 +24,10 @@ from caseops_api.schemas.billing import (
     PaymentWebhookAckResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.capabilities import (
+    membership_has_capability,
+    static_capabilities_for_role,
+)
 from caseops_api.services.matters import _append_activity
 from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
@@ -196,6 +199,16 @@ def recalculate_invoice_collection(invoice: MatterInvoice) -> None:
         invoice.status = "issued"
 
 
+def _has_payment_capability(
+    session: Session,
+    membership: CompanyMembership,
+    capability: str,
+) -> bool:
+    if isinstance(membership, CompanyMembership):
+        return membership_has_capability(session, membership, capability)
+    return capability in static_capabilities_for_role(getattr(membership, "role", ""))
+
+
 def create_invoice_payment_link(
     session: Session,
     *,
@@ -205,10 +218,10 @@ def create_invoice_payment_link(
     payload: PaymentLinkCreateRequest,
     webhook_url: str,
 ) -> InvoicePaymentAttemptRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    if not _has_payment_capability(session, context.membership, "invoices:send_payment_link"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can start Pine Labs payment collection.",
+            detail="Starting Pine Labs payment collection requires invoices:send_payment_link.",
         )
 
     # BUG-016: a draft can now be voided. The invoice row stays locked through
@@ -350,10 +363,10 @@ def sync_invoice_payment_link(
     matter_id: str,
     invoice_id: str,
 ) -> InvoicePaymentAttemptRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    if not _has_payment_capability(session, context.membership, "payments:sync"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can sync Pine Labs payment status.",
+            detail="Syncing Pine Labs payment status requires the payments:sync capability.",
         )
 
     invoice = _get_invoice(

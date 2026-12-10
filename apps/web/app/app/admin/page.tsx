@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { MatterEthicalWallsCard } from "@/components/app/MatterEthicalWallsCard";
@@ -109,6 +109,15 @@ export default function AdminPage() {
   const [portalCanReply, setPortalCanReply] = useState(true);
   const [portalCanUpload, setPortalCanUpload] = useState(false);
   const [portalCanInvoice, setPortalCanInvoice] = useState(false);
+  // Honor the 2-in-flight Cloud Run read budget on mount: Portal MatterPicker
+  // and TenantAIPolicyCard run first (<=2 in-flight), then MatterEthicalWallsCard
+  // starts once they settle.
+  const [portalPickerSettled, setPortalPickerSettled] = useState(false);
+  const [aiPolicySettled, setAiPolicySettled] = useState(false);
+  const markPortalPickerSettled = useCallback(() => setPortalPickerSettled(true), []);
+  const markAiPolicySettled = useCallback(() => setAiPolicySettled(true), []);
+  const wallsLoadEnabled =
+    (!canPortalInvite || portalPickerSettled) && (!canAdmin || aiPolicySettled);
 
   const portalInviteMutation = useMutation({
     mutationFn: () =>
@@ -368,6 +377,7 @@ export default function AdminPage() {
                 searchLabel="Search Matters to grant"
                 value={portalMatterId}
                 error={portalMatterError}
+                onLoadSettled={markPortalPickerSettled}
                 onChange={(matterId) => { setPortalMatterId(matterId); setPortalMatterError(null); }}
               />
               <div className="md:col-span-2">
@@ -421,9 +431,9 @@ export default function AdminPage() {
         </CardContent>
       </Card>
 
-      <MatterEthicalWallsCard />
+      <MatterEthicalWallsCard loadEnabled={wallsLoadEnabled} />
 
-      <TenantAIPolicyCard />
+      <TenantAIPolicyCard onLoadSettled={markAiPolicySettled} />
 
       {canAdmin ? null : (
         <Card>

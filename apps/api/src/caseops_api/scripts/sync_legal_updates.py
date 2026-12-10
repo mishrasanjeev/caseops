@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.core.settings import get_settings
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.legal_update_sources import (
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> int:
+    configure_logging()
     settings = get_settings()
     if not settings.legal_update_sync_enabled:
         logger.info("legal update sync disabled")

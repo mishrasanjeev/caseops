@@ -128,6 +128,7 @@ export const matter = z.object({
   has_interim_order: z.boolean().optional().default(false),
   assignee_membership_id: z.string().nullable().optional(),
   responsible_lawyer_membership_id: z.string().nullable().optional(),
+  responsible_lawyer_name: z.string().nullable().optional(),
   team_id: z.string().nullable().optional(),
   // Phase C-3c (MOD-TS-016, 2026-04-25). Per-matter outside-counsel
   // cross-visibility flag. Defaults False on read (backend's DB
@@ -144,6 +145,23 @@ export const mattersList = z.object({
   next_cursor: z.string().nullable().optional(),
   total_count: z.number().int().nonnegative().nullable().optional(),
 });
+
+export const matterNextActionSchema = z.object({
+  kind: z.enum(["hearing", "task", "draft", "invoice", "deadline"]),
+  label: z.string(),
+  detail: z.string(),
+  severity: z.enum(["urgent", "soon", "normal"]),
+  href: z.string(),
+  due_on_iso: z.string().nullable().default(null),
+});
+
+export const matterWorkspaceSchema = z
+  .object({
+    matter,
+    responsible_lawyer_name: z.string().nullable().optional(),
+    next_action: matterNextActionSchema.nullable().optional(),
+  })
+  .passthrough();
 
 export const matterDashboardSummary = z.object({
   company_id: z.string(),
@@ -480,6 +498,8 @@ export type AuthSession = z.infer<typeof authSession>;
 export type AuthContext = z.infer<typeof authContext>;
 export type Matter = z.infer<typeof matter>;
 export type MattersList = z.infer<typeof mattersList>;
+export type MatterNextAction = z.infer<typeof matterNextActionSchema>;
+export type MatterWorkspace = z.infer<typeof matterWorkspaceSchema>;
 export type MatterDashboardSummary = z.infer<typeof matterDashboardSummary>;
 export type MatterPortfolioHealth = z.infer<typeof matterPortfolioHealth>;
 export type MatterHearingPortfolio = z.infer<typeof matterHearingPortfolio>;

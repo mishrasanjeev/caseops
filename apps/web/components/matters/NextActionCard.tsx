@@ -10,33 +10,38 @@ import { AlertTriangle, ArrowRight, Clock, Sun } from "lucide-react";
 import Link from "next/link";
 
 import { Card, CardContent } from "@/components/ui/Card";
-import { fetchMatterNextAction } from "@/lib/api/endpoints";
+import { fetchMatterNextAction, type NextAction } from "@/lib/api/endpoints";
 import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 import { internalAppHref } from "@/lib/safe-href";
 
 export function NextActionCard({
   matterId,
+  embeddedAction,
+  hasEmbeddedAction = false,
   loadEnabled = true,
   onLoadSettled,
 }: {
   matterId: string;
+  embeddedAction?: NextAction | null;
+  hasEmbeddedAction?: boolean;
   loadEnabled?: boolean;
   onLoadSettled?: () => void;
 }) {
+  const shouldFetch = loadEnabled && !hasEmbeddedAction;
   const query = useQuery({
     queryKey: ["matter", matterId, "next-action"],
     queryFn: ({ signal }) => fetchMatterNextAction(matterId, { signal }),
-    enabled: loadEnabled,
+    enabled: shouldFetch,
   });
   useSequencedQuerySettled({
     enabled: loadEnabled,
     identity: matterId,
-    settled: query.isFetched,
+    settled: hasEmbeddedAction || query.isFetched,
     onSettled: onLoadSettled,
   });
 
-  if (query.isPending || query.isError) return null;
-  const action = query.data;
+  if (!hasEmbeddedAction && (query.isPending || query.isError)) return null;
+  const action = hasEmbeddedAction ? (embeddedAction ?? null) : query.data;
   if (!action) return null;
 
   const tone =

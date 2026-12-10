@@ -5,6 +5,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 from caseops_api.core.settings import get_settings
@@ -14,6 +15,9 @@ from caseops_api.services.durable_workflows import (
     durable_workflow_status,
     temporal_runtime_defaults,
 )
+from caseops_api.workers._common import bootstrap_worker_logging
+
+DEFAULT_TEMPORAL_ACTIVITY_MAX_WORKERS = 8
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -75,7 +79,10 @@ def _registered_activities() -> list[object]:
     ]
 
 
-async def run_temporal_worker() -> None:
+async def run_temporal_worker(
+    *,
+    max_activity_workers: int = DEFAULT_TEMPORAL_ACTIVITY_MAX_WORKERS,
+) -> None:
     status = durable_workflow_status()
     if not status.available:
         raise RuntimeError(f"Temporal worker unavailable: {status.reason}")
@@ -85,19 +92,29 @@ async def run_temporal_worker() -> None:
 
     from temporalio.worker import Worker
 
-    worker = Worker(
-        client,
-        task_queue=worker_config.task_queue,
-        workflows=_registered_workflows(),
-        activities=_registered_activities(),
-        graceful_shutdown_timeout=timedelta(
-            seconds=worker_config.graceful_shutdown_seconds,
-        ),
+    bounded_workers = max(1, min(int(max_activity_workers), 32))
+    executor = ThreadPoolExecutor(
+        max_workers=bounded_workers,
+        thread_name_prefix="temporal-notification-activity",
     )
-    await worker.run()
+    try:
+        worker = Worker(
+            client,
+            task_queue=worker_config.task_queue,
+            workflows=_registered_workflows(),
+            activities=_registered_activities(),
+            activity_executor=executor,
+            graceful_shutdown_timeout=timedelta(
+                seconds=worker_config.graceful_shutdown_seconds,
+            ),
+        )
+        await worker.run()
+    finally:
+        executor.shutdown(wait=True)
 
 
 def main(argv: Iterable[str] | None = None) -> int:
+    bootstrap_worker_logging()
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     _ = args.check_config

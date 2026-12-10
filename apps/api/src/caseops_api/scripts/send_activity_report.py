@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.activity_reports import (
     build_activity_report,
@@ -12,6 +13,7 @@ from caseops_api.services.activity_reports import (
 
 
 def main(argv: list[str] | None = None) -> int:
+    configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
