@@ -68512,6 +68512,7 @@ export interface operations {
             query?: {
                 docket_id?: string | null;
                 include_history?: boolean;
+                limit?: number | null;
             };
             header?: never;
             path?: never;

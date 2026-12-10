@@ -1,5 +1,6 @@
 "use client";
 
+import * as nextNavigation from "next/navigation";
 import {
   createContext,
   createElement,
@@ -72,7 +73,15 @@ export type SessionValue = SessionState & {
 
 const SessionContext = createContext<SessionValue | null>(null);
 
+function useOptionalPathname(): string | null {
+  // Partial unit-test mocks of `next/navigation` sometimes only stub `useRouter`.
+  // In Next.js runtime `usePathname` is always defined, so the hook order is constant.
+  const readPathname = (nextNavigation as { usePathname?: () => string | null }).usePathname;
+  return typeof readPathname === "function" ? readPathname() : null;
+}
+
 function useSessionController(enabled: boolean): SessionValue {
+  const pathname = useOptionalPathname();
   const [state, setState] = useState<SessionState>({
     status: "loading",
     token: null,
@@ -115,14 +124,12 @@ function useSessionController(enabled: boolean): SessionValue {
   useEffect(() => {
     if (!enabled || state.status !== "authenticated") return;
     const unmounted = new AbortController();
-    const reloadWhenQuiet = () => {
-      void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
-        if (quiet) void reloadStoredContext();
-      });
-    };
-    reloadWhenQuiet();
     const onVisible = () => {
-      if (document.visibilityState === "visible") reloadWhenQuiet();
+      if (document.visibilityState === "visible") {
+        void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+          if (quiet) void reloadStoredContext();
+        });
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -130,6 +137,20 @@ function useSessionController(enabled: boolean): SessionValue {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [enabled, state.status]);
+
+  // Re-check capabilities after the API settles on initial mount and on
+  // client-side route transitions even though SessionProvider stays mounted
+  // across App Router navigations. Throttled to once per minute globally.
+  useEffect(() => {
+    if (!enabled || state.status !== "authenticated") return;
+    const unmounted = new AbortController();
+    void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+      if (quiet) void reloadStoredContext();
+    });
+    return () => {
+      unmounted.abort();
+    };
+  }, [enabled, state.status, pathname]);
 
   const refresh = useCallback(async () => {
     read();

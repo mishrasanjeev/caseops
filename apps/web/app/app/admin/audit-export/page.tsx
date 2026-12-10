@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { isApiErrorShape } from "@/lib/api/config";
+import { isApiErrorShape, NetworkError } from "@/lib/api/config";
 import { apiDownloadRequest } from "@/lib/api/client";
 import { useCapability } from "@/lib/capabilities";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
@@ -78,6 +78,8 @@ export default function AuditExportPage() {
         } else {
           toast.error(err.detail || "Could not export the audit trail.");
         }
+      } else if (err instanceof NetworkError && !err.message.includes("did not respond")) {
+        toast.error("The download was interrupted. Try again.");
       } else {
         toast.error(err instanceof Error ? err.message : "Download failed.");
       }

@@ -1659,6 +1659,7 @@ def generate_ip_draft_version(
         proceeding_id=proceeding_id,
         require_active=True,
     )
+    admitted_docket_lifecycle_version = docket.lifecycle_version
     draft = _load_ip_draft(
         session, docket=docket, proceeding=proceeding, draft_id=draft_id, context=context
     )
@@ -1732,6 +1733,17 @@ def generate_ip_draft_version(
     )
 
     # Re-load and lock IP docket/draft state after the transaction-free LLM call.
+    locked_docket = session.scalar(
+        select(IpDocketRecord)
+        .where(
+            IpDocketRecord.id == docket_id,
+            IpDocketRecord.company_id == context.company.id,
+        )
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if locked_docket is None:
+        raise HTTPException(status_code=404, detail="IP docket record not found.")
     docket, proceeding = _load_ip_docket_and_proceeding(
         session,
         context=context,
@@ -1739,11 +1751,14 @@ def generate_ip_draft_version(
         proceeding_id=proceeding_id,
         require_active=True,
     )
-    session.scalar(
-        select(IpDocketRecord.id)
-        .where(IpDocketRecord.id == docket.id)
-        .with_for_update(key_share=True)
-    )
+    if docket.lifecycle_version != admitted_docket_lifecycle_version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Cannot generate a draft version because this IP docket's "
+                "lifecycle changed while the request was running."
+            ),
+        )
     draft = _load_ip_draft(
         session, docket=docket, proceeding=proceeding, draft_id=draft_id, context=context
     )
@@ -1873,6 +1888,7 @@ def generate_draft_version(
         operation="generate a draft version",
         lock_for_write=False,
     )
+    admitted_lifecycle_version = matter.lifecycle_version
     draft = _load_draft(session, matter, draft_id, context=context)
 
     if draft.status == DraftStatus.FINALIZED:
@@ -2004,13 +2020,14 @@ def generate_draft_version(
     )
 
     # Phase 2: re-load and lock the operational matter and verify draft status
-    # before persisting the generated version.
+    # and lifecycle version before persisting the generated version.
     matter = _load_matter(session, context, matter_id)
     matter = require_operational_matter(
         session,
         matter=matter,
         operation="generate a draft version",
         lock_for_write=True,
+        expected_lifecycle_version=admitted_lifecycle_version,
     )
     draft = _load_draft(session, matter, draft_id, context=context)
     if draft.status == DraftStatus.FINALIZED:

@@ -106,6 +106,19 @@ def _dispose_matter_in_separate_session(matter_id: str) -> None:
         assert row is not None
         row.status = MatterStatus.DISPOSED
         row.is_active = False
+        row.lifecycle_version += 1
+        other.commit()
+
+
+def _dispose_and_reopen_matter_in_separate_session(matter_id: str) -> None:
+    with get_session_factory()() as other:
+        row = other.get(Matter, matter_id)
+        assert row is not None
+        # Simulates a dispose (+1) followed by reopen (+1) leaving the matter
+        # operational again under a newer lifecycle generation.
+        row.status = MatterStatus.ACTIVE
+        row.is_active = True
+        row.lifecycle_version += 2
         other.commit()
 
 
@@ -886,7 +899,8 @@ def test_create_checkout_commits_created_rows_before_pine_labs_http_and_records_
     membership_id = str(boot["membership"]["id"])
 
     # Warm-up billing account/subscription.
-    assert client.get("/api/billing/current", headers=headers).status_code == 200
+    warmup_resp = client.get("/api/billing/current", headers=headers)
+    assert warmup_resp.status_code == 200
 
     monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "uat")
     monkeypatch.setenv("CASEOPS_PINE_LABS_API_BASE_URL", "https://uat.pinelabs.invalid")
@@ -990,6 +1004,318 @@ def test_create_checkout_commits_created_rows_before_pine_labs_http_and_records_
         checkout = verify.get(BillingCheckoutSession, order.checkout_session_id)
         assert checkout is not None
         assert checkout.status == BillingCheckoutStatus.FAILED
+
+
+def test_create_checkout_preserves_webhook_settled_terminal_state_on_phase2_success_and_error(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    boot = bootstrap_company(client)
+    headers = auth_headers(str(boot["access_token"]))
+    company_id = str(boot["company"]["id"])
+    membership_id = str(boot["membership"]["id"])
+    warmup_resp = client.get("/api/billing/current", headers=headers)
+    assert warmup_resp.status_code == 200
+
+    monkeypatch.setenv("CASEOPS_PINE_LABS_ENV", "uat")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_API_BASE_URL", "https://uat.pinelabs.invalid")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_PAYMENT_LINK_PATH", "/api/pay/v1/orders")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_MERCHANT_ID", "m-w0")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_CLIENT_ID", "cid-w0")
+    monkeypatch.setenv("CASEOPS_PINE_LABS_CLIENT_SECRET", "csec-w0")
+    get_settings.cache_clear()
+    monkeypatch.setattr(saas_billing, "margin_readiness", lambda _s: SimpleNamespace(blocked=False))
+
+    plans = client.get("/api/billing/plans").json()["plans"]
+    paid_plan = next(
+        p for p in plans if any(pr.get("amount_minor") is not None for pr in p["prices"])
+    )
+    paid_price = next(pr for pr in paid_plan["prices"] if pr.get("amount_minor") is not None)
+    plan_code = str(paid_plan["plan_code"])
+    interval = str(paid_price["interval"])
+    factory = get_session_factory()
+
+    def _settle_order_via_webhook(merchant_order_id: str, *, provider_order_id: str) -> None:
+        with factory() as webhook_session:
+            order = webhook_session.scalar(
+                select(BillingPaymentOrder).where(
+                    BillingPaymentOrder.merchant_reference == merchant_order_id
+                )
+            )
+            assert order is not None
+            checkout = webhook_session.get(BillingCheckoutSession, order.checkout_session_id)
+            assert checkout is not None
+            order.status = BillingPaymentOrderStatus.PAID
+            order.provider_order_id = provider_order_id
+            order.provider_payload_json = {"source": "webhook", "status": "PAID"}
+            checkout.status = BillingCheckoutStatus.PAID
+            checkout.provider_order_id = provider_order_id
+            webhook_session.commit()
+
+    # Case A: Webhook marks checkout + order PAID before create_payment_link returns.
+    settled_success_refs: list[str] = []
+
+    class _SettledBeforeReturnGateway:
+        def create_payment_link(self, **kwargs) -> PineLabsCreatePaymentLinkResult:
+            ref = str(kwargs["merchant_order_id"])
+            settled_success_refs.append(ref)
+            _settle_order_via_webhook(ref, provider_order_id="pl-webhook-settled-1")
+            return PineLabsCreatePaymentLinkResult(
+                provider_order_id="pl-stale-return-1",
+                payment_url="https://uat.pinelabs.invalid/pay/pl-stale-return-1",
+                provider_reference="pl-ref-1",
+                status="pending",
+                raw_payload={"source": "create_link", "status": "PENDING"},
+            )
+
+    monkeypatch.setattr(saas_billing, "PineLabsGatewayClient", _SettledBeforeReturnGateway)
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        resp = saas_billing.create_checkout(
+            session,
+            context=ctx,
+            payload=BillingCheckoutRequest(
+                plan_code=plan_code,
+                checkout_type="upgrade",
+                interval=interval,
+                quantity=1,
+            ),
+        )
+    assert resp.status == BillingCheckoutStatus.PAID
+    assert resp.next_action == "complete"
+    assert resp.provider_order_id == "pl-webhook-settled-1"
+    with factory() as check:
+        order = check.scalar(
+            select(BillingPaymentOrder).where(
+                BillingPaymentOrder.merchant_reference == settled_success_refs[0]
+            )
+        )
+        assert order is not None
+        assert order.status == BillingPaymentOrderStatus.PAID
+        assert order.provider_order_id == "pl-webhook-settled-1"
+        assert order.provider_payload_json == {"source": "webhook", "status": "PAID"}
+
+    # Case B: Webhook marks checkout + order PAID before create_payment_link raises timeout.
+    settled_error_refs: list[str] = []
+
+    class _SettledBeforeErrorGateway:
+        def create_payment_link(self, **kwargs):
+            ref = str(kwargs["merchant_order_id"])
+            settled_error_refs.append(ref)
+            _settle_order_via_webhook(ref, provider_order_id="pl-webhook-settled-2")
+            raise HTTPException(status_code=504, detail="Pine Labs response timed out")
+
+    monkeypatch.setattr(saas_billing, "PineLabsGatewayClient", _SettledBeforeErrorGateway)
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        with pytest.raises(HTTPException) as exc:
+            saas_billing.create_checkout(
+                session,
+                context=ctx,
+                payload=BillingCheckoutRequest(
+                    plan_code=plan_code,
+                    checkout_type="upgrade",
+                    interval=interval,
+                    quantity=1,
+                ),
+            )
+        assert exc.value.status_code == 504
+
+    with factory() as check:
+        order = check.scalar(
+            select(BillingPaymentOrder).where(
+                BillingPaymentOrder.merchant_reference == settled_error_refs[0]
+            )
+        )
+        assert order is not None
+        assert order.status == BillingPaymentOrderStatus.PAID
+        checkout = check.get(BillingCheckoutSession, order.checkout_session_id)
+        assert checkout is not None
+        assert checkout.status == BillingCheckoutStatus.PAID
+        assert (checkout.metadata_json or {}).get("provider_error_type") == "HTTPException"
+
+
+def test_two_phase_matter_generation_rejects_dispose_and_reopen_lifecycle_bump(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.db.models import MatterFileQAEntry
+
+    boot = bootstrap_company(client)
+    headers = auth_headers(str(boot["access_token"]))
+    company_id = str(boot["company"]["id"])
+    membership_id = str(boot["membership"]["id"])
+    matter_id = _create_matter_via_api(client, headers, "W0-REOPEN-409")
+
+    created_draft = client.post(
+        f"/api/matters/{matter_id}/drafts",
+        headers=headers,
+        json={"title": "Wave 0 Lifecycle Fence Draft", "draft_type": "brief"},
+    )
+    assert created_draft.status_code == 200, created_draft.text
+    draft_id = str(created_draft.json()["id"])
+
+    factory = get_session_factory()
+    with factory() as seed:
+        attachment = MatterAttachment(
+            matter_id=matter_id,
+            uploaded_by_membership_id=membership_id,
+            original_filename="plaint.pdf",
+            content_type="application/pdf",
+            size_bytes=256,
+            sha256_hex="b" * 64,
+            storage_key="test/plaint.pdf",
+            document_type="pleading",
+            processing_status=DocumentProcessingStatus.INDEXED,
+        )
+        seed.add(attachment)
+        seed.flush()
+        seed.add(
+            MatterAttachmentChunk(
+                attachment_id=attachment.id,
+                chunk_index=0,
+                content="The contract was signed on 15 February 2026 in New Delhi.",
+                token_count=12,
+            )
+        )
+        seed.commit()
+
+    def _make_provider(payload_dict: dict[str, object]):
+        class _ReopeningProvider:
+            name = "mock"
+            model = "w0-reopen-stub"
+
+            def generate(self, *, messages, temperature=0.0, max_tokens=2048) -> LLMCompletion:
+                _dispose_and_reopen_matter_in_separate_session(matter_id)
+                return LLMCompletion(
+                    provider="mock",
+                    model="w0-reopen-stub",
+                    text=json.dumps(payload_dict),
+                    prompt_tokens=15,
+                    completion_tokens=25,
+                    latency_ms=3,
+                )
+
+        return _ReopeningProvider()
+
+    # 1) Draft generation must reject stale lifecycle_version after dispose+reopen.
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        with pytest.raises(HTTPException) as exc:
+            drafting.generate_draft_version(
+                session,
+                context=ctx,
+                matter_id=matter_id,
+                draft_id=draft_id,
+                provider=_make_provider(
+                    {
+                        "body": (
+                            "IN THE HIGH COURT OF DELHI\n\n"
+                            "Stale draft body from old lifecycle."
+                        ),
+                        "citations": [],
+                        "summary": "Stale draft.",
+                    }
+                ),
+            )
+        assert exc.value.status_code == 409
+        assert "lifecycle" in str(exc.value.detail).lower()
+
+    # 2) Hearing pack generation must reject stale lifecycle_version after dispose+reopen.
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        with pytest.raises(HTTPException) as exc:
+            hearing_packs.generate_hearing_pack(
+                session,
+                context=ctx,
+                matter_id=matter_id,
+                provider=_make_provider(
+                    {
+                        "summary": "Stale pack.",
+                        "items": [
+                            {
+                                "item_type": "oral_point",
+                                "title": "Issue",
+                                "body": "Stale argument.",
+                                "rank": 1,
+                                "source_ref": None,
+                            }
+                        ],
+                    }
+                ),
+            )
+        assert exc.value.status_code == 409
+        assert "lifecycle" in str(exc.value.detail).lower()
+
+    # 3) Matter summary generation must reject stale lifecycle_version after dispose+reopen.
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        with pytest.raises(HTTPException) as exc:
+            matter_summary.generate_matter_summary(
+                session,
+                context=ctx,
+                matter_id=matter_id,
+                provider=_make_provider(
+                    {
+                        "overview": "Stale overview.",
+                        "key_facts": ["Signed on 15 Feb 2026."],
+                        "timeline": [],
+                        "legal_issues": ["Breach"],
+                        "sections_cited": [],
+                    }
+                ),
+                force_refresh=True,
+            )
+        assert exc.value.status_code == 409
+        assert "lifecycle" in str(exc.value.detail).lower()
+
+    # 4) Matter File Q&A must reject stale lifecycle_version after dispose+reopen.
+    monkeypatch.setattr(
+        matter_file_qa,
+        "build_provider",
+        lambda **_kw: _make_provider(
+            {
+                "status": "answered",
+                "answer": "Signed on 15 February 2026 [src_1].",
+                "confidence": "high",
+                "source_ids": ["src_1"],
+                "structured_items": [],
+                "limitations": [],
+            }
+        ),
+    )
+    with factory() as session:
+        ctx = _session_context(session, company_id=company_id, membership_id=membership_id)
+        with pytest.raises(HTTPException) as exc:
+            matter_file_qa.ask_matter_file_question(
+                session,
+                context=ctx,
+                matter_id=matter_id,
+                payload=MatterFileQARequest(question="When was the contract signed?"),
+            )
+        assert exc.value.status_code == 409
+        assert "lifecycle" in str(exc.value.detail).lower()
+
+    # Confirm zero stale artifacts were persisted across all 4 services.
+    with factory() as check:
+        assert (
+            list(check.scalars(select(DraftVersion).where(DraftVersion.draft_id == draft_id)))
+            == []
+        )
+        assert (
+            list(check.scalars(select(HearingPack).where(HearingPack.matter_id == matter_id)))
+            == []
+        )
+        row = check.get(Matter, matter_id)
+        assert row is not None and row.executive_summary_json is None
+        assert (
+            list(
+                check.scalars(
+                    select(MatterFileQAEntry).where(MatterFileQAEntry.matter_id == matter_id)
+                )
+            )
+            == []
+        )
 
 
 # --------------------------------------------------------------------------- #

@@ -317,6 +317,7 @@ def generate_hearing_pack(
         operation="generate a hearing pack",
         lock_for_write=False,
     )
+    admitted_lifecycle_version = matter.lifecycle_version
     hearing: MatterHearing | None = None
     if hearing_id:
         hearing = _load_hearing(session, matter, hearing_id)
@@ -437,14 +438,15 @@ def generate_hearing_pack(
             ),
         ) from exc
 
-    # Phase 2: re-load and lock the operational matter (and verify the hearing
-    # still exists) before persisting the generated pack.
+    # Phase 2: re-load and lock the operational matter (and verify lifecycle
+    # version and that the hearing still exists) before persisting the pack.
     matter = _load_matter(session, context, matter_id)
     matter = require_operational_matter(
         session,
         matter=matter,
         operation="generate a hearing pack",
         lock_for_write=True,
+        expected_lifecycle_version=admitted_lifecycle_version,
     )
     hearing = _load_hearing(session, matter, hearing_id) if hearing_id else None
 

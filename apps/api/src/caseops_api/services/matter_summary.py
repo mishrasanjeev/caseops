@@ -269,6 +269,7 @@ def generate_matter_summary(
         operation="generate a matter summary",
         lock_for_write=False,
     )
+    admitted_lifecycle_version = matter.lifecycle_version
 
     resolved_matter_id = matter.id
     dossier = _load_matter_context(session, matter)
@@ -320,13 +321,14 @@ def generate_matter_summary(
         ) from exc
 
     # Phase 2: re-load and lock the operational matter after the transaction-free
-    # provider call so concurrent disposal rejects cache/ModelRun writes cleanly.
+    # provider call so concurrent disposal or lifecycle change rejects writes cleanly.
     matter = _get_matter_model(session, context=context, matter_id=resolved_matter_id)
     matter = require_operational_matter(
         session,
         matter=matter,
         operation="generate a matter summary",
         lock_for_write=True,
+        expected_lifecycle_version=admitted_lifecycle_version,
     )
 
     summary = MatterExecutiveSummary(

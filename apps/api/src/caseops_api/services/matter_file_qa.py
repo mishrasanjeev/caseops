@@ -247,6 +247,7 @@ def ask_matter_file_question(
         )
 
     resolved_matter_id = matter.id
+    admitted_lifecycle_version = matter.lifecycle_version
     company_id = context.company.id
     actor_membership_id = context.membership.id
     messages = _build_messages(
@@ -297,6 +298,7 @@ def ask_matter_file_question(
             context=context,
             matter_id=resolved_matter_id,
             operation="ask a Matter File Q&A question",
+            expected_lifecycle_version=admitted_lifecycle_version,
         )
         if model_completion is not None:
             model_run = _write_model_run(
@@ -337,6 +339,7 @@ def ask_matter_file_question(
         context=context,
         matter_id=resolved_matter_id,
         operation="ask a Matter File Q&A question",
+        expected_lifecycle_version=admitted_lifecycle_version,
     )
     model_run = _write_model_run(
         session,
@@ -1421,6 +1424,7 @@ def _lock_operational_matter(
     context: SessionContext,
     matter_id: str,
     operation: str,
+    expected_lifecycle_version: int | None = None,
 ) -> Matter:
     matter = _get_matter_model(
         session,
@@ -1430,6 +1434,17 @@ def _lock_operational_matter(
         load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation=operation)
+    if (
+        expected_lifecycle_version is not None
+        and matter.lifecycle_version != expected_lifecycle_version
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot {operation} because this matter's lifecycle changed "
+                "while the request was running."
+            ),
+        )
     return matter
 
 

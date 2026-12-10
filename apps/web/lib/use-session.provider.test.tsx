@@ -1,9 +1,14 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { apiRequestMock, refreshAccessTokenMock } = vi.hoisted(() => ({
+const { apiRequestMock, refreshAccessTokenMock, usePathnameMock } = vi.hoisted(() => ({
   apiRequestMock: vi.fn(),
   refreshAccessTokenMock: vi.fn(() => Promise.resolve("fresh-token")),
+  usePathnameMock: vi.fn(() => "/app"),
+}));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => usePathnameMock(),
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -77,6 +82,8 @@ describe("SessionProvider", () => {
     apiRequestMock.mockReset();
     apiRequestMock.mockResolvedValue(undefined);
     refreshAccessTokenMock.mockClear();
+    usePathnameMock.mockReset();
+    usePathnameMock.mockReturnValue("/app");
     vi.useFakeTimers();
     clock += 60 * 60 * 1000;
     vi.setSystemTime(clock);
@@ -149,5 +156,62 @@ describe("SessionProvider", () => {
     expect(screen.getByTestId("session-1")).toHaveTextContent("anonymous");
     expect(screen.getByTestId("cap-4")).toHaveTextContent("false");
     expect(screen.getByTestId("role-7")).toHaveTextContent("none");
+  });
+
+  it("re-checks capabilities after API quiet on client-side route navigation without adding listeners", async () => {
+    const initial = buildSession();
+    storeSession({ ...initial, capabilities: ["matters:edit"] });
+
+    let callCount = 0;
+    apiRequestMock.mockImplementation(async (path: string) => {
+      if (path !== "/api/auth/me") return undefined;
+      callCount += 1;
+      return {
+        company: initial.company,
+        user: initial.user,
+        membership: initial.membership,
+        capabilities:
+          callCount === 1
+            ? ["matters:edit"]
+            : ["matters:edit", "documents:delete"],
+      };
+    });
+
+    const docAddListenerSpy = vi.spyOn(document, "addEventListener");
+    const { rerender } = render(
+      <SessionProvider>
+        <ResolvedCapsConsumer />
+      </SessionProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("resolved-caps")).toHaveTextContent("matters:edit");
+
+    // Advance past the 60s throttle window and simulate an App Router navigation
+    // while SessionProvider remains mounted.
+    clock += 65 * 1000;
+    vi.setSystemTime(clock);
+    usePathnameMock.mockReturnValue("/app/matters/m-123/documents");
+    rerender(
+      <SessionProvider>
+        <ResolvedCapsConsumer />
+      </SessionProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(apiRequestMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("resolved-caps")).toHaveTextContent(
+      "matters:edit,documents:delete",
+    );
+
+    const visibilityListeners = docAddListenerSpy.mock.calls.filter(
+      ([eventName]) => eventName === "visibilitychange",
+    );
+    expect(visibilityListeners).toHaveLength(1);
   });
 });

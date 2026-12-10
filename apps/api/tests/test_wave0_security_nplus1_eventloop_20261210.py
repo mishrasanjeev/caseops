@@ -403,22 +403,18 @@ def test_matter_tags_hide_walled_matter_tags_from_walled_admin(
         json={"name": "Unused Tag"},
     ).json()
 
-    assert (
-        client.post(
-            f"/api/matters/{open_matter['id']}/tags",
-            headers=auth_headers(owner_token),
-            json={"tag_id": open_tag["id"]},
-        ).status_code
-        == 200
+    open_assign_resp = client.post(
+        f"/api/matters/{open_matter['id']}/tags",
+        headers=auth_headers(owner_token),
+        json={"tag_id": open_tag["id"]},
     )
-    assert (
-        client.post(
-            f"/api/matters/{walled_matter['id']}/tags",
-            headers=auth_headers(owner_token),
-            json={"tag_id": walled_tag["id"]},
-        ).status_code
-        == 200
+    assert open_assign_resp.status_code == 200
+    walled_assign_resp = client.post(
+        f"/api/matters/{walled_matter['id']}/tags",
+        headers=auth_headers(owner_token),
+        json={"tag_id": walled_tag["id"]},
     )
+    assert walled_assign_resp.status_code == 200
 
     # Owner sees all three tags.
     owner_tags = client.get("/api/matter-tags/", headers=auth_headers(owner_token)).json()["tags"]
@@ -434,29 +430,23 @@ def test_matter_tags_hide_walled_matter_tags_from_walled_admin(
     assert "Secret Walled Tag" not in json.dumps(admin_tags)
 
     # Walled admin cannot rename, delete, or assign the walled-only tag.
-    assert (
-        client.patch(
-            f"/api/matter-tags/{walled_tag['id']}",
-            headers=auth_headers(admin_token),
-            json={"name": "Renamed"},
-        ).status_code
-        == 404
+    rename_resp = client.patch(
+        f"/api/matter-tags/{walled_tag['id']}",
+        headers=auth_headers(admin_token),
+        json={"name": "Renamed"},
     )
-    assert (
-        client.delete(
-            f"/api/matter-tags/{walled_tag['id']}",
-            headers=auth_headers(admin_token),
-        ).status_code
-        == 404
+    assert rename_resp.status_code == 404
+    delete_resp = client.delete(
+        f"/api/matter-tags/{walled_tag['id']}",
+        headers=auth_headers(admin_token),
     )
-    assert (
-        client.post(
-            f"/api/matters/{open_matter['id']}/tags",
-            headers=auth_headers(admin_token),
-            json={"tag_id": walled_tag["id"]},
-        ).status_code
-        == 404
+    assert delete_resp.status_code == 404
+    assign_resp = client.post(
+        f"/api/matters/{open_matter['id']}/tags",
+        headers=auth_headers(admin_token),
+        json={"tag_id": walled_tag["id"]},
     )
+    assert assign_resp.status_code == 404
     assert unused_tag["id"]  # silence unused check
 
 

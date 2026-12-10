@@ -1058,12 +1058,16 @@ def create_checkout(
                 .execution_options(populate_existing=True)
             )
             if failed_checkout is not None:
-                failed_checkout.status = BillingCheckoutStatus.FAILED
+                if failed_checkout.status == BillingCheckoutStatus.CREATED:
+                    failed_checkout.status = BillingCheckoutStatus.FAILED
                 failed_checkout.metadata_json = {
                     **dict(failed_checkout.metadata_json or {}),
                     "provider_error_type": type(exc).__name__,
                 }
-            if failed_order is not None:
+            if (
+                failed_order is not None
+                and failed_order.status == BillingPaymentOrderStatus.CREATED
+            ):
                 failed_order.status = BillingPaymentOrderStatus.FAILED
             record_from_context(
                 session,
@@ -1081,7 +1085,8 @@ def create_checkout(
             raise
 
         # Phase 2 write: reload checkout & order in a short transaction and
-        # persist the gateway link + audit trail.
+        # persist the gateway link + audit trail without regressing a checkout
+        # or payment order already settled by a concurrent webhook/status sync.
         checkout = session.scalar(
             select(BillingCheckoutSession)
             .where(BillingCheckoutSession.id == checkout_id)
@@ -1099,13 +1104,20 @@ def create_checkout(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Checkout not found after payment link creation.",
             )
-        checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
-        checkout.provider_order_id = result.provider_order_id
-        checkout.provider_checkout_url = result.payment_url
-        order.status = BillingPaymentOrderStatus.PENDING
-        order.provider_order_id = result.provider_order_id
-        order.payment_url = result.payment_url
-        order.provider_payload_json = redact_provider_payload(result.raw_payload)
+        if checkout.status == BillingCheckoutStatus.CREATED:
+            checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
+        if not checkout.provider_order_id and result.provider_order_id:
+            checkout.provider_order_id = result.provider_order_id
+        if not checkout.provider_checkout_url and result.payment_url:
+            checkout.provider_checkout_url = result.payment_url
+        if order.status == BillingPaymentOrderStatus.CREATED:
+            order.status = BillingPaymentOrderStatus.PENDING
+        if not order.provider_order_id and result.provider_order_id:
+            order.provider_order_id = result.provider_order_id
+        if not order.payment_url and result.payment_url:
+            order.payment_url = result.payment_url
+        if not order.provider_payload_json:
+            order.provider_payload_json = redact_provider_payload(result.raw_payload)
         record_from_context(
             session,
             context,
