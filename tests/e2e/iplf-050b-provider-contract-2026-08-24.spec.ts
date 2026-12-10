@@ -132,14 +132,14 @@ test("IPLF-050 registers adapters and blocks unapproved registry calls", async (
     "ipindia-registry",
   );
   await expect(page.getByTestId("ip-provider-contract")).toContainText(
-    "blocked pending provider contract",
+    "Blocked pending provider contract",
   );
   await expect(page.getByText(/unverified legal coverage/i)).toBeVisible();
-  await expect(page.getByLabel("registry sync")).toBeDisabled();
+  await expect(page.getByLabel("Registry sync")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Enable manual workspace" })).toBeEnabled();
 
   await page.goto("/app/admin/provider-operations");
-  await expect(page.getByTestId("readiness-ecourtsindia")).toContainText("court tracking");
+  await expect(page.getByTestId("readiness-ecourtsindia")).toContainText("Court tracking");
   await expect(page.getByTestId("readiness-ipindia-registry")).toContainText(
     "external calls off",
   );

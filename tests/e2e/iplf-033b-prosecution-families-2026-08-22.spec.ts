@@ -267,7 +267,7 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   await page.goto(`/app/ip?docket=${first.docket.id}`);
   await page.getByRole("tab", { name: "Proceedings" }).click();
   const prosecution = page.getByTestId("ip-prosecution-workspace");
-  await expect(prosecution.getByText("response filed", { exact: true })).toBeVisible();
+  await expect(prosecution.getByText("Response filed", { exact: true })).toBeVisible();
   await prosecution.getByLabel("Application").selectOption(first.applications[0].id);
   await prosecution.getByLabel("Event type").selectOption("examination_report");
   await prosecution.getByLabel("Effective date and time").fill("2026-08-20T10:00");
@@ -288,8 +288,8 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   );
   await recordButton.click();
   expect((await backdatedResponse).status()).toBe(201);
-  await expect(prosecution.getByText("inward correspondence")).toBeVisible();
-  await expect(prosecution.getByText("response filed", { exact: true })).toBeVisible();
+  await expect(prosecution.getByText("Inward correspondence")).toBeVisible();
+  await expect(prosecution.getByText("Response filed", { exact: true })).toBeVisible();
 
   const currentWorkspace = await api.get(
     `${apiBaseUrl}/api/ip/dockets/${first.docket.id}/prosecution`,
@@ -330,7 +330,7 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   const reconcileButton = prosecution.getByRole("button", { name: "Record prosecution event" });
   await expect(reconcileButton).toBeEnabled();
   await reconcileButton.click();
-  await expect(prosecution.getByText(/same fact · reconciles/)).toBeVisible();
+  await expect(prosecution.getByText(/Same fact · reconciles/)).toBeVisible();
 
   const workspace = await api.get(
     `${apiBaseUrl}/api/ip/dockets/${first.docket.id}/prosecution`,
