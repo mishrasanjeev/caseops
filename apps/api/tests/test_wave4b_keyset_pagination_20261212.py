@@ -38,6 +38,7 @@ from caseops_api.db.models import (
     Client,
     ClientType,
     CompanyNotice,
+    CompanyNoticeMatterLink,
     IpDocument,
     IpDocumentLink,
     IpDocumentTaxonomyEntry,
@@ -1642,3 +1643,191 @@ def test_ip_documents_bounded_chunked_keyset_pagination_and_ethical_walls(
     _assert_422(
         client.get("/api/ip/documents", headers=member_headers, params={"cursor": "bad-cursor"})
     )
+
+
+def test_clients_keyset_pagination_accepts_max_length_unicode_names(
+    client: TestClient,
+) -> None:
+    """Codex P2: 255-char Devanagari client names produce valid cursors accepted by API."""
+    boot = bootstrap_company(client)
+    headers = auth_headers(str(boot["access_token"]))
+    company_id = str(boot["company"]["id"])
+
+    devanagari_name = "\u0905" * 255
+    devanagari_second = "\u0906" * 255
+    with get_session_factory()() as session:
+        session.add_all(
+            [
+                Client(
+                    company_id=company_id,
+                    name=devanagari_name,
+                    client_type=ClientType.CORPORATE.value,
+                    is_active=True,
+                ),
+                Client(
+                    company_id=company_id,
+                    name=devanagari_second,
+                    client_type=ClientType.CORPORATE.value,
+                    is_active=True,
+                ),
+            ]
+        )
+        session.commit()
+
+    page1 = client.get("/api/clients/", headers=headers, params={"limit": 1})
+    assert page1.status_code == 200, page1.text
+    body1 = page1.json()
+    assert len(body1["clients"]) == 1
+    assert body1["clients"][0]["name"] == devanagari_name
+    cursor = body1["next_cursor"]
+    assert cursor is not None
+    assert len(cursor) <= 2048
+
+    page2 = client.get("/api/clients/", headers=headers, params={"limit": 1, "cursor": cursor})
+    assert page2.status_code == 200, page2.text
+    body2 = page2.json()
+    assert len(body2["clients"]) == 1
+    assert body2["clients"][0]["name"] == devanagari_second
+    assert body2["next_cursor"] is None
+
+
+def test_notice_summary_and_server_filters_independent_of_pagination(
+    client: TestClient,
+) -> None:
+    """Codex P1: /api/notices/summary returns complete matter counts independent of paging."""
+    from caseops_api.services.tenant_time import tenant_today
+
+    boot = bootstrap_company(client)
+    headers = auth_headers(str(boot["access_token"]))
+    company_id = str(boot["company"]["id"])
+    membership_id = str(boot["membership"]["id"])
+
+    matter_resp = client.post(
+        "/api/matters/",
+        headers=headers,
+        json={
+            "matter_code": "SUM-001",
+            "title": "Summary Notice Matter",
+            "practice_area": "Commercial",
+            "forum_level": "high_court",
+        },
+    )
+    assert matter_resp.status_code == 200, matter_resp.text
+    matter_id = str(matter_resp.json()["id"])
+
+    today = tenant_today(boot["company"].get("timezone"))
+    with get_session_factory()() as session:
+        rows = [
+            CompanyNotice(
+                company_id=company_id,
+                direction="received",
+                subject="Overdue regulatory notice",
+                status="Escalated",
+                authority="SEBI",
+                department="Compliance",
+                received_on=today - timedelta(days=10),
+                reply_due_on=today - timedelta(days=2),
+                reply_required=True,
+                reply_sent=False,
+                created_by_membership_id=membership_id,
+            ),
+            CompanyNotice(
+                company_id=company_id,
+                direction="received",
+                subject="Due today notice",
+                status="Open",
+                authority="GST Council",
+                department="Tax",
+                received_on=today - timedelta(days=5),
+                reply_due_on=today,
+                reply_required=True,
+                reply_sent=False,
+                created_by_membership_id=membership_id,
+            ),
+            CompanyNotice(
+                company_id=company_id,
+                direction="received",
+                subject="Due this week notice",
+                status="Open",
+                authority="MCA",
+                department="Secretarial",
+                received_on=today - timedelta(days=3),
+                reply_due_on=today + timedelta(days=4),
+                reply_required=True,
+                reply_sent=False,
+                created_by_membership_id=membership_id,
+            ),
+            CompanyNotice(
+                company_id=company_id,
+                direction="received",
+                subject="Reply already sent",
+                status="Closed",
+                authority="SEBI",
+                department="Compliance",
+                received_on=today - timedelta(days=1),
+                reply_due_on=today - timedelta(days=1),
+                reply_required=True,
+                reply_sent=True,
+                reply_sent_on=today - timedelta(days=1),
+                created_by_membership_id=membership_id,
+            ),
+            CompanyNotice(
+                company_id=company_id,
+                direction="sent",
+                subject="Outbound legal notice",
+                status="Dispatched",
+                authority="Counterparty",
+                department="Litigation",
+                sent_on=today,
+                reply_required=False,
+                reply_sent=False,
+                created_by_membership_id=membership_id,
+            ),
+        ]
+        session.add_all(rows)
+        session.flush()
+        for notice in rows:
+            session.add(
+                CompanyNoticeMatterLink(
+                    company_id=company_id,
+                    notice_id=notice.id,
+                    matter_id=matter_id,
+                )
+            )
+        session.commit()
+
+    summary_resp = client.get(
+        "/api/notices/summary",
+        headers=headers,
+        params={"matter_id": matter_id, "source_kind": "standalone"},
+    )
+    assert summary_resp.status_code == 200, summary_resp.text
+    summary = summary_resp.json()
+    assert summary == {
+        "received_count": 4,
+        "sent_count": 1,
+        "pending_reply_count": 3,
+        "overdue_reply_count": 1,
+        "due_today_reply_count": 1,
+        "due_this_week_reply_count": 2,
+        "statuses": ["Closed", "Dispatched", "Escalated", "Open"],
+    }
+
+    # Server-side filters find matching notices independent of page size.
+    filtered = client.get(
+        "/api/notices/",
+        headers=headers,
+        params={
+            "matter_id": matter_id,
+            "source_kind": "standalone",
+            "direction": "received",
+            "authority": "SEBI",
+            "department": "Compliance",
+            "reply_status": "reply_overdue",
+            "limit": 1,
+        },
+    )
+    assert filtered.status_code == 200, filtered.text
+    filtered_body = filtered.json()
+    assert filtered_body["total"] == 1
+    assert [row["subject"] for row in filtered_body["notices"]] == ["Overdue regulatory notice"]

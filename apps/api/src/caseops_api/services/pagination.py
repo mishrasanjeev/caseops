@@ -58,7 +58,12 @@ def decode_cursor(value: str | None) -> Cursor | None:
 
 def encode_keyset_payload(payload: dict[str, Any]) -> str:
     """Encode an opaque keyset-pagination payload as unpadded base64url JSON."""
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    raw = json.dumps(
+        payload,
+        separators=(",", ":"),
+        sort_keys=True,
+        ensure_ascii=False,
+    ).encode("utf-8")
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 

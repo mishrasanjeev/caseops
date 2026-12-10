@@ -12624,6 +12624,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notices/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Aggregate counts for visible notices independent of pagination and filters */
+        get: operations["get_current_company_notice_summary_api_notices_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notices/upload-policy": {
         parameters: {
             query?: never;
@@ -44743,6 +44760,41 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** NoticeSummaryResponse */
+        NoticeSummaryResponse: {
+            /**
+             * Due This Week Reply Count
+             * @default 0
+             */
+            due_this_week_reply_count: number;
+            /**
+             * Due Today Reply Count
+             * @default 0
+             */
+            due_today_reply_count: number;
+            /**
+             * Overdue Reply Count
+             * @default 0
+             */
+            overdue_reply_count: number;
+            /**
+             * Pending Reply Count
+             * @default 0
+             */
+            pending_reply_count: number;
+            /**
+             * Received Count
+             * @default 0
+             */
+            received_count: number;
+            /**
+             * Sent Count
+             * @default 0
+             */
+            sent_count: number;
+            /** Statuses */
+            statuses?: string[];
         };
         /** NoticeUpdateRequest */
         NoticeUpdateRequest: {
@@ -80396,7 +80448,9 @@ export interface operations {
     current_company_notices_api_notices__get: {
         parameters: {
             query?: {
+                authority?: string | null;
                 cursor?: string | null;
+                department?: string | null;
                 direction?: ("received" | "sent") | null;
                 due_from?: string | null;
                 due_to?: string | null;
@@ -80405,6 +80459,8 @@ export interface operations {
                 matter_id?: string | null;
                 owner_membership_id?: string | null;
                 query?: string | null;
+                reply_status?: ("not_required" | "reply_pending" | "reply_sent" | "reply_overdue" | "reply_due_today" | "reply_due_in_days") | null;
+                source_kind?: ("standalone" | "legacy_attachment") | null;
                 status?: string | null;
             };
             header?: never;
@@ -80614,6 +80670,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoticeOwnerOption"][];
+                };
+            };
+        };
+    };
+    get_current_company_notice_summary_api_notices_summary_get: {
+        parameters: {
+            query?: {
+                matter_id?: string | null;
+                source_kind?: ("standalone" | "legacy_attachment") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

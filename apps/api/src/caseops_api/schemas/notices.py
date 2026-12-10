@@ -7,6 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 NoticeDirection = Literal["received", "sent"]
 NoticeSourceKind = Literal["standalone", "legacy_attachment"]
+NoticeReplyStatus = Literal[
+    "reply_pending",
+    "reply_sent",
+    "reply_overdue",
+    "reply_due_today",
+    "reply_due_in_days",
+    "not_required",
+]
 _MAX_BIGINT = 9_223_372_036_854_775_807
 
 _OPTIONAL_TEXT_FIELDS = (
@@ -102,10 +110,24 @@ class NoticeListResponse(BaseModel):
     next_cursor: str | None = None
 
 
+class NoticeSummaryResponse(BaseModel):
+    received_count: int = 0
+    sent_count: int = 0
+    pending_reply_count: int = 0
+    overdue_reply_count: int = 0
+    due_today_reply_count: int = 0
+    due_this_week_reply_count: int = 0
+    statuses: list[str] = Field(default_factory=list)
+
+
 class NoticeListFilters(BaseModel):
     query: str | None = Field(default=None, max_length=500)
     direction: NoticeDirection | None = None
+    source_kind: NoticeSourceKind | None = None
     status: str | None = Field(default=None, max_length=80)
+    reply_status: NoticeReplyStatus | None = None
+    authority: str | None = Field(default=None, max_length=200)
+    department: str | None = Field(default=None, max_length=200)
     matter_id: str | None = Field(default=None, max_length=36)
     owner_membership_id: str | None = Field(default=None, max_length=36)
     due_from: date | None = None
@@ -117,6 +139,8 @@ class NoticeListFilters(BaseModel):
     @field_validator(
         "query",
         "status",
+        "authority",
+        "department",
         "matter_id",
         "owner_membership_id",
         "cursor",

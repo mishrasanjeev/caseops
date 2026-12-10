@@ -27,7 +27,7 @@ import {
   fetchIpJournalMatches,
   searchIpJournals,
 } from "@/lib/api/ip-journal-search";
-import { listNotices } from "@/lib/api/notices";
+import { fetchNoticeSummary, listNotices } from "@/lib/api/notices";
 import {
   matterAuditList,
   matterHearingFollowUp,
@@ -158,6 +158,22 @@ describe("Wave 4B keyset pagination and opt-in totals API client contracts", () 
     apiRequestMock.mockClear();
     await listNotices({ limit: 50 });
     expect(apiRequestMock).toHaveBeenCalledWith("/api/notices/?limit=50");
+
+    apiRequestMock.mockClear();
+    apiRequestMock.mockResolvedValue({
+      received_count: 55,
+      sent_count: 12,
+      pending_reply_count: 4,
+      overdue_reply_count: 1,
+      due_today_reply_count: 1,
+      due_this_week_reply_count: 2,
+      statuses: ["Escalated", "Open"],
+    });
+    const summary = await fetchNoticeSummary({ matter_id: "m-1", source_kind: "standalone" });
+    expect(apiRequestMock).toHaveBeenCalledWith(
+      "/api/notices/summary?matter_id=m-1&source_kind=standalone",
+    );
+    expect(summary.received_count).toBe(55);
   });
 
   it("serializes include_total on fetchIpPortfolio and accepts nullable counts", async () => {

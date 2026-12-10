@@ -1,6 +1,12 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   AlertTriangle,
   Bell,
@@ -40,8 +46,10 @@ import {
 } from "@/lib/api/endpoints";
 import {
   downloadNoticeFile,
+  fetchNoticeSummary,
   listNotices,
   type NoticeRecord,
+  type NoticeReplyStatus,
 } from "@/lib/api/notices";
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
@@ -231,21 +239,42 @@ export default function MatterNoticesPage() {
     () => ({
       matter_id: matterId,
       direction: activeTab,
+      source_kind: "standalone" as const,
       query: filters.query.trim() || undefined,
       status: filters.status || undefined,
+      reply_status:
+        activeTab === "received" && filters.replyStatus
+          ? (filters.replyStatus as NoticeReplyStatus)
+          : undefined,
+      authority: filters.authority.trim() || undefined,
+      department: filters.department.trim() || undefined,
       due_from: filters.dueFrom || undefined,
       due_to: filters.dueTo || undefined,
       limit: LINKED_GLOBAL_NOTICES_PAGE_SIZE,
     }),
     [
       activeTab,
+      filters.authority,
+      filters.department,
       filters.dueFrom,
       filters.dueTo,
       filters.query,
+      filters.replyStatus,
       filters.status,
       matterId,
     ],
   );
+  const linkedGlobalSummaryQuery = useQuery({
+    queryKey: ["notices", "matter", matterId, "summary"],
+    queryFn: ({ signal }) =>
+      fetchNoticeSummary(
+        {
+          matter_id: matterId,
+          source_kind: "standalone",
+        },
+        { signal },
+      ),
+  });
   const linkedGlobalNoticesQuery = useInfiniteQuery({
     queryKey: ["notices", "matter", matterId, linkedNoticeParams],
     initialPageParam: null as string | null,
@@ -322,12 +351,6 @@ export default function MatterNoticesPage() {
     (notice) => noticeDirection(notice) === "received",
   );
   const sentNotices = primaryNotices.filter((notice) => noticeDirection(notice) === "sent");
-  const receivedGlobalNotices = linkedGlobalNotices.filter(
-    (notice) => notice.direction === "received",
-  );
-  const sentGlobalNotices = linkedGlobalNotices.filter(
-    (notice) => notice.direction === "sent",
-  );
   const pendingReplies = receivedNotices.filter((notice) =>
     ["reply_pending", "reply_due_in_days"].includes(replyStatus(notice) ?? ""),
   );
@@ -341,26 +364,13 @@ export default function MatterNoticesPage() {
     const days = notice.notice_reply_days_remaining;
     return replyStatus(notice) === "reply_due_in_days" && days !== null && days !== undefined && days <= 7;
   });
-  const pendingGlobalReplies = receivedGlobalNotices.filter(
-    (notice) => notice.reply_required && !notice.reply_sent,
-  );
-  const overdueGlobalReplies = pendingGlobalReplies.filter(
-    (notice) =>
-      Boolean(
-        notice.reply_due_on && notice.reply_due_on.slice(0, 10) < todayIso(),
-      ),
-  );
-  const dueTodayGlobalReplies = pendingGlobalReplies.filter(
-    (notice) => notice.reply_due_on?.slice(0, 10) === todayIso(),
-  );
-  const sevenDaysFromNow = new Date();
-  sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-  // The browser's own calendar day, not UTC's (a day behind in India until 05:30).
-  const weekEnd = todayLocalDateInput(sevenDaysFromNow);
-  const dueThisWeekGlobalReplies = pendingGlobalReplies.filter((notice) => {
-    const due = notice.reply_due_on?.slice(0, 10);
-    return Boolean(due && due >= todayIso() && due <= weekEnd);
-  });
+  const globalNoticeSummary = linkedGlobalSummaryQuery.data;
+  const globalReceivedCount = globalNoticeSummary?.received_count ?? 0;
+  const globalSentCount = globalNoticeSummary?.sent_count ?? 0;
+  const globalPendingReplyCount = globalNoticeSummary?.pending_reply_count ?? 0;
+  const globalOverdueReplyCount = globalNoticeSummary?.overdue_reply_count ?? 0;
+  const globalDueTodayReplyCount = globalNoticeSummary?.due_today_reply_count ?? 0;
+  const globalDueThisWeekReplyCount = globalNoticeSummary?.due_this_week_reply_count ?? 0;
 
   const visibleNotices = primaryNotices.filter((notice) => {
     if (noticeDirection(notice) !== activeTab) return false;
@@ -441,6 +451,7 @@ export default function MatterNoticesPage() {
   const statusOptions = Array.from(
     new Set([
       ...primaryNotices.map((notice) => notice.notice_status || "Open"),
+      ...(globalNoticeSummary?.statuses ?? []),
       ...linkedGlobalNotices.map((notice) => notice.status),
     ]),
   ).sort();
@@ -537,7 +548,7 @@ export default function MatterNoticesPage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-semibold text-[var(--color-ink)]">
-              {pendingReplies.length + pendingGlobalReplies.length}
+              {pendingReplies.length + globalPendingReplyCount}
             </div>
           </CardContent>
         </Card>
@@ -548,8 +559,8 @@ export default function MatterNoticesPage() {
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-2 text-3xl font-semibold text-amber-800">
-              {overdueReplies.length + overdueGlobalReplies.length}
-              {overdueReplies.length + overdueGlobalReplies.length > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}
+              {overdueReplies.length + globalOverdueReplyCount}
+              {overdueReplies.length + globalOverdueReplyCount > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}
             </div>
           </CardContent>
         </Card>
@@ -560,7 +571,7 @@ export default function MatterNoticesPage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-semibold text-[var(--color-ink)]">
-              {dueTodayReplies.length + dueTodayGlobalReplies.length}
+              {dueTodayReplies.length + globalDueTodayReplyCount}
             </div>
           </CardContent>
         </Card>
@@ -571,7 +582,7 @@ export default function MatterNoticesPage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-semibold text-[var(--color-ink)]">
-              {dueThisWeekReplies.length + dueThisWeekGlobalReplies.length}
+              {dueThisWeekReplies.length + globalDueThisWeekReplyCount}
             </div>
           </CardContent>
         </Card>
@@ -603,7 +614,7 @@ export default function MatterNoticesPage() {
               <Inbox className="h-4 w-4" aria-hidden />
               Notice Received
               <Badge tone={activeTab === "received" ? "neutral" : "brand"}>
-                {receivedNotices.length + receivedGlobalNotices.length}
+                {receivedNotices.length + globalReceivedCount}
               </Badge>
             </Button>
             <Button
@@ -615,7 +626,7 @@ export default function MatterNoticesPage() {
               <Send className="h-4 w-4" aria-hidden />
               Notice Sent
               <Badge tone={activeTab === "sent" ? "neutral" : "brand"}>
-                {sentNotices.length + sentGlobalNotices.length}
+                {sentNotices.length + globalSentCount}
               </Badge>
             </Button>
           </div>

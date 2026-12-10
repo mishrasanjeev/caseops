@@ -4,7 +4,7 @@ import base64
 import binascii
 import json
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
@@ -29,6 +29,9 @@ from caseops_api.schemas.notices import (
     NoticeMatterLinkSummary,
     NoticeOwnerOption,
     NoticeRecord,
+    NoticeReplyStatus,
+    NoticeSourceKind,
+    NoticeSummaryResponse,
     NoticeUpdateRequest,
 )
 from caseops_api.services.audit import record_from_context
@@ -57,6 +60,7 @@ from caseops_api.services.storage_governance import (
     StorageQuotaExceeded,
     assert_storage_quota_allows_upload,
 )
+from caseops_api.services.tenant_time import company_today
 from caseops_api.services.virus_scan import reject_if_infected
 
 logger = logging.getLogger(__name__)
@@ -417,6 +421,28 @@ def _owner_matches_query(owner_membership_column, query: str, *, company_id: str
     )
 
 
+def _reply_status_clause(
+    reply_status: NoticeReplyStatus,
+    *,
+    reply_required_col,
+    reply_sent_col,
+    reply_due_on_col,
+    today: date,
+):
+    pending_expr = and_(reply_required_col.is_(True), reply_sent_col.is_(False))
+    if reply_status == "reply_sent":
+        return reply_sent_col.is_(True)
+    if reply_status == "not_required":
+        return reply_required_col.is_(False)
+    if reply_status == "reply_overdue":
+        return and_(pending_expr, reply_due_on_col.is_not(None), reply_due_on_col < today)
+    if reply_status == "reply_due_today":
+        return and_(pending_expr, reply_due_on_col == today)
+    if reply_status == "reply_due_in_days":
+        return and_(pending_expr, reply_due_on_col.is_not(None), reply_due_on_col > today)
+    return pending_expr
+
+
 def _standalone_filter_clauses(
     session: Session,
     *,
@@ -431,6 +457,20 @@ def _standalone_filter_clauses(
         clauses.append(CompanyNotice.direction == filters.direction)
     if filters.status is not None:
         clauses.append(func.lower(CompanyNotice.status) == filters.status.casefold())
+    if filters.authority is not None:
+        clauses.append(_contains_query(filters.authority, CompanyNotice.authority))
+    if filters.department is not None:
+        clauses.append(_contains_query(filters.department, CompanyNotice.department))
+    if filters.reply_status is not None and filters.direction != "sent":
+        clauses.append(
+            _reply_status_clause(
+                filters.reply_status,
+                reply_required_col=CompanyNotice.reply_required,
+                reply_sent_col=CompanyNotice.reply_sent,
+                reply_due_on_col=CompanyNotice.reply_due_on,
+                today=company_today(context.company),
+            )
+        )
     if filters.owner_membership_id is not None:
         clauses.append(CompanyNotice.owner_membership_id == filters.owner_membership_id)
     if filters.matter_id is not None:
@@ -525,6 +565,20 @@ def _legacy_filter_clauses(
         clauses.append(
             func.lower(func.coalesce(MatterAttachment.notice_status, "Open"))
             == filters.status.casefold()
+        )
+    if filters.authority is not None:
+        clauses.append(_contains_query(filters.authority, MatterAttachment.notice_authority))
+    if filters.department is not None:
+        clauses.append(_contains_query(filters.department, MatterAttachment.notice_department))
+    if filters.reply_status is not None and filters.direction != "sent":
+        clauses.append(
+            _reply_status_clause(
+                filters.reply_status,
+                reply_required_col=MatterAttachment.notice_reply_required,
+                reply_sent_col=MatterAttachment.notice_reply_sent,
+                reply_due_on_col=MatterAttachment.notice_reply_due_on,
+                today=company_today(context.company),
+            )
         )
     if filters.owner_membership_id is not None:
         clauses.append(MatterAttachment.uploaded_by_membership_id == filters.owner_membership_id)
@@ -689,7 +743,12 @@ def list_notices(
         )
     )
     decoded_cursor = _decode_cursor(filters.cursor) if filters.cursor is not None else None
-    register = union_all(standalone_projection, legacy_projection).subquery("notice_register")
+    if filters.source_kind == "standalone":
+        register = standalone_projection.subquery("notice_register")
+    elif filters.source_kind == "legacy_attachment":
+        register = legacy_projection.subquery("notice_register")
+    else:
+        register = union_all(standalone_projection, legacy_projection).subquery("notice_register")
     total = (
         int(session.scalar(select(func.count()).select_from(register)) or 0)
         if filters.include_total
@@ -770,6 +829,213 @@ def list_notices(
         notices=records,
         total=total,
         next_cursor=next_cursor,
+    )
+
+
+def get_notice_summary(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str | None = None,
+    source_kind: NoticeSourceKind | None = None,
+) -> NoticeSummaryResponse:
+    """Return server-owned aggregate counts independent of pagination, tabs, and filters."""
+    today = company_today(context.company)
+    week_end = today + timedelta(days=7)
+    base_filters = NoticeListFilters(matter_id=matter_id)
+
+    received_count = 0
+    sent_count = 0
+    pending_reply_count = 0
+    overdue_reply_count = 0
+    due_today_reply_count = 0
+    due_this_week_reply_count = 0
+    statuses: set[str] = set()
+
+    if source_kind in (None, "standalone"):
+        standalone_clauses = _standalone_filter_clauses(
+            session,
+            context=context,
+            filters=base_filters,
+        )
+        pending_standalone = and_(
+            CompanyNotice.direction == "received",
+            CompanyNotice.reply_required.is_(True),
+            CompanyNotice.reply_sent.is_(False),
+        )
+        row = session.execute(
+            select(
+                func.coalesce(
+                    func.sum(case((CompanyNotice.direction == "received", 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case((CompanyNotice.direction == "sent", 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case((pending_standalone, 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    pending_standalone,
+                                    CompanyNotice.reply_due_on.is_not(None),
+                                    CompanyNotice.reply_due_on < today,
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(pending_standalone, CompanyNotice.reply_due_on == today),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    pending_standalone,
+                                    CompanyNotice.reply_due_on.is_not(None),
+                                    CompanyNotice.reply_due_on >= today,
+                                    CompanyNotice.reply_due_on <= week_end,
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            ).where(*standalone_clauses)
+        ).one()
+        received_count += int(row[0] or 0)
+        sent_count += int(row[1] or 0)
+        pending_reply_count += int(row[2] or 0)
+        overdue_reply_count += int(row[3] or 0)
+        due_today_reply_count += int(row[4] or 0)
+        due_this_week_reply_count += int(row[5] or 0)
+        for status_value in session.scalars(
+            select(CompanyNotice.status).distinct().where(*standalone_clauses)
+        ):
+            if status_value:
+                statuses.add(str(status_value))
+
+    if source_kind in (None, "legacy_attachment"):
+        legacy_clauses = _legacy_filter_clauses(
+            session,
+            context=context,
+            filters=base_filters,
+        )
+        legacy_dir = _legacy_direction_expression()
+        pending_legacy = and_(
+            legacy_dir == "received",
+            MatterAttachment.notice_reply_required.is_(True),
+            MatterAttachment.notice_reply_sent.is_(False),
+        )
+        row = session.execute(
+            select(
+                func.coalesce(
+                    func.sum(case((legacy_dir == "received", 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case((legacy_dir == "sent", 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(case((pending_legacy, 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    pending_legacy,
+                                    MatterAttachment.notice_reply_due_on.is_not(None),
+                                    MatterAttachment.notice_reply_due_on < today,
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(pending_legacy, MatterAttachment.notice_reply_due_on == today),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    pending_legacy,
+                                    MatterAttachment.notice_reply_due_on.is_not(None),
+                                    MatterAttachment.notice_reply_due_on >= today,
+                                    MatterAttachment.notice_reply_due_on <= week_end,
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            )
+            .select_from(MatterAttachment)
+            .join(Matter, Matter.id == MatterAttachment.matter_id)
+            .where(*legacy_clauses)
+        ).one()
+        received_count += int(row[0] or 0)
+        sent_count += int(row[1] or 0)
+        pending_reply_count += int(row[2] or 0)
+        overdue_reply_count += int(row[3] or 0)
+        due_today_reply_count += int(row[4] or 0)
+        due_this_week_reply_count += int(row[5] or 0)
+        for status_value in session.scalars(
+            select(func.coalesce(MatterAttachment.notice_status, "Open"))
+            .distinct()
+            .select_from(MatterAttachment)
+            .join(Matter, Matter.id == MatterAttachment.matter_id)
+            .where(*legacy_clauses)
+        ):
+            if status_value:
+                statuses.add(str(status_value))
+
+    return NoticeSummaryResponse(
+        received_count=received_count,
+        sent_count=sent_count,
+        pending_reply_count=pending_reply_count,
+        overdue_reply_count=overdue_reply_count,
+        due_today_reply_count=due_today_reply_count,
+        due_this_week_reply_count=due_this_week_reply_count,
+        statuses=sorted(statuses),
     )
 
 

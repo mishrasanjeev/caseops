@@ -11,6 +11,7 @@ const {
   uploadMock,
   updateMock,
   listNoticesMock,
+  fetchNoticeSummaryMock,
   downloadNoticeFileMock,
   useCapabilityMock,
   workspaceData,
@@ -20,6 +21,7 @@ const {
   uploadMock: vi.fn(),
   updateMock: vi.fn(),
   listNoticesMock: vi.fn(),
+  fetchNoticeSummaryMock: vi.fn(),
   downloadNoticeFileMock: vi.fn(),
   useCapabilityMock: vi.fn(),
   workspaceData: {
@@ -51,6 +53,7 @@ vi.mock("@/lib/api/endpoints", () => ({
 
 vi.mock("@/lib/api/notices", () => ({
   listNotices: listNoticesMock,
+  fetchNoticeSummary: fetchNoticeSummaryMock,
   downloadNoticeFile: downloadNoticeFileMock,
 }));
 
@@ -119,8 +122,18 @@ describe("MatterNoticesPage", () => {
     uploadMock.mockReset();
     updateMock.mockReset();
     listNoticesMock.mockReset();
+    fetchNoticeSummaryMock.mockReset();
     downloadNoticeFileMock.mockReset();
     listNoticesMock.mockResolvedValue({ notices: [], total: 0 });
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 0,
+      sent_count: 0,
+      pending_reply_count: 0,
+      overdue_reply_count: 0,
+      due_today_reply_count: 0,
+      due_this_week_reply_count: 0,
+      statuses: [],
+    });
     downloadNoticeFileMock.mockResolvedValue(undefined);
     useCapabilityMock.mockReset();
     toastSuccess.mockReset();
@@ -592,8 +605,12 @@ describe("MatterNoticesPage", () => {
       {
         matter_id: "m1",
         direction: "received",
+        source_kind: "standalone",
         query: undefined,
         status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
         due_from: undefined,
         due_to: undefined,
         limit: 50,
@@ -613,8 +630,12 @@ describe("MatterNoticesPage", () => {
       {
         matter_id: "m1",
         direction: "received",
+        source_kind: "standalone",
         query: undefined,
         status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
         due_from: undefined,
         due_to: undefined,
         limit: 50,
@@ -635,5 +656,72 @@ describe("MatterNoticesPage", () => {
       "global-1",
       "regulator.txt",
     );
+  });
+
+  it("keeps summary cards and tab badges anchored to server aggregates across pagination, filters, and tab switches", async () => {
+    useCapabilityMock.mockImplementation(() => false);
+    const user = userEvent.setup();
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 55,
+      sent_count: 12,
+      pending_reply_count: 4,
+      overdue_reply_count: 1,
+      due_today_reply_count: 1,
+      due_this_week_reply_count: 2,
+      statuses: ["Escalated", "Open"],
+    });
+    // Page 1 only has a single non-pending received notice; all pending/overdue rows live on page 2+.
+    listNoticesMock.mockResolvedValue({
+      notices: [
+        filterNotice("page-1-notice", {
+          reply_required: false,
+          reply_sent: false,
+          status: "Open",
+        }),
+      ],
+      total: 55,
+      next_cursor: "cursor-page-2",
+    });
+
+    render(withClient(<MatterNoticesPage />));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+      expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    });
+
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
+    // Status dropdown includes page-2 status from server summary.
+    expect(screen.getByRole("option", { name: "Escalated" })).toBeInTheDocument();
+
+    // Switching to Sent and typing a query filter must not alter server-owned summary cards or tab badges.
+    await user.click(screen.getByTestId("notice-sent-tab"));
+    await enterText(user, screen.getByTestId("notice-filter-query"), "nonexistent-filter");
+
+    await waitFor(() => {
+      expect(listNoticesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          matter_id: "m1",
+          direction: "sent",
+          source_kind: "standalone",
+          query: "nonexistent-filter",
+        }),
+        expect.anything(),
+      );
+    });
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledTimes(1);
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledWith(
+      { matter_id: "m1", source_kind: "standalone" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+    expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
   });
 });
