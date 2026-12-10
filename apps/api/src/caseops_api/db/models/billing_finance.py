@@ -21,6 +21,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
     text,
@@ -47,6 +48,19 @@ class CompanyDocumentBranding(Base):
     __tablename__ = "company_document_brandings"
     __table_args__ = (
         UniqueConstraint("company_id", name="uq_company_document_branding_company"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_company_document_brandings_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_company_document_brandings_updated_by_memb_8783b7f9",
+            "updated_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -71,7 +85,6 @@ class CompanyDocumentBranding(Base):
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -96,12 +109,31 @@ class BillingDocumentVerification(Base):
 
     __tablename__ = "billing_document_verifications"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_billing_document_verifications_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint("token_hash", name="uq_billing_document_verification_token"),
         Index(
             "ix_billing_document_verifications_source",
             "company_id",
             "source_type",
             "source_id",
+        ),
+        ForeignKeyConstraint(
+            ["generated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_document_verifications_generated_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_document_verifications_generated_by_me_cdf016c4",
+            "generated_by_membership_id",
+            "company_id",
         ),
     )
 
@@ -110,11 +142,7 @@ class BillingDocumentVerification(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     document_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False)
     source_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -129,7 +157,6 @@ class BillingDocumentVerification(Base):
     generated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -153,8 +180,14 @@ class BillingPlanVersion(Base):
     display_name: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
-    publicly_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    trial_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    publicly_visible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    trial_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     feature_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -254,6 +287,11 @@ class BillingSubscription(Base):
             sqlite_where=text("status IN ('active', 'trialing', 'grace', 'manual_active')"),
             postgresql_where=text("status IN ('active', 'trialing', 'grace', 'manual_active')"),
         ),
+        CheckConstraint(
+            "status IN ('trialing', 'checkout_started', 'payment_pending', 'active', "
+            "'past_due', 'grace', 'suspended', 'cancelled', 'expired', 'manual_active')",
+            name="ck_billing_subscriptions_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -288,7 +326,10 @@ class BillingSubscription(Base):
     )
     trial_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     trial_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     grace_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -298,7 +339,10 @@ class BillingSubscription(Base):
     )
     provider_mandate_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="migration", index=True)
-    externally_billable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    externally_billable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     entitlement_overrides_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -347,6 +391,26 @@ class BillingSubscriptionItem(Base):
 
 class BillingCheckoutSession(Base):
     __tablename__ = "billing_checkout_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('created', 'provider_disabled', 'payment_pending', 'paid', "
+            "'failed', 'cancelled', 'expired')",
+            name="ck_billing_checkout_sessions_status",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_checkout_sessions_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_checkout_sessions_created_by_memb_876eff03",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -394,7 +458,6 @@ class BillingCheckoutSession(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -412,6 +475,11 @@ class BillingPaymentOrder(Base):
     __tablename__ = "billing_payment_orders"
     __table_args__ = (
         UniqueConstraint("merchant_reference", name="uq_billing_payment_orders_merchant_ref"),
+        CheckConstraint(
+            "status IN ('created', 'authorized', 'pending', 'paid', 'failed', "
+            "'cancelled', 'refunded', 'unknown')",
+            name="ck_billing_payment_orders_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -446,7 +514,10 @@ class BillingPaymentOrder(Base):
     tax_amount_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    return_signature_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    return_signature_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     provider_payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -498,6 +569,21 @@ class BillingProviderEvent(Base):
 
 class BillingCreditLedger(Base):
     __tablename__ = "billing_credit_ledger"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_credit_ledger_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_credit_ledger_actor_membershi_e87e0e45",
+            "actor_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -520,7 +606,6 @@ class BillingCreditLedger(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -570,6 +655,47 @@ class BillingUsageEvent(Base):
 
 class BillingUsageAttribution(Base):
     __tablename__ = "billing_usage_attribution"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_usage_attribution_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_billing_usage_attribution_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_billing_usage_attribution_tracked_case_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_actor_membershi_33c7744d",
+            "actor_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_matter_id_compa_3ca306b2",
+            "matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_tracked_case_id_f1c1b2aa",
+            "tracked_case_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -590,17 +716,14 @@ class BillingUsageAttribution(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     tracked_case_id: Mapped[str | None] = mapped_column(
         ForeignKey("tracked_cases.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     feature_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     provider_key: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
@@ -609,7 +732,10 @@ class BillingUsageAttribution(Base):
     credits_debited: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     provider_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimated_internal_cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    tenant_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    tenant_visible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -637,7 +763,10 @@ class CompanyProviderSpendPolicy(Base):
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     monthly_limit_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     policy_source: Mapped[str] = mapped_column(String(160), nullable=False)
     reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -666,6 +795,19 @@ class ProviderSpendReservation(Base):
             "status",
             "expires_at",
         ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_provider_spend_reservations_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_provider_spend_reservations_actor_membershi_688f5660",
+            "actor_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -677,7 +819,6 @@ class ProviderSpendReservation(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     operation_key: Mapped[str] = mapped_column(String(120), nullable=False)
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -801,7 +942,7 @@ class BillingEnrollment(Base):
     status: Mapped[str] = mapped_column(
         String(40), nullable=False, default="lead_created", index=True
     )
-    utm_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    utm_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     bar_council_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     gstin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     coupon_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -811,7 +952,7 @@ class BillingEnrollment(Base):
             index=True,
 )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status_timestamps_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status_timestamps_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -927,6 +1068,21 @@ class BillingCoupon(Base):
 
 class BillingCouponRedemption(Base):
     __tablename__ = "billing_coupon_redemptions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["redeemed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_coupon_redemptions_redeemed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_coupon_redemptions_redeemed_by_mem_4baa1205",
+            "redeemed_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     coupon_id: Mapped[str] = mapped_column(
@@ -954,7 +1110,6 @@ class BillingCouponRedemption(Base):
     redeemed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -1001,7 +1156,10 @@ class PineLabsUATScenarioEvidence(Base):
         nullable=False,
     )
     scenario_code: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
-    required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     result_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     provider_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     provider_payment_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
@@ -1044,7 +1202,10 @@ class PineLabsProductionActivationDecision(Base):
         index=True,
     )
     decision: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
-    blocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    blocked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     missing_scenarios_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     founder_go_no_go: Mapped[str | None] = mapped_column(String(24), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1421,7 +1582,10 @@ class BillingOveragePolicy(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    overage_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    overage_allowed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     unit_prices_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     cap_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
@@ -1519,9 +1683,13 @@ class BillingMarginSimulation(Base):
     warnings_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     minimum_gross_margin_bps: Mapped[int] = mapped_column(Integer, nullable=False, default=7000)
     uses_unapproved_estimated_costs: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
+        Boolean, nullable=False, default=True,
+        server_default=true(),
     )
-    readiness_blocked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    readiness_blocked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     founder_approval_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="pending"
     )
@@ -1627,7 +1795,10 @@ class ReportArtifact(Base):
     exclusions_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     source_versions_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     generated_by_membership_id: Mapped[str | None] = mapped_column(

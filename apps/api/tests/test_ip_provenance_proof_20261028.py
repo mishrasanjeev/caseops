@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -144,8 +145,26 @@ def test_imported_proof_requires_each_tenant_source_and_audit_predicate(proof_cl
             "X-CaseOps-Automated-Test": "no-paid-providers",
         }
         foreign_preview = _preview(foreign_client, foreign, 1)
+        foreign_docket_id = _committed(foreign_client, foreign, 1)[0]
     foreign_company = foreign["company"]["id"]
     foreign_source = foreign_preview["rows"][0]["id"]
+    # Composite tenant FK fk_audit_events_ip_docket_company now blocks inserting
+    # an audit row whose company_id disagrees with the referenced ip_docket_id.
+    with get_session_factory()() as bad_session:
+        bad_session.add(
+            AuditEvent(
+                company_id=foreign_company,
+                actor_type="system",
+                actor_membership_id=None,
+                action="ip_docket.source_materialized",
+                target_type="ip_import_row",
+                target_id=staged_ids[0],
+                ip_docket_id=ids[0],
+            )
+        )
+        with pytest.raises(IntegrityError):
+            bad_session.commit()
+        bad_session.rollback()
     with get_session_factory()() as session:
         versions = _versions(session, company_id, ids)
         assert session.get(IpImportRow, foreign_source).company_id == foreign_company
@@ -184,14 +203,18 @@ def test_imported_proof_requires_each_tenant_source_and_audit_predicate(proof_cl
                 "ip_docket_id": docket_id,
             }
             changed = {
-                "audit-company": {"company_id": foreign_company},
+                "audit-company": {
+                    "company_id": foreign_company,
+                    "ip_docket_id": foreign_docket_id,
+                },
                 "audit-action": {"action": "ip_import_job.previewed"},
                 "audit-target-type": {"target_type": "ip_docket"},
                 "audit-target-id": {"target_id": staged_ids[0]},
                 "audit-docket": {"ip_docket_id": ids[0]},
             }
-            # Audit target_id is a scalar, while company/docket FKs reference real
-            # rows independently; mismatched company is schema-valid adversarial data.
+            # Audit target_id is a scalar, while (ip_docket_id, company_id) is
+            # enforced by fk_audit_events_ip_docket_company; use a schema-valid
+            # foreign docket for the foreign-company audit negative case.
             if label != "missing-audit":
                 session.add(AuditEvent(**{**good, **changed.get(label, {})}))
             if label == "duplicate-matching-audits":

@@ -49,7 +49,8 @@ _READ_FUNCTIONS = frozenset({
     "greatest", "json_array_length",
     # PostgreSQL standard pure value constructor and non-assigning
     # transaction observation. Assigning variants and packaged calls remain denied.
-    "jsonb_array_length", "jsonb_build_object", "julianday",
+    "jsonb_array_elements", "jsonb_array_elements_text", "jsonb_array_length",
+    "jsonb_build_object", "jsonb_typeof", "julianday",
     "txid_current_if_assigned",
     "least", "length", "lower", "max", "min", "now", "nullif", "octet_length", "pg_backend_pid",
     "pg_current_xact_id_if_assigned", "plainto_tsquery", "replace", "round", "row_number",

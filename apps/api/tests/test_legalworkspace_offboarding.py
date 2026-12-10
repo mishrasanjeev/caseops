@@ -255,6 +255,7 @@ def _seed_owned_objects(
             created_by_membership_id=target_membership_id,
         )
         hearing = MatterHearing(
+            company_id=company_id,
             matter_id=matter.id,
             hearing_on=date(2026, 5, 22),
             forum_name="Delhi High Court",

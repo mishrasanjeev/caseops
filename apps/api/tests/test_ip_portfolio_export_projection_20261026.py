@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 from psycopg import sql as pg_sql
 from sqlalchemy import delete, event, func, insert, select
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -850,6 +851,15 @@ def test_typed_proof_prefix_bounds_foreign_same_target_histories(
     company_id = owner["company"]["id"]
     assert ordered_companies.index(company_id) == 1
     client.cookies.clear()
+    foreign_dockets = {}
+    for idx, foreign in enumerate((lower, upper)):
+        client.cookies.clear()
+        f_committed = _commit(client, foreign, _upload(
+            client, foreign, ["Trademark", "Application Date", "Renewal Date"],
+            [[f"Typed foreign docket {idx} {uuid4().hex}", "2020-01-15", "2028-03-15"]],
+        ))
+        foreign_dockets[foreign["company"]["id"]] = f_committed["rows"][0]["created_docket_id"]
+    client.cookies.clear()
     prefix = f"Typed history bound {uuid4().hex}"
     committed = _commit(client, owner, _upload(
         client, owner, ["Trademark", "Application Date", "Renewal Date"],
@@ -878,14 +888,37 @@ def test_typed_proof_prefix_bounds_foreign_same_target_histories(
             select(TrademarkApplication.id).where(TrademarkApplication.company_id == company_id)
         ))
         assert len(application_ids) == 201
+        # Composite tenant FK fk_audit_events_ip_docket_company prevents linking
+        # a foreign-company audit row directly to this tenant's docket.
+        with get_session_factory()() as bad_session:
+            bad_session.add(
+                AuditEvent(
+                    company_id=lower["company"]["id"],
+                    actor_type="system",
+                    ip_docket_id=source_pairs[0][0],
+                    action="ip_docket.source_materialized",
+                    target_type="ip_import_row",
+                    target_id=source_pairs[0][1],
+                )
+            )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
         histories = []
         for docket_id, source in source_pairs:
             exact = dict(actor_type="system", ip_docket_id=docket_id,
                          action="ip_docket.source_materialized",
                          target_type="ip_import_row", target_id=source)
             for foreign in (lower, upper):
-                histories.extend(dict(exact, company_id=foreign["company"]["id"])
-                                 for _ in range(64))
+                foreign_company_id = foreign["company"]["id"]
+                histories.extend(
+                    dict(
+                        exact,
+                        company_id=foreign_company_id,
+                        ip_docket_id=foreign_dockets[foreign_company_id],
+                    )
+                    for _ in range(64)
+                )
             histories.extend(dict(exact, company_id=company_id, ip_docket_id=None)
                              for _ in range(64))
             histories.extend(dict(exact, company_id=company_id, target_id=None)

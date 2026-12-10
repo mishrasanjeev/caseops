@@ -22,9 +22,12 @@ from caseops_api.db.models._common import (
     UniqueConstraint,
     date,
     datetime,
+    false,
+    jsonb_type,
     mapped_column,
     relationship,
     timedelta,
+    true,
     utcnow,
     uuid4,
 )
@@ -57,7 +60,7 @@ class Company(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Calcutta", nullable=False)
     website_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     practice_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     # ADP-01 storage governance. Null means no firm quota is enforced;
     # this preserves legacy tenants until an admin sets a limit.
     storage_quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -65,7 +68,10 @@ class Company(Base):
     # on team membership (plus existing ethical-wall + grant rules).
     # Default false means teams are metadata-only; flipping this on is
     # a deliberate governance decision per-tenant.
-    team_scoping_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    team_scoping_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -99,16 +105,19 @@ class Company(Base):
         "MatterOutsideCounselAssignment",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="matter,outside_counsel_assignments",
     )
     outside_counsel_spend_records: Mapped[list[Any]] = relationship(
         "OutsideCounselSpendRecord",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="matter,outside_counsel_spend_records",
     )
     court_sync_jobs: Mapped[list[Any]] = relationship(
         "MatterCourtSyncJob",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="court_sync_jobs,matter",
     )
     document_processing_jobs: Mapped[list[Any]] = relationship(
         "DocumentProcessingJob",
@@ -139,7 +148,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -184,7 +193,7 @@ class CompanyMembership(Base):
         nullable=True,
         index=True,
     )
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     sessions_valid_after: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -244,11 +253,13 @@ class CompanyMembership(Base):
     )
     issued_invoices: Mapped[list[Any]] = relationship(
         "MatterInvoice",
-        back_populates="issued_by_membership"
+        back_populates="issued_by_membership",
+        foreign_keys="MatterInvoice.issued_by_membership_id",
     )
     initiated_payment_attempts: Mapped[list[Any]] = relationship(
         "MatterInvoicePaymentAttempt",
-        back_populates="initiated_by_membership"
+        back_populates="initiated_by_membership",
+        foreign_keys="MatterInvoicePaymentAttempt.initiated_by_membership_id",
     )
     owned_contracts: Mapped[list[Any]] = relationship(
         "Contract",
@@ -300,7 +311,8 @@ class CompanyMembership(Base):
     employee_profile: Mapped[EmployeeProfile | None] = relationship(
         back_populates="membership",
         uselist=False,
-        foreign_keys="EmployeeProfile.membership_id",
+        foreign_keys="[EmployeeProfile.membership_id, EmployeeProfile.company_id]",
+        overlaps="company",
     )
     custom_role: Mapped[CustomRole | None] = relationship(
         back_populates="assigned_memberships",
@@ -312,7 +324,35 @@ class CustomRole(Base):
     """Tenant-scoped custom role template over approved server capabilities."""
 
     __tablename__ = "custom_roles"
-    __table_args__ = (UniqueConstraint("company_id", "slug", name="uq_custom_roles_company_slug"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "slug", name="uq_custom_roles_company_slug"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_custom_roles_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_custom_roles_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_custom_roles_created_by_memb_23504eac",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_custom_roles_updated_by_memb_b6594aee",
+            "updated_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -324,8 +364,14 @@ class CustomRole(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
     permissions_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False,
+        server_default=true(),
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -333,12 +379,10 @@ class CustomRole(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -378,6 +422,12 @@ class EmployeeProfile(Base):
 
     __tablename__ = "employee_profiles"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_employee_profiles_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -388,6 +438,23 @@ class EmployeeProfile(Base):
             "employee_code",
             name="uq_employee_profiles_company_employee_code",
         ),
+        CheckConstraint(
+            "employment_status IN ('invited', 'active', 'inactive', 'offboarding')",
+            name="ck_employee_profiles_employment_status",
+        ),
+        ForeignKeyConstraint(
+            ["manager_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_employee_profiles_manager_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_employee_profiles_manager_members_f02c03aa",
+            "manager_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -396,7 +463,7 @@ class EmployeeProfile(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -407,7 +474,6 @@ class EmployeeProfile(Base):
     manager_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     joined_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     employment_status: Mapped[str] = mapped_column(
@@ -436,6 +502,7 @@ class EmployeeProfile(Base):
         Boolean,
         nullable=False,
         default=True,
+        server_default=true(),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -449,10 +516,11 @@ class EmployeeProfile(Base):
         nullable=False,
     )
 
-    company: Mapped[Company] = relationship()
+    company: Mapped[Company] = relationship(overlaps="employee_profile,membership")
     membership: Mapped[CompanyMembership] = relationship(
         back_populates="employee_profile",
-        foreign_keys=[membership_id],
+        foreign_keys=[membership_id, company_id],
+        overlaps="company",
     )
     manager_membership: Mapped[CompanyMembership | None] = relationship(
         foreign_keys=[manager_membership_id],
@@ -467,6 +535,27 @@ class AccountSetupToken(Base):
     """
 
     __tablename__ = "account_setup_tokens"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_account_setup_tokens_membership_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_account_setup_tokens_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_account_setup_tokens_created_by_memb_46201049",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -479,11 +568,7 @@ class AccountSetupToken(Base):
         nullable=False,
         index=True,
     )
-    membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     token_hash: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
@@ -503,7 +588,6 @@ class AccountSetupToken(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -511,10 +595,11 @@ class AccountSetupToken(Base):
         nullable=False,
     )
 
-    company: Mapped[Company] = relationship()
+    company: Mapped[Company] = relationship(overlaps="membership")
     user: Mapped[User] = relationship()
     membership: Mapped[CompanyMembership] = relationship(
-        foreign_keys=[membership_id],
+        foreign_keys=[membership_id, company_id],
+        overlaps="company",
     )
     created_by_membership: Mapped[CompanyMembership | None] = relationship(
         foreign_keys=[created_by_membership_id],
@@ -525,6 +610,21 @@ class EmployeeBulkImportJob(Base):
     """Tenant-scoped employee import preview/commit job."""
 
     __tablename__ = "employee_bulk_import_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_employee_bulk_import_jobs_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_employee_bulk_import_jobs_created_by_memb_17faa744",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -535,7 +635,6 @@ class EmployeeBulkImportJob(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content_type: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -593,6 +692,21 @@ class EmployeeBulkImportRow(Base):
     """One parsed row in a tenant-scoped employee import job."""
 
     __tablename__ = "employee_bulk_import_rows"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["created_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_employee_bulk_import_rows_created_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_employee_bulk_import_rows_created_members_cd8e6ddc",
+            "created_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -622,7 +736,6 @@ class EmployeeBulkImportRow(Base):
     created_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -730,21 +843,41 @@ class UserMFAStepUp(Base):
 
 class TenantSecurityPolicy(Base):
     __tablename__ = "tenant_security_policies"
-    __table_args__ = (UniqueConstraint("company_id", name="uq_tenant_security_policy_company"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_tenant_security_policy_company"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_security_policies_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_security_policies_updated_by_memb_48896e3f",
+            "updated_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    tenant_admin_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    all_users_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tenant_admin_mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    all_users_mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     mfa_grace_period_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     mfa_enforced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -754,7 +887,9 @@ class TenantSecurityPolicy(Base):
     )
 
     company: Mapped[Company] = relationship()
-    updated_by_membership: Mapped[CompanyMembership | None] = relationship()
+    updated_by_membership: Mapped[CompanyMembership | None] = relationship(
+        foreign_keys=[updated_by_membership_id],
+    )
 
 
 class Client(Base):
@@ -776,6 +911,32 @@ class Client(Base):
             name="uq_clients_tenant_name_type",
         ),
         UniqueConstraint("id", "company_id", name="uq_clients_id_company"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_clients_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["kyc_verified_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_clients_kyc_verified_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_clients_created_by_memb_9ed6429f",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_clients_kyc_verified_by_32f78cdf",
+            "kyc_verified_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -826,15 +987,16 @@ class Client(Base):
     kyc_verified_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     kyc_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     kyc_documents_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -861,6 +1023,10 @@ class Team(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "slug", name="uq_team_company_slug"),
         UniqueConstraint("id", "company_id", name="uq_teams_id_company_id"),
+        CheckConstraint(
+            "kind IN ('team', 'department', 'practice_area')",
+            name="ck_teams_kind",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -872,7 +1038,10 @@ class Team(Base):
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, default=TeamKind.TEAM)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False,
+        server_default=true(),
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
@@ -901,7 +1070,10 @@ class TeamMembership(Base):
         nullable=False,
         index=True,
     )
-    is_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_lead: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -1201,7 +1373,7 @@ class AccessReviewCampaign(Base):
     reason: Mapped[str] = mapped_column(String(1000))
     trigger: Mapped[str] = mapped_column(String(40))
     creator_user_id: Mapped[str] = mapped_column(String(36))
-    snapshot_json: Mapped[dict] = mapped_column(JSON)
+    snapshot_json: Mapped[dict] = mapped_column(jsonb_type())
     snapshot_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), default="open")
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -1579,7 +1751,10 @@ class TenantDataOperationItem(Base):
     candidate_record_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimated_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     legal_hold_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    safe_to_execute: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    safe_to_execute: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     detail_redacted: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

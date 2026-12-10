@@ -30,8 +30,10 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Mapped, Mapper, mapped_column, relationship
+from sqlalchemy.sql.type_api import TypeEngine
 
 from caseops_api.db.base import Base
 from caseops_api.db.version_identity import version_identity_key
@@ -41,8 +43,17 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def jsonb_type() -> TypeEngine[Any]:
+    """Return a portable JSON type that uses native ``JSONB`` on PostgreSQL."""
+    return JSON().with_variant(postgresql.JSONB(), "postgresql")
+
+
+JSONB_TYPE: TypeEngine[Any] = jsonb_type()
+
+
 __all__ = [
     "JSON",
+    "JSONB_TYPE",
     "Any",
     "Base",
     "BigInteger",
@@ -69,6 +80,7 @@ __all__ = [
     "datetime",
     "event",
     "false",
+    "jsonb_type",
     "mapped_column",
     "relationship",
     "select",

@@ -11,6 +11,7 @@ from caseops_api.db.models._common import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Mapped,
@@ -18,6 +19,7 @@ from caseops_api.db.models._common import (
     Text,
     UniqueConstraint,
     datetime,
+    false,
     mapped_column,
     relationship,
     text,
@@ -48,7 +50,10 @@ class PlatformAdminMembership(Base):
     role: Mapped[str] = mapped_column(String(40), nullable=False, default="super_admin")
     capabilities_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
-    mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     mfa_enforced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -97,7 +102,10 @@ class PlatformReportAdmin(Base):
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     auth_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    initializes_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    initializes_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     encrypted_totp_secret: Mapped[str | None] = mapped_column(Text)
     mfa_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_enrolled")
@@ -209,6 +217,9 @@ class PlatformReportAuditEvent(Base):
 class PlatformAdminAuditEvent(Base):
     __tablename__ = "platform_admin_audit_events"
 
+    # Intentionally NOT constrained by a composite (actor_membership_id, company_id) FK:
+    # platform administrators belong to their home company while administering target
+    # customer companies (company_id != actor's company_id).
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -257,8 +268,14 @@ class ConnectorSecretRotationEvidence(Base):
     affected_app: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     credential_label: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="blocked", index=True)
-    old_credential_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    validation_performed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    old_credential_revoked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    validation_performed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     rotation_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -402,6 +419,45 @@ class AuditEvent(Base):
             "ip_docket_id",
         ),
         Index("ix_audit_events_company_created", "company_id", "created_at"),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_audit_events_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["ip_docket_id", "company_id"],
+            ["ip_docket_records.id", "ip_docket_records.company_id"],
+            name="fk_audit_events_ip_docket_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_audit_events_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_audit_events_actor_membershi_69310c25",
+            "actor_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_audit_events_ip_docket_id_co_367202e4",
+            "ip_docket_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_audit_events_matter_id_compa_68a4e828",
+            "matter_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -414,18 +470,15 @@ class AuditEvent(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     actor_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     target_type: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -455,6 +508,23 @@ class AuditExportJob(Base):
     __tablename__ = "audit_export_jobs"
     __table_args__ = (
         Index("ix_audit_export_jobs_company_status", "company_id", "status"),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed')",
+            name="ck_audit_export_jobs_status",
+        ),
+        ForeignKeyConstraint(
+            ["requested_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_audit_export_jobs_requested_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_audit_export_jobs_requested_by_me_e514b769",
+            "requested_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -465,7 +535,6 @@ class AuditExportJob(Base):
     requested_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default=AuditExportJobStatus.PENDING

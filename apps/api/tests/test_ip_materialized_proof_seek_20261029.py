@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 from sqlalchemy import and_, delete, literal, select, union_all
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import operators, visitors
 from sqlalchemy.sql.elements import BinaryExpression, Case, Null, Tuple, UnaryExpression
 from sqlalchemy.sql.selectable import ScalarSelect, Subquery
@@ -245,12 +246,25 @@ def test_ordered_proof_seek_rejects_wrong_successors_and_foreign_source(source_c
             check(False)
             session.delete(wrong)
             session.commit()
-        # An exact same source/docket/action/type audit in another tenant is
-        # not proof for this tenant, even when no owned exact candidate exists.
+        # Composite tenant FK fk_audit_events_ip_docket_company blocks binding a
+        # foreign-company audit row to this tenant's docket.
+        with get_session_factory()() as bad_session:
+            bad_session.add(
+                AuditEvent(**(exact | {"company_id": lower_foreign["company"]["id"]}))
+            )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
+        # An exact same source/action/type audit in another tenant (referencing
+        # that foreign tenant's own docket) is not proof for this tenant, even
+        # when no owned exact candidate exists.
         lower_foreign_candidates = set()
-        for foreign in (lower_foreign, upper_foreign):
+        for foreign, foreign_docket_id in zip(
+            (lower_foreign, upper_foreign), foreign_ids, strict=True
+        ):
             foreign_same_source = [AuditEvent(**(exact | {
                 "company_id": foreign["company"]["id"],
+                "ip_docket_id": foreign_docket_id,
             })) for _ in range(64)]
             session.add_all(foreign_same_source)
             session.commit()

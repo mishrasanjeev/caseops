@@ -69,7 +69,8 @@ def test_sorted_tables_emits_zero_sa_warnings() -> None:
         warnings.simplefilter("always", SAWarning)
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == 378
+    assert len(sorted_tables) == len(Base.metadata.tables)
+    assert len(sorted_tables) == 377
 
 
 def test_four_cycle_breaking_fks_have_explicit_names_and_use_alter() -> None:
@@ -130,13 +131,13 @@ def test_models_package_layout_and_strict_dag_import_hygiene() -> None:
 
 def test_schema_inventory_exports_and_orm_fingerprint_preserved() -> None:
     configure_mappers()
-    assert len(Base.metadata.tables) == 378
+    assert len(Base.metadata.tables) == 377
     total_columns = sum(len(table.columns) for table in Base.metadata.tables.values())
-    assert total_columns == 6067
+    assert total_columns == 6061
 
     live_fp = orm_schema_fingerprint()
     assert live_fp == compiled.ORM_SCHEMA_FINGERPRINT
-    assert live_fp == "4746d2c55a1fabec67e30f98fedfffbb9db1a6feeb78bc1fc667101483c21d79"
+    assert live_fp == "71d516cb0c0f014e5d3639fb7c3194fe0e36d461e988be4251386c7a2e74bb4d"
 
     assert len(models.__all__) == len(set(models.__all__))
     for symbol in models.__all__:

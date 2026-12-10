@@ -8,9 +8,11 @@ from caseops_api.db.models._common import (
     Base,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Mapped,
@@ -42,6 +44,37 @@ class Contract(Base):
     __tablename__ = "contracts"
     __table_args__ = (
         UniqueConstraint("company_id", "contract_code", name="uq_company_contract_code"),
+        CheckConstraint(
+            "status IN ('draft', 'under_review', 'negotiation', 'executed', "
+            "'expired', 'terminated')",
+            name="ck_contracts_status",
+        ),
+        ForeignKeyConstraint(
+            ["linked_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_contracts_linked_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["owner_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_contracts_owner_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_contracts_linked_matter_i_ac9534d6",
+            "linked_matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_contracts_owner_membershi_71aa294e",
+            "owner_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -52,12 +85,10 @@ class Contract(Base):
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     owner_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     contract_code: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -70,7 +101,10 @@ class Contract(Base):
     effective_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     renewal_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    auto_renewal: Mapped[bool] = mapped_column(default=False, nullable=False)
+    auto_renewal: Mapped[bool] = mapped_column(
+        default=False, nullable=False,
+        server_default=false(),
+    )
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     total_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -87,7 +121,10 @@ class Contract(Base):
     )
 
     company: Mapped[Any] = relationship("Company", back_populates="contracts")
-    linked_matter: Mapped[Any | None] = relationship("Matter", back_populates="linked_contracts")
+    linked_matter: Mapped[Any | None] = relationship(
+        "Matter", back_populates="linked_contracts",
+        foreign_keys=[linked_matter_id],
+    )
     owner_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
         back_populates="owned_contracts",
@@ -132,6 +169,12 @@ class Contract(Base):
 
 class ContractClause(Base):
     __tablename__ = "contract_clauses"
+    __table_args__ = (
+        CheckConstraint(
+            "risk_level IN ('low', 'medium', 'high')",
+            name="ck_contract_clauses_risk_level",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     contract_id: Mapped[str] = mapped_column(
@@ -174,6 +217,14 @@ class ContractObligation(Base):
     __tablename__ = "contract_obligations"
     __table_args__ = (
         Index("ix_contract_obligations_contract_id_id", "contract_id", "id"),
+        CheckConstraint(
+            "status IN ('pending', 'in_progress', 'completed', 'waived')",
+            name="ck_contract_obligations_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high')",
+            name="ck_contract_obligations_priority",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -288,6 +339,42 @@ class ContractActivity(Base):
 
 class ContractLegalReference(Base):
     __tablename__ = "contract_legal_references"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('manual', 'ai_suggested', 'imported')",
+            name="ck_contract_legal_references_source",
+        ),
+        CheckConstraint(
+            "status IN ('suggested', 'accepted', 'rejected')",
+            name="ck_contract_legal_references_status",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_contract_legal_references_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_contract_legal_references_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_contract_legal_references_created_by_memb_c4452a8f",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_contract_legal_references_reviewed_by_mem_2019ba14",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -333,12 +420,10 @@ class ContractLegalReference(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -369,6 +454,38 @@ class ContractLegalReference(Base):
 
 class ContractTermSuggestion(Base):
     __tablename__ = "contract_term_suggestions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('suggested', 'accepted', 'rejected')",
+            name="ck_contract_term_suggestions_status",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_contract_term_suggestions_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_contract_term_suggestions_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_contract_term_suggestions_created_by_memb_935f619a",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_contract_term_suggestions_reviewed_by_mem_ef22a5f2",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -399,12 +516,10 @@ class ContractTermSuggestion(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -527,6 +642,19 @@ class TenantContractPlaybook(Base):
             "name",
             name="uq_tenant_contract_playbook_company_name",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_contract_playbooks_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_contract_playbooks_created_by_memb_28bded93",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -543,11 +671,13 @@ class TenantContractPlaybook(Base):
     contract_type_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     jurisdiction: Mapped[str | None] = mapped_column(String(120), nullable=True)
     party_perspective: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -592,7 +722,10 @@ class TenantContractPlaybookRule(Base):
         nullable=False,
         default=ContractPlaybookSeverity.MEDIUM,
     )
-    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,

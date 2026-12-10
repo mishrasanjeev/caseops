@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
@@ -273,9 +274,35 @@ def test_preflight_provenance_matches_the_original_recovery_predicate(import_cli
     with get_session_factory()() as session:
         docket_id = _reserve(session, actor, row_id)
         alternate = _reserve(session, actor, str(uuid4()))
+        foreign_docket_id = (
+            _reserve(session, foreign, str(uuid4())) if difference == "company_id" else None
+        )
+        session.commit()
+
+    if difference == "company_id":
+        # Composite tenant FK fk_audit_events_ip_docket_company blocks linking a
+        # foreign-company audit receipt to this tenant's reserved docket.
+        with get_session_factory()() as bad_session:
+            _audit(
+                bad_session,
+                actor,
+                row_id,
+                docket_id,
+                company_id=foreign["company"]["id"],
+                actor_membership_id=foreign["membership"]["id"],
+            )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
+
+    with get_session_factory()() as session:
         replacements = {
             "none": {},
-            "company_id": {"company_id": foreign["company"]["id"]},
+            "company_id": {
+                "company_id": foreign["company"]["id"],
+                "actor_membership_id": foreign["membership"]["id"],
+                "ip_docket_id": foreign_docket_id,
+            },
             "action": {"action": "ip_docket.created"},
             "target_type": {"target_type": "ip_docket_record"},
             "target_id": {"target_id": str(uuid4())},
@@ -284,10 +311,6 @@ def test_preflight_provenance_matches_the_original_recovery_predicate(import_cli
             "null_ip_docket_id": {"ip_docket_id": None},
         }
         overrides = dict(replacements[difference])
-        # AuditEvent has scalar company/docket FKs, not a composite tenant FK.
-        # This deliberately inconsistent negative receipt is never an admission.
-        if difference == "company_id":
-            overrides["actor_membership_id"] = foreign["membership"]["id"]
         for _ in range(2):
             _audit(session, actor, row_id, docket_id, **overrides)
         session.commit()

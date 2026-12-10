@@ -533,7 +533,6 @@ NativeRefreshToken = native_auth_models.NativeRefreshToken
 AccountDeletionRequest = _privacy_models.AccountDeletionRequest
 CounselReadPage = _counsel_models.CounselReadPage
 CounselReadPageDirty = _counsel_models.CounselReadPageDirty
-CounselReadPageMember = _counsel_models.CounselReadPageMember
 MatterDecisionReadPage = _readthrough_models.MatterDecisionReadPage
 MatterHearingPackReadPage = _readthrough_models.MatterHearingPackReadPage
 MatterOptionReadPage = _readthrough_models.MatterOptionReadPage
@@ -701,7 +700,6 @@ __all__ = [
     "ContractTypeKey",
     "CounselReadPage",
     "CounselReadPageDirty",
-    "CounselReadPageMember",
     "Court",
     "CustomRole",
     "DEFAULT_MATTER_STATUS",

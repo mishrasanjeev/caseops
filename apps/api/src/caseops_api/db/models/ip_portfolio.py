@@ -24,6 +24,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     text,
     true,
@@ -292,7 +293,10 @@ class IpPortfolioSavedView(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     filters_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
     columns_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -507,9 +511,13 @@ class IpDocketRecord(Base):
     workflow_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     archived_by_matter_disposal: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    restricted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    restricted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     access_policy_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -1249,7 +1257,8 @@ class TrademarkApplication(Base):
         server_default="0",
     )
     source_pending_identifier_allocation: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
@@ -1593,7 +1602,10 @@ class IpIdentifier(Base):
     source: Mapped[str] = mapped_column(String(120), nullable=False)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_until: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     reconciliation_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="confirmed"
     )
@@ -1903,7 +1915,10 @@ class IpPatentPriorityDetail(Base):
     lifecycle_version: Mapped[int] = mapped_column(Integer, nullable=False)
     parent_lifecycle_version: Mapped[int] = mapped_column(Integer, nullable=False)
     supersedes_priority_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    withdrawn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    withdrawn: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     review_flags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     source_document_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_document_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -2247,7 +2262,10 @@ class IpRegistrySyncAttempt(Base):
     correlation_id: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
     response_class: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
-    external_call: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    external_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     replay_of_attempt_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -2601,16 +2619,22 @@ class IpJournalIngestionRun(Base):
     idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
     request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    external_call: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    external_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     publications_seen: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     publications_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hits_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     duplicate_hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    publication_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    hit_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    stale_source_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    publication_ids_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False, default=list)
+    hit_ids_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False, default=list)
+    stale_source_alert: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     error_redacted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -2726,13 +2750,19 @@ class IpWatchHit(Base):
     candidate_mark_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     classes_goods_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     similarity_evidence_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    ai_advisory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_advisory: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     advisory_notice: Mapped[str] = mapped_column(String(500), nullable=False)
     source_url: Mapped[str] = mapped_column(String(800), nullable=False)
     source_status: Mapped[str] = mapped_column(String(24), nullable=False)
     source_snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     hit_date: Mapped[date] = mapped_column(Date, nullable=False)
-    stale_source_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    stale_source_alert: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     deadline_confirmation_state: Mapped[str] = mapped_column(
         String(32), nullable=False, default="pending_confirmation"
     )
@@ -2854,7 +2884,10 @@ class IpWorkspaceConfiguration(Base):
         DateTime(timezone=True), nullable=True
     )
     enabled_automations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    workspace_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    workspace_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -2936,8 +2969,14 @@ class IpDocumentTaxonomyEntry(Base):
     label: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    is_seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_seeded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -3025,7 +3064,10 @@ class IpDocument(Base):
     taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     confidentiality: Mapped[str] = mapped_column(String(24), nullable=False, default="internal")
-    is_privileged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_privileged: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -3255,10 +3297,10 @@ class IpTrademarkParticularVersion(Base):
     form_key: Mapped[str] = mapped_column(String(80), nullable=False)
     form_version: Mapped[str] = mapped_column(String(40), nullable=False)
     mark_kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    representation_json: Mapped[dict] = mapped_column(JSON, nullable=False)
-    classes_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    representation_json: Mapped[dict] = mapped_column(jsonb_type(), nullable=False)
+    classes_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False)
     use_priority_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    parties_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    parties_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False)
     agent_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     filing_manifest_json: Mapped[list] = mapped_column(JSON, nullable=False)
     readiness_status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -3531,6 +3573,12 @@ class IpDeadlineCoverage(Base):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_coverages_matter_deadline_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["pending_replacement_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_ip_coverage_pending_replacement_company",
@@ -3563,11 +3611,7 @@ class IpDeadlineCoverage(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    matter_deadline_id: Mapped[str] = mapped_column(
-        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
+    matter_deadline_id: Mapped[str] = mapped_column(String(36), nullable=False)
     responsible_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     backup_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     coverage_status: Mapped[str] = mapped_column(String(24), nullable=False, default="accepted")
@@ -3648,6 +3692,32 @@ class IpDeadlineIncident(Base):
         ),
         Index("ix_ip_deadline_incidents_company_status", "company_id", "status"),
         UniqueConstraint("id", "company_id", name="uq_ip_deadline_incident_id_company"),
+        ForeignKeyConstraint(
+            ["correction_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_incidents_correction_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_incidents_matter_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_deadline_incidents_correction_dead_f5e6547e",
+            "correction_deadline_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_deadline_incidents_matter_deadline_58f4645b",
+            "matter_deadline_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -3656,7 +3726,6 @@ class IpDeadlineIncident(Base):
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     summary: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -3674,7 +3743,6 @@ class IpDeadlineIncident(Base):
     correction_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
     impact_scan_completed_at: Mapped[datetime | None] = mapped_column(
@@ -4070,6 +4138,32 @@ class IpRelatedRightObligation(Base):
             "due_on",
         ),
         Index("uq_ip_related_obligation_scope", "id", "company_id", "docket_id", unique=True),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_related_right_obligations_matter_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["title_interest_id", "company_id"],
+            ["ip_title_interests.id", "ip_title_interests.company_id"],
+            name="fk_ip_related_right_obligations_title_interest_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_related_right_obligations_matter_deadline_4f0ec1ed",
+            "matter_deadline_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_related_right_obligations_title_interest__76b21f45",
+            "title_interest_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4078,7 +4172,6 @@ class IpRelatedRightObligation(Base):
     title_interest_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_title_interests.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     obligation_type: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -4087,7 +4180,6 @@ class IpRelatedRightObligation(Base):
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
     evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -4187,6 +4279,19 @@ class IpCostItem(Base):
             name="uq_ip_cost_item_id_company_docket",
         ),
         Index("ix_ip_cost_items_company_docket", "company_id", "docket_id"),
+        ForeignKeyConstraint(
+            ["reconciled_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_cost_items_reconciled_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_cost_items_reconciled_by_m_4ecab073",
+            "reconciled_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4202,9 +4307,15 @@ class IpCostItem(Base):
     # beside it rather than replacing it.
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    billable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    billable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     cost_nature: Mapped[str] = mapped_column(String(16), nullable=False, default="actual")
-    rate_confidential: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    rate_confidential: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
     fx_rate_source: Mapped[str | None] = mapped_column(String(120), nullable=True)
     fx_converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -4222,7 +4333,6 @@ class IpCostItem(Base):
     reconciled_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -4327,6 +4437,19 @@ class LegalWorkingCalendar(Base):
             "jurisdiction",
             "office",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_legal_working_calendars_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_legal_working_calendars_created_by_memb_3d1de07c",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4338,7 +4461,7 @@ class LegalWorkingCalendar(Base):
     jurisdiction: Mapped[str] = mapped_column(String(40), nullable=False)
     office: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -4522,6 +4645,19 @@ class CompanyIpRulePolicy(Base):
         ),
         UniqueConstraint("company_id", "rule_set_id", name="uq_company_ip_rule_policy"),
         CheckConstraint("version > 0", name="ck_company_ip_rule_policy_version_positive"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_company_ip_rule_policies_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_company_ip_rule_policies_updated_by_memb_70cb07f1",
+            "updated_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4532,11 +4668,14 @@ class CompanyIpRulePolicy(Base):
         String(36), nullable=False, index=True
     )
     active_rule_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    auto_confirm_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_confirm_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     internal_target_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     updater_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -4576,6 +4715,12 @@ class IpDeadline(Base):
             name="fk_ip_deadline_supersedes_company",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadlines_matter_deadline_company",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("id", "company_id", name="uq_ip_deadline_id_company"),
         UniqueConstraint("matter_deadline_id", name="uq_ip_deadline_operational_projection"),
         CheckConstraint("version > 0", name="ck_ip_deadline_version_positive"),
@@ -4593,6 +4738,32 @@ class IpDeadline(Base):
             name="ck_ip_deadline_nonprovisional_result",
         ),
         Index("ix_ip_deadlines_company_state_result", "company_id", "state", "result_on"),
+        ForeignKeyConstraint(
+            ["confirmed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_deadlines_confirmed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_deadlines_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_deadlines_confirmed_by_me_34a0dfc4",
+            "confirmed_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_deadlines_created_by_memb_6498f135",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4603,9 +4774,7 @@ class IpDeadline(Base):
         ForeignKey("ip_rule_versions.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     calendar_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    matter_deadline_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"), nullable=True
-    )
+    matter_deadline_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     supersedes_deadline_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True
     )
@@ -4627,11 +4796,14 @@ class IpDeadline(Base):
     rule_citation: Mapped[str] = mapped_column(String(512), nullable=False)
     engine_version: Mapped[str] = mapped_column(String(80), nullable=False)
     source_version: Mapped[str] = mapped_column(String(120), nullable=False)
-    is_critical: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_critical: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     confirmed_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     confirmer_label_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -4639,7 +4811,7 @@ class IpDeadline(Base):
     override_evidence_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
     completed_evidence_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     creator_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -5294,6 +5466,19 @@ class IpResponsibilityAssignment(Base):
             "role",
             "effective_until",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_responsibility_assignments_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_responsibility_assignments_created_by_memb_15da2d8c",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -5311,7 +5496,7 @@ class IpResponsibilityAssignment(Base):
     escalation_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     creator_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

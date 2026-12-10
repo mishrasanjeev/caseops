@@ -752,7 +752,8 @@ def test_canonical_map_and_compiled_projection_cover_pages_and_transaction_scope
     from caseops_api.governance import generated_data_class_projection as compiled
     from caseops_api.governance.schema_fingerprint import orm_schema_fingerprint
 
-    assert NEW_TABLES <= compiled.INVENTORIED_SQL_TABLES
+    assert {PAGE, DIRTY} <= compiled.INVENTORIED_SQL_TABLES
+    assert MEMBER not in compiled.INVENTORIED_SQL_TABLES
     assert compiled.ORM_SCHEMA_FINGERPRINT == orm_schema_fingerprint()
 
 

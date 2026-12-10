@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `a0822432ea2c4ff0d84c43d9ad4b5d2cc9392ae3eb9be6f816ea8c53c7b019d2`
-- SQL tables: `378`
-- SQL columns: `6067`
-- ORM indexes: `1571`
-- Alembic/raw index declarations: `1667`
+- Canonical map SHA-256: `d29ca9c156380186d7a76b9b1a477e792a8fc613f2a6370d8196740c6c36c075`
+- SQL tables: `377`
+- SQL columns: `6061`
+- ORM indexes: `1574`
+- Alembic/raw index declarations: `1855`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -115,7 +115,6 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `contract_term_suggestions` | `tenant_restricted_legal_content` | 15 | `registry_fail_closed` |
 | `contracts` | `tenant_restricted_legal_content` | 21 | `registry_fail_closed` |
 | `counsel_read_page_dirty` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
-| `counsel_read_page_members` | `tenant_restricted_legal_content` | 6 | `registry_fail_closed` |
 | `counsel_read_pages` | `tenant_restricted_legal_content` | 33 | `registry_fail_closed` |
 | `courts` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
 | `custom_roles` | `tenant_operational_record` | 14 | `registry_fail_closed` |

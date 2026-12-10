@@ -23,6 +23,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
     true,
@@ -85,6 +86,19 @@ class EmailSuppression(Base):
             "recipient_email",
             name="uq_email_suppressions_tenant_address",
         ),
+        ForeignKeyConstraint(
+            ["recovered_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_email_suppressions_recovered_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_email_suppressions_recovered_by_me_8233f391",
+            "recovered_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -115,7 +129,6 @@ class EmailSuppression(Base):
     recovered_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     fallback_sent: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
@@ -128,6 +141,12 @@ class EmailSuppression(Base):
 class UserCalendarConnection(Base):
     __tablename__ = "user_calendar_connections"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_user_calendar_connections_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -142,7 +161,7 @@ class UserCalendarConnection(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -175,8 +194,8 @@ class UserCalendarConnection(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    membership: Mapped[Any] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship("Company", overlaps="membership")
+    membership: Mapped[Any] = relationship("CompanyMembership", overlaps="company")
     event_syncs: Mapped[list[CalendarEventSync]] = relationship(
         back_populates="connection",
         cascade="all, delete-orphan",
@@ -190,6 +209,32 @@ class TenantOutlookConfiguration(Base):
             "company_id",
             "provider",
             name="uq_tenant_outlook_configurations_company_provider",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_outlook_configurations_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_outlook_configurations_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_outlook_configurations_created_by_memb_8b859fe4",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_tenant_outlook_configurations_updated_by_memb_c3264b6b",
+            "updated_by_membership_id",
+            "company_id",
         ),
     )
 
@@ -213,17 +258,33 @@ class TenantOutlookConfiguration(Base):
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     # Legacy mixed-revision columns. They are intentionally retained so an
     # older binary can roll forward safely, but current readiness never reads
     # or writes these operator-entered internal acknowledgements. Retry,
     # disable and redaction controls are executable, versioned code policy.
-    durable_runbook_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    rollback_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    redaction_rules_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    durable_runbook_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    rollback_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    redaction_rules_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -234,12 +295,10 @@ class TenantOutlookConfiguration(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -267,11 +326,35 @@ class TenantOutlookConfiguration(Base):
 class TenantGoogleWorkspaceConfiguration(Base):
     __tablename__ = "tenant_google_workspace_configurations"
     __table_args__ = (
-        Index("ix_tgws_config_created_by", "created_by_membership_id"),
-        Index("ix_tgws_config_updated_by", "updated_by_membership_id"),
         UniqueConstraint(
             "company_id",
             name="uq_tenant_google_workspace_configurations_company",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_google_workspace_configurations_created_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_google_workspace_configurations_updated_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_google_workspace_configur_created_by_memb_5e98944d",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_tenant_google_workspace_configur_updated_by_memb_a3e209eb",
+            "updated_by_membership_id",
+            "company_id",
         ),
     )
 
@@ -287,18 +370,40 @@ class TenantGoogleWorkspaceConfiguration(Base):
     drive_redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     # Legacy mixed-revision columns; see TenantOutlookConfiguration. Current
     # readiness derives webhook/disable and redaction controls from versioned
     # configuration and executable checks instead of these stored booleans.
-    webhook_runbook_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    redaction_rules_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    calendar_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    gmail_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    drive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    webhook_runbook_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    redaction_rules_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    calendar_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    gmail_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    drive_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -503,6 +608,18 @@ class CalendarProjectionReconciliationCandidate(Base):
 
     __tablename__ = "calendar_projection_reconciliation_candidates"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["detected_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_cal_proj_recon_cand_detected_by_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["decided_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_cal_proj_recon_cand_decided_by_company",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint(
             "calendar_event_sync_id",
             "snapshot_sha256",
@@ -560,12 +677,8 @@ class CalendarProjectionReconciliationCandidate(Base):
     observed_snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
-    detected_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True
-    )
-    decided_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True
-    )
+    detected_by_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    decided_by_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     decision_evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -581,6 +694,12 @@ class CalendarProjectionReconciliationCandidate(Base):
 class UserMailboxConnection(Base):
     __tablename__ = "user_mailbox_connections"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_user_mailbox_connections_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -595,7 +714,7 @@ class UserMailboxConnection(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -634,8 +753,8 @@ class UserMailboxConnection(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    membership: Mapped[Any] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship("Company", overlaps="membership")
+    membership: Mapped[Any] = relationship("CompanyMembership", overlaps="company")
     message_imports: Mapped[list[MailboxMessageImport]] = relationship(
         back_populates="connection",
         cascade="all, delete-orphan",
@@ -645,6 +764,12 @@ class UserMailboxConnection(Base):
 class UserDriveConnection(Base):
     __tablename__ = "user_drive_connections"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_user_drive_connections_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -659,7 +784,7 @@ class UserDriveConnection(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -692,8 +817,8 @@ class UserDriveConnection(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    membership: Mapped[Any] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship("Company", overlaps="membership")
+    membership: Mapped[Any] = relationship("CompanyMembership", overlaps="company")
 
 
 class MailboxMessageImport(Base):
@@ -703,6 +828,19 @@ class MailboxMessageImport(Base):
             "mailbox_connection_id",
             "provider_message_id",
             name="uq_mailbox_message_import_connection_message",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_mailbox_message_imports_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_mailbox_message_imports_matter_id_compa_aad7dd97",
+            "matter_id",
+            "company_id",
         ),
     )
 
@@ -719,7 +857,6 @@ class MailboxMessageImport(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     communication_id: Mapped[str | None] = mapped_column(
         ForeignKey("communications.id", ondelete="SET NULL"),
@@ -761,7 +898,7 @@ class MailboxMessageImport(Base):
 
     company: Mapped[Any] = relationship("Company")
     connection: Mapped[UserMailboxConnection] = relationship(back_populates="message_imports")
-    matter: Mapped[Any | None] = relationship("Matter")
+    matter: Mapped[Any | None] = relationship("Matter", foreign_keys=[matter_id])
     communication: Mapped[Communication | None] = relationship()
     attachment_candidates: Mapped[list[MailboxAttachmentCandidate]] = relationship(
         back_populates="message_import",
@@ -776,6 +913,19 @@ class MailboxAttachmentCandidate(Base):
             "message_import_id",
             "provider_attachment_ref_hash",
             name="uq_mailbox_attachment_candidate_message_ref",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_mailbox_attachment_candidates_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_mailbox_attachment_candidates_matter_id_compa_c8c04a82",
+            "matter_id",
+            "company_id",
         ),
     )
 
@@ -792,7 +942,6 @@ class MailboxAttachmentCandidate(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     provider_attachment_ref_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     encrypted_provider_attachment_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -826,7 +975,7 @@ class MailboxAttachmentCandidate(Base):
     message_import: Mapped[MailboxMessageImport] = relationship(
         back_populates="attachment_candidates"
     )
-    matter: Mapped[Any | None] = relationship("Matter")
+    matter: Mapped[Any | None] = relationship("Matter", foreign_keys=[matter_id])
     imported_attachment: Mapped[Any | None] = relationship("MatterAttachment")
 
 
@@ -951,7 +1100,22 @@ class ConnectorHealthRecord(Base):
 
 class TenantMicrosoft365Configuration(Base):
     __tablename__ = "tenant_microsoft365_configurations"
-    __table_args__ = (UniqueConstraint("company_id", name="uq_tenant_microsoft365_config_company"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_tenant_microsoft365_config_company"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_microsoft365_configurations_created_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_microsoft365_configuratio_created_by_memb_3cce969c",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -963,19 +1127,36 @@ class TenantMicrosoft365Configuration(Base):
     tenant_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
-    admin_consent_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    mail_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    calendar_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    drive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    admin_consent_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    mail_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    calendar_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    drive_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_run")
     last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -990,7 +1171,10 @@ class TenantMicrosoft365Configuration(Base):
     )
 
     company: Mapped[Any] = relationship("Company")
-    created_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    created_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[created_by_membership_id],
+    )
 
 
 class DriveSyncControl(Base):
@@ -1017,7 +1201,10 @@ class DriveSyncControl(Base):
     )
     allowed_mime_types_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="review_import")
-    auto_import_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_import_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1042,6 +1229,32 @@ class DriveFileCandidate(Base):
             "provider_file_id",
             "provider_version",
             name="uq_drive_file_candidates_provider_version",
+        ),
+        ForeignKeyConstraint(
+            ["linked_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_drive_file_candidates_linked_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["suggested_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_drive_file_candidates_suggested_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_drive_file_candidates_linked_matter_i_09cca96d",
+            "linked_matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_drive_file_candidates_suggested_matte_6db8a751",
+            "suggested_matter_id",
+            "company_id",
         ),
     )
 
@@ -1073,7 +1286,6 @@ class DriveFileCandidate(Base):
     suggested_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(
@@ -1090,7 +1302,6 @@ class DriveFileCandidate(Base):
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     provenance_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1124,6 +1335,58 @@ class CalendarEventCandidate(Base):
             "provider_event_id",
             name="uq_calendar_event_candidates_provider_event",
         ),
+        ForeignKeyConstraint(
+            ["linked_hearing_id", "company_id"],
+            ["matter_hearings.id", "matter_hearings.company_id"],
+            name="fk_calendar_event_candidates_linked_hearing_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["linked_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_calendar_event_candidates_linked_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_calendar_event_candidates_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["suggested_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_calendar_event_candidates_suggested_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_calendar_event_candidates_linked_hearing__9579612b",
+            "linked_hearing_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_calendar_event_candidates_linked_matter_i_37c6050c",
+            "linked_matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_calendar_event_candidates_reviewed_by_mem_3414c016",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_calendar_event_candidates_suggested_matte_89ed4f18",
+            "suggested_matter_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1148,17 +1411,14 @@ class CalendarEventCandidate(Base):
     suggested_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     linked_hearing_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_hearings.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(
@@ -1173,7 +1433,6 @@ class CalendarEventCandidate(Base):
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1195,14 +1454,39 @@ class CalendarEventCandidate(Base):
         "Matter", foreign_keys=[suggested_matter_id]
     )
     linked_matter: Mapped[Any | None] = relationship("Matter", foreign_keys=[linked_matter_id])
-    linked_hearing: Mapped[Any | None] = relationship("MatterHearing")
-    reviewed_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    linked_hearing: Mapped[Any | None] = relationship(
+        "MatterHearing",
+        foreign_keys=[linked_hearing_id],
+    )
+    reviewed_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[reviewed_by_membership_id],
+    )
 
 
 class InboundEmailAlias(Base):
     __tablename__ = "inbound_email_aliases"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_inbound_email_aliases_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint("company_id", "alias_address", name="uq_inbound_alias_tenant_address"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_inbound_email_aliases_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_inbound_email_aliases_created_by_memb_ee0ff0a5",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1210,11 +1494,7 @@ class InboundEmailAlias(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     alias_type: Mapped[str] = mapped_column(String(24), nullable=False, default="tenant")
     alias_address: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
     status: Mapped[str] = mapped_column(
@@ -1232,7 +1512,6 @@ class InboundEmailAlias(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -1246,9 +1525,12 @@ class InboundEmailAlias(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    matter: Mapped[Any | None] = relationship("Matter")
-    created_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship("Company", overlaps="matter")
+    matter: Mapped[Any | None] = relationship("Matter", overlaps="company")
+    created_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[created_by_membership_id],
+    )
 
 
 class InboundEmailEvent(Base):
@@ -1258,6 +1540,32 @@ class InboundEmailEvent(Base):
             "company_id",
             "provider_message_id",
             name="uq_inbound_email_event_tenant_provider_message",
+        ),
+        ForeignKeyConstraint(
+            ["linked_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_inbound_email_events_linked_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matched_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_inbound_email_events_matched_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_inbound_email_events_linked_matter_i_a352d04a",
+            "linked_matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_inbound_email_events_matched_matter__324eb21e",
+            "matched_matter_id",
+            "company_id",
         ),
     )
 
@@ -1274,7 +1582,6 @@ class InboundEmailEvent(Base):
     matched_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     provider: Mapped[str] = mapped_column(String(40), nullable=False, default="local_safe")
     provider_message_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
@@ -1296,7 +1603,6 @@ class InboundEmailEvent(Base):
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     communication_id: Mapped[str | None] = mapped_column(
         ForeignKey("communications.id", ondelete="SET NULL"),
@@ -1364,6 +1670,12 @@ class TenantNotificationPreference(Base):
 class UserNotificationPreference(Base):
     __tablename__ = "user_notification_preferences"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_user_notification_prefs_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -1377,7 +1689,7 @@ class UserNotificationPreference(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -1403,8 +1715,8 @@ class UserNotificationPreference(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    membership: Mapped[Any] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship("Company", overlaps="membership")
+    membership: Mapped[Any] = relationship("CompanyMembership", overlaps="company")
 
 
 class NotificationPhoneContact(Base):
@@ -1478,6 +1790,21 @@ class NotificationPhoneContact(Base):
 
 class NotificationRule(Base):
     __tablename__ = "notification_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_notification_rules_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_notification_rules_created_by_memb_bd4126c3",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -1490,11 +1817,13 @@ class NotificationRule(Base):
     event_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     channels_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     offset_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -1509,12 +1838,27 @@ class NotificationRule(Base):
     )
 
     company: Mapped[Any] = relationship("Company")
-    created_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    created_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[created_by_membership_id],
+    )
 
 
 class InAppNotification(Base):
     __tablename__ = "in_app_notifications"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_in_app_notifications_matter_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["recipient_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_in_app_notifications_recipient_company",
+            ondelete="CASCADE",
+        ),
         Index(
             "ix_inapp_company_recipient_created_id",
             "company_id", "recipient_membership_id", "created_at", "id",
@@ -1526,6 +1870,10 @@ class InAppNotification(Base):
             "source_id",
             name="uq_in_app_notification_recipient_source",
         ),
+        CheckConstraint(
+            "status IN ('unread', 'read', 'dismissed')",
+            name="ck_in_app_notifications_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1533,18 +1881,11 @@ class InAppNotification(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    recipient_membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    recipient_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     event_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False)
     source_id: Mapped[str] = mapped_column(String(120), nullable=False)
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
@@ -1553,7 +1894,7 @@ class InAppNotification(Base):
         default=InAppNotificationStatus.UNREAD,
         index=True,
     )
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1561,9 +1902,12 @@ class InAppNotification(Base):
     )
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    company: Mapped[Any] = relationship("Company")
-    recipient_membership: Mapped[Any] = relationship("CompanyMembership")
-    matter: Mapped[Any | None] = relationship("Matter")
+    company: Mapped[Any] = relationship("Company", overlaps="matter,recipient_membership")
+    recipient_membership: Mapped[Any] = relationship(
+        "CompanyMembership",
+        overlaps="company,matter",
+    )
+    matter: Mapped[Any | None] = relationship("Matter", overlaps="company,recipient_membership")
 
 
 class NotificationDeliveryIntent(Base):
@@ -1580,6 +1924,12 @@ class NotificationDeliveryIntent(Base):
             "CASE WHEN recipient_portal_user_id IS NOT NULL THEN 1 ELSE 0 END + "
             "CASE WHEN recipient_external_ref IS NOT NULL THEN 1 ELSE 0 END) = 1",
             name="ck_notification_delivery_exactly_one_recipient",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_notification_delivery_intents_matter_company",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["ip_docket_id", "company_id"],
@@ -1635,6 +1985,45 @@ class NotificationDeliveryIntent(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        ForeignKeyConstraint(
+            ["escalation_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_notification_delivery_intents_escalation_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["recipient_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_notification_delivery_intents_recipient_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["recipient_portal_user_id", "company_id"],
+            ["portal_users.id", "portal_users.company_id"],
+            name="fk_notification_delivery_intents_recipient_portal_user_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_notification_delivery_intents_escalation_memb_880e2db8",
+            "escalation_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_notification_delivery_intents_recipient_membe_c9c14d2b",
+            "recipient_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_notification_delivery_intents_recipient_porta_aa1bc82c",
+            "recipient_portal_user_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1645,18 +2034,13 @@ class NotificationDeliveryIntent(Base):
     recipient_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     recipient_portal_user_id: Mapped[str | None] = mapped_column(
-        ForeignKey("portal_users.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("portal_users.id", ondelete="SET NULL"), nullable=True
     )
     recipient_external_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     destination_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     ip_docket_id: Mapped[str | None] = mapped_column(
         String(36),
         nullable=True,
@@ -1697,7 +2081,6 @@ class NotificationDeliveryIntent(Base):
     escalation_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     confidentiality_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="minimal")
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1706,7 +2089,7 @@ class NotificationDeliveryIntent(Base):
     failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     body: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     schedule_source_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     schedule_source_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     recipient_snapshot_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -1751,12 +2134,12 @@ class NotificationDeliveryIntent(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
+    company: Mapped[Any] = relationship("Company", overlaps="matter")
     recipient_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
         foreign_keys=[recipient_membership_id]
     )
-    matter: Mapped[Any | None] = relationship("Matter")
+    matter: Mapped[Any | None] = relationship("Matter", overlaps="company")
     notification_rule: Mapped[NotificationRule | None] = relationship()
     in_app_notification: Mapped[InAppNotification | None] = relationship()
 
@@ -2030,7 +2413,22 @@ class CompanyNoticeMatterLink(Base):
 
 class TenantEnterpriseIdentityConfiguration(Base):
     __tablename__ = "tenant_enterprise_identity_configurations"
-    __table_args__ = (UniqueConstraint("company_id", name="uq_tenant_enterprise_identity_company"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_tenant_enterprise_identity_company"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tenant_enterprise_identity_configurations_updated_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_tenant_enterprise_identity_confi_updated_by_memb_194db02f",
+            "updated_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -2056,7 +2454,6 @@ class TenantEnterpriseIdentityConfiguration(Base):
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -2066,7 +2463,10 @@ class TenantEnterpriseIdentityConfiguration(Base):
     )
 
     company: Mapped[Any] = relationship("Company")
-    updated_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    updated_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[updated_by_membership_id],
+    )
 
 
 class Communication(Base):
@@ -2092,6 +2492,12 @@ class Communication(Base):
         # statement, so deleting a whole firm cascades on SQLite whatever
         # order its tables were created in.
         ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_communications_matter_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
             ["client_id", "company_id"],
             ["clients.id", "clients.company_id"],
             name="fk_communications_client_company",
@@ -2099,6 +2505,27 @@ class Communication(Base):
         ),
         Index("ix_communications_company_client", "company_id", "client_id"),
         Index("ix_communications_matter_id_occurred_at", "matter_id", "occurred_at"),
+        CheckConstraint(
+            "direction IN ('outbound', 'inbound')",
+            name="ck_communications_direction",
+        ),
+        CheckConstraint(
+            "status IN ('logged', 'queued', 'sent', 'delivered', 'opened', 'bounced', 'failed')",
+            name="ck_communications_status",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_communications_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_communications_created_by_memb_410f3bec",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -2106,10 +2533,7 @@ class Communication(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     client_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     direction: Mapped[str] = mapped_column(
         String(12),
@@ -2148,7 +2572,6 @@ class Communication(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -2173,12 +2596,57 @@ class EmailCalendarCandidate(Base):
 
     __tablename__ = "email_calendar_candidates"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_email_calendar_candidates_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "matter_id",
             "communication_id",
             "normalized_key",
             name="uq_email_calendar_candidate_source_key",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_email_calendar_candidates_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_email_calendar_candidates_created_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_email_calendar_candidates_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_email_calendar_candidates_created_by_memb_adbbf4fe",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_email_calendar_candidates_created_deadlin_ea63d385",
+            "created_deadline_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_email_calendar_candidates_reviewed_by_mem_dfcf563f",
+            "reviewed_by_membership_id",
+            "company_id",
         ),
     )
 
@@ -2188,7 +2656,7 @@ class EmailCalendarCandidate(Base):
         nullable=False,
     )
     matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -2226,17 +2694,14 @@ class EmailCalendarCandidate(Base):
     created_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     reviewed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -2283,11 +2748,11 @@ class EmailTemplate(Base):
         Boolean,
         nullable=False,
         default=True,
+        server_default=true(),
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -2306,6 +2771,19 @@ class EmailTemplate(Base):
             "company_id",
             "name",
             name="uq_email_templates_company_name",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_email_templates_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_email_templates_created_by_memb_5531f31f",
+            "created_by_membership_id",
+            "company_id",
         ),
     )
 
