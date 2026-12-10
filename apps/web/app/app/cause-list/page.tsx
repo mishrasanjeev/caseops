@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Pencil, Search, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -74,8 +74,9 @@ function tomorrowIso(): string {
 }
 
 export default function CauseListPage() {
-  const [dateFrom, setDateFrom] = useState(tomorrowIso());
-  const [dateTo, setDateTo] = useState(tomorrowIso());
+  const [defaultDay] = useState(tomorrowIso);
+  const [dateFrom, setDateFrom] = useState(defaultDay);
+  const [dateTo, setDateTo] = useState(defaultDay);
   const [court, setCourt] = useState("");
   const [practiceArea, setPracticeArea] = useState("");
   const [matterStatus, setMatterStatus] = useState("all");
@@ -85,6 +86,20 @@ export default function CauseListPage() {
   // BUG-004: edits for this generated list only; the Matter is never changed.
   const [overrides, setOverrides] = useState<Record<string, CauseListRowOverride>>({});
   const [editing, setEditing] = useState<{ key: string; values: RowEdit } | null>(null);
+  // The page opens with tomorrow's list already loaded through React Query (UX rework Phase 4).
+  // Changing any non-sort filter clears row edits and this active preview so the screen
+  // never shows stale rows or "Edited" markers until the user explicitly previews again.
+  const [requestedPreview, setRequestedPreview] = useState<CauseListPreviewInput | null>(() => ({
+    date_from: defaultDay,
+    date_to: defaultDay,
+    court: null,
+    practice_area: null,
+    matter_status: null,
+    include_disposed: false,
+    source: "both",
+    sort: "court",
+    overrides: [],
+  }));
 
   const payload = (): CauseListPreviewInput => ({
     date_from: dateFrom,
@@ -98,10 +113,19 @@ export default function CauseListPage() {
     overrides: Object.values(overrides),
   });
 
-  const previewMutation = useMutation({
-    mutationFn: (input: CauseListPreviewInput) => previewCauseList(input),
-    onError: (err) => toast.error(apiErrorMessage(err, "Could not load cause list.")),
+  const previewQuery = useQuery({
+    queryKey: ["cause-list", "preview", requestedPreview],
+    queryFn: () => previewCauseList(requestedPreview!),
+    enabled: requestedPreview !== null,
   });
+  const lastPreviewErrorAt = useRef(0);
+  useEffect(() => {
+    if (previewQuery.isError && previewQuery.errorUpdatedAt > lastPreviewErrorAt.current) {
+      lastPreviewErrorAt.current = previewQuery.errorUpdatedAt;
+      toast.error(apiErrorMessage(previewQuery.error, "Could not load cause list."));
+    }
+  }, [previewQuery.isError, previewQuery.error, previewQuery.errorUpdatedAt]);
+
   const downloadMutation = useMutation({
     mutationFn: () => downloadCauseListPdf(payload()),
     onError: (err) => {
@@ -109,34 +133,21 @@ export default function CauseListPage() {
     },
   });
 
-  // The page opens with tomorrow's list already shown (UX rework Phase 4).
-  // After that a different filter set is a different list: earlier row edits
-  // no longer apply, and the old preview (with its "Edited" markers) is
-  // cleared with them so the screen never shows edits the PDF will not carry.
-  // Sorting keeps both.
-  const resetPreview = previewMutation.reset;
-  const loadPreview = previewMutation.mutate;
-  const filterKey = JSON.stringify([dateFrom, dateTo, court, practiceArea, matterStatus, includeDisposed, source]);
-  const shownFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (shownFor.current === filterKey) return;
-    if (shownFor.current === null) {
-      // Asked for a moment after mounting, and withdrawn if this effect is
-      // cleaned up first: in development React mounts, unmounts and mounts
-      // again, and a request started by the first mount would be left with
-      // nothing listening for its answer.
-      const timer = window.setTimeout(() => {
-        shownFor.current = filterKey;
-        loadPreview(payload());
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-    shownFor.current = filterKey;
+  function clearActivePreview() {
     setOverrides({});
     setEditing(null);
-    resetPreview();
-    // payload() reads the same filters the key is built from.
-  }, [filterKey, resetPreview, loadPreview]);
+    setRequestedPreview(null);
+  }
+
+  function runPreview(nextInput: CauseListPreviewInput = payload()) {
+    const sameRequest =
+      requestedPreview !== null &&
+      JSON.stringify(requestedPreview) === JSON.stringify(nextInput);
+    setRequestedPreview(nextInput);
+    if (sameRequest) {
+      void previewQuery.refetch();
+    }
+  }
 
   function saveEdit(row: CauseListRow, values: RowEdit) {
     const key = rowKey(row);
@@ -147,19 +158,20 @@ export default function CauseListPage() {
     setOverrides(next);
     setEditing(null);
     // The server applies the edits, so the preview shows exactly what the PDF prints.
-    previewMutation.mutate({ ...payload(), overrides: Object.values(next) });
+    runPreview({ ...payload(), overrides: Object.values(next) });
   }
 
   function resetEdit(row: CauseListRow) {
     const next = { ...overrides };
     delete next[rowKey(row)];
     setOverrides(next);
-    previewMutation.mutate({ ...payload(), overrides: Object.values(next) });
+    runPreview({ ...payload(), overrides: Object.values(next) });
   }
 
   const editedCount = Object.keys(overrides).length;
-
-  const rows = previewMutation.data?.rows ?? [];
+  const previewData = requestedPreview !== null ? previewQuery.data : undefined;
+  const isPreviewBusy = requestedPreview !== null && previewQuery.isFetching;
+  const rows = previewData?.rows ?? [];
 
   return (
     <div className="flex flex-col gap-5">
@@ -176,22 +188,51 @@ export default function CauseListPage() {
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
           <Field label="From">
-            <Input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+            <Input
+              type="date"
+              value={dateFrom}
+              onChange={(event) => {
+                setDateFrom(event.target.value);
+                clearActivePreview();
+              }}
+            />
           </Field>
           <Field label="To">
-            <Input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+            <Input
+              type="date"
+              value={dateTo}
+              onChange={(event) => {
+                setDateTo(event.target.value);
+                clearActivePreview();
+              }}
+            />
           </Field>
           <Field label="Court">
-            <Input value={court} onChange={(event) => setCourt(event.target.value)} />
+            <Input
+              value={court}
+              onChange={(event) => {
+                setCourt(event.target.value);
+                clearActivePreview();
+              }}
+            />
           </Field>
           <Field label="Practice area">
-            <Input value={practiceArea} onChange={(event) => setPracticeArea(event.target.value)} />
+            <Input
+              value={practiceArea}
+              onChange={(event) => {
+                setPracticeArea(event.target.value);
+                clearActivePreview();
+              }}
+            />
           </Field>
           <Field label="Status">
             <select
               className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
               value={matterStatus}
-              onChange={(event) => setMatterStatus(event.target.value)}
+              onChange={(event) => {
+                setMatterStatus(event.target.value);
+                clearActivePreview();
+              }}
             >
               <option value="all">All</option>
               <option value="intake">Intake</option>
@@ -204,7 +245,10 @@ export default function CauseListPage() {
             <select
               className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
               value={source}
-              onChange={(event) => setSource(event.target.value as typeof source)}
+              onChange={(event) => {
+                setSource(event.target.value as typeof source);
+                clearActivePreview();
+              }}
             >
               <option value="both">Both</option>
               <option value="hearings">Hearings</option>
@@ -226,13 +270,16 @@ export default function CauseListPage() {
             <input
               type="checkbox"
               checked={includeDisposed}
-              onChange={(event) => setIncludeDisposed(event.target.checked)}
+              onChange={(event) => {
+                setIncludeDisposed(event.target.checked);
+                clearActivePreview();
+              }}
             />
             <span>Include disposed</span>
           </label>
           <div className="flex gap-2">
-            <Button type="button" onClick={() => previewMutation.mutate(payload())} disabled={previewMutation.isPending}>
-              {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+            <Button type="button" onClick={() => runPreview()} disabled={isPreviewBusy}>
+              {isPreviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               Preview
             </Button>
             <Button type="button" variant="outline" onClick={() => downloadMutation.mutate()} disabled={downloadMutation.isPending}>
@@ -247,7 +294,7 @@ export default function CauseListPage() {
         <CardHeader>
           <CardTitle>Preview</CardTitle>
           <CardDescription>
-            {!previewMutation.data && previewMutation.isPending
+            {!previewData && isPreviewBusy
               ? "Loading"
               : `${rows.length} row${rows.length === 1 ? "" : "s"}`}
           </CardDescription>
@@ -270,18 +317,18 @@ export default function CauseListPage() {
                 onClick={() => {
                   setOverrides({});
                   setEditing(null);
-                  previewMutation.mutate({ ...payload(), overrides: [] });
+                  runPreview({ ...payload(), overrides: [] });
                 }}
               >
                 <Undo2 className="h-4 w-4" aria-hidden /> Clear edits
               </Button>
             </div>
           ) : null}
-          {!previewMutation.data && previewMutation.isPending ? (
+          {!previewData && isPreviewBusy ? (
             <p role="status" className="py-6 text-center text-sm text-[var(--color-mute)]">
               Loading the list…
             </p>
-          ) : !previewMutation.data ? (
+          ) : !previewData ? (
             <EmptyState icon={FileText} title="No preview yet" description="Choose a date or range and run the preview." />
           ) : rows.length === 0 ? (
             <EmptyState icon={FileText} title="No listed matters" description="No visible matters matched the selected filters." />
@@ -316,7 +363,7 @@ export default function CauseListPage() {
                         edited={edited}
                         isEditing={isEditing}
                         values={isEditing ? editing.values : null}
-                        canEdit={Boolean(row.source_ref) && !previewMutation.isPending}
+                        canEdit={Boolean(row.source_ref) && !isPreviewBusy}
                         onStart={() =>
                           setEditing({
                             key,

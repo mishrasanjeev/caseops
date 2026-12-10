@@ -275,9 +275,6 @@ export default function CalendarPage() {
   const reviewCandidateMutation = useMutation({
     mutationFn: reviewEmailInvitationCandidate,
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["calendar", "email-invitation-candidates"],
-      });
       void queryClient.invalidateQueries({ queryKey: ["calendar"] });
     },
     onError: (error) => setOutlookMessage(String(error)),

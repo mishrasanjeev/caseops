@@ -585,8 +585,14 @@ async function authenticatedBinaryRequest<T>(
       timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       async (response, bodySignal) => {
         observed.status = response.ok ? undefined : response.status;
-        if (response.ok) value = await consume(response, bodySignal);
-        else {
+        if (response.ok) {
+          try {
+            value = await consume(response, bodySignal);
+          } catch (error) {
+            if (bodySignal.aborted || error instanceof NetworkError) throw error;
+            throw new NetworkError("The download was interrupted. Try again.", error);
+          }
+        } else {
           const text = await (await binaryBody(response, bodySignal, 64 * 1024)).text();
           const media = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
           if (media === "application/json" || media.endsWith("+json")) {

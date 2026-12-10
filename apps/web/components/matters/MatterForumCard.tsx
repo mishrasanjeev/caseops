@@ -139,12 +139,7 @@ export function MatterForumCard({ matter }: { matter: WorkspaceMatter }) {
         forum_consumer_level: normalizedSelection.forum_consumer_level,
       }),
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["matters", matter.id, "workspace"],
-        }),
-        queryClient.invalidateQueries({ queryKey: ["matters"] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ["matters"] });
       toast.success("Forum updated.");
       setEditing(false);
       setEditBaseUpdatedAt(null);

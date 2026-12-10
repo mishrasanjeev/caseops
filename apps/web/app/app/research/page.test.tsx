@@ -804,4 +804,51 @@ describe("ResearchPage", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/Judgment alerts/i)).not.toBeInTheDocument();
   });
+
+  it("gates authority search and licensed readiness while on the answer tab, and switches back when ?q= arrives without tab=answer", async () => {
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      new URLSearchParams({ tab: "answer", q: "bail parity" }) as ReturnType<
+        typeof navigation.useSearchParams
+      >,
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <ResearchPage />
+      </QueryClientProvider>
+    );
+    try {
+      const view = render(tree());
+      expect(screen.getByTestId("research-tool-answer")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      // Hidden authority search tab must not issue background searches or provider readiness checks.
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(indianKanoonReadinessMock).not.toHaveBeenCalled();
+
+      // Navigating to a URL with ?q= (and without tab=answer) switches back to search.
+      searchParams.mockReturnValue(
+        new URLSearchParams({ q: "Madras High Court", mode: "court" }) as ReturnType<
+          typeof navigation.useSearchParams
+        >,
+      );
+      view.rerender(tree());
+
+      await waitFor(() =>
+        expect(searchMock).toHaveBeenCalledWith(
+          expect.objectContaining({ query: "Madras High Court", mode: "court" }),
+        ),
+      );
+      expect(screen.getByTestId("research-tool-search")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    } finally {
+      searchParams.mockRestore();
+      client.clear();
+    }
+  });
 });
