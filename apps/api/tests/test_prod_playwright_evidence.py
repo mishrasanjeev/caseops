@@ -3226,7 +3226,8 @@ def test_verified_tester_union_is_fail_closed(verified_tester_union, damage):
 def _assert_native_manifest(workflow):
     for job_name in (
         "prod-playwright-shards", "prod-public-pages", "prod-test-legal-readonly",
-        "prod-qa-shards", "prod-test-legal-core", "prod-test-legal-batches",
+        "prod-qa-shards", "prod-test-legal-core-a", "prod-test-legal-core-b",
+        "prod-test-legal-batches-a", "prod-test-legal-batches-b",
         "prod-test-legal-recent", "prod-nova-dec03-tester",
         "scheduled-statute-verification",
     ):

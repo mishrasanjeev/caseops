@@ -2080,8 +2080,10 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
         "Prod Playwright (legacy)",
         "Prod Playwright (supporting)",
         "Prod Playwright (patent-statute)",
-        "Prod Playwright (test-legal-core)",
-        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-core-a)",
+        "Prod Playwright (test-legal-core-b)",
+        "Prod Playwright (test-legal-batches-a)",
+        "Prod Playwright (test-legal-batches-b)",
         "Prod Playwright (test-legal-recent)",
         "Prod Playwright (nova-dec03)",
         "Record exact-release evidence",
@@ -2096,10 +2098,14 @@ def _successful_qa_dispatch(release_sha: str, qa_run_id: int) -> tuple[datetime,
         "Prod Playwright (public-pages) (public-pages)": "Prod Playwright (public-pages)",
         "Prod Playwright (test-legal-readonly) (test-legal-readonly)":
         "Prod Playwright (test-legal-readonly)",
-        "Prod Playwright (test-legal-core) (test-legal-core)":
-        "Prod Playwright (test-legal-core)",
-        "Prod Playwright (test-legal-batches) (test-legal-batches)":
-        "Prod Playwright (test-legal-batches)",
+        "Prod Playwright (test-legal-core-a) (test-legal-core-a)":
+        "Prod Playwright (test-legal-core-a)",
+        "Prod Playwright (test-legal-core-b) (test-legal-core-b)":
+        "Prod Playwright (test-legal-core-b)",
+        "Prod Playwright (test-legal-batches-a) (test-legal-batches-a)":
+        "Prod Playwright (test-legal-batches-a)",
+        "Prod Playwright (test-legal-batches-b) (test-legal-batches-b)":
+        "Prod Playwright (test-legal-batches-b)",
         "Prod Playwright (test-legal-recent) (test-legal-recent)":
         "Prod Playwright (test-legal-recent)",
         "Prod Playwright (nova-dec03) (nova-dec03)": "Prod Playwright (nova-dec03)",
