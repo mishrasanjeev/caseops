@@ -18,6 +18,7 @@ from caseops_api.db.models._common import (
     Text,
     UniqueConstraint,
     datetime,
+    false,
     mapped_column,
     relationship,
     text,
@@ -48,7 +49,10 @@ class PlatformAdminMembership(Base):
     role: Mapped[str] = mapped_column(String(40), nullable=False, default="super_admin")
     capabilities_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
-    mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     mfa_enforced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -97,7 +101,10 @@ class PlatformReportAdmin(Base):
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     auth_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    initializes_password: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    initializes_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     encrypted_totp_secret: Mapped[str | None] = mapped_column(Text)
     mfa_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_enrolled")
@@ -257,8 +264,14 @@ class ConnectorSecretRotationEvidence(Base):
     affected_app: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     credential_label: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="blocked", index=True)
-    old_credential_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    validation_performed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    old_credential_revoked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    validation_performed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     rotation_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -455,6 +468,10 @@ class AuditExportJob(Base):
     __tablename__ = "audit_export_jobs"
     __table_args__ = (
         Index("ix_audit_export_jobs_company_status", "company_id", "status"),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed')",
+            name="ck_audit_export_jobs_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

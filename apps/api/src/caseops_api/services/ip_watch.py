@@ -638,8 +638,8 @@ def _visible_runs_condition(
     )
     hit_ids = _visible_hits_statement(company_id, visible_dockets).with_only_columns(IpWatchHit.id)
     postgresql = session.get_bind().dialect.name == "postgresql"
-    array_elements = func.json_array_elements_text if postgresql else func.json_each
-    json_type = func.json_typeof if postgresql else func.json_type
+    array_elements = func.jsonb_array_elements_text if postgresql else func.json_each
+    json_type = func.jsonb_typeof if postgresql else func.json_type
 
     def all_visible(column: Any, allowed: Any) -> Any:
         ids = array_elements(column).table_valued("value")

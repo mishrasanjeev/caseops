@@ -28,6 +28,7 @@ from caseops_api.db.models._common import (
     relationship,
     select,
     text,
+    true,
     utcnow,
     uuid4,
 )
@@ -338,7 +339,10 @@ class AgentGrant(Base):
     scopes_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     tool_budget_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     token_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    human_approval_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    human_approval_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="disabled", index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -444,7 +448,10 @@ class AIGovernanceApproval(Base):
     hallucination_gate_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="not_run"
     )
-    legal_disclaimer_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    legal_disclaimer_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     approved_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -1015,7 +1022,10 @@ class Recommendation(Base):
     assumptions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     missing_facts_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     confidence: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
-    review_required: Mapped[bool] = mapped_column(default=True, nullable=False)
+    review_required: Mapped[bool] = mapped_column(
+        default=True, nullable=False,
+        server_default=true(),
+    )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="proposed")
     next_action: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_run_id: Mapped[str | None] = mapped_column(
@@ -1215,7 +1225,10 @@ class Draft(Base):
     draft_type: Mapped[str] = mapped_column(String(40), nullable=False, default=DraftType.BRIEF)
     template_type: Mapped[str | None] = mapped_column(String(60), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default=DraftStatus.DRAFT)
-    review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    review_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     current_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     # Stepper-collected facts keyed by field name, persisted as JSON
     # text so the generator can ground the body on structured facts
@@ -1365,7 +1378,10 @@ class DraftingDataExtractionField(Base):
         index=True,
     )
     source_snippet: Mapped[str | None] = mapped_column(String(280), nullable=True)
-    source_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     source_char_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_char_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(
@@ -1711,16 +1727,21 @@ class TenantAIPolicy(Base):
         Integer, nullable=False, default=90
     )
     external_share_requires_approval: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
+        Boolean, nullable=False, default=True,
+        server_default=true(),
     )
-    training_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    training_opt_in: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     # PG-107 (2026-05-01) / LI-S7A (2026-05-11) — opt-in controlled
     # predictive bench/litigation intelligence. Default false:
     # evidence-only output. Owner/admin can flip per workspace; source
     # IDs, sample-size guard, confidence bands, audit, and mandatory
     # not-legal-advice disclaimer remain enforced server-side.
     predictive_bench_strategy_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
     # PG-005 Sprint 11 (2026-05-01) — template governance. JSON list of
     # DraftTemplateType values the admin has hidden from this workspace

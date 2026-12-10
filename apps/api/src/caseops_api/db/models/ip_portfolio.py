@@ -24,6 +24,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     text,
     true,
@@ -292,7 +293,10 @@ class IpPortfolioSavedView(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     filters_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
     columns_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -507,9 +511,13 @@ class IpDocketRecord(Base):
     workflow_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     archived_by_matter_disposal: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    restricted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    restricted: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     access_policy_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -1249,7 +1257,8 @@ class TrademarkApplication(Base):
         server_default="0",
     )
     source_pending_identifier_allocation: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
@@ -1593,7 +1602,10 @@ class IpIdentifier(Base):
     source: Mapped[str] = mapped_column(String(120), nullable=False)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_until: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     reconciliation_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="confirmed"
     )
@@ -1903,7 +1915,10 @@ class IpPatentPriorityDetail(Base):
     lifecycle_version: Mapped[int] = mapped_column(Integer, nullable=False)
     parent_lifecycle_version: Mapped[int] = mapped_column(Integer, nullable=False)
     supersedes_priority_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    withdrawn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    withdrawn: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     review_flags_json: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     source_document_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_document_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -2247,7 +2262,10 @@ class IpRegistrySyncAttempt(Base):
     correlation_id: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending", index=True)
     response_class: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
-    external_call: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    external_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     replay_of_attempt_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -2601,16 +2619,22 @@ class IpJournalIngestionRun(Base):
     idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
     request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    external_call: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    external_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     publications_seen: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     publications_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hits_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     duplicate_hits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    publication_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    hit_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    stale_source_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    publication_ids_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False, default=list)
+    hit_ids_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False, default=list)
+    stale_source_alert: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     error_redacted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -2726,13 +2750,19 @@ class IpWatchHit(Base):
     candidate_mark_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     classes_goods_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     similarity_evidence_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    ai_advisory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_advisory: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     advisory_notice: Mapped[str] = mapped_column(String(500), nullable=False)
     source_url: Mapped[str] = mapped_column(String(800), nullable=False)
     source_status: Mapped[str] = mapped_column(String(24), nullable=False)
     source_snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     hit_date: Mapped[date] = mapped_column(Date, nullable=False)
-    stale_source_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    stale_source_alert: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     deadline_confirmation_state: Mapped[str] = mapped_column(
         String(32), nullable=False, default="pending_confirmation"
     )
@@ -2854,7 +2884,10 @@ class IpWorkspaceConfiguration(Base):
         DateTime(timezone=True), nullable=True
     )
     enabled_automations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    workspace_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    workspace_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -2936,8 +2969,14 @@ class IpDocumentTaxonomyEntry(Base):
     label: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    is_seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_seeded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -3025,7 +3064,10 @@ class IpDocument(Base):
     taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     confidentiality: Mapped[str] = mapped_column(String(24), nullable=False, default="internal")
-    is_privileged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_privileged: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -3255,10 +3297,10 @@ class IpTrademarkParticularVersion(Base):
     form_key: Mapped[str] = mapped_column(String(80), nullable=False)
     form_version: Mapped[str] = mapped_column(String(40), nullable=False)
     mark_kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    representation_json: Mapped[dict] = mapped_column(JSON, nullable=False)
-    classes_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    representation_json: Mapped[dict] = mapped_column(jsonb_type(), nullable=False)
+    classes_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False)
     use_priority_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    parties_json: Mapped[list] = mapped_column(JSON, nullable=False)
+    parties_json: Mapped[list] = mapped_column(jsonb_type(), nullable=False)
     agent_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     filing_manifest_json: Mapped[list] = mapped_column(JSON, nullable=False)
     readiness_status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -4204,9 +4246,15 @@ class IpCostItem(Base):
     # beside it rather than replacing it.
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    billable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    billable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     cost_nature: Mapped[str] = mapped_column(String(16), nullable=False, default="actual")
-    rate_confidential: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    rate_confidential: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
     fx_rate_source: Mapped[str | None] = mapped_column(String(120), nullable=True)
     fx_converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -4534,7 +4582,10 @@ class CompanyIpRulePolicy(Base):
         String(36), nullable=False, index=True
     )
     active_rule_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    auto_confirm_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_confirm_eligible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     internal_target_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by_membership_id: Mapped[str | None] = mapped_column(
@@ -4633,7 +4684,10 @@ class IpDeadline(Base):
     rule_citation: Mapped[str] = mapped_column(String(512), nullable=False)
     engine_version: Mapped[str] = mapped_column(String(80), nullable=False)
     source_version: Mapped[str] = mapped_column(String(120), nullable=False)
-    is_critical: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_critical: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     confirmed_by_membership_id: Mapped[str | None] = mapped_column(

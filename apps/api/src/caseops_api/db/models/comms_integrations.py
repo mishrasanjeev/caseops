@@ -23,6 +23,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
     true,
@@ -219,17 +220,33 @@ class TenantOutlookConfiguration(Base):
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     # Legacy mixed-revision columns. They are intentionally retained so an
     # older binary can roll forward safely, but current readiness never reads
     # or writes these operator-entered internal acknowledgements. Retry,
     # disable and redaction controls are executable, versioned code policy.
-    durable_runbook_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    rollback_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    redaction_rules_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    durable_runbook_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    rollback_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    redaction_rules_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -293,18 +310,40 @@ class TenantGoogleWorkspaceConfiguration(Base):
     drive_redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     oauth_consent_model_approved: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
+        Boolean, nullable=False, default=False,
+        server_default=false(),
     )
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     # Legacy mixed-revision columns; see TenantOutlookConfiguration. Current
     # readiness derives webhook/disable and redaction controls from versioned
     # configuration and executable checks instead of these stored booleans.
-    webhook_runbook_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    redaction_rules_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    calendar_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    gmail_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    drive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    webhook_runbook_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    redaction_rules_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    calendar_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    gmail_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    drive_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -989,12 +1028,30 @@ class TenantMicrosoft365Configuration(Base):
     tenant_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     redirect_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
-    admin_consent_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    scopes_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    mail_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    calendar_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    drive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    admin_consent_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    scopes_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    mail_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    calendar_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    drive_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     last_test_status: Mapped[str] = mapped_column(String(24), nullable=False, default="not_run")
     last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1043,7 +1100,10 @@ class DriveSyncControl(Base):
     )
     allowed_mime_types_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="review_import")
-    auto_import_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_import_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1524,7 +1584,10 @@ class NotificationRule(Base):
     event_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     channels_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     offset_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -1572,6 +1635,10 @@ class InAppNotification(Base):
             "source_id",
             name="uq_in_app_notification_recipient_source",
         ),
+        CheckConstraint(
+            "status IN ('unread', 'read', 'dismissed')",
+            name="ck_in_app_notifications_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1592,7 +1659,7 @@ class InAppNotification(Base):
         default=InAppNotificationStatus.UNREAD,
         index=True,
     )
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1750,7 +1817,7 @@ class NotificationDeliveryIntent(Base):
     failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     body: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     schedule_source_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     schedule_source_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     recipient_snapshot_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -2149,6 +2216,14 @@ class Communication(Base):
         ),
         Index("ix_communications_company_client", "company_id", "client_id"),
         Index("ix_communications_matter_id_occurred_at", "matter_id", "occurred_at"),
+        CheckConstraint(
+            "direction IN ('outbound', 'inbound')",
+            name="ck_communications_direction",
+        ),
+        CheckConstraint(
+            "status IN ('logged', 'queued', 'sent', 'delivered', 'opened', 'bounced', 'failed')",
+            name="ck_communications_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -2336,6 +2411,7 @@ class EmailTemplate(Base):
         Boolean,
         nullable=False,
         default=True,
+        server_default=true(),
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),

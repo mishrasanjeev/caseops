@@ -21,8 +21,10 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
+    true,
     utcnow,
     uuid4,
 )
@@ -53,7 +55,10 @@ class JudgmentAlertRule(Base):
     document_types_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     since_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     until_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -102,7 +107,10 @@ class JudgmentAlert(Base):
     )
     match_reason: Mapped[str] = mapped_column(String(500), nullable=False)
     snippet: Mapped[str | None] = mapped_column(String(280), nullable=True)
-    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -161,7 +169,10 @@ class LegalUpdateWatchlist(Base):
         nullable=True,
         index=True,
     )
-    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -253,7 +264,10 @@ class LegalUpdateAlert(Base):
     effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     published_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     decision_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -943,7 +957,10 @@ class Statute(Base):
         String(32), nullable=False, default="current_text_only"
     )
     source_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1023,7 +1040,7 @@ class StatuteSection(Base):
     source_locator_type: Mapped[str] = mapped_column(
         String(32), nullable=False, default="unavailable"
     )
-    source_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    source_policy_json: Mapped[dict] = mapped_column(jsonb_type(), nullable=False, default=dict)
     link_health_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="not_checked"
     )
@@ -1047,7 +1064,10 @@ class StatuteSection(Base):
             index=True,
 )
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1289,7 +1309,10 @@ class AuthorityAnnotation(Base):
     kind: Mapped[str] = mapped_column(String(24), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

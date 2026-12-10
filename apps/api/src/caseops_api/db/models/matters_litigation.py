@@ -24,6 +24,7 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
     text,
@@ -328,7 +329,7 @@ class Matter(Base):
     claim_amount_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     claim_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     claim_amount_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     lifecycle_version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
@@ -339,7 +340,10 @@ class Matter(Base):
     # open the matter; when False (default) every company member with
     # the company-level role can see it. Ethical walls always apply
     # regardless of this flag.
-    restricted_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    restricted_access: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     access_policy_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -1335,7 +1339,7 @@ class TrackedCase(Base):
         nullable=True,
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1413,8 +1417,14 @@ class TrackedCaseBookmark(Base):
     scope_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     active_scope_key: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     name: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    notification_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    notification_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1475,7 +1485,10 @@ class TrackedCaseUpdate(Base):
     source_url: Mapped[str | None] = mapped_column(String(800), nullable=True)
     source_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_text_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    source_text_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source_text_truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     order_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     hearing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     previous_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -1731,6 +1744,18 @@ class MatterCauseListEntry(Base):
 
 class MatterCourtOrder(Base):
     __tablename__ = "matter_court_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "order_kind IS NULL OR order_kind IN "
+            "('daily_order', 'interim_order', 'stay_order', 'final_judgment', 'other')",
+            name="ck_matter_court_orders_order_kind",
+        ),
+        CheckConstraint(
+            "stay_status IS NULL OR stay_status IN "
+            "('none', 'granted', 'continued', 'modified', 'vacated', 'unknown')",
+            name="ck_matter_court_orders_stay_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     matter_id: Mapped[str] = mapped_column(
@@ -2175,7 +2200,10 @@ class MatterNextHearingHistory(Base):
         index=True,
     )
     change_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    manual_lock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    manual_lock: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -2465,8 +2493,14 @@ class MatterAttachment(Base):
     notice_recovered_amount_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     notice_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     notice_reply_due_on: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    notice_reply_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    notice_reply_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notice_reply_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    notice_reply_sent: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     notice_reply_sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notice_sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notice_counsel_engaged: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -2764,7 +2798,10 @@ class AffidavitQuestion(Base):
         nullable=False,
         default=MatterProceedingConfidence.LOW,
     )
-    review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    review_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     review_status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -3000,29 +3037,41 @@ class MockHearingResponse(Base):
     response_text: Mapped[str] = mapped_column(Text, nullable=False)
     response_word_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     elapsed_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    answered_question: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    consistency_with_affidavit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    answered_question: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    consistency_with_affidavit: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     unsupported_assertion_added: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,
+        server_default=false(),
     )
     missing_document_reference: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,
+        server_default=false(),
     )
     contradiction_with_source: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,
+        server_default=false(),
     )
     response_completeness: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
     confidence_label: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
     feedback_text: Mapped[str] = mapped_column(Text, nullable=False)
     evaluation_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     source_quote: Mapped[str] = mapped_column(Text, nullable=False)
-    review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    review_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     review_status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -3049,6 +3098,10 @@ class MatterBillingProfile(Base):
     __tablename__ = "matter_billing_profiles"
     __table_args__ = (
         UniqueConstraint("company_id", "name", name="uq_matter_billing_profile_name"),
+        CheckConstraint(
+            "billing_mode IN ('hourly', 'fixed_fee', 'milestone', 'mixed')",
+            name="ck_matter_billing_profiles_billing_mode",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -3057,7 +3110,10 @@ class MatterBillingProfile(Base):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
-    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     firm_legal_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     firm_address: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -3065,7 +3121,10 @@ class MatterBillingProfile(Base):
     firm_pan: Mapped[str | None] = mapped_column(String(16), nullable=True)
     default_place_of_supply: Mapped[str | None] = mapped_column(String(120), nullable=True)
     default_sac_hsn: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    gst_applicable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    gst_applicable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     gstin_state_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
     cgst_rate_bps: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sgst_rate_bps: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -3140,7 +3199,10 @@ class MatterBillingRate(Base):
     amount_minor_per_hour: Mapped[int] = mapped_column(Integer, nullable=False)
     effective_from: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     effective_to: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, index=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -3252,7 +3314,7 @@ class MatterTimeEntry(Base):
     work_date: Mapped[date] = mapped_column(Date, nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
-    billable: Mapped[bool] = mapped_column(default=True, nullable=False)
+    billable: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     rate_currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     rate_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
     billing_rate_id: Mapped[str | None] = mapped_column(
@@ -3300,6 +3362,10 @@ class MatterInvoice(Base):
         CheckConstraint(
             "trim(invoice_number) <> ''",
             name="ck_matter_invoice_number_not_blank",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'needs_review', 'issued', 'partially_paid', 'paid', 'void')",
+            name="ck_matter_invoices_status",
         ),
     )
 
@@ -3415,6 +3481,13 @@ class MatterInvoiceLineItem(Base):
 
 class MatterInvoicePaymentAttempt(Base):
     __tablename__ = "matter_invoice_payment_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'created', 'partially_paid', 'paid', 'refunded', "
+            "'failed', 'cancelled', 'expired', 'unknown')",
+            name="ck_matter_invoice_payment_attempts_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -3493,8 +3566,14 @@ class CaseTrackingSupportMatrix(Base):
     freshness_sla: Mapped[str | None] = mapped_column(String(160), nullable=True)
     legal_tos_status: Mapped[str] = mapped_column(String(80), nullable=False, default="unknown")
     failure_code_mapping_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
-    tenant_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, index=True,
+        server_default=false(),
+    )
+    tenant_visible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, index=True,
+        server_default=true(),
+    )
     status_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
@@ -3551,7 +3630,10 @@ class MatterClientAssignment(Base):
         index=True,
     )
     role: Mapped[str | None] = mapped_column(String(60), nullable=True)
-    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -3773,6 +3855,10 @@ class DocumentProcessingJob(Base):
         Index("ix_document_processing_jobs_queue", "status", "queued_at", "id"),
         Index("ix_document_processing_jobs_recovery", "status", "started_at", "id"),
         Index("ix_document_processing_jobs_company_target", "company_id", "target_type"),
+        CheckConstraint(
+            "status IN ('queued', 'processing', 'completed', 'failed')",
+            name="ck_document_processing_jobs_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4090,7 +4176,10 @@ class HearingPack(Base):
 )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default=HearingPackStatus.DRAFT)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
-    review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    review_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -4476,7 +4565,10 @@ class Court(Base):
     # The key used by the corpus ingester's HC_COURT_CATALOG, so we
     # can join court rows to S3-partitioned authorities.
     hc_catalog_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -4532,7 +4624,10 @@ class ForumCatalogEntry(Base):
     lineage: Mapped[str] = mapped_column(String(500), nullable=False)
     aliases_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -4598,7 +4693,10 @@ class ForumCatalogAlias(Base):
     source_name: Mapped[str] = mapped_column(String(160), nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     verification_status: Mapped[str] = mapped_column(String(32), nullable=False, default="verified")
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, index=True,
+        server_default=true(),
+    )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     record_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
@@ -4703,7 +4801,10 @@ class Judge(Base):
         nullable=True,
         index=True,
     )
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -4756,7 +4857,10 @@ class JudgeAlias(Base):
     source: Mapped[str] = mapped_column(String(64), nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     source_evidence_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     record_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -4793,7 +4897,10 @@ class BenchAlias(Base):
     alias_normalised: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     source: Mapped[str] = mapped_column(String(64), nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     record_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -5016,7 +5123,10 @@ class MatterAttachmentAnnotation(Base):
     quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     color: Mapped[str | None] = mapped_column(String(24), nullable=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -5165,6 +5275,14 @@ class MatterIntakeRequest(Base):
         Index("ix_matter_intake_requests_assigned_to", "assigned_to_membership_id"),
         Index("ix_matter_intake_requests_linked_matter", "linked_matter_id"),
         Index("ix_matter_intake_requests_submitted_by", "submitted_by_membership_id"),
+        CheckConstraint(
+            "status IN ('new', 'triaging', 'in_progress', 'completed', 'rejected')",
+            name="ck_matter_intake_requests_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high', 'urgent')",
+            name="ck_matter_intake_requests_priority",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -5259,6 +5377,7 @@ class PortalUser(Base):
         Boolean,
         nullable=False,
         default=True,
+        server_default=true(),
     )
     sessions_valid_after: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

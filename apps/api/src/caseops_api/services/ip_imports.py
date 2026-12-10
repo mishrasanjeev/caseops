@@ -614,12 +614,10 @@ def _duplicate_candidates(
 
         # Filter the complete identity in SQL before retaining any candidate.
         # Distinct same-mark applicants must not reload all preceding siblings.
+        is_postgresql = session.get_bind().dialect.name == "postgresql"
+
         def elements(column, name):
-            function = (
-                func.json_array_elements
-                if session.get_bind().dialect.name == "postgresql"
-                else func.json_each
-            )
+            function = func.jsonb_array_elements if is_postgresql else func.json_each
             return function(column).table_valued("value").alias(name)
 
         parties = elements(IpTrademarkParticularVersion.parties_json, "candidate_party")
@@ -683,7 +681,12 @@ def _duplicate_candidates(
                 == key[3],
                 applicant,
                 one_applicant,
-                func.json_array_length(IpTrademarkParticularVersion.classes_json) == len(key[5]),
+                (
+                    func.jsonb_array_length
+                    if is_postgresql
+                    else func.json_array_length
+                )(IpTrademarkParticularVersion.classes_json)
+                == len(key[5]),
                 *predicates,
             )
             .limit(work_budget.remaining + 1)

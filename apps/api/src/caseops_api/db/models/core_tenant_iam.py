@@ -22,9 +22,12 @@ from caseops_api.db.models._common import (
     UniqueConstraint,
     date,
     datetime,
+    false,
+    jsonb_type,
     mapped_column,
     relationship,
     timedelta,
+    true,
     utcnow,
     uuid4,
 )
@@ -57,7 +60,7 @@ class Company(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Calcutta", nullable=False)
     website_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     practice_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     # ADP-01 storage governance. Null means no firm quota is enforced;
     # this preserves legacy tenants until an admin sets a limit.
     storage_quota_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -65,7 +68,10 @@ class Company(Base):
     # on team membership (plus existing ethical-wall + grant rules).
     # Default false means teams are metadata-only; flipping this on is
     # a deliberate governance decision per-tenant.
-    team_scoping_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    team_scoping_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -142,7 +148,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -187,7 +193,7 @@ class CompanyMembership(Base):
         nullable=True,
         index=True,
     )
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False, server_default=true())
     sessions_valid_after: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -328,8 +334,14 @@ class CustomRole(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
     permissions_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False,
+        server_default=true(),
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -398,6 +410,10 @@ class EmployeeProfile(Base):
             "employee_code",
             name="uq_employee_profiles_company_employee_code",
         ),
+        CheckConstraint(
+            "employment_status IN ('invited', 'active', 'inactive', 'offboarding')",
+            name="ck_employee_profiles_employment_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -446,6 +462,7 @@ class EmployeeProfile(Base):
         Boolean,
         nullable=False,
         default=True,
+        server_default=true(),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -753,8 +770,14 @@ class TenantSecurityPolicy(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    tenant_admin_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    all_users_mfa_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tenant_admin_mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
+    all_users_mfa_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     mfa_grace_period_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     mfa_enforced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_by_membership_id: Mapped[str | None] = mapped_column(
@@ -846,7 +869,10 @@ class Client(Base):
 )
     kyc_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     kyc_documents_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+        server_default=true(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -877,6 +903,10 @@ class Team(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "slug", name="uq_team_company_slug"),
         UniqueConstraint("id", "company_id", name="uq_teams_id_company_id"),
+        CheckConstraint(
+            "kind IN ('team', 'department', 'practice_area')",
+            name="ck_teams_kind",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -888,7 +918,10 @@ class Team(Base):
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, default=TeamKind.TEAM)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False,
+        server_default=true(),
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
@@ -917,7 +950,10 @@ class TeamMembership(Base):
         nullable=False,
         index=True,
     )
-    is_lead: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_lead: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -1217,7 +1253,7 @@ class AccessReviewCampaign(Base):
     reason: Mapped[str] = mapped_column(String(1000))
     trigger: Mapped[str] = mapped_column(String(40))
     creator_user_id: Mapped[str] = mapped_column(String(36))
-    snapshot_json: Mapped[dict] = mapped_column(JSON)
+    snapshot_json: Mapped[dict] = mapped_column(jsonb_type())
     snapshot_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), default="open")
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -1595,7 +1631,10 @@ class TenantDataOperationItem(Base):
     candidate_record_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     estimated_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     legal_hold_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    safe_to_execute: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    safe_to_execute: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     detail_redacted: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

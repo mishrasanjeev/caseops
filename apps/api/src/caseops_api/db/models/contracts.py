@@ -8,6 +8,7 @@ from caseops_api.db.models._common import (
     Base,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -42,6 +43,11 @@ class Contract(Base):
     __tablename__ = "contracts"
     __table_args__ = (
         UniqueConstraint("company_id", "contract_code", name="uq_company_contract_code"),
+        CheckConstraint(
+            "status IN ('draft', 'under_review', 'negotiation', 'executed', "
+            "'expired', 'terminated')",
+            name="ck_contracts_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -70,7 +76,10 @@ class Contract(Base):
     effective_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     renewal_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    auto_renewal: Mapped[bool] = mapped_column(default=False, nullable=False)
+    auto_renewal: Mapped[bool] = mapped_column(
+        default=False, nullable=False,
+        server_default=false(),
+    )
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
     total_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -132,6 +141,12 @@ class Contract(Base):
 
 class ContractClause(Base):
     __tablename__ = "contract_clauses"
+    __table_args__ = (
+        CheckConstraint(
+            "risk_level IN ('low', 'medium', 'high')",
+            name="ck_contract_clauses_risk_level",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     contract_id: Mapped[str] = mapped_column(
@@ -174,6 +189,14 @@ class ContractObligation(Base):
     __tablename__ = "contract_obligations"
     __table_args__ = (
         Index("ix_contract_obligations_contract_id_id", "contract_id", "id"),
+        CheckConstraint(
+            "status IN ('pending', 'in_progress', 'completed', 'waived')",
+            name="ck_contract_obligations_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high')",
+            name="ck_contract_obligations_priority",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -288,6 +311,16 @@ class ContractActivity(Base):
 
 class ContractLegalReference(Base):
     __tablename__ = "contract_legal_references"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('manual', 'ai_suggested', 'imported')",
+            name="ck_contract_legal_references_source",
+        ),
+        CheckConstraint(
+            "status IN ('suggested', 'accepted', 'rejected')",
+            name="ck_contract_legal_references_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -369,6 +402,12 @@ class ContractLegalReference(Base):
 
 class ContractTermSuggestion(Base):
     __tablename__ = "contract_term_suggestions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('suggested', 'accepted', 'rejected')",
+            name="ck_contract_term_suggestions_status",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -543,7 +582,10 @@ class TenantContractPlaybook(Base):
     contract_type_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     jurisdiction: Mapped[str | None] = mapped_column(String(120), nullable=True)
     party_perspective: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -592,7 +634,10 @@ class TenantContractPlaybookRule(Base):
         nullable=False,
         default=ContractPlaybookSeverity.MEDIUM,
     )
-    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False,
+        server_default=false(),
+    )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
