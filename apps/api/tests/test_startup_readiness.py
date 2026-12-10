@@ -140,9 +140,11 @@ async def test_lifespan_does_not_yield_before_both_readiness_checks(monkeypatch)
     monkeypatch.setattr(main, "warm_database_mappers", lambda: None)
     monkeypatch.setattr(main, "run_migrations", lambda: None)
 
+    application = main.app
+
     async def enter():
         nonlocal entered
-        async with main.lifespan(main.app):
+        async with main.lifespan(application):
             entered = True
 
     task = asyncio.create_task(enter())

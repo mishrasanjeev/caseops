@@ -506,7 +506,9 @@ def test_sqlite_metadata_drift_gate_and_index_hygiene(client: TestClient) -> Non
     pruned = set(migration.REDUNDANT_INDEXES_TO_DROP)
     shadowed = {(t, (c,)) for t, c, _rt in migration.SHADOWED_SINGLE_COL_FKS}
     assert len(pruned) == 301
-    assert len(migration.SHADOWED_SINGLE_COL_FKS) == 31
+    assert len(migration.SHADOWED_SINGLE_COL_FKS) == 17
+    for table_name, _col_name, _ref_table in migration.SHADOWED_SINGLE_COL_FKS:
+        assert Base.metadata.tables[table_name].c["company_id"].nullable is False, table_name
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
     with get_engine().connect() as connection:
@@ -800,7 +802,9 @@ def test_postgres_metadata_drift_gate_fks_and_index_hygiene(isolated_postgres_cl
         assert _PROTECTED_HEAD_INDEXES <= all_indexes
         assert _NEW_WAVE2_TRGM_INDEXES <= all_indexes
 
-        # Confirm all 31 non-deferred shadowed single-col FKs are gone on PG.
+        # Confirm all 17 non-deferred shadowed single-col FKs on NOT NULL company_id
+        # tables are gone on PG, while nullable-company_id shared-work tables retain
+        # their single-column FKs (MATCH SIMPLE safety).
         for table_name, col_name, ref_table in migration.SHADOWED_SINGLE_COL_FKS:
             single_matches = [
                 fk
@@ -809,6 +813,21 @@ def test_postgres_metadata_drift_gate_fks_and_index_hygiene(isolated_postgres_cl
                 and fk["referred_table"] == ref_table
             ]
             assert single_matches == [], (table_name, col_name, single_matches)
+
+        for table_name, col_name, ref_table in (
+            ("ethical_walls", "matter_id", "matters"),
+            ("matter_access_grants", "matter_id", "matters"),
+            ("matter_deadlines", "matter_id", "matters"),
+            ("matter_hearings", "matter_id", "matters"),
+            ("matter_tasks", "matter_id", "matters"),
+        ):
+            retained = [
+                fk
+                for fk in inspector.get_foreign_keys(table_name)
+                if fk["constrained_columns"] == [col_name]
+                and fk["referred_table"] == ref_table
+            ]
+            assert retained, (table_name, col_name, ref_table)
 
         # Confirm all 7 DEFERRED FK pairs remain intact on PG.
         for table_name, col_name, comp_name in _DEFERRED_FK_PAIRS:

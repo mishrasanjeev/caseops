@@ -556,9 +556,25 @@ def _is_postgresql_session(session: Session) -> bool:
 
 
 def _release_read_only_session_before_io(session: Session) -> None:
-    checker = getattr(session, "has_read_only_unlocked_transaction", None)
-    if callable(checker) and checker():
-        session.rollback()
+    guard = getattr(session, "require_read_only_transaction", None)
+    if callable(guard):
+        guard()
+    if session.new or session.dirty or session.deleted:
+        raise RuntimeError(
+            "Cannot release the database session before an embedding provider "
+            "call while ORM writes are pending."
+        )
+    if not callable(guard):
+        if not isinstance(session, Session):
+            raise RuntimeError(
+                "The embedding provider boundary requires proven read-only provenance."
+            )
+        if session.in_transaction():
+            raise RuntimeError(
+                "The embedding provider boundary cannot release an unproven active transaction."
+            )
+        return
+    session.rollback()
 
 
 def _load_matter_attachments_for_qa(

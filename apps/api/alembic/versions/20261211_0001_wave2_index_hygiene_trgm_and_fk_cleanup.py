@@ -21,11 +21,14 @@ complete foreign-key index coverage and all retained-evidence invariants:
    (``ethical_walls.ix_ethical_walls_excluded_team_id``,
    ``matter_access_grants.ix_matter_access_grants_team_id``, and
    ``audit_events.ix_audit_events_company_id``).
-3. Drops 31 non-deferred single-column foreign keys on PostgreSQL that are
-   strictly shadowed by tenant-scoped composite foreign keys on the same column
-   and parent table (29 synchronized from ``db/models.py`` plus 2 previously
-   removed from ``MatterPortalGrant``), leaving all 7 ``DEFERRABLE INITIALLY
-   DEFERRED`` composite/single pairs untouched.
+3. Drops 17 non-deferred single-column foreign keys on PostgreSQL tables with
+   ``NOT NULL company_id`` that are strictly shadowed by tenant-scoped composite
+   foreign keys on the same column and parent table (15 synchronized from
+   ``db/models.py`` plus 2 previously removed from ``MatterPortalGrant``),
+   retaining all 14 single-column FKs on nullable-``company_id`` shared-work
+   tables (where composite ``MATCH SIMPLE`` FKs do not enforce parent existence
+   when ``company_id IS NULL``) and all 7 ``DEFERRABLE INITIALLY DEFERRED``
+   composite/single pairs untouched.
 4. Reconciles ``ip_client_instructions.fk_ip_client_instruction_renewal_company``
    from ``ON DELETE CASCADE`` to ``ON DELETE RESTRICT`` to match ORM metadata.
 
@@ -430,39 +433,29 @@ REDUNDANT_INDEXES_TO_DROP: tuple[tuple[str, str], ...] = (
     ("user_notification_preferences", "ix_user_notification_preferences_company_id"),
 )
 
-# 31 non-deferred single-column foreign keys shadowed by tenant-scoped composite
-# foreign keys (table_name, column_name, referred_table). Excludes all 7
+# 17 non-deferred single-column foreign keys on NOT NULL company_id tables
+# strictly shadowed by tenant-scoped composite foreign keys (table_name,
+# column_name, referred_table). Excludes all 14 single-column FKs on nullable
+# company_id shared-work tables (ethical_walls, matter_access_grants,
+# matter_deadlines, matter_hearings, matter_tasks — where PG MATCH SIMPLE
+# skips composite FK enforcement when company_id IS NULL) and all 7
 # DEFERRABLE INITIALLY DEFERRED pairs.
 SHADOWED_SINGLE_COL_FKS: tuple[tuple[str, str, str], ...] = (
     ("company_ip_rule_policies", "rule_set_id", "ip_rule_sets"),
     ("company_notices", "created_by_membership_id", "company_memberships"),
     ("company_notices", "owner_membership_id", "company_memberships"),
     ("drafts", "matter_id", "matters"),
-    ("ethical_walls", "excluded_membership_id", "company_memberships"),
-    ("ethical_walls", "excluded_team_id", "teams"),
-    ("ethical_walls", "ip_docket_id", "ip_docket_records"),
-    ("ethical_walls", "matter_id", "matters"),
     ("hearing_reminders", "ip_docket_id", "ip_docket_records"),
     ("hearing_reminders", "matter_id", "matters"),
     ("ip_docket_queues", "owner_membership_id", "company_memberships"),
     ("ip_docket_queues", "team_id", "teams"),
     ("ip_identifiers", "supersedes_identifier_id", "ip_identifiers"),
-    ("matter_access_grants", "ip_docket_id", "ip_docket_records"),
-    ("matter_access_grants", "matter_id", "matters"),
-    ("matter_access_grants", "membership_id", "company_memberships"),
-    ("matter_access_grants", "team_id", "teams"),
-    ("matter_deadlines", "ip_docket_id", "ip_docket_records"),
-    ("matter_deadlines", "matter_id", "matters"),
-    ("matter_hearings", "ip_docket_id", "ip_docket_records"),
-    ("matter_hearings", "matter_id", "matters"),
     ("matter_next_hearing_history", "ip_docket_id", "ip_docket_records"),
     ("matter_next_hearing_history", "matter_id", "matters"),
     ("matter_next_hearing_suggestions", "ip_docket_id", "ip_docket_records"),
     ("matter_next_hearing_suggestions", "matter_id", "matters"),
     ("matter_portal_grants", "matter_id", "matters"),
     ("matter_portal_grants", "portal_user_id", "portal_users"),
-    ("matter_tasks", "ip_docket_id", "ip_docket_records"),
-    ("matter_tasks", "matter_id", "matters"),
     ("notification_delivery_intents", "ip_docket_id", "ip_docket_records"),
     ("recommendations", "matter_id", "matters"),
 )
@@ -482,17 +475,12 @@ _POSTGRES_FK_LOCK_TABLES: tuple[str, ...] = (
     "company_ip_rule_policies",
     "company_notices",
     "drafts",
-    "ethical_walls",
     "hearing_reminders",
     "ip_client_instructions",
     "ip_docket_queues",
-    "matter_access_grants",
-    "matter_deadlines",
-    "matter_hearings",
     "matter_next_hearing_history",
     "matter_next_hearing_suggestions",
     "matter_portal_grants",
-    "matter_tasks",
     "notification_delivery_intents",
     "recommendations",
 )

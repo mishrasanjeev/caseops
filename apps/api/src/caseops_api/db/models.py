@@ -1971,6 +1971,8 @@ class MatterTask(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_fk_matter_tasks_matter_id_compa_661bcc82", "matter_id", "company_id"),
+        Index("ix_fk_matter_tasks_ip_docket_id_co_ce31dbc4", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1978,11 +1980,11 @@ class MatterTask(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
     )
     matter_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
@@ -2172,6 +2174,8 @@ class MatterHearing(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_fk_matter_hearings_matter_id_compa_d952f484", "matter_id", "company_id"),
+        Index("ix_fk_matter_hearings_ip_docket_id_co_f0fd09c3", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -2179,11 +2183,11 @@ class MatterHearing(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
     )
     matter_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
     )
     hearing_on: Mapped[date] = mapped_column(Date, nullable=False)
@@ -12475,6 +12479,17 @@ class MatterAccessGrant(Base):
                 "revoked_at IS NULL AND ip_docket_id IS NOT NULL AND team_id IS NOT NULL"
             ),
         ),
+        Index("ix_fk_matter_access_grants_matter_id_compa_c40d7c99", "matter_id", "company_id"),
+        Index(
+            "ix_fk_matter_access_grants_ip_docket_id_co_72a80060",
+            "ip_docket_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_matter_access_grants_membership_id_c_038f87ca",
+            "membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -12482,19 +12497,19 @@ class MatterAccessGrant(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
     )
     matter_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
     )
     membership_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("company_memberships.id", ondelete="CASCADE"),
         nullable=True,
     )
     team_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
     )
     access_level: Mapped[str] = mapped_column(
         String(24), nullable=False, default=MatterAccessLevel.MEMBER
@@ -12634,6 +12649,13 @@ class EthicalWall(Base):
                 "revoked_at IS NULL AND ip_docket_id IS NOT NULL AND excluded_team_id IS NOT NULL"
             ),
         ),
+        Index("ix_fk_ethical_walls_matter_id_compa_dcb48195", "matter_id", "company_id"),
+        Index("ix_fk_ethical_walls_ip_docket_id_co_c4a882d5", "ip_docket_id", "company_id"),
+        Index(
+            "ix_fk_ethical_walls_excluded_member_602afdec",
+            "excluded_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -12641,19 +12663,19 @@ class EthicalWall(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
     )
     matter_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
     )
     excluded_membership_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("company_memberships.id", ondelete="CASCADE"),
         nullable=True,
     )
     excluded_team_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
@@ -13994,6 +14016,7 @@ class MatterDeadline(Base):
             "neutralized_by_ip_lifecycle_version",
         ),
         Index("ix_matter_deadlines_matter_status_due", "matter_id", "status", "due_on"),
+        Index("ix_fk_matter_deadlines_ip_docket_id_co_0d6c68e8", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -14001,11 +14024,11 @@ class MatterDeadline(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True
     )
     matter_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        String(36),
+        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
     )
     source: Mapped[str] = mapped_column(String(32), nullable=False)

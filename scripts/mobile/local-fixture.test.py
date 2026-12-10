@@ -2764,7 +2764,7 @@ class GatewayShutdownTests(unittest.TestCase):
         dockerfile = Path(__file__).resolve().parents[2] / "apps/api/Dockerfile"
         commands = [json.loads(line.removeprefix("CMD ")) for line in dockerfile.read_text().splitlines()
                     if line.startswith("CMD ")]
-        self.assertEqual(commands, [["sh", "-c", "exec uvicorn caseops_api.main:app --no-proxy-headers --host 0.0.0.0 --port ${PORT} --app-dir src"]])
+        self.assertEqual(commands, [["sh", "-c", "exec uvicorn caseops_api.main:create_application --factory --no-proxy-headers --host 0.0.0.0 --port ${PORT} --app-dir src"]])
 
     def test_gateway_shutdown_stops_accept_loops_concurrently(self):
         barrier = threading.Barrier(2)

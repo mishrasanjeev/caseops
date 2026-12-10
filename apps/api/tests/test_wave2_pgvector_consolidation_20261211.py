@@ -1406,3 +1406,60 @@ def test_pg17_authorities_and_matter_file_qa_score_via_pgvector_without_reading_
         )
     assert degraded.status == "answered"
     assert degraded.sources and degraded.sources[0].chunk_id == c_match_id
+
+
+def test_matter_file_qa_embedding_rejects_unsafe_transactions_before_provider_io(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex P1 guard: never invoke the embedding provider with dirty/locked/unproven tx."""
+    db_file = tmp_path / "wave2_qa_tx_guard.sqlite3"
+    engine = create_engine("sqlite+pysqlite:///" + db_file.as_posix())
+    config = _alembic_config(engine, monkeypatch)
+    command.upgrade(config, TARGET_REVISION)
+    provider_calls = 0
+
+    def _forbidden_build_provider():
+        nonlocal provider_calls
+        provider_calls += 1
+        return _FixedAxisEmbedder(dims=1024, model="must-not-run")
+
+    monkeypatch.setattr(embeddings, "build_provider", _forbidden_build_provider)
+    try:
+        # 1. Ordinary SQLAlchemy Session with an active caller transaction must fail closed.
+        with Session(engine) as plain_session:
+            plain_session.execute(text("SELECT 1")).scalar_one()
+            assert plain_session.in_transaction()
+            with pytest.raises(RuntimeError):
+                matter_file_qa._embed_matter_qa_query(plain_session, "What is the claim amount?")
+        assert provider_calls == 0
+
+        # 2. CaseOpsSession with a flushed write must fail closed before provider construction.
+        with CaseOpsSession(engine) as write_session:
+            _seed_identity(write_session)
+            with pytest.raises(RuntimeError):
+                matter_file_qa._embed_matter_qa_query(write_session, "What is the claim amount?")
+            write_session.rollback()
+        assert provider_calls == 0
+
+        # 3. Clean read-only CaseOpsSession releases its read transaction BEFORE calling provider.
+        observed_in_tx: list[bool] = []
+
+        class _CheckingEmbedder(_FixedAxisEmbedder):
+            def embed(self, texts, *, input_type="document"):
+                observed_in_tx.append(read_session.in_transaction())
+                return super().embed(texts, input_type=input_type)
+
+        monkeypatch.setattr(
+            embeddings, "build_provider", lambda: _CheckingEmbedder(dims=1024, model="ok")
+        )
+        with CaseOpsSession(engine) as read_session:
+            read_session.execute(select(Company.id).limit(1)).all()
+            assert read_session.in_transaction()
+            vector = matter_file_qa._embed_matter_qa_query(
+                read_session, "What is the claim amount?"
+            )
+            assert vector is not None and len(vector) == 1024
+        assert observed_in_tx == [False]
+    finally:
+        engine.dispose()

@@ -26,7 +26,8 @@ and ``SET LOCAL statement_timeout = '60s'`` bound the metadata-only transaction:
 with ``NOT VALID`` do not scan or rewrite table rows. Constraint validation
 (``VALIDATE CONSTRAINT``, ``SHARE UPDATE EXCLUSIVE``) and concurrent HNSW index
 creation for ``ix_private_index_projections_embedding_hnsw`` run outside the
-transaction in ``autocommit_block()`` without blocking reads or writes. SQLite applies ``batch_alter_table`` only on ``statute_section_chunks``.
+transaction in ``autocommit_block()`` without blocking reads or writes. SQLite
+applies ``batch_alter_table`` only on ``statute_section_chunks``.
 MIGRATION-ROLLBACK: restore-forward. Downgrade refuses before any DDL so no
 nullable statute column, pgvector column, hardened tombstone constraint, or
 concurrent HNSW index is dropped destructively.
@@ -46,7 +47,6 @@ depends_on = None
 _STATUTE_TABLE = "statute_section_chunks"
 _PRIVATE_TABLE = "private_index_projections"
 _TOMBSTONE_CONSTRAINT = "ck_private_projection_tombstone_shape"
-_PRIVATE_HNSW_INDEX = "ix_private_index_projections_embedding_hnsw"
 _EMBEDDING_DIMS = 1024
 
 _TOMBSTONE_CONSTRAINT_SQL = (
