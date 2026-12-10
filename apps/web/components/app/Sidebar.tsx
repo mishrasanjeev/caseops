@@ -9,7 +9,6 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronDown,
-  ChevronsRight,
   Contact,
   CreditCard,
   Database,
@@ -206,15 +205,15 @@ export function SidebarBody({
 
   return (
     <>
-      <div className="flex h-16 items-center border-b border-[var(--color-line)] px-5">
-        <Logo />
+      <div className="flex h-13 shrink-0 items-center border-b border-[var(--color-side-line)] px-4">
+        <Logo onInk />
       </div>
       {/* min-h-0 lets the nav shrink inside the fixed-height column so it,
           not the page, scrolls; overscroll-contain stops a scroll that
           reaches the end of the nav from moving the main content. */}
       <nav
         data-testid="sidebar-nav-scroller"
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-3 py-6"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2.5 py-3"
       >
         {grouped.map((group) => {
           const listId = `${idPrefix}-nav-${group.key}`;
@@ -242,7 +241,7 @@ export function SidebarBody({
           const expanded = isExpanded(group.key);
           const holdsActive = group.key === activeGroup;
           return (
-            <div key={group.key} className="flex flex-col gap-1.5">
+            <div key={group.key} className="flex flex-col gap-0.5">
               <button
                 type="button"
                 aria-expanded={expanded}
@@ -250,10 +249,10 @@ export function SidebarBody({
                 onClick={() => toggleGroup(group.key)}
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
-                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-[0.18em] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]",
-                  // The darker muted colour: the header is tinted on hover and
-                  // focus, where the lighter one falls below the contrast floor.
-                  holdsActive && !expanded ? "text-[var(--color-ink)]" : "text-[var(--color-mute)]",
+                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[13px] font-medium hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
+                  // A closed group that holds the current page reads as
+                  // current; the others stay in the sidebar's muted tone.
+                  holdsActive && !expanded ? "text-white" : "text-[var(--color-side-mute)]",
                 )}
               >
                 <span>{group.label}</span>
@@ -276,12 +275,9 @@ export function SidebarBody({
             </div>
           );
         })}
-        <div className="mt-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-ink-2)]">
-            <Sparkles className="h-3.5 w-3.5 text-[var(--color-brand-600)]" aria-hidden />
-            Early access
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
+        <div className="mt-auto rounded-lg border border-[var(--color-side-line)] p-3">
+          <div className="text-xs font-semibold text-white">Early access</div>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--color-side-mute)]">
             Pilot build. Tell us what we should ship next.
           </p>
         </div>
@@ -297,11 +293,11 @@ export function Sidebar() {
       {/* Holds the sidebar's width in the shell row; the sidebar itself is
           fixed to the viewport. A stretched or sticky sidebar moved with the
           page (sticky yields to the site footer below the shell). */}
-      <div aria-hidden className="hidden w-64 shrink-0 md:block" data-testid="app-sidebar-spacer" />
+      <div aria-hidden className="hidden w-56 shrink-0 md:block" data-testid="app-sidebar-spacer" />
       <aside
         aria-label="Primary navigation"
         data-testid="app-sidebar"
-        className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-64 flex-col border-r border-[var(--color-line)] bg-white md:flex"
+        className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-56 flex-col bg-[var(--color-side)] text-[var(--color-side-text)] md:flex"
       >
         <SidebarBody pathname={pathname} />
       </aside>
@@ -326,26 +322,19 @@ function NavLink({
       aria-current={active ? "page" : undefined}
       onClick={onNavigate}
       className={cn(
-        "group flex items-center gap-2.5 rounded-md px-2 py-2 text-sm font-medium transition-colors",
+        "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-[var(--color-brand-300)] max-md:min-h-11",
         active
-          ? "bg-[var(--color-ink)] text-white"
-          : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
+          ? "bg-[var(--color-side-2)] font-semibold text-white"
+          : "font-medium text-[var(--color-side-text)] hover:bg-[var(--color-side-2)] hover:text-white",
       )}
     >
       <Icon
-        className={cn("h-4 w-4", active ? "text-white" : "text-[var(--color-mute)]")}
+        className={cn("h-4 w-4 shrink-0", active ? "text-white" : "text-[var(--color-side-mute)] group-hover:text-white")}
         aria-hidden
       />
       <span className="flex-1" aria-hidden>
         {item.label}
       </span>
-      <ChevronsRight
-        aria-hidden
-        className={cn(
-          "h-3.5 w-3.5 opacity-0 transition-opacity",
-          active && "opacity-100",
-        )}
-      />
     </Link>
   );
 }

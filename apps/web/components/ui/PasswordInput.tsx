@@ -26,7 +26,7 @@ export const PasswordInput = forwardRef<
         ref={ref}
         type={visible ? "text" : "password"}
         className={cn(
-          "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white pl-3 pr-10 py-2 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white pl-3 pr-10 py-2 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}

@@ -120,7 +120,10 @@ export function ClientPicker({
     statusText = `${matches.length} ${matches.length === 1 ? "client" : "clients"}${needle ? ` matching “${search.trim()}”` : ""}.${archivedNote}`;
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)} data-testid="client-picker">
+    // Search and the list sit side by side where the picker itself is wide
+    // enough (a dialog two columns across), and stack where it is not.
+    <div className={cn("@container min-w-0", className)} data-testid="client-picker">
+    <div className="grid min-w-0 gap-x-4 gap-y-2 @md:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-1.5">
         <Label htmlFor={searchId}>Search clients</Label>
         <Input
@@ -151,7 +154,7 @@ export function ClientPicker({
         }}
         className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-60"
       />
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-[var(--color-mute)]">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--color-mute)] @md:col-span-2">
         {clients.isError ? (
           <>
             <span id={statusId} role="alert" className="min-w-0 break-words text-[var(--color-danger-500)]">
@@ -174,6 +177,7 @@ export function ClientPicker({
           </>
         )}
       </div>
+    </div>
     </div>
   );
 }

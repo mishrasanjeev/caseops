@@ -209,7 +209,7 @@ function SourceReportDialog({
             <Label htmlFor={`${fieldId}-issue`}>Issue</Label>
             <select
               id={`${fieldId}-issue`}
-              className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+              className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
               value={issueType}
               onChange={(event) =>
                 setIssueType(event.target.value as SourceIssueType)

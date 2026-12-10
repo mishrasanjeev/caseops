@@ -36,7 +36,7 @@ export const SelectTrigger = forwardRef<
     <SelectPrimitive.Trigger
       ref={ref}
       className={cn(
-        "flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 text-left text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--color-mute-2)]",
+        "flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 text-left text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--color-mute-2)]",
         // The selected caption is record data of any length. Keep it on one
         // line inside the 40px box instead of wrapping over neighbouring fields.
         "[&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>span]:text-left",

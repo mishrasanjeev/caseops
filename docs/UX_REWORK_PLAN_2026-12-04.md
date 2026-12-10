@@ -288,7 +288,10 @@ they touch different files apart from the catalog.
 ## 6. Out of scope
 
 - New features, new modules, new AI behaviour.
-- Visual restyle: fonts, colour and spacing tokens stay as they are.
+- Visual restyle: fonts, colour and spacing tokens stay as they are. This
+  held for the six phases. The owner then asked for the look itself to change
+  and approved a restyle on 10 December; it is separate work, recorded in the
+  PRD entry of that date and in `.impeccable.md` under "Visual system".
 - Android app screens, client portal and counsel portal layouts (reviewed in
   Phase 0, planned separately if needed).
 - Dark theme.

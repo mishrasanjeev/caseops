@@ -319,7 +319,7 @@ function groupAttachments(attachments: WorkspaceAttachment[]) {
 }
 
 function selectClassName() {
-  return "h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
+  return "h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
 }
 
 function GoogleDriveDocumentsPanel({

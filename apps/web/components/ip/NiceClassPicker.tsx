@@ -321,7 +321,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           }}
           onKeyDown={onKeyDown}
           className={cn(
-            "h-10 w-full min-w-0 rounded-md border bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm placeholder:text-[var(--color-mute-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+            "h-10 w-full min-w-0 rounded-md border bg-white px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
             invalid ? "border-[var(--color-danger-500)]" : "border-[var(--color-line)]",
           )}
         />

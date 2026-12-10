@@ -11,6 +11,12 @@
  * Colour: OKLCH only. Neutrals are tinted toward the indigo brand hue
  * (~265°) at chroma 0.008 so brand and UI feel of a piece. Accent is
  * rare by design (60-30-10) — overuse kills its power.
+ *
+ * Look (2026-12-10): a bound court register. Paper page, ink sidebar, ruled
+ * sections and tables in place of rounded shadowed cards, 4px controls, one
+ * indigo primary action. The product (the signed-in app, sign-in, account
+ * pages and the portals) uses the values in @theme. The public pages keep the
+ * values they had before; see the "Public pages" block below.
  */
 
 @theme {
@@ -46,11 +52,24 @@
    * verified against axe-core in tests/e2e/a11y.spec.ts. */
   --color-mute: oklch(0.48 0.016 265);
   --color-mute-2: oklch(0.55 0.014 265);
-  --color-line: oklch(0.93 0.006 265);
-  --color-line-2: oklch(0.96 0.004 265);
-  --color-bg: oklch(0.985 0.003 265);
-  --color-bg-2: oklch(0.965 0.005 265);
+  /* --color-line rules sections and boxes fields; --color-line-2 separates
+   * rows inside a table or list; --color-rule is the heavier rule under a
+   * table header and around an outline button. */
+  --color-line: oklch(0.875 0.012 265);
+  --color-line-2: oklch(0.925 0.008 265);
+  --color-rule: oklch(0.78 0.016 265);
+  --color-bg: oklch(0.992 0.003 265);
+  --color-bg-2: oklch(0.966 0.008 265);
   --color-surface: oklch(1 0 0);
+
+  /* The app sidebar: indigo ink, the one dark surface in the product. Text
+   * and muted text keep 4.5:1 or better on both the sidebar and the tint
+   * behind its current link. */
+  --color-side: oklch(0.235 0.045 265);
+  --color-side-2: oklch(0.32 0.065 265);
+  --color-side-line: oklch(0.34 0.045 265);
+  --color-side-text: oklch(0.90 0.018 265);
+  --color-side-mute: oklch(0.76 0.03 265);
 
   /* Brand scale — indigo anchored around oklch(0.55 0.18 265). */
   --color-brand-50:  oklch(0.97 0.018 265);
@@ -95,7 +114,7 @@
    * markers and the today highlight painted transparent in production.
    * Every name resolves to the scales above; lib/design-tokens.test.ts guards it. */
   --color-ink-1: var(--color-ink);
-  --color-line-1: oklch(0.95 0.005 265);
+  --color-line-1: oklch(0.91 0.01 265);
   --color-border: var(--color-line);
   --color-bg-subtle: var(--color-bg-2);
   --color-surface-muted: var(--color-bg-2);
@@ -115,22 +134,91 @@
   --color-warn-border: var(--color-warning-300);
   --color-warn-text: var(--color-warning-700);
 
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --radius-2xl: 28px;
+  /* Corners are close to square: 4px on a control or a panel, 6px on a
+   * dialog. Every rounded-* utility reads these. */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
 
-  --shadow-soft:
-    0 1px 2px oklch(0.15 0.024 265 / 0.04),
-    0 4px 12px oklch(0.15 0.024 265 / 0.04);
+  /* Panels and buttons sit flat on the page. --shadow-soft is a zero-size
+   * shadow, not `none`: a utility that composes it with a focus ring would
+   * otherwise lose the ring. Only what floats over the page (a menu, a
+   * dialog) casts a shadow. */
+  --shadow-soft: 0 0 0 0 oklch(0.15 0.024 265 / 0);
   --shadow-raised:
-    0 1px 2px oklch(0.15 0.024 265 / 0.06),
-    0 8px 24px oklch(0.15 0.024 265 / 0.06);
+    0 0 0 1px oklch(0.15 0.024 265 / 0.04),
+    0 8px 20px -8px oklch(0.15 0.024 265 / 0.22);
   --shadow-lifted:
-    0 10px 40px oklch(0.15 0.024 265 / 0.10),
-    0 2px 6px oklch(0.15 0.024 265 / 0.06);
+    0 0 0 1px oklch(0.15 0.024 265 / 0.06),
+    0 20px 48px -16px oklch(0.15 0.024 265 / 0.40);
+
+  /* Shared button and badge values. They are tokens so the public pages can
+   * keep their earlier ones. */
+  --button-primary-bg: var(--color-brand-700);
+  --button-primary-bg-hover: var(--color-brand-800);
+  --button-secondary-bg: var(--color-surface);
+  --button-secondary-bg-hover: var(--color-brand-50);
+  --button-secondary-text: var(--color-brand-700);
+  --button-secondary-border-width: 1px;
+  --button-outline-border: var(--color-rule);
+  --button-text: 0.875rem;
+  --button-weight: 700;
+  --badge-radius: var(--radius-sm);
+  --badge-px: 0.375rem;
+  --badge-py: 0.125rem;
+}
+
+/* Public pages (home, pricing, the audience and resource pages, the public
+ * guide and the legal pages) keep the look they had before the 2026-12-10
+ * restyle of the product, until they are restyled in their own change. A
+ * product layout marks itself with `data-product-surface`; a page without
+ * that mark reads the earlier values below. An alias declared in @theme is
+ * resolved on :root, so each alias of a value changed here is declared again.
+ * Deleting this block moves the public pages to the product look. */
+@layer base {
+  body:not(:has([data-product-surface])) {
+    --color-line: oklch(0.93 0.006 265);
+    --color-line-2: oklch(0.96 0.004 265);
+    --color-line-1: oklch(0.95 0.005 265);
+    --color-bg: oklch(0.985 0.003 265);
+    --color-bg-2: oklch(0.965 0.005 265);
+    --color-border: var(--color-line);
+    --color-bg-subtle: var(--color-bg-2);
+    --color-surface-muted: var(--color-bg-2);
+
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 20px;
+    --radius-2xl: 28px;
+
+    --shadow-soft:
+      0 1px 2px oklch(0.15 0.024 265 / 0.04),
+      0 4px 12px oklch(0.15 0.024 265 / 0.04);
+    --shadow-raised:
+      0 1px 2px oklch(0.15 0.024 265 / 0.06),
+      0 8px 24px oklch(0.15 0.024 265 / 0.06);
+    --shadow-lifted:
+      0 10px 40px oklch(0.15 0.024 265 / 0.10),
+      0 2px 6px oklch(0.15 0.024 265 / 0.06);
+
+    --button-primary-bg: var(--color-ink);
+    --button-primary-bg-hover: var(--color-ink-2);
+    --button-secondary-bg: var(--color-brand-700);
+    --button-secondary-bg-hover: var(--color-brand-800);
+    --button-secondary-text: white;
+    --button-secondary-border-width: 0px;
+    --button-outline-border: var(--color-line);
+    --button-text: 0.9375rem;
+    --button-weight: 500;
+    --badge-radius: 9999px;
+    --badge-px: 0.625rem;
+    --badge-py: 0.25rem;
+  }
 }
 
 @layer base {
@@ -176,7 +264,7 @@
      footer that follows the app shell clear of it. */
   @media (min-width: 48rem) {
     body:has([data-app-shell]) > aside[aria-label="CaseOps product ownership"] {
-      padding-left: 16rem;
+      padding-left: 14rem;
     }
   }
 
@@ -292,6 +380,12 @@
 @utility font-display {
   font-family: var(--font-serif);
   letter-spacing: -0.01em;
+}
+
+/* The double rule under a page or record title: the one flourish the look
+ * allows, taken from the head of a printed law report. */
+@utility rule-double {
+  border-bottom: 3px double var(--color-ink);
 }
 
 /* A table whose container is narrower than the table needs renders each row

@@ -54,7 +54,7 @@ function PortalVerifyInner() {
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--color-bg)] px-6">
-      <Card className="w-full max-w-md">
+      <Card boxed className="w-full max-w-md">
         <CardHeader>
           <CardTitle as="h1" className="text-lg">
             Verifying your sign-in link
@@ -100,7 +100,7 @@ function PortalVerifyInner() {
 function VerifyShell({ loading }: { loading: boolean }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--color-bg)] px-6">
-      <Card className="w-full max-w-md">
+      <Card boxed className="w-full max-w-md">
         <CardHeader>
           <CardTitle as="h1" className="text-lg">
             Verifying your sign-in link

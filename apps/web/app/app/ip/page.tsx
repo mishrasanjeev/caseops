@@ -3282,7 +3282,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
         {enabled && selected && !terminal ? (
           <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Incident review stages">
-              {(["actions", "impact", "notifications", "resolution"] as IncidentPanel[]).map((item) => <Button key={item} type="button" size="sm" variant={panel === item ? "primary" : "secondary"} onClick={() => setPanel(item)}>{item === "notifications" ? "Recipients" : item[0].toUpperCase() + item.slice(1)}</Button>)}
+              {(["actions", "impact", "notifications", "resolution"] as IncidentPanel[]).map((item) => <Button key={item} type="button" size="sm" variant={panel === item ? "selected" : "outline"} onClick={() => setPanel(item)}>{item === "notifications" ? "Recipients" : item[0].toUpperCase() + item.slice(1)}</Button>)}
             </div>
             {panel === "actions" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); action.mutate(); }}>
               <Field label="Action"><select className={selectClass} value={actionType} onChange={(event) => setActionType(event.target.value as typeof actionType)}><option value="containment">Containment</option><option value="corrective_task">Corrective task</option><option value="filing">Filing</option><option value="external_advice">External advice</option><option value="prevention">Prevention</option></select></Field>

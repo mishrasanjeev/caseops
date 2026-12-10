@@ -23,7 +23,7 @@ import { forwardRowClick } from "@/lib/row-activation";
 // row's actions are on screen (B4-ADJ-13). Below 40rem a pinned column would
 // cover the row's other cells, so the table stacks into labelled rows instead.
 const PINNED_HEADER = "@min-[40rem]:sticky @min-[40rem]:right-0 @min-[40rem]:z-[1] bg-[var(--color-bg)] @min-[40rem]:shadow-[-1px_0_0_var(--color-line)]";
-const PINNED_CELL = "@min-[40rem]:sticky @min-[40rem]:right-0 @min-[40rem]:z-[1] bg-white @min-[40rem]:shadow-[-1px_0_0_var(--color-line)]";
+const PINNED_CELL = "@min-[40rem]:sticky @min-[40rem]:right-0 @min-[40rem]:z-[1] bg-[var(--color-bg)] group-hover/row:bg-[var(--color-bg-2)] group-has-[[data-row-primary]:focus-visible]/row:bg-[var(--color-bg-2)] @min-[40rem]:shadow-[-1px_0_0_var(--color-line)]";
 
 /**
  * The server owns search and paging. Use this whenever `data` is one page of
@@ -166,11 +166,11 @@ export function DataTable<TData, TValue>({
         </div>
       </div>
 
-      <div className={cn("overflow-x-auto rounded-2xl border border-[var(--color-line)] bg-white", pinLastColumn && "@container")}>
+      <div className={cn("overflow-x-auto border-b border-[var(--color-line)]", pinLastColumn && "@container")}>
         <table className={cn("w-full text-sm", pinLastColumn && "@max-[40rem]:stacked-table @max-[40rem]:px-4")}>
           <thead>
             {table.getHeaderGroups().map((group) => (
-              <tr key={group.id} className="border-b border-[var(--color-line)] bg-[var(--color-bg)]">
+              <tr key={group.id} className="border-b border-[var(--color-rule)]">
                 {group.headers.map((header, index) => {
                   const canSort = header.column.getCanSort();
                   const dir = header.column.getIsSorted();
@@ -179,7 +179,7 @@ export function DataTable<TData, TValue>({
                       key={header.id}
                       scope="col"
                       className={cn(
-                        "px-4 py-2.5 text-left font-semibold text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]",
+                        "px-3 py-2 text-left align-bottom text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]",
                         pinLastColumn && index === group.headers.length - 1 && PINNED_HEADER,
                       )}
                     >
@@ -219,7 +219,7 @@ export function DataTable<TData, TValue>({
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="px-4 py-12 text-center text-sm text-[var(--color-mute)]"
+                  className="px-3 py-10 text-center text-sm text-[var(--color-mute)]"
                 >
                   {emptyState ?? "Nothing to show yet."}
                 </td>
@@ -234,7 +234,7 @@ export function DataTable<TData, TValue>({
                     className={cn(
                       "border-b border-[var(--color-line-2)] last:border-0 transition-colors",
                       href &&
-                        "cursor-pointer hover:bg-[var(--color-bg-2)] has-[[data-row-primary]:focus-visible]:bg-[var(--color-bg-2)]",
+                        "group/row cursor-pointer hover:bg-[var(--color-bg-2)] has-[[data-row-primary]:focus-visible]:bg-[var(--color-bg-2)]",
                     )}
                   >
                     {row.getVisibleCells().map((cell, index, cells) => {
@@ -244,7 +244,7 @@ export function DataTable<TData, TValue>({
                           key={cell.id}
                           data-label={pinLastColumn && typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : undefined}
                           className={cn(
-                            "px-4 py-3 text-[var(--color-ink-2)]",
+                            "px-3 py-2.5 text-[var(--color-ink-2)]",
                             pinLastColumn && index === cells.length - 1 && PINNED_CELL,
                           )}
                         >

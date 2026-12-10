@@ -1,18 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowUpRight,
-  BookOpenCheck,
-  Briefcase,
-  CalendarClock,
-  CreditCard,
-  FileSignature,
-  Gavel,
-  ListTodo,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowUpRight, Briefcase, Gavel } from "lucide-react";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -27,6 +18,7 @@ import {
   type TodayStreamKey,
   type TodayView,
 } from "@/lib/api/endpoints";
+import { cn } from "@/lib/cn";
 import type { Matter } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
 import { useRole } from "@/lib/capabilities";
@@ -102,7 +94,6 @@ export default function DashboardPage() {
   const tiles: Tile[] = [
     {
       key: "hearings",
-      icon: Gavel,
       label: "Hearings this week",
       value: dashboardQuery.isSuccess ? String(hearingsThisWeek) : "—",
       hint: dashboardQuery.isPending
@@ -116,13 +107,11 @@ export default function DashboardPage() {
     },
     {
       key: "tasks",
-      icon: ListTodo,
       label: "Tasks due or overdue",
       ...fromToday(tasks, dueHint(tasks, overdueTasks, "Nothing due", "None overdue")),
     },
     {
       key: "deadlines",
-      icon: CalendarClock,
       label: "Deadlines due or overdue",
       ...fromToday(
         deadlines,
@@ -131,7 +120,6 @@ export default function DashboardPage() {
     },
     {
       key: "drafts",
-      icon: FileSignature,
       label: "Drafts to review",
       ...fromToday(drafts, drafts.count > 0 ? "Waiting for a reviewer" : "None waiting"),
     },
@@ -140,7 +128,6 @@ export default function DashboardPage() {
     ...(ipActions.count > 0
       ? [{
           key: "ip",
-          icon: BookOpenCheck,
           label: "IP deadlines needing you",
           ...fromToday(ipActions, "To decide or acknowledge"),
         }]
@@ -148,7 +135,6 @@ export default function DashboardPage() {
     ...(invoices.count > 0
       ? [{
           key: "invoices",
-          icon: CreditCard,
           label: "Overdue invoices",
           ...fromToday(invoices, "Past their due date"),
         }]
@@ -163,7 +149,7 @@ export default function DashboardPage() {
   const somethingWaiting = tiles.some((tile) => tile.href === "/app/today" && /^[1-9]/.test(tile.value));
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <PageHeader
         eyebrow="Home"
         title={`Good to have you back, ${userFirstName}.`}
@@ -188,16 +174,20 @@ export default function DashboardPage() {
           className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
         >
           {Array.from({ length: 4 }).map((_, index) => (
-            <Skeleton key={index} className="h-24 w-full rounded-2xl" />
+            <Skeleton key={index} className="h-16 w-full" />
           ))}
         </div>
       ) : null}
       {emptyWorkspace ? <FirstSteps /> : null}
       {checkingEmpty || (emptyWorkspace && !somethingWaiting) ? null : (
+      // One ruled strip, a count to a cell. The 1px gaps show the strip's
+      // own colour as the lines between cells, so they stay right however
+      // the cells wrap; an odd last cell takes the full row on a phone.
       <section
         aria-label="Needs you"
         data-testid="home-needs-you"
-        className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"
+        style={{ "--tiles": tiles.length } as CSSProperties}
+        className="grid grid-cols-2 gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] lg:grid-cols-[repeat(var(--tiles),minmax(0,1fr))]"
       >
         {tiles.map(({ key, ...tile }) => (
           <StatCard key={key} testId={`home-tile-${key}`} {...tile} />
@@ -223,7 +213,7 @@ export default function DashboardPage() {
       ) : null}
 
       {dashboardQuery.isError ? null : (
-      <section className="grid gap-5 lg:grid-cols-5">
+      <section className="grid gap-x-8 gap-y-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader className="flex-row items-start justify-between gap-4">
             <div>
@@ -232,15 +222,15 @@ export default function DashboardPage() {
                 Matters with a scheduled hearing, sorted by date.
               </CardDescription>
             </div>
-            <Button href="/app/hearings" variant="outline" size="sm">
+            <Button href="/app/hearings" variant="outline" size="sm" className="shrink-0 whitespace-nowrap">
               Open hearings
             </Button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="py-1">
             {dashboardQuery.isPending ? (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 py-2">
                 {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
+                  <Skeleton key={i} className="h-9 w-full" />
                 ))}
               </div>
             ) : upcoming.length === 0 ? (
@@ -250,13 +240,24 @@ export default function DashboardPage() {
                 description="Add a next-hearing date to a matter and it will show up here."
               />
             ) : (
-              <ul className="divide-y divide-[var(--color-line-2)]">
-                {upcoming.map((matter) => (
-                  <li key={matter.id} className="py-3">
-                    <MatterRow matter={matter} />
-                  </li>
-                ))}
-              </ul>
+              // A short plain table: it takes the section's width and its
+              // cells wrap, so it never scrolls sideways; a phone drops the
+              // court column and shows the court under the title.
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr>
+                    <th scope="col" className={HEARING_HEAD}>Date</th>
+                    <th scope="col" className={HEARING_HEAD}>Matter</th>
+                    <th scope="col" className={cn(HEARING_HEAD, "hidden sm:table-cell")}>Court</th>
+                    <th scope="col" className={HEARING_HEAD}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {upcoming.map((matter) => (
+                    <MatterRow key={matter.id} matter={matter} />
+                  ))}
+                </tbody>
+              </table>
             )}
             {!dashboardQuery.isPending &&
             summary &&
@@ -274,11 +275,11 @@ export default function DashboardPage() {
             <CardTitle as="h2">Recently opened</CardTitle>
             <CardDescription>Your last five matters.</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="py-1">
             {dashboardQuery.isPending ? (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 py-2">
                 {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 w-full" />
+                  <Skeleton key={i} className="h-9 w-full" />
                 ))}
               </div>
             ) : recent.length === 0 ? (
@@ -290,22 +291,22 @@ export default function DashboardPage() {
                 description="Ask an admin to add you to a matter."
               />
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col">
                 {recent.map((matter) => (
-                  <li key={matter.id}>
+                  <li key={matter.id} className="border-b border-[var(--color-line-2)] last:border-0">
                     <Link
                       href={`/app/matters/${matter.id}`}
-                      className="flex items-center justify-between gap-3 rounded-md px-2 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
+                      className="flex items-start justify-between gap-3 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-[var(--color-ink)]">
+                        <div className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]">
                           {matter.title}
                         </div>
-                        <div className="truncate text-xs text-[var(--color-mute)]">
+                        <div className="truncate font-mono text-xs text-[var(--color-mute)]">
                           {matter.matter_code}
                         </div>
                       </div>
-                      <StatusBadge status={matter.status} />
+                      <StatusBadge status={matter.status} className="mt-0.5" />
                     </Link>
                   </li>
                 ))}
@@ -356,7 +357,7 @@ function FirstSteps() {
               <li key={step.title} className="flex items-start gap-4">
                 <span
                   aria-hidden
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-brand-50)] text-sm font-semibold text-[var(--color-brand-700)]"
+                  className="w-6 shrink-0 font-mono text-xl font-medium text-[var(--color-ink)]"
                 >
                   {index + 1}
                 </span>
@@ -382,7 +383,6 @@ function FirstSteps() {
 
 type Tile = {
   key: string;
-  icon: LucideIcon;
   label: string;
   value: string;
   hint: string;
@@ -403,7 +403,6 @@ function plural(count: number, noun: string): string {
 }
 
 function StatCard({
-  icon: Icon,
   label,
   value,
   hint,
@@ -411,28 +410,23 @@ function StatCard({
   testId,
 }: Omit<Tile, "key"> & { testId: string }) {
   return (
+    // The label comes first for a screen reader and for tests that read the
+    // cell as text; the count is drawn ahead of it.
     <Link
       href={href}
       data-testid={testId}
-      className="rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-0.5 bg-[var(--color-bg)] px-3 py-3 transition-colors last:odd:col-span-2 hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)] lg:last:odd:col-span-1"
     >
-      <Card className="h-full transition-colors hover:bg-[var(--color-bg-2)]">
-        <CardContent className="flex items-start gap-4 py-5">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-brand-50)] text-[var(--color-brand-700)]">
-            <Icon className="h-5 w-5" aria-hidden />
-          </span>
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
-              {label}
-            </div>
-            <div className="tabular text-2xl font-semibold tracking-tight text-[var(--color-ink)]">{value}</div>
-            <div className="text-xs text-[var(--color-mute)]">{hint}</div>
-          </div>
-        </CardContent>
-      </Card>
+      <span className="col-start-2 row-start-1 text-sm font-semibold text-[var(--color-ink)]">{label}</span>
+      <span className="col-start-1 row-start-1 font-mono text-xl font-medium tabular text-[var(--color-ink)]">{value}</span>
+      <span className="col-start-2 row-start-2 text-xs text-[var(--color-mute)]">{hint}</span>
     </Link>
   );
 }
+
+const HEARING_HEAD =
+  "border-b border-[var(--color-line)] px-2 py-1.5 text-left align-bottom text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)] first:pl-0 last:pr-0";
+const HEARING_CELL = "px-2 py-2 align-top text-[var(--color-ink-2)] first:pl-0 last:pr-0";
 
 function MatterRow({ matter }: { matter: Matter }) {
   const hearingDate = formatLegalDate(matter.next_hearing_on, {
@@ -440,21 +434,24 @@ function MatterRow({ matter }: { matter: Matter }) {
     month: "short",
     year: "numeric",
   });
+  const court = matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code);
   return (
-    <Link
-      href={`/app/matters/${matter.id}`}
-      className="flex items-center justify-between gap-3 rounded-md px-2 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
-    >
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-[var(--color-ink)]">{matter.title}</div>
-        <div className="truncate text-xs text-[var(--color-mute)]">
-          {matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code)}
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
-        <span className="text-xs font-medium text-[var(--color-ink-2)]">{hearingDate}</span>
+    <tr className="border-b border-[var(--color-line-2)] last:border-0 hover:bg-[var(--color-bg-2)]">
+      <td className={cn(HEARING_CELL, "whitespace-nowrap font-mono text-xs")}>{hearingDate}</td>
+      <td className={HEARING_CELL}>
+        <Link
+          href={`/app/matters/${matter.id}`}
+          className="font-semibold text-[var(--color-ink)] hover:underline"
+        >
+          {matter.title}
+        </Link>
+        {/* A phone has no room for the court column; the court sits under the title. */}
+        <div className="text-xs text-[var(--color-mute)] sm:hidden">{court}</div>
+      </td>
+      <td className={cn(HEARING_CELL, "hidden sm:table-cell")}>{court}</td>
+      <td className={HEARING_CELL}>
         <StatusBadge status={matter.status} />
-      </div>
-    </Link>
+      </td>
+    </tr>
   );
 }

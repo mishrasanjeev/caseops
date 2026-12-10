@@ -46,7 +46,7 @@ export default function MatterCockpitLayout({ children }: { children: ReactNode 
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <MatterHeader matter={data.matter} />
       <MatterCockpitNav matterId={matterId} />
       <div>{children}</div>

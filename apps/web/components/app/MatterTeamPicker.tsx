@@ -57,9 +57,9 @@ export function MatterTeamPicker({
   const value = pending ?? currentTeamId ?? NONE_VALUE;
 
   return (
-    <div className="flex items-center gap-2 rounded-full border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs text-[var(--color-mute)]">
+    <div className="flex h-9 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-white pl-2.5 pr-1 text-xs text-[var(--color-mute)]">
       <Users className="h-3.5 w-3.5" aria-hidden />
-      <span className="font-medium uppercase tracking-[0.12em] text-[var(--color-mute-2)]">
+      <span className="font-semibold uppercase tracking-[0.12em] text-[var(--color-mute)]">
         Team
       </span>
       <Select

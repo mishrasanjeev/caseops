@@ -79,8 +79,8 @@ export function PlatformMfa() {
       </div> : null}
       {!needsEnrollment || enrollment ? <form onSubmit={verify} className="space-y-4">
         {!needsEnrollment ? <fieldset className="flex flex-wrap gap-2"><legend className="mb-2 text-sm font-medium">Verification method</legend>
-          <Button type="button" variant={factor === "code" ? "primary" : "outline"} aria-pressed={factor === "code"} onClick={() => { setFactor("code"); setCode(""); }}>Authenticator</Button>
-          <Button type="button" variant={factor === "recovery" ? "primary" : "outline"} aria-pressed={factor === "recovery"} onClick={() => { setFactor("recovery"); setCode(""); }}>Recovery code</Button>
+          <Button type="button" variant={factor === "code" ? "selected" : "outline"} aria-pressed={factor === "code"} onClick={() => { setFactor("code"); setCode(""); }}>Authenticator</Button>
+          <Button type="button" variant={factor === "recovery" ? "selected" : "outline"} aria-pressed={factor === "recovery"} onClick={() => { setFactor("recovery"); setCode(""); }}>Recovery code</Button>
         </fieldset> : null}
         <div className="space-y-2"><Label htmlFor="platform-mfa-code">{factor === "code" ? "Six-digit code" : "Recovery code"}</Label>
           <Input id="platform-mfa-code" autoComplete="one-time-code" inputMode={factor === "code" ? "numeric" : "text"}

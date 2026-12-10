@@ -113,7 +113,7 @@ function ManagerBody() {
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-[13rem_minmax(0,1fr)]">
       <nav aria-label="Playbooks" className="flex min-w-0 flex-col gap-2">
-        <Button size="sm" variant={current === "new" ? "primary" : "outline"} onClick={() => setSelected("new")}>
+        <Button size="sm" variant={current === "new" ? "selected" : "outline"} onClick={() => setSelected("new")}>
           <Plus className="h-4 w-4 shrink-0" aria-hidden /> New playbook
         </Button>
         {list.isError ? <p role="alert" className="text-xs text-[var(--color-danger-500)]">

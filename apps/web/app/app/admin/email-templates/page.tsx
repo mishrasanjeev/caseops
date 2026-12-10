@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { pageTitleClass } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -112,9 +113,9 @@ export default function AdminEmailTemplatesPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+          <h1 className={pageTitleClass}>
             Email templates
           </h1>
           <p className="mt-1 text-xs text-[var(--color-mute)]">

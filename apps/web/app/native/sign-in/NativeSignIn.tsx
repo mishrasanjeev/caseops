@@ -384,7 +384,7 @@ export function NativeSignIn({ policy = DISABLED_NATIVE_LINK_POLICY }: { policy?
   }
 
   return (
-    <main className="min-h-screen bg-[var(--color-bg)] px-6 py-8 text-[var(--color-ink)]">
+    <main data-product-surface className="min-h-screen bg-[var(--color-bg)] px-6 py-8 text-[var(--color-ink)]">
       <div className="mx-auto max-w-md space-y-6">
         <Logo />
         <Smartphone

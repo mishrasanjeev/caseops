@@ -307,7 +307,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
           <Plus className="h-4 w-4" /> New matter
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>New matter</DialogTitle>
           <DialogDescription>
@@ -316,7 +316,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-4 md:grid-cols-2"
+          className="grid gap-x-4 gap-y-3 md:grid-cols-2"
           onSubmit={form.handleSubmit(
             (values) => mutation.mutate(values),
             (errors) => {
@@ -436,6 +436,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               statusMessage={forumCatalogStatusMessage}
               statusTone={forumCatalogStatusTone}
               showCourtSearch={false}
+              columns={3}
             />
           </div>
           {/* The fields above are the ones every matter needs. The rest are
@@ -449,7 +450,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               aria-controls={detailsId}
               onClick={() => setDetailsOpen((current) => !current)}
               data-testid="new-matter-more-details"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] max-md:min-h-11"
             >
               <ChevronDown
                 aria-hidden
@@ -594,7 +595,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               )}
             </Field>
           </div>
-          <DialogFooter className="md:col-span-2">
+          <DialogFooter className="border-t border-[var(--color-line)] pt-3 md:col-span-2">
             <Button
               type="button"
               variant="outline"

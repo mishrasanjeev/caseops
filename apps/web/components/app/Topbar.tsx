@@ -62,7 +62,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="relative flex h-16 items-center gap-3 border-b border-[var(--color-line)] bg-white px-4 md:px-6">
+    <header className="relative flex h-13 items-center gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg)] px-4 md:px-7">
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogTrigger asChild>
           <Tooltip label="Open navigation menu">
@@ -79,10 +79,10 @@ export function Topbar() {
           <DialogOverlay />
           {/* Anchor the panel to the left edge instead of centred —
               this is a navigation drawer, not a centered modal. */}
-          <DialogContent className="left-0 top-0 h-full max-h-screen w-72 max-w-full translate-x-0 translate-y-0 rounded-none border-r border-[var(--color-line)] p-0">
+          <DialogContent className="left-0 top-0 h-full max-h-screen w-72 max-w-full translate-x-0 translate-y-0 rounded-none border-0 bg-[var(--color-side)] p-0 text-[var(--color-side-text)]">
             <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
             <DialogClose className="sr-only">Close</DialogClose>
-            <div className="flex h-full min-h-0 flex-col bg-white">
+            <div className="flex h-full min-h-0 flex-col">
               <SidebarBody
                 pathname={pathname}
                 onNavigate={() => setMobileNavOpen(false)}
@@ -98,7 +98,7 @@ export function Topbar() {
           the avatar beside them. */}
       <div className="ml-auto flex min-w-0 items-center gap-3" data-testid="topbar-workspace">
         <div className="hidden min-w-0 md:flex md:flex-col md:items-end md:leading-tight">
-          <span className="text-[11px] uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
             Workspace
           </span>
           <span className="max-w-[16rem] truncate text-sm font-semibold text-[var(--color-ink)]" title={company?.name ?? undefined} data-testid="topbar-workspace-name">

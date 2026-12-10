@@ -43,7 +43,7 @@ export function CourtName({
   const label = name?.trim();
   const href = label ? courtWebsiteHref(websiteUrl) : null;
   const badge =
-    "inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs";
+    "inline-flex max-w-full items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-line)] px-1.5 py-0.5 text-xs";
   if (!href) {
     return (
       <span

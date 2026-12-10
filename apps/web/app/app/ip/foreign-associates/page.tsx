@@ -197,7 +197,7 @@ export default function ForeignAssociatesPage() {
           <Button
             key={value}
             size="sm"
-            variant={queue === value ? "primary" : "outline"}
+            variant={queue === value ? "selected" : "outline"}
             onClick={() => { setQueue(value); setCreating(false); setSelectedId(null); }}
           >
             {label}

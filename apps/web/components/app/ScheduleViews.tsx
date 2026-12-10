@@ -18,7 +18,7 @@ export function ScheduleViews({ current }: { current: ScheduleView }) {
     <nav
       aria-label="Schedule views"
       data-testid="schedule-views"
-      className="flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-1"
+      className="flex max-w-full items-end gap-5 overflow-x-auto border-b border-[var(--color-line)]"
     >
       {VIEWS.map((view) => {
         const active = view.key === current;
@@ -28,10 +28,10 @@ export function ScheduleViews({ current }: { current: ScheduleView }) {
             href={view.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors md:min-h-8 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]",
+              "inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-0.5 text-sm font-semibold transition-colors md:min-h-9 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)]",
               active
-                ? "bg-white text-[var(--color-ink)] shadow-[var(--shadow-soft)]"
-                : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+                ? "border-[var(--color-ink)] text-[var(--color-ink)]"
+                : "border-transparent text-[var(--color-mute)] hover:text-[var(--color-ink)]",
             )}
           >
             {view.label}

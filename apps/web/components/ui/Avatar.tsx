@@ -52,7 +52,9 @@ export const AvatarFallback = forwardRef<
 });
 
 export function initialsFrom(name: string): string {
-  const parts = name.trim().split(/\s+/);
+  // A word that does not start with a letter or digit, such as "(demo)" or a
+  // bracketed role, is not part of the name.
+  const parts = name.trim().split(/\s+/).filter((part) => /^[\p{L}\p{N}]/u.test(part));
   if (parts.length === 0) return "?";
   const first = parts[0]?.[0] ?? "";
   const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "";

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Banknote, Briefcase, Gavel, Scale, User } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 import { MatterTeamPicker } from "@/components/app/MatterTeamPicker";
@@ -8,6 +8,7 @@ import { CourtName } from "@/components/matters/CourtName";
 import { MatterActionsMenu } from "@/components/matters/MatterActionsMenu";
 import { Badge } from "@/components/ui/Badge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { pageTitleClass } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
@@ -32,20 +33,22 @@ function formatDate(value: string | null | undefined): string {
 
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
   const forumLabel = matter.forum_level ? FORUM_LABEL[matter.forum_level] ?? matter.forum_level : null;
-  const facts: { icon: typeof Briefcase; label: string; value: string }[] = [
-    { icon: Briefcase, label: "Code", value: matter.matter_code },
-    { icon: Scale, label: "Forum", value: forumLabel ?? "—" },
-    { icon: Gavel, label: "Next hearing", value: formatDate(matter.next_hearing_on) },
-    { icon: User, label: "Client", value: matter.client_name ?? "—" },
+  // Codes, dates and amounts are set in the tabular face so they line up
+  // with the same values in the lists.
+  const facts: { label: string; value: string; tabular?: boolean }[] = [
+    { label: "Code", value: matter.matter_code, tabular: true },
+    { label: "Forum", value: forumLabel ?? "—" },
+    { label: "Next hearing", value: formatDate(matter.next_hearing_on), tabular: true },
+    { label: "Client", value: matter.client_name ?? "—" },
     {
-      icon: Banknote,
       label: "Claim",
       value: formatClaimAmount(matter.claim_amount_minor, matter.claim_currency),
+      tabular: true,
     },
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <Link
         href="/app/matters"
         className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
@@ -53,21 +56,30 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
         <ArrowLeft className="h-4 w-4" aria-hidden /> All matters
       </Link>
 
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      {/* The title block and the facts under it read as one head: the double
+          rule under the title is also the top rule of the facts. The team
+          and the matter's menu sit beside the title only when the page
+          column is wide enough to leave the title its room (56rem); on a
+          tablet beside the sidebar they go under it. */}
+      <div className="@container">
+      <div className="rule-double flex flex-col gap-3 pb-4 @min-[56rem]:flex-row @min-[56rem]:items-end @min-[56rem]:justify-between @min-[56rem]:gap-6">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <StatusBadge status={matter.status} />
-            {matter.practice_area ? (
-              <span className="inline-flex items-center rounded-full border border-[var(--color-line)] bg-white px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink-2)]">
-                {matter.practice_area}
-              </span>
-            ) : null}
+            {matter.practice_area ? <Badge>{matter.practice_area}</Badge> : null}
             {matter.has_stay ? <Badge tone="warning">Stay active</Badge> : null}
             {matter.has_interim_order ? (
               <Badge tone="brand">Interim order</Badge>
             ) : null}
+            <CourtName
+              name={matter.court_name}
+              websiteUrl={matter.court_website_url}
+              fallback="No court"
+              variant="badge"
+              testId="matter-court-badge"
+            />
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)] md:text-3xl">
+          <h1 className={pageTitleClass}>
             {matter.title}
           </h1>
           {matter.opposing_party ? (
@@ -77,15 +89,7 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
             </p>
           ) : null}
         </div>
-        <div className="flex flex-col items-stretch gap-2 md:items-end">
-          <CourtName
-            name={matter.court_name}
-            websiteUrl={matter.court_website_url}
-            fallback="No court"
-            variant="badge"
-            className="self-start md:self-end"
-            testId="matter-court-badge"
-          />
+        <div className="flex flex-wrap items-center gap-2 @min-[56rem]:shrink-0 @min-[56rem]:justify-end">
           <MatterTeamPicker
             matterId={matter.id}
             currentTeamId={matter.team_id}
@@ -96,40 +100,33 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
         </div>
       </div>
 
-      {/* On a phone five stacked tiles pushed the tabs a full screen down,
-          and on a tablet, beside the sidebar, five tiles in a row cut their
-          values off. Below a laptop width the facts share one card, two to a
-          row with no icons and values that wrap; from a laptop up they are
-          the five tiles exactly as before. */}
+      {/* One ruled strip of five facts, no icons: two to a row on a phone
+          or tablet, where values wrap, and one row from a laptop up. The 1px
+          gaps show the strip's own colour as the lines between the cells. */}
       <dl
         data-testid="matter-header-facts"
-        className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 lg:grid-cols-5 lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0"
+        className="grid grid-cols-2 gap-px border-b border-[var(--color-rule)] bg-[var(--color-line)] lg:grid-cols-5"
       >
         {facts.map((fact) => (
-          // A list of terms may hold only the term and its value inside each
-          // group, so the icon rides inside the term, placed where it was:
-          // in the tile's left margin, centred on the two lines.
           <div
             key={fact.label}
-            className={cn(
-              "relative flex min-w-0 flex-col justify-center lg:min-h-[3.875rem] lg:rounded-xl lg:border lg:border-[var(--color-line)] lg:bg-white lg:py-3 lg:pl-16 lg:pr-4",
-            )}
+            className="flex min-w-0 flex-col justify-center gap-0.5 bg-[var(--color-bg)] px-3 py-2 odd:pl-0 last:odd:col-span-2 lg:odd:pl-3 lg:first:pl-0 lg:last:odd:col-span-1"
           >
-            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
-              <span
-                aria-hidden
-                className="absolute left-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg bg-[var(--color-bg)] text-[var(--color-ink-3)] lg:inline-flex"
-              >
-                <fact.icon className="h-4 w-4" />
-              </span>
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-mute)]">
               {fact.label}
             </dt>
-            <dd className="break-words text-sm font-medium text-[var(--color-ink)] lg:truncate">
+            <dd
+              className={cn(
+                "break-words font-semibold text-[var(--color-ink)] lg:truncate",
+                fact.tabular ? "font-mono text-[0.8125rem] font-medium" : "text-sm",
+              )}
+            >
               {fact.value}
             </dd>
           </div>
         ))}
       </dl>
+      </div>
     </div>
   );
 }

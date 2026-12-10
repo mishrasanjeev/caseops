@@ -272,11 +272,12 @@ function MatterDetail({
   href?: string | null;
 }) {
   return (
-    <div>
-      <div className="text-xs font-medium uppercase tracking-[0.06em] text-[var(--color-mute)]">
+    // One ruled row to a detail: the name on the left, the value beside it.
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 border-b border-[var(--color-line-2)] py-1.5">
+      <div className="text-xs leading-5 text-[var(--color-mute)]">
         {label}
       </div>
-      <div className="mt-1 break-words text-sm text-[var(--color-ink)]">
+      <div className="break-words text-sm text-[var(--color-ink)]">
         {value && href ? (
           <Link
             href={href}
@@ -515,7 +516,7 @@ export default function MatterOverviewPage() {
     cardsBesideHearings === 0 ? "lg:col-span-3" : cardsBesideHearings === 1 ? "lg:col-span-2" : "";
 
   return (
-    <div className="grid gap-5 lg:grid-cols-3">
+    <div className="grid gap-x-8 gap-y-6 lg:grid-cols-3">
       {/* PG-004 follow-up (2026-05-01) — single highest-priority
           item demanding attention on this matter, derived from the
           /api/me/today feed. The card auto-hides when nothing is
@@ -547,15 +548,15 @@ export default function MatterOverviewPage() {
               <ScheduleHearingDialog matterId={params.id} />
             ) : null}
           </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
+          <CardContent className="py-1">
+            <ul className="flex flex-col">
               {upcomingHearings.map((h) => (
                 <li
                   key={h.id}
-                  className="flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                  className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] py-2 last:border-0"
                 >
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
+                    <span className="text-sm font-semibold text-[var(--color-ink)]">
                       {codeLabel(h.hearing_type) || "Hearing"}
                     </span>
                     <span
@@ -614,15 +615,15 @@ export default function MatterOverviewPage() {
             <CardTitle>Open tasks</CardTitle>
             <CardDescription>Across this matter.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
+          <CardContent className="py-1">
+            <ul className="flex flex-col">
               {activeTasks.map((task) => (
                 <li
                   key={task.id}
-                  className="flex flex-col gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                  className="flex flex-col gap-1 border-b border-[var(--color-line-2)] py-2 last:border-0"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
+                    <span className="text-sm font-semibold text-[var(--color-ink)]">
                       {task.title}
                     </span>
                     <StatusBadge status={task.status} />
@@ -749,6 +750,7 @@ export default function MatterOverviewPage() {
                 type="button"
                 variant={isEditingMatter ? "ghost" : "outline"}
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 onClick={() => {
                   if (isEditingMatter) {
                     setIsEditingMatter(false);
@@ -1194,7 +1196,7 @@ export default function MatterOverviewPage() {
                   }
                 />
               )}
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-x-8 sm:grid-cols-2">
                 <MatterDetail
                   label="Matter code"
                   value={data.matter.matter_code}

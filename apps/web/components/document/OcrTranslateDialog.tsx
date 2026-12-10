@@ -35,7 +35,7 @@ import {
 const NO_TRANSLATION = "none";
 
 const selectClass =
-  "mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-2)] disabled:text-[var(--color-mute)]";
+  "mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-2)] disabled:text-[var(--color-mute)]";
 
 export function attachmentRenditionsQueryKey(matterId: string, attachmentId: string) {
   return ["matters", matterId, "attachments", attachmentId, "renditions"] as const;

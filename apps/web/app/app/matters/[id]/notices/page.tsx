@@ -85,7 +85,7 @@ const EMPTY_FILTERS: NoticeFilters = {
 };
 
 const selectClass =
-  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1";
+  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1";
 
 function displayName(doc: WorkspaceAttachment): string {
   return doc.original_filename ?? doc.filename ?? "Notice document";
@@ -572,7 +572,7 @@ export default function MatterNoticesPage() {
           <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Notice workflows">
             <Button
               type="button"
-              variant={activeTab === "received" ? "primary" : "outline"}
+              variant={activeTab === "received" ? "selected" : "outline"}
               onClick={() => setActiveTab("received")}
               data-testid="notice-received-tab"
             >
@@ -584,7 +584,7 @@ export default function MatterNoticesPage() {
             </Button>
             <Button
               type="button"
-              variant={activeTab === "sent" ? "primary" : "outline"}
+              variant={activeTab === "sent" ? "selected" : "outline"}
               onClick={() => setActiveTab("sent")}
               data-testid="notice-sent-tab"
             >

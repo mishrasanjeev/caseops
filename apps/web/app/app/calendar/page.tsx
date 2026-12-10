@@ -27,6 +27,7 @@ import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
 import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { CappedList } from "@/components/ui/CappedList";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { pageTitleClass } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
@@ -486,9 +487,9 @@ export default function CalendarPage() {
       <div className="-mb-3 md:mb-0">
         <ScheduleViews current="calendar" />
       </div>
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+          <h1 className={pageTitleClass}>
             Calendar
           </h1>
           <p className="mt-1 hidden text-xs text-[var(--color-mute)] md:block">

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -56,16 +57,11 @@ export default function TodayPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex items-center gap-3">
-        <Sun className="h-6 w-6 text-[var(--color-brand-600)]" aria-hidden />
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--color-ink)]">Today</h1>
-          <p className="text-sm text-[var(--color-mute)]">
-            Hearings, tasks, drafts pending review, overdue invoices, and deadlines —
-            all your matters, prioritised by urgency.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Workspace"
+        title="Today"
+        description="Hearings, tasks, drafts pending review, overdue invoices, and deadlines — all your matters, prioritised by urgency."
+      />
 
       {query.isPending ? (
         <SkeletonGrid />
