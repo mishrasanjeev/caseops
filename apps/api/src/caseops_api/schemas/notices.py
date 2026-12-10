@@ -98,7 +98,7 @@ class NoticeRecord(BaseModel):
 
 class NoticeListResponse(BaseModel):
     notices: list[NoticeRecord]
-    total: int
+    total: int | None = None
     next_cursor: str | None = None
 
 
@@ -112,6 +112,7 @@ class NoticeListFilters(BaseModel):
     due_to: date | None = None
     cursor: str | None = Field(default=None, max_length=1024)
     limit: int = Field(default=100, ge=1, le=100)
+    include_total: bool = True
 
     @field_validator(
         "query",

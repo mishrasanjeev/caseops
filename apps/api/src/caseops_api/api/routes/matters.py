@@ -443,6 +443,8 @@ def current_company_matter_hearing_portfolio(
         ),
     ),
     limit: int = Query(default=500, ge=1, le=1000),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
 ) -> MatterHearingPortfolioResponse:
     return list_matter_hearing_portfolio(
         session,
@@ -450,6 +452,8 @@ def current_company_matter_hearing_portfolio(
         hearing_date=hearing_date,
         upcoming=upcoming,
         limit=limit,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -463,11 +467,13 @@ def current_company_matter_hearing_follow_up(
     session: DbSession,
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=1_000_000),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
     queue: Literal["overdue", "missing_date"] | None = Query(
         default=None,
         description=(
             "Read the rows of one queue only (the other list comes back empty). "
-            "Both counts are always returned."
+            "Both counts are returned when include_total is true."
         ),
     ),
 ) -> MatterHearingFollowUpResponse:
@@ -476,6 +482,8 @@ def current_company_matter_hearing_follow_up(
         context=context,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
         queue=queue,
     )
 
@@ -959,6 +967,8 @@ def get_current_company_matter_audit_events(
     keyword: str | None = Query(default=None, max_length=255),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
 ) -> MatterAuditListResponse:
     return list_matter_audit_events(
         session,
@@ -971,6 +981,8 @@ def get_current_company_matter_audit_events(
         keyword=keyword,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 

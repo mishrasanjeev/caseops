@@ -688,13 +688,16 @@ def list_notices(
             )
         )
     )
+    decoded_cursor = _decode_cursor(filters.cursor) if filters.cursor is not None else None
     register = union_all(standalone_projection, legacy_projection).subquery("notice_register")
-    total = int(session.scalar(select(func.count()).select_from(register)) or 0)
+    total = (
+        int(session.scalar(select(func.count()).select_from(register)) or 0)
+        if filters.include_total
+        else None
+    )
     page_statement = select(register)
-    if filters.cursor is not None:
-        page_statement = page_statement.where(
-            _cursor_clause(register, _decode_cursor(filters.cursor))
-        )
+    if decoded_cursor is not None:
+        page_statement = page_statement.where(_cursor_clause(register, decoded_cursor))
     page_rows = list(
         session.execute(
             page_statement.order_by(

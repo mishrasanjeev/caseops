@@ -651,9 +651,10 @@ class MatterPortfolioHealthResponse(BaseModel):
 class MatterHearingPortfolioResponse(BaseModel):
     company_id: str
     matters: list[MatterRecord]
-    total_count: int
+    total_count: int | None = None
     limit: int
     truncated: bool
+    next_cursor: str | None = None
     # The tenant's calendar day the read used; clients bucket by this day,
     # never by their own clock.
     today: date | None = None
@@ -663,13 +664,14 @@ class MatterHearingFollowUpResponse(BaseModel):
     company_id: str
     overdue_matters: list[MatterRecord]
     missing_date_matters: list[MatterRecord]
-    overdue_count: int
-    missing_date_count: int
+    overdue_count: int | None = None
+    missing_date_count: int | None = None
     limit: int
-    # Rows skipped in each returned queue; page with ``offset`` + ``limit``.
+    # Rows skipped in each returned queue; page with ``cursor`` or ``offset`` + ``limit``.
     offset: int = 0
     # True when a returned queue has rows after this page.
     truncated: bool
+    next_cursor: str | None = None
     # The tenant's calendar day that decides "past listing date".
     today: date | None = None
 

@@ -43,8 +43,16 @@ from caseops_api.schemas.ip_journal_search import (
 )
 from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 from caseops_api.services.ip_india_journal_source import PATENT_SOURCE_KEY
-from caseops_api.services.ip_journal_search import notice_item
+from caseops_api.services.ip_journal_search import (
+    decode_journal_cursor,
+    encode_journal_cursor,
+    notice_item,
+)
 from caseops_api.services.matter_access import visible_ip_dockets_filter
+from caseops_api.services.pagination import (
+    keyset_desc_asc_asc,
+    validate_cursor_offset_exclusivity,
+)
 from caseops_api.services.session_context import SessionContext
 
 MatchScope = Literal["patent", "design"]
@@ -198,7 +206,10 @@ def list_journal_matches(
     scope: MatchScope,
     limit: int = 25,
     offset: int = 0,
+    cursor: str | None = None,
 ) -> IpJournalMatchResponse:
+    validate_cursor_offset_exclusivity(cursor=cursor, offset=offset)
+    decoded_cursor = decode_journal_cursor(cursor) if cursor is not None else None
     offset = min(offset, MAX_OFFSET)
     conditions: list[ColumnElement[bool]] = []
     if scope == "patent":
@@ -222,30 +233,47 @@ def list_journal_matches(
             has_more=False,
             limit=limit,
             offset=offset,
+            next_cursor=None,
             tracked_numbers=0,
             records_truncated=truncated,
         )
-    rows = session.execute(
+    where_clauses: list[ColumnElement[bool]] = [
+        IpPublicJournalDocument.source_key == PATENT_SOURCE_KEY,
+        IpPublicJournalNotice.status == "parsed",
+        or_(*conditions),
+    ]
+    if decoded_cursor is not None:
+        c_date, c_doc_id, c_idx = decoded_cursor
+        where_clauses.append(
+            keyset_desc_asc_asc(
+                IpPublicJournalDocument.journal_date,
+                IpPublicJournalNotice.document_id,
+                IpPublicJournalNotice.notice_index,
+                c_date,
+                c_doc_id,
+                c_idx,
+            )
+        )
+    statement = (
         select(IpPublicJournalNotice, IpPublicJournalDocument)
         .join(
             IpPublicJournalDocument,
             IpPublicJournalDocument.id == IpPublicJournalNotice.document_id,
         )
-        .where(
-            IpPublicJournalDocument.source_key == PATENT_SOURCE_KEY,
-            IpPublicJournalNotice.status == "parsed",
-            or_(*conditions),
-        )
+        .where(*where_clauses)
         .order_by(
             IpPublicJournalDocument.journal_date.desc(),
-            IpPublicJournalNotice.document_id,
-            IpPublicJournalNotice.notice_index,
+            IpPublicJournalNotice.document_id.asc(),
+            IpPublicJournalNotice.notice_index.asc(),
         )
-        .limit(limit + 1)
-        .offset(offset)
-    ).all()
+    )
+    if decoded_cursor is None and offset > 0:
+        statement = statement.offset(offset)
+    rows = session.execute(statement.limit(limit + 1)).all()
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
     items: list[IpJournalMatchItem] = []
-    for notice, document in rows[:limit]:
+    for notice, document in page_rows:
         if scope == "patent":
             records = [
                 *by_application.get(notice.application_key or "", []),
@@ -270,11 +298,21 @@ def list_journal_matches(
                     notice=notice_item(notice, document),
                 )
             )
+    next_cursor = (
+        encode_journal_cursor(
+            page_rows[-1][1].journal_date,
+            page_rows[-1][0].document_id,
+            page_rows[-1][0].notice_index,
+        )
+        if has_more and page_rows
+        else None
+    )
     return IpJournalMatchResponse(
         items=items,
-        has_more=len(rows) > limit,
+        has_more=has_more,
         limit=limit,
         offset=offset,
+        next_cursor=next_cursor,
         tracked_numbers=tracked,
         records_truncated=truncated,
     )
