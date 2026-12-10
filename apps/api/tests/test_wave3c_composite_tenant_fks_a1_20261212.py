@@ -668,7 +668,8 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == 378
+    assert len(sorted_tables) == len(Base.metadata.tables)
+    assert len(sorted_tables) == 377
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
     # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child).
@@ -933,7 +934,7 @@ def test_wave3c_sqlite_compare_metadata_zero_drift_and_index_hygiene(client: Tes
             strict_duplicates=True,
         )
         assert report["status"] == "ok", report
-        assert report["schema_revisions"] == [WAVE3C_REVISION]
+        assert report["schema_revisions"] == [report["required_schema_revision"]]
         assert report["foreign_key_gaps"] == []
         assert report["missing_declared_indexes"] == []
         assert report["mismatched_declared_indexes"] == []
@@ -1015,7 +1016,7 @@ def test_wave3c_postgres_fks_indexes_cross_tenant_rejection_and_whole_firm_casca
             strict_duplicates=True,
         )
         assert report["status"] == "ok", report
-        assert report["schema_revisions"] == [WAVE3C_REVISION]
+        assert report["schema_revisions"] == [report["required_schema_revision"]]
         assert report["foreign_key_gaps"] == []
         assert report["missing_declared_indexes"] == []
         assert report["mismatched_declared_indexes"] == []

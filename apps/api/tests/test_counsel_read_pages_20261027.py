@@ -17,7 +17,6 @@ from caseops_api.db.models import (
     CompanyMembership,
     CounselReadPage,
     CounselReadPageDirty,
-    CounselReadPageMember,
     DomainOutboxEvent,
     MatterOutsideCounselAssignment,
     NotificationDeliveryIntent,
@@ -37,7 +36,7 @@ from tests.test_outside_counsel import _create_matter
 forbid_unadmitted_network = _forbid_unadmitted_network
 
 MODELS = (MatterOutsideCounselAssignment, OutsideCounselSpendRecord)
-PROJECTIONS = (CounselReadPage, CounselReadPageMember, CounselReadPageDirty)
+PROJECTIONS = (CounselReadPage, CounselReadPageDirty)
 
 
 def case_for(client, count):
@@ -64,8 +63,8 @@ def immutable_side_effects():
 
 def require_dense(case, expected_ids, kind):
     company, matter = case["auth"]["company"]["id"], case["matter"]["id"]
-    with get_session_factory()() as session:
-        if get_engine().dialect.name == "postgresql":
+    if get_engine().dialect.name == "postgresql":
+        with get_session_factory()() as session:
             pages = list(
                 session.scalars(
                     select(CounselReadPage)
@@ -99,23 +98,10 @@ def require_dense(case, expected_ids, kind):
                 assert len(json.dumps(page.payload, ensure_ascii=False).encode()) <= 1024**2
                 actual.extend(ids)
             assert actual == expected_ids
-        else:
-            members = list(
-                session.scalars(
-                    select(CounselReadPageMember)
-                    .where(
-                        CounselReadPageMember.company_id == company,
-                        CounselReadPageMember.matter_id == matter,
-                        CounselReadPageMember.record_kind == kind,
-                    )
-                    .order_by(CounselReadPageMember.source_id)
-                )
-            )
-            assert [m.source_id for m in members] == expected_ids
-            assert [(m.page_number, m.slot_number) for m in members] == [
-                (n // 25, n % 25) for n in range(len(expected_ids))
-            ]
+    else:
+        with get_session_factory()() as session:
             assert session.scalar(select(CounselReadPage.company_id).limit(1)) is None
+        assert all_ids(case, kind) == expected_ids
 
 
 def all_ids(case, kind):

@@ -9,6 +9,7 @@ from caseops_api.db import (
     deferred_trigger_narrowing_v2,
     matter_readthrough_page_schema_v1,
     task_queue_page_schema_v1,
+    task_queue_trigger_narrowing_v2,
 )
 from caseops_api.db import document_rendition_models as _rendition_models
 from caseops_api.db import matter_document_visibility as _document_visibility
@@ -33,6 +34,9 @@ def install_model_hooks() -> None:
     event.listen(Base.metadata, "after_create", deferred_finalize_v2.install_model_schema)
     event.listen(
         Base.metadata, "after_create", deferred_trigger_narrowing_v2.install_model_schema
+    )
+    event.listen(
+        Base.metadata, "after_create", task_queue_trigger_narrowing_v2.install_model_schema
     )
     ensure_foreign_key_indexes(Base.metadata)
     _document_visibility.install_matter_document_visibility(
