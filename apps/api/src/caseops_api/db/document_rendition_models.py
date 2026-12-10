@@ -15,6 +15,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -65,6 +66,12 @@ _ACTIVE_SQL = "status IN ('queued', 'inspecting', 'ocr_processing', 'translation
 class MatterAttachmentRendition(Base):
     __tablename__ = "matter_attachment_renditions"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_attachment_renditions_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "attachment_id", "kind", "version", name="uq_matter_attachment_rendition_version",
         ),
@@ -97,9 +104,7 @@ class MatterAttachmentRendition(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"), nullable=False, index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"), nullable=False, index=True,
     )

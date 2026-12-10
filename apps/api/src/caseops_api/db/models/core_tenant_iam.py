@@ -99,16 +99,19 @@ class Company(Base):
         "MatterOutsideCounselAssignment",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="matter,outside_counsel_assignments",
     )
     outside_counsel_spend_records: Mapped[list[Any]] = relationship(
         "OutsideCounselSpendRecord",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="matter,outside_counsel_spend_records",
     )
     court_sync_jobs: Mapped[list[Any]] = relationship(
         "MatterCourtSyncJob",
         back_populates="company",
         cascade="all, delete-orphan",
+        overlaps="court_sync_jobs,matter",
     )
     document_processing_jobs: Mapped[list[Any]] = relationship(
         "DocumentProcessingJob",
@@ -300,7 +303,8 @@ class CompanyMembership(Base):
     employee_profile: Mapped[EmployeeProfile | None] = relationship(
         back_populates="membership",
         uselist=False,
-        foreign_keys="EmployeeProfile.membership_id",
+        foreign_keys="[EmployeeProfile.membership_id, EmployeeProfile.company_id]",
+        overlaps="company",
     )
     custom_role: Mapped[CustomRole | None] = relationship(
         back_populates="assigned_memberships",
@@ -378,6 +382,12 @@ class EmployeeProfile(Base):
 
     __tablename__ = "employee_profiles"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_employee_profiles_membership_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "membership_id",
@@ -396,7 +406,7 @@ class EmployeeProfile(Base):
         nullable=False,
     )
     membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -449,10 +459,11 @@ class EmployeeProfile(Base):
         nullable=False,
     )
 
-    company: Mapped[Company] = relationship()
+    company: Mapped[Company] = relationship(overlaps="employee_profile,membership")
     membership: Mapped[CompanyMembership] = relationship(
         back_populates="employee_profile",
-        foreign_keys=[membership_id],
+        foreign_keys=[membership_id, company_id],
+        overlaps="company",
     )
     manager_membership: Mapped[CompanyMembership | None] = relationship(
         foreign_keys=[manager_membership_id],
@@ -467,6 +478,14 @@ class AccountSetupToken(Base):
     """
 
     __tablename__ = "account_setup_tokens"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_account_setup_tokens_membership_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -479,11 +498,7 @@ class AccountSetupToken(Base):
         nullable=False,
         index=True,
     )
-    membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     token_hash: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
@@ -511,10 +526,11 @@ class AccountSetupToken(Base):
         nullable=False,
     )
 
-    company: Mapped[Company] = relationship()
+    company: Mapped[Company] = relationship(overlaps="membership")
     user: Mapped[User] = relationship()
     membership: Mapped[CompanyMembership] = relationship(
-        foreign_keys=[membership_id],
+        foreign_keys=[membership_id, company_id],
+        overlaps="company",
     )
     created_by_membership: Mapped[CompanyMembership | None] = relationship(
         foreign_keys=[created_by_membership_id],

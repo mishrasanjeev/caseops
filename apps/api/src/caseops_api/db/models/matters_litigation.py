@@ -464,6 +464,7 @@ class Matter(Base):
         back_populates="matter",
         cascade="all, delete-orphan",
         order_by="asc(MatterTagAssignment.created_at)",
+        overlaps="company",
     )
     cause_list_entries: Mapped[list[MatterCauseListEntry]] = relationship(
         back_populates="matter",
@@ -484,6 +485,7 @@ class Matter(Base):
         back_populates="matter",
         cascade="all, delete-orphan",
         order_by="desc(MatterCourtSyncJob.queued_at)",
+        overlaps="company,court_sync_jobs",
     )
     attachments: Mapped[list[MatterAttachment]] = relationship(
         back_populates="matter",
@@ -536,17 +538,20 @@ class Matter(Base):
         back_populates="matter",
         cascade="all, delete-orphan",
         order_by="desc(MatterOutsideCounselAssignment.updated_at)",
+        overlaps="company,outside_counsel_assignments",
     )
     outside_counsel_spend_records: Mapped[list[OutsideCounselSpendRecord]] = relationship(
         back_populates="matter",
         cascade="all, delete-orphan",
         order_by="desc(OutsideCounselSpendRecord.updated_at)",
+        overlaps="company,outside_counsel_spend_records",
     )
     drafting_data_fields: Mapped[list[Any]] = relationship(
         "DraftingDataExtractionField",
         back_populates="matter",
         cascade="all, delete-orphan",
         order_by="DraftingDataExtractionField.created_at.desc()",
+        overlaps="company",
     )
 
 
@@ -589,7 +594,15 @@ class MatterTag(Base):
 
 class MatterTagAssignment(Base):
     __tablename__ = "matter_tag_assignments"
-    __table_args__ = (UniqueConstraint("matter_id", "tag_id", name="uq_matter_tag_assignment"),)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_tag_assignments_matter_company",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("matter_id", "tag_id", name="uq_matter_tag_assignment"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -597,10 +610,7 @@ class MatterTagAssignment(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     tag_id: Mapped[str] = mapped_column(
         ForeignKey("matter_tags.id", ondelete="CASCADE"),
         nullable=False,
@@ -618,8 +628,8 @@ class MatterTagAssignment(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    matter: Mapped[Matter] = relationship(back_populates="tag_assignments")
+    company: Mapped[Any] = relationship("Company", overlaps="matter,tag_assignments")
+    matter: Mapped[Matter] = relationship(back_populates="tag_assignments", overlaps="company")
     tag: Mapped[MatterTag] = relationship(back_populates="assignments")
     created_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
 
@@ -654,6 +664,12 @@ class MatterNote(Base):
 class MatterFileQAEntry(Base):
     __tablename__ = "matter_file_qa_entries"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_file_qa_entries_matter_company",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             "answer_status IN ("
             "'answered', 'partial_answer', 'insufficient_evidence', "
@@ -680,11 +696,7 @@ class MatterFileQAEntry(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -870,6 +882,14 @@ class MatterConflictCheck(Base):
     """
 
     __tablename__ = "matter_conflict_checks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_conflict_checks_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -877,11 +897,7 @@ class MatterConflictCheck(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     ran_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -1092,6 +1108,12 @@ class HearingReminder(Base):
             name="uq_hearing_reminders_recipient_channel_time_generation",
         ),
         ForeignKeyConstraint(
+            ["hearing_id", "company_id"],
+            ["matter_hearings.id", "matter_hearings.company_id"],
+            name="fk_hearing_reminders_hearing_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
             ["matter_id", "company_id"],
             ["matters.id", "matters.company_id"],
             name="fk_hearing_reminder_matter_company",
@@ -1168,10 +1190,7 @@ class HearingReminder(Base):
         String(36),
         nullable=True,
     )
-    hearing_id: Mapped[str] = mapped_column(
-        ForeignKey("matter_hearings.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    hearing_id: Mapped[str] = mapped_column(String(36), nullable=False)
     recipient_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -1333,10 +1352,12 @@ class TrackedCase(Base):
     bookmarks: Mapped[list[TrackedCaseBookmark]] = relationship(
         back_populates="tracked_case",
         cascade="all, delete-orphan",
+        overlaps="company,created_by_membership",
     )
     updates: Mapped[list[TrackedCaseUpdate]] = relationship(
         back_populates="tracked_case",
         cascade="all, delete-orphan",
+        overlaps="company",
     )
     provider_operations: Mapped[list[TrackedCaseProviderOperation]] = relationship(
         back_populates="tracked_case", cascade="all, delete-orphan"
@@ -1349,6 +1370,18 @@ class TrackedCase(Base):
 class TrackedCaseBookmark(Base):
     __tablename__ = "tracked_case_bookmarks"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_tracked_case_bookmarks_tracked_case_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tracked_case_bookmarks_creator_company",
+            ondelete="CASCADE",
+        ),
         Index(
             "ix_tracking_bookmarks_company_matter_active", "company_id", "matter_id", "is_archived"
         ),
@@ -1367,15 +1400,11 @@ class TrackedCaseBookmark(Base):
         nullable=False,
     )
     tracked_case_id: Mapped[str] = mapped_column(
-        ForeignKey("tracked_cases.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
-    created_by_membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
@@ -1399,15 +1428,30 @@ class TrackedCaseBookmark(Base):
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    company: Mapped[Any] = relationship("Company")
-    tracked_case: Mapped[TrackedCase] = relationship(back_populates="bookmarks")
-    created_by_membership: Mapped[Any] = relationship("CompanyMembership")
+    company: Mapped[Any] = relationship(
+        "Company",
+        overlaps="bookmarks,created_by_membership,tracked_case",
+    )
+    tracked_case: Mapped[TrackedCase] = relationship(
+        back_populates="bookmarks",
+        overlaps="company,created_by_membership",
+    )
+    created_by_membership: Mapped[Any] = relationship(
+        "CompanyMembership",
+        overlaps="bookmarks,company,tracked_case",
+    )
     matter: Mapped[Matter | None] = relationship("Matter")
 
 
 class TrackedCaseUpdate(Base):
     __tablename__ = "tracked_case_updates"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_tracked_case_updates_tracked_case_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "tracked_case_id",
             "source_record_key",
@@ -1422,10 +1466,7 @@ class TrackedCaseUpdate(Base):
         nullable=False,
         index=True,
     )
-    tracked_case_id: Mapped[str] = mapped_column(
-        ForeignKey("tracked_cases.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False)
     update_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     source_record_key: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -1451,8 +1492,11 @@ class TrackedCaseUpdate(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    tracked_case: Mapped[TrackedCase] = relationship(back_populates="updates")
+    company: Mapped[Any] = relationship("Company", overlaps="tracked_case,updates")
+    tracked_case: Mapped[TrackedCase] = relationship(
+        back_populates="updates",
+        overlaps="company",
+    )
     model_run: Mapped[Any | None] = relationship("ModelRun")
 
 
@@ -1511,6 +1555,12 @@ class TrackedCaseProviderOperation(Base):
 
     __tablename__ = "tracked_case_provider_operations"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_tracked_case_provider_ops_case_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint("company_id", "correlation_id", name="uq_tracking_operation_correlation"),
         Index("ix_tracking_operation_recovery", "company_id", "status", "lease_expires_at"),
         Index(
@@ -1526,9 +1576,7 @@ class TrackedCaseProviderOperation(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
-    tracked_case_id: Mapped[str] = mapped_column(
-        ForeignKey("tracked_cases.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False)
     poll_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("tracked_case_poll_runs.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -1573,14 +1621,20 @@ class TrackedCaseProviderSnapshot(Base):
     """Append-only provider evidence and normalized diff for one operation."""
 
     __tablename__ = "tracked_case_provider_snapshots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_tracked_case_provider_snaps_case_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    tracked_case_id: Mapped[str] = mapped_column(
-        ForeignKey("tracked_cases.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False)
     operation_id: Mapped[str] = mapped_column(
         ForeignKey("tracked_case_provider_operations.id", ondelete="CASCADE"),
         nullable=False,
@@ -1795,6 +1849,12 @@ class MatterProceedingSignal(Base):
 
     __tablename__ = "matter_proceeding_signals"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_proceeding_signals_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "matter_id",
@@ -1810,7 +1870,7 @@ class MatterProceedingSignal(Base):
         nullable=False,
     )
     matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -1875,6 +1935,14 @@ class MatterProceedingSignal(Base):
 
 class MatterComplianceExtractionRun(Base):
     __tablename__ = "matter_compliance_extraction_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_compliance_extraction_runs_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -1882,11 +1950,7 @@ class MatterComplianceExtractionRun(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     court_order_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_court_orders.id", ondelete="CASCADE"),
         nullable=True,
@@ -1950,6 +2014,12 @@ class MatterComplianceExtractionRun(Base):
 class MatterComplianceItem(Base):
     __tablename__ = "matter_compliance_items"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_compliance_items_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "matter_id",
             "court_order_id",
@@ -1970,10 +2040,7 @@ class MatterComplianceItem(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     court_order_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_court_orders.id", ondelete="CASCADE"),
         nullable=True,
@@ -2256,6 +2323,12 @@ class MatterNextHearingSuggestion(Base):
 class MatterCourtSyncJob(Base):
     __tablename__ = "matter_court_sync_jobs"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_court_sync_jobs_matter_company",
+            ondelete="CASCADE",
+        ),
         Index("ix_matter_court_sync_jobs_queue", "status", "queued_at", "updated_at", "id"),
         Index("ix_matter_court_sync_jobs_recovery", "status", "started_at", "id"),
     )
@@ -2266,11 +2339,7 @@ class MatterCourtSyncJob(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     requested_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -2309,8 +2378,15 @@ class MatterCourtSyncJob(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company", back_populates="court_sync_jobs")
-    matter: Mapped[Matter] = relationship(back_populates="court_sync_jobs")
+    company: Mapped[Any] = relationship(
+        "Company",
+        back_populates="court_sync_jobs",
+        overlaps="court_sync_jobs,matter",
+    )
+    matter: Mapped[Matter] = relationship(
+        back_populates="court_sync_jobs",
+        overlaps="company,court_sync_jobs",
+    )
     requested_by_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
         back_populates="requested_court_sync_jobs",
@@ -2495,6 +2571,14 @@ class AffidavitIntelligenceRun(Base):
     """
 
     __tablename__ = "affidavit_intelligence_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_affidavit_intelligence_runs_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -2502,11 +2586,7 @@ class AffidavitIntelligenceRun(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"),
         nullable=False,
@@ -2565,6 +2645,12 @@ class AffidavitIntelligenceRun(Base):
 class AffidavitStatement(Base):
     __tablename__ = "affidavit_statements"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_affidavit_statements_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "run_id",
             "dedupe_key",
@@ -2582,11 +2668,7 @@ class AffidavitStatement(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"),
         nullable=False,
@@ -2632,6 +2714,12 @@ class AffidavitStatement(Base):
 class AffidavitQuestion(Base):
     __tablename__ = "affidavit_questions"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_affidavit_questions_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "run_id",
             "dedupe_key",
@@ -2649,11 +2737,7 @@ class AffidavitQuestion(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"),
         nullable=False,
@@ -2707,6 +2791,14 @@ class MockHearingSession(Base):
     """Text-first mock hearing session built from source-backed affidavit questions."""
 
     __tablename__ = "mock_hearing_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_mock_hearing_sessions_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -2714,11 +2806,7 @@ class MockHearingSession(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_affidavit_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("affidavit_intelligence_runs.id", ondelete="SET NULL"),
         nullable=True,
@@ -2793,6 +2881,12 @@ class MockHearingSession(Base):
 class MockHearingQuestion(Base):
     __tablename__ = "mock_hearing_questions"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_mock_hearing_questions_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "session_id",
             "turn_index",
@@ -2806,11 +2900,7 @@ class MockHearingQuestion(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     session_id: Mapped[str] = mapped_column(
         ForeignKey("mock_hearing_sessions.id", ondelete="CASCADE"),
         nullable=False,
@@ -2876,6 +2966,14 @@ class MockHearingQuestion(Base):
 
 class MockHearingResponse(Base):
     __tablename__ = "mock_hearing_responses"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_mock_hearing_responses_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -2883,11 +2981,7 @@ class MockHearingResponse(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     session_id: Mapped[str] = mapped_column(
         ForeignKey("mock_hearing_sessions.id", ondelete="CASCADE"),
         nullable=False,
@@ -3018,6 +3112,14 @@ class MatterBillingProfile(Base):
 
 class MatterBillingRate(Base):
     __tablename__ = "matter_billing_rates"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_billing_rates_membership_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -3031,11 +3133,7 @@ class MatterBillingRate(Base):
         index=True,
     )
     rate_scope: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     role: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     practice_area: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
@@ -3061,6 +3159,14 @@ class MatterBillingRate(Base):
 
 class MatterInvoiceExport(Base):
     __tablename__ = "matter_invoice_exports"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_invoice_exports_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -3068,11 +3174,7 @@ class MatterInvoiceExport(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     invoice_id: Mapped[str] = mapped_column(
         ForeignKey("matter_invoices.id", ondelete="CASCADE"),
         nullable=False,
@@ -3180,6 +3282,12 @@ class MatterTimeEntry(Base):
 class MatterInvoice(Base):
     __tablename__ = "matter_invoices"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_invoices_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "invoice_number",
@@ -3200,11 +3308,7 @@ class MatterInvoice(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     issued_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -3508,6 +3612,12 @@ class OutsideCounsel(Base):
 class MatterOutsideCounselAssignment(Base):
     __tablename__ = "matter_outside_counsel_assignments"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_outside_counsel_assignments_matter_company",
+            ondelete="CASCADE",
+        ),
         Index("ix_oc_assignments_company_matter_id", "company_id", "matter_id", "id"),
         UniqueConstraint(
             "matter_id",
@@ -3521,10 +3631,7 @@ class MatterOutsideCounselAssignment(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     counsel_id: Mapped[str] = mapped_column(
         ForeignKey("outside_counsel.id", ondelete="CASCADE"),
         nullable=False,
@@ -3556,8 +3663,15 @@ class MatterOutsideCounselAssignment(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company", back_populates="outside_counsel_assignments")
-    matter: Mapped[Matter] = relationship(back_populates="outside_counsel_assignments")
+    company: Mapped[Any] = relationship(
+        "Company",
+        back_populates="outside_counsel_assignments",
+        overlaps="matter,outside_counsel_assignments",
+    )
+    matter: Mapped[Matter] = relationship(
+        back_populates="outside_counsel_assignments",
+        overlaps="company,outside_counsel_assignments",
+    )
     counsel: Mapped[OutsideCounsel] = relationship(back_populates="assignments")
     assigned_by_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
@@ -3572,6 +3686,12 @@ class MatterOutsideCounselAssignment(Base):
 class OutsideCounselSpendRecord(Base):
     __tablename__ = "outside_counsel_spend_records"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_outside_counsel_spend_records_matter_company",
+            ondelete="CASCADE",
+        ),
         Index("ix_oc_spend_company_matter_id", "company_id", "matter_id", "id"),
     )
 
@@ -3581,7 +3701,7 @@ class OutsideCounselSpendRecord(Base):
         nullable=False,
     )
     matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=False,
         index=True,
     )
@@ -3627,8 +3747,15 @@ class OutsideCounselSpendRecord(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company", back_populates="outside_counsel_spend_records")
-    matter: Mapped[Matter] = relationship(back_populates="outside_counsel_spend_records")
+    company: Mapped[Any] = relationship(
+        "Company",
+        back_populates="outside_counsel_spend_records",
+        overlaps="matter,outside_counsel_spend_records",
+    )
+    matter: Mapped[Matter] = relationship(
+        back_populates="outside_counsel_spend_records",
+        overlaps="company,outside_counsel_spend_records",
+    )
     counsel: Mapped[OutsideCounsel] = relationship(back_populates="spend_records")
     assignment: Mapped[MatterOutsideCounselAssignment | None] = relationship(
         back_populates="spend_records"
@@ -3854,6 +3981,14 @@ class MatterStrategyEntry(Base):
     """
 
     __tablename__ = "matter_strategy_entries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_strategy_entries_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -3861,11 +3996,7 @@ class MatterStrategyEntry(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     entry_type: Mapped[str] = mapped_column(String(24), nullable=False, default="plan")
@@ -3902,8 +4033,8 @@ class MatterStrategyEntry(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    matter: Mapped[Matter] = relationship()
+    company: Mapped[Any] = relationship("Company", overlaps="matter")
+    matter: Mapped[Matter] = relationship(overlaps="company")
     owner_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
         foreign_keys=[owner_membership_id]
@@ -4849,6 +4980,14 @@ class MatterAttachmentAnnotation(Base):
     """
 
     __tablename__ = "matter_attachment_annotations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_matter_attachment_annotations_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -4856,11 +4995,7 @@ class MatterAttachmentAnnotation(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"),
         nullable=False,

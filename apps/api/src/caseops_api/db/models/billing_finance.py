@@ -96,6 +96,12 @@ class BillingDocumentVerification(Base):
 
     __tablename__ = "billing_document_verifications"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_billing_document_verifications_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint("token_hash", name="uq_billing_document_verification_token"),
         Index(
             "ix_billing_document_verifications_source",
@@ -110,11 +116,7 @@ class BillingDocumentVerification(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     document_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False)
     source_id: Mapped[str] = mapped_column(String(36), nullable=False)

@@ -3531,6 +3531,12 @@ class IpDeadlineCoverage(Base):
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_coverages_matter_deadline_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
             ["pending_replacement_membership_id", "company_id"],
             ["company_memberships.id", "company_memberships.company_id"],
             name="fk_ip_coverage_pending_replacement_company",
@@ -3563,11 +3569,7 @@ class IpDeadlineCoverage(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    matter_deadline_id: Mapped[str] = mapped_column(
-        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
+    matter_deadline_id: Mapped[str] = mapped_column(String(36), nullable=False)
     responsible_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     backup_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     coverage_status: Mapped[str] = mapped_column(String(24), nullable=False, default="accepted")
@@ -4576,6 +4578,12 @@ class IpDeadline(Base):
             name="fk_ip_deadline_supersedes_company",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadlines_matter_deadline_company",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("id", "company_id", name="uq_ip_deadline_id_company"),
         UniqueConstraint("matter_deadline_id", name="uq_ip_deadline_operational_projection"),
         CheckConstraint("version > 0", name="ck_ip_deadline_version_positive"),
@@ -4603,9 +4611,7 @@ class IpDeadline(Base):
         ForeignKey("ip_rule_versions.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     calendar_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    matter_deadline_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matter_deadlines.id", ondelete="RESTRICT"), nullable=True
-    )
+    matter_deadline_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     supersedes_deadline_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True
     )

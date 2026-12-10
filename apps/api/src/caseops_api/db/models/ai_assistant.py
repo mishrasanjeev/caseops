@@ -53,6 +53,12 @@ class LitigationIntelligenceReviewAction(Base):
 
     __tablename__ = "litigation_intelligence_review_actions"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_litigation_intel_review_actions_matter_company",
+            ondelete="CASCADE",
+        ),
         CheckConstraint(
             "item_type in ("
             "'proceeding_signal', 'affidavit_statement', 'affidavit_question', "
@@ -81,11 +87,7 @@ class LitigationIntelligenceReviewAction(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     item_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     item_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     source_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
@@ -112,6 +114,12 @@ class LegalKnowledgeGraphRun(Base):
 
     __tablename__ = "legal_knowledge_graph_runs"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_legal_knowledge_graph_runs_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "company_id",
             "matter_id",
@@ -128,11 +136,7 @@ class LegalKnowledgeGraphRun(Base):
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -177,6 +181,12 @@ class LegalKnowledgeGraphRun(Base):
 class LegalKnowledgeGraphNode(Base):
     __tablename__ = "legal_knowledge_graph_nodes"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_legal_knowledge_graph_nodes_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "run_id",
             "node_key",
@@ -214,11 +224,7 @@ class LegalKnowledgeGraphNode(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     node_key: Mapped[str] = mapped_column(String(180), nullable=False, index=True)
     node_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     label: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -241,6 +247,12 @@ class LegalKnowledgeGraphNode(Base):
 class LegalKnowledgeGraphEdge(Base):
     __tablename__ = "legal_knowledge_graph_edges"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_legal_knowledge_graph_edges_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "run_id",
             "from_node_id",
@@ -280,11 +292,7 @@ class LegalKnowledgeGraphEdge(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     from_node_id: Mapped[str] = mapped_column(
         ForeignKey("legal_knowledge_graph_nodes.id", ondelete="CASCADE"),
         nullable=False,
@@ -572,6 +580,14 @@ class PredictiveSignalRun(Base):
     """
 
     __tablename__ = "predictive_signal_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_predictive_signal_runs_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -579,11 +595,7 @@ class PredictiveSignalRun(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
@@ -623,6 +635,14 @@ class PredictiveSignalItem(Base):
     """One controlled predictive signal within a run."""
 
     __tablename__ = "predictive_signal_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_predictive_signal_items_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(
@@ -635,11 +655,7 @@ class PredictiveSignalItem(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     signal_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     label: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -669,6 +685,14 @@ class PredictiveSignalEvidence(Base):
     """Source lineage for a controlled predictive signal."""
 
     __tablename__ = "predictive_signal_evidence"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_predictive_signal_evidence_matter_company",
+            ondelete="CASCADE",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(
@@ -686,11 +710,7 @@ class PredictiveSignalEvidence(Base):
         nullable=False,
         index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     source_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     title: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -718,12 +738,23 @@ class PredictiveOutcomeClassification(Base):
 
     __tablename__ = "predictive_outcome_classifications"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_pred_outcome_classifications_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "source_type",
             "source_id",
             "classification_label",
             "signal_type",
             name="uq_predictive_outcome_classification_source_label_signal",
+        ),
+        Index(
+            "ix_fk_predictive_outcome_classificatio_matter_id_compa_8ac678b8",
+            "matter_id",
+            "company_id",
         ),
     )
 
@@ -739,7 +770,6 @@ class PredictiveOutcomeClassification(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     classification_label: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     signal_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -782,9 +812,20 @@ class PredictiveOutcomeAggregateSnapshot(Base):
 
     __tablename__ = "predictive_outcome_aggregate_snapshots"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_pred_outcome_agg_snapshots_matter_company",
+            ondelete="CASCADE",
+        ),
         UniqueConstraint(
             "scope_key",
             name="uq_predictive_outcome_aggregate_scope_key",
+        ),
+        Index(
+            "ix_fk_predictive_outcome_aggregate_sna_matter_id_compa_19be8c83",
+            "matter_id",
+            "company_id",
         ),
     )
 
@@ -799,7 +840,6 @@ class PredictiveOutcomeAggregateSnapshot(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     court_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     forum_level: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
@@ -1233,6 +1273,12 @@ class DraftingDataExtractionField(Base):
     __tablename__ = "drafting_data_extraction_fields"
     __table_args__ = (
         ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_drafting_data_extraction_fields_matter_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
             ["ip_docket_id", "company_id"],
             ["ip_docket_records.id", "ip_docket_records.company_id"],
             name="fk_drafting_data_ip_docket_company",
@@ -1278,7 +1324,7 @@ class DraftingDataExtractionField(Base):
         nullable=False,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
         index=True,
     )
@@ -1338,8 +1384,12 @@ class DraftingDataExtractionField(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company")
-    matter: Mapped[Any | None] = relationship("Matter", back_populates="drafting_data_fields")
+    company: Mapped[Any] = relationship("Company", overlaps="drafting_data_fields,matter")
+    matter: Mapped[Any | None] = relationship(
+        "Matter",
+        back_populates="drafting_data_fields",
+        overlaps="company",
+    )
     source_attachment: Mapped[Any | None] = relationship("MatterAttachment")
     created_by_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",
