@@ -771,6 +771,18 @@ def tenant_security_policy_record(row: TenantSecurityPolicy) -> TenantSecurityPo
     )
 
 
+def get_tenant_security_policy_record(
+    session: Session,
+    *,
+    company_id: str,
+) -> TenantSecurityPolicyRecord:
+    row = tenant_security_policy(session, company_id=company_id, create=True)
+    assert row is not None
+    record = tenant_security_policy_record(row)
+    session.commit()
+    return record
+
+
 def update_tenant_security_policy(
     session: Session,
     *,

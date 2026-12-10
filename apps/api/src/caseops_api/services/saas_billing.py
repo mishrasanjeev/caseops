@@ -5,13 +5,14 @@ import hashlib
 import json
 from collections.abc import Iterable
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
+from caseops_api.core.errors import NotFoundError
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditActorType,
@@ -47,7 +48,7 @@ from caseops_api.db.models import (
     TrackedCase,
     TrackedCaseBookmark,
 )
-from caseops_api.db.session import serialize_sqlite_writer
+from caseops_api.db.session import CaseOpsSession, serialize_sqlite_writer
 from caseops_api.schemas.saas_billing import (
     AddOnCheckoutRequest,
     BillingAccountRecord,
@@ -829,7 +830,17 @@ def _subscription_record(
     )
 
 
-def current_billing_state(session: Session, context: SessionContext) -> dict[str, Any]:
+def _commit_if_transaction_writes(session: Session) -> None:
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
+
+
+def current_billing_state(
+    session: Session,
+    context: SessionContext,
+    *,
+    commit_writes: bool = False,
+) -> dict[str, Any]:
     subscription = ensure_grandfathered_subscription(session, context.company)
     account = ensure_billing_account(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
@@ -845,13 +856,16 @@ def current_billing_state(session: Session, context: SessionContext) -> dict[str
     )
     if session.new or session.dirty or session.deleted:
         session.flush()
-    return {
+    result = {
         "billing_account": _account_record(account),
         "subscription": _subscription_record(subscription),
         "entitlements": entitlements,
         "usage": snapshot,
         "payment_provider": provider_readiness(),
     }
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return result
 
 
 def provider_readiness() -> dict[str, Any]:
@@ -1968,6 +1982,7 @@ def usage_report(
     context: SessionContext,
     period_start: datetime | None = None,
     period_end: datetime | None = None,
+    commit_writes: bool = False,
 ) -> BillingUsageReportResponse:
     subscription = ensure_grandfathered_subscription(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
@@ -2039,7 +2054,7 @@ def usage_report(
         .group_by(func.date(BillingUsageAttribution.created_at))
         .order_by(func.date(BillingUsageAttribution.created_at).asc())
     )
-    return BillingUsageReportResponse(
+    report = BillingUsageReportResponse(
         period_start=period_start,
         period_end=period_end,
         snapshot=_usage_snapshot(
@@ -2058,9 +2073,17 @@ def usage_report(
             company=context.company,
         ),
     )
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return report
 
 
-def credit_ledger(session: Session, *, context: SessionContext) -> BillingCreditLedgerResponse:
+def credit_ledger(
+    session: Session,
+    *,
+    context: SessionContext,
+    commit_writes: bool = False,
+) -> BillingCreditLedgerResponse:
     ensure_grandfathered_subscription(session, context.company)
     expire_due_ai_credits(session, company_id=context.company.id)
     rows = list(
@@ -2071,7 +2094,7 @@ def credit_ledger(session: Session, *, context: SessionContext) -> BillingCredit
             .limit(500)
         )
     )
-    return BillingCreditLedgerResponse(
+    response = BillingCreditLedgerResponse(
         rows=[
             BillingCreditLedgerRecord(
                 id=row.id,
@@ -2088,6 +2111,9 @@ def credit_ledger(session: Session, *, context: SessionContext) -> BillingCredit
             for row in rows
         ]
     )
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return response
 
 
 def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoiceListResponse:
@@ -2120,7 +2146,7 @@ def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoic
 
 
 def credit_ledger_csv(session: Session, *, context: SessionContext) -> bytes:
-    rows = credit_ledger(session, context=context).rows
+    rows = credit_ledger(session, context=context, commit_writes=False).rows
     return csv_bytes(
         [
             "created_at",
@@ -2186,7 +2212,7 @@ def payments_csv(session: Session, *, context: SessionContext) -> bytes:
 
 
 def spend_csv(session: Session, *, context: SessionContext) -> bytes:
-    report = usage_report(session, context=context)
+    report = usage_report(session, context=context, commit_writes=False)
     return csv_bytes(
         ["key", "label", "quantity", "credits"],
         ((row.key, row.label, row.quantity, row.credits) for row in report.by_feature),
@@ -2194,9 +2220,9 @@ def spend_csv(session: Session, *, context: SessionContext) -> bytes:
 
 
 def statement_csv(session: Session, *, context: SessionContext) -> bytes:
-    current = current_billing_state(session, context)
+    current = current_billing_state(session, context, commit_writes=False)
     invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context).rows
+    ledger = credit_ledger(session, context=context, commit_writes=False).rows
     rows = [
         ("subscription", current["subscription"].plan_code if current["subscription"] else "", ""),
         ("status", current["subscription"].status if current["subscription"] else "", ""),
@@ -2372,9 +2398,9 @@ def invoice_download_pdf(
 
 
 def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
-    current = current_billing_state(session, context)
+    current = current_billing_state(session, context, commit_writes=False)
     invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context).rows[:20]
+    ledger = credit_ledger(session, context=context, commit_writes=False).rows[:20]
     rows: list[tuple[str, object]] = [
         ("Workspace", context.company.name),
         ("Subscription", current["subscription"].plan_name if current["subscription"] else ""),
@@ -2442,10 +2468,104 @@ def reactivate_subscription(
     return _subscription_record(subscription)
 
 
+def export_credit_ledger_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = credit_ledger_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.credit_ledger.exported",
+        target_type="billing_credit_ledger",
+    )
+    session.commit()
+    return content
+
+
+def download_invoice_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    invoice_id: str,
+    fmt: Literal["pdf", "json"],
+) -> tuple[bytes, str, str]:
+    if fmt == "json":
+        content = invoice_download_json(session, context=context, invoice_id=invoice_id)
+        media_type = "application/json"
+        filename = f"caseops-invoice-{invoice_id}.json"
+    else:
+        content = invoice_download_pdf(session, context=context, invoice_id=invoice_id)
+        media_type = "application/pdf"
+        filename = f"caseops-invoice-{invoice_id}.pdf"
+    record_from_context(
+        session,
+        context,
+        action="billing.invoice.downloaded",
+        target_type="billing_manual_invoice",
+        target_id=invoice_id,
+    )
+    session.commit()
+    return content, media_type, filename
+
+
+def export_payments_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = payments_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.payments.exported",
+        target_type="billing_payment_order",
+    )
+    session.commit()
+    return content
+
+
+def download_statement_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    fmt: Literal["csv", "pdf"],
+) -> tuple[bytes, str, str]:
+    if fmt == "pdf":
+        content = statement_pdf(session, context=context)
+        media_type = "application/pdf"
+        filename = "caseops-billing-statement.pdf"
+    else:
+        content = statement_csv(session, context=context)
+        media_type = "text/csv; charset=utf-8"
+        filename = "caseops-billing-statement.csv"
+    record_from_context(
+        session,
+        context,
+        action="billing.statement.downloaded",
+        target_type="billing_statement",
+    )
+    session.commit()
+    return content, media_type, filename
+
+
+def export_spend_report_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = spend_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.spend_report.exported",
+        target_type="billing_usage_report",
+    )
+    session.commit()
+    return content
+
+
 def create_demo_request(
-    session: Session, payload: DemoRequest, *, automated: bool = False
+    session: Session,
+    payload: DemoRequest,
+    *,
+    automated: bool = False,
+    commit: bool = False,
 ) -> DemoRequestResponse:
-    return admit_demo(session, payload, automated=automated)
+    response = admit_demo(session, payload, automated=automated)
+    # The scheduled worker owns transport; HTTP only acknowledges the durable outbox.
+    if commit and session.in_transaction():
+        session.commit()
+    return response
 
 
 def assert_trial_start_allowed(session: Session, payload: TrialStartRequest) -> None:
@@ -2523,6 +2643,40 @@ def start_trial_for_company(
         subscription=subscription,
         entitlements=_plan_entitlements(trial_plan),
     )
+    return subscription
+
+
+def complete_trial_signup(
+    session: Session,
+    *,
+    company_id: str,
+    payload: TrialStartRequest,
+) -> BillingSubscription:
+    company = session.get(Company, company_id)
+    if company is None:
+        raise NotFoundError("Company not found.")
+    subscription = start_trial_for_company(
+        session,
+        company=company,
+        selected_plan=payload.selected_plan,
+        coupon_code=payload.coupon_code,
+    )
+    session.add(
+        BillingEnrollment(
+            company_id=company.id,
+            contact_name=payload.owner_full_name,
+            contact_email=str(payload.owner_email).lower(),
+            contact_mobile=payload.mobile,
+            company_name=payload.company_name,
+            segment=payload.company_type,
+            selected_plan=payload.selected_plan,
+            source=payload.source,
+            status="trial_started",
+            gstin=payload.gstin,
+            coupon_code=payload.coupon_code,
+        )
+    )
+    session.commit()
     return subscription
 
 

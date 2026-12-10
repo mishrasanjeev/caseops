@@ -36,6 +36,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from starlette.types import Message
 
+from caseops_api.core.errors import DomainError
 from caseops_api.core.observability import ensure_request_id, get_request_id
 from caseops_api.core.request_context import is_private_response_path
 
@@ -438,6 +439,19 @@ def register_problem_handlers(
             headers=getattr(exc, "headers", None) or None,
             extras=getattr(exc, "problem_extras", None),
             problem_type=getattr(exc, "problem_type", None),
+        )
+
+    @application.exception_handler(DomainError)
+    async def _domain_error(
+        request: Request, exc: DomainError
+    ) -> JSONResponse:
+        return problem_json(
+            exc.status_code,
+            detail=exc.detail,
+            request=request,
+            headers=exc.headers,
+            extras=exc.extras,
+            problem_type=exc.problem_type,
         )
 
     @application.exception_handler(RequestValidationError)

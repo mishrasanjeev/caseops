@@ -9,8 +9,6 @@ from caseops_api.api.dependencies import DbSession, get_current_context, require
 from caseops_api.core.cookies import issue_session_cookies
 from caseops_api.core.rate_limit import bootstrap_rate_limit, limiter
 from caseops_api.core.settings import get_settings
-from caseops_api.db.models import BillingEnrollment, Company
-from caseops_api.db.session import CaseOpsSession
 from caseops_api.schemas.companies import BootstrapCompanyRequest
 from caseops_api.schemas.saas_billing import (
     AddOnCheckoutRequest,
@@ -26,27 +24,24 @@ from caseops_api.schemas.saas_billing import (
     SubscriptionActionResponse,
     TrialStartRequest,
 )
-from caseops_api.services.audit import record_from_context
 from caseops_api.services.identity import register_company_owner
 from caseops_api.services.saas_billing import (
     assert_trial_start_allowed,
     cancel_subscription,
+    complete_trial_signup,
     create_checkout,
     create_demo_request,
     credit_ledger,
-    credit_ledger_csv,
     current_billing_state,
+    download_invoice_audited,
+    download_statement_audited,
+    export_credit_ledger_audited,
+    export_payments_audited,
+    export_spend_report_audited,
     get_checkout,
-    invoice_download_json,
-    invoice_download_pdf,
     list_invoices,
     list_plan_catalog,
-    payments_csv,
     reactivate_subscription,
-    spend_csv,
-    start_trial_for_company,
-    statement_csv,
-    statement_pdf,
     sync_checkout,
     usage_report,
 )
@@ -73,10 +68,7 @@ def get_billing_plans(session: DbSession) -> BillingPlansResponse:
 
 @router.get("/current", response_model=BillingCurrentResponse)
 def get_current_billing(context: CurrentContext, session: DbSession) -> BillingCurrentResponse:
-    state = current_billing_state(session, context)
-    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
-        session.commit()
-    return BillingCurrentResponse(**state)
+    return BillingCurrentResponse(**current_billing_state(session, context, commit_writes=True))
 
 
 @router.post("/checkout", response_model=BillingCheckoutResponse)
@@ -129,10 +121,7 @@ def get_billing_usage(
     context: CurrentContext,
     session: DbSession,
 ) -> BillingUsageReportResponse:
-    report = usage_report(session, context=context)
-    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
-        session.commit()
-    return report
+    return usage_report(session, context=context, commit_writes=True)
 
 
 @router.get("/credit-ledger", response_model=BillingCreditLedgerResponse)
@@ -140,23 +129,13 @@ def get_credit_ledger(
     context: CurrentContext,
     session: DbSession,
 ) -> BillingCreditLedgerResponse:
-    response = credit_ledger(session, context=context)
-    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
-        session.commit()
-    return response
+    return credit_ledger(session, context=context, commit_writes=True)
 
 
 @router.get("/credit-ledger/export")
 def export_credit_ledger(context: BillingAdmin, session: DbSession) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = credit_ledger_csv(session, context=context)
-    record_from_context(
-        session,
-        context,
-        action="billing.credit_ledger.exported",
-        target_type="billing_credit_ledger",
-    )
-    session.commit()
+    content = export_credit_ledger_audited(session, context=context)
     return _download_response(
         content,
         filename="caseops-credit-ledger.csv",
@@ -180,22 +159,12 @@ def download_billing_invoice(
     format: Literal["pdf", "json"] = Query(default="pdf"),
 ) -> Response:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    if format == "json":
-        content = invoice_download_json(session, context=context, invoice_id=invoice_id)
-        media_type = "application/json"
-        filename = f"caseops-invoice-{invoice_id}.json"
-    else:
-        content = invoice_download_pdf(session, context=context, invoice_id=invoice_id)
-        media_type = "application/pdf"
-        filename = f"caseops-invoice-{invoice_id}.pdf"
-    record_from_context(
+    content, media_type, filename = download_invoice_audited(
         session,
-        context,
-        action="billing.invoice.downloaded",
-        target_type="billing_manual_invoice",
-        target_id=invoice_id,
+        context=context,
+        invoice_id=invoice_id,
+        fmt=format,
     )
-    session.commit()
     return Response(
         content=content,
         media_type=media_type,
@@ -206,14 +175,7 @@ def download_billing_invoice(
 @router.get("/payments/export")
 def export_payments(context: BillingAdmin, session: DbSession) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = payments_csv(session, context=context)
-    record_from_context(
-        session,
-        context,
-        action="billing.payments.exported",
-        target_type="billing_payment_order",
-    )
-    session.commit()
+    content = export_payments_audited(session, context=context)
     return _download_response(
         content,
         filename="caseops-payments.csv",
@@ -228,21 +190,11 @@ def download_billing_statement(
     format: Literal["csv", "pdf"] = Query(default="csv"),
 ) -> Response:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    if format == "pdf":
-        content = statement_pdf(session, context=context)
-        media_type = "application/pdf"
-        filename = "caseops-billing-statement.pdf"
-    else:
-        content = statement_csv(session, context=context)
-        media_type = "text/csv; charset=utf-8"
-        filename = "caseops-billing-statement.csv"
-    record_from_context(
+    content, media_type, filename = download_statement_audited(
         session,
-        context,
-        action="billing.statement.downloaded",
-        target_type="billing_statement",
+        context=context,
+        fmt=format,
     )
-    session.commit()
     if format == "pdf":
         return Response(
             content=content,
@@ -258,23 +210,13 @@ def download_billing_statement(
 
 @router.get("/reports/spend", response_model=BillingUsageReportResponse)
 def get_spend_report(context: CurrentContext, session: DbSession) -> BillingUsageReportResponse:
-    report = usage_report(session, context=context)
-    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
-        session.commit()
-    return report
+    return usage_report(session, context=context, commit_writes=True)
 
 
 @router.get("/reports/spend/export")
 def export_spend_report(context: BillingAdmin, session: DbSession) -> StreamingResponse:
     require_recent_step_up(session, context=context, purpose="billing_export")
-    content = spend_csv(session, context=context)
-    record_from_context(
-        session,
-        context,
-        action="billing.spend_report.exported",
-        target_type="billing_usage_report",
-    )
-    session.commit()
+    content = export_spend_report_audited(session, context=context)
     return _download_response(
         content,
         filename="caseops-spend-report.csv",
@@ -318,30 +260,11 @@ def start_trial(
             owner_password=payload.owner_password,
         ),
     )
-    company = session.get(Company, auth.company.id)
-    assert company is not None
-    subscription = start_trial_for_company(
+    subscription = complete_trial_signup(
         session,
-        company=company,
-        selected_plan=payload.selected_plan,
-        coupon_code=payload.coupon_code,
+        company_id=auth.company.id,
+        payload=payload,
     )
-    session.add(
-        BillingEnrollment(
-            company_id=company.id,
-            contact_name=payload.owner_full_name,
-            contact_email=str(payload.owner_email).lower(),
-            contact_mobile=payload.mobile,
-            company_name=payload.company_name,
-            segment=payload.company_type,
-            selected_plan=payload.selected_plan,
-            source=payload.source,
-            status="trial_started",
-            gstin=payload.gstin,
-            coupon_code=payload.coupon_code,
-        )
-    )
-    session.commit()
     # Same cookie issuance as /api/bootstrap/company so the web client lands
     # in the new workspace without an extra sign-in round-trip.
     settings = get_settings()
@@ -363,10 +286,9 @@ def start_trial(
 def create_enrollment_demo_request(
     request: Request, payload: DemoRequest, session: DbSession
 ) -> DemoRequestResponse:
-    response = create_demo_request(
-        session, payload, automated="x-caseops-automated-test" in request.headers
+    return create_demo_request(
+        session,
+        payload,
+        automated="x-caseops-automated-test" in request.headers,
+        commit=True,
     )
-    # The scheduled worker owns transport; HTTP only acknowledges the durable outbox.
-    if session.in_transaction():
-        session.commit()
-    return response
