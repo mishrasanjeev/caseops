@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from caseops_api.db.models import (
     AuthorityDocument,
@@ -314,7 +314,18 @@ def rebuild_authority_mapping(
     commit: bool = True,
 ) -> AuthorityRemapSummary:
     document = session.scalar(
-        select(AuthorityDocument).where(AuthorityDocument.id == authority_document_id)
+        select(AuthorityDocument)
+        .options(
+            load_only(
+                AuthorityDocument.id,
+                AuthorityDocument.court_name,
+                AuthorityDocument.judges_json,
+                AuthorityDocument.decision_date,
+                AuthorityDocument.source,
+                AuthorityDocument.source_reference,
+            )
+        )
+        .where(AuthorityDocument.id == authority_document_id)
     )
     if document is None:
         raise JudgeMappingError("Authority document not found.")
@@ -473,9 +484,14 @@ def resolve_mapping_review(
     )
     if existing is None:
         document = session.scalar(
-            select(AuthorityDocument).where(
-                AuthorityDocument.id == review.authority_document_id
+            select(AuthorityDocument)
+            .options(
+                load_only(
+                    AuthorityDocument.id,
+                    AuthorityDocument.decision_date,
+                )
             )
+            .where(AuthorityDocument.id == review.authority_document_id)
         )
         if document is None:
             raise JudgeMappingError("Authority document not found.")

@@ -38,10 +38,16 @@ ALLOWED_SOURCE_CATEGORIES = {
 ALLOWED_LEGAL_STATUSES = {"enacted", "advisory", "draft", "repealed"}
 
 
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
 def _section_or_404(session: Session, section_id: str, *, lock: bool) -> StatuteSection:
     stmt = select(StatuteSection).where(StatuteSection.id == section_id)
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     section = session.scalar(stmt)
     if section is None:
         raise HTTPException(status_code=404, detail="Statute section not found.")
@@ -291,10 +297,63 @@ def decide_statute_source_version(
     reason: str,
     client: httpx.Client | None = None,
 ) -> StatuteSourceVersion:
+    actor_membership_id = context.membership.id
+
+    # Phase 1: read-only validation without row locks before any external HTTP probe.
+    proposal = session.scalar(
+        select(StatuteSourceVersion).where(StatuteSourceVersion.id == proposal_id)
+    )
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Source proposal not found.")
+    if proposal.status != "pending":
+        raise HTTPException(status_code=409, detail="Source proposal is already reviewed.")
+    section = _section_or_404(session, proposal.section_id, lock=False)
+    if section.source_version != expected_source_version:
+        raise HTTPException(
+            status_code=409,
+            detail="Statute source version changed; reload before deciding.",
+        )
+    if proposal.proposed_by_membership_id == actor_membership_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Two-person legal review is required; proposer cannot approve or reject.",
+        )
+    reason_value = reason.strip()
+    if len(reason_value) < 5:
+        raise HTTPException(status_code=422, detail="A review reason is required.")
+    if decision not in {"approve", "reject"}:
+        raise HTTPException(status_code=422, detail="Decision must be approve or reject.")
+
+    health: str | None = None
+    health_error: str | None = None
+    observed_section_id = section.id
+    probe_url = proposal.source_url
+    probe_status = proposal.source_status
+    probe_policy = dict(proposal.source_policy_json or {})
+
+    if decision == "approve":
+        _release_read_only_tx_before_io(session)
+        health, health_error = probe_statute_source(
+            source_url=probe_url,
+            source_status=probe_status,
+            source_policy=probe_policy,
+            client=client,
+        )
+        if health != "available":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Source link is {health}; preserve the proposal and use the manual "
+                    "evidence path before approval."
+                ),
+            )
+
+    # Phase 2: lock proposal & section in a fresh short write transaction and re-verify.
     proposal = session.scalar(
         select(StatuteSourceVersion)
         .where(StatuteSourceVersion.id == proposal_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if proposal is None:
         raise HTTPException(status_code=404, detail="Source proposal not found.")
@@ -306,38 +365,30 @@ def decide_statute_source_version(
             status_code=409,
             detail="Statute source version changed; reload before deciding.",
         )
-    if proposal.proposed_by_membership_id == context.membership.id:
+    if proposal.proposed_by_membership_id == actor_membership_id:
         raise HTTPException(
             status_code=409,
             detail="Two-person legal review is required; proposer cannot approve or reject.",
         )
-    reason_value = reason.strip()
-    if len(reason_value) < 5:
-        raise HTTPException(status_code=422, detail="A review reason is required.")
-    if decision not in {"approve", "reject"}:
-        raise HTTPException(status_code=422, detail="Decision must be approve or reject.")
+    if decision == "approve" and (
+        proposal.section_id != observed_section_id
+        or proposal.source_url != probe_url
+        or proposal.source_status != probe_status
+        or dict(proposal.source_policy_json or {}) != probe_policy
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Statute source proposal changed during verification; reload before deciding.",
+        )
 
     now = datetime.now(UTC)
-    proposal.reviewed_by_membership_id = context.membership.id
+    proposal.reviewed_by_membership_id = actor_membership_id
     proposal.reviewed_at = now
     proposal.review_reason = reason_value
     if decision == "reject":
         proposal.status = "rejected"
     else:
-        health, health_error = probe_statute_source(
-            source_url=proposal.source_url,
-            source_status=proposal.source_status,
-            source_policy=dict(proposal.source_policy_json or {}),
-            client=client,
-        )
-        if health != "available":
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"Source link is {health}; preserve the proposal and use the manual "
-                    "evidence path before approval."
-                ),
-            )
+        assert health is not None
         for previous in session.scalars(
             select(StatuteSourceVersion).where(
                 StatuteSourceVersion.section_id == section.id,
@@ -382,7 +433,7 @@ def decide_statute_source_version(
         section.section_url = proposal.source_url
         section.source_version = proposal.proposed_source_version
         section.verified_at = now
-        section.verified_by_membership_id = context.membership.id
+        section.verified_by_membership_id = actor_membership_id
         section.quarantined_at = None
         section.quarantine_reason = None
         section.is_provisional = False
@@ -412,16 +463,37 @@ def check_statute_section_link(
     section_id: str,
     client: httpx.Client | None = None,
 ) -> StatuteSection:
-    section = _section_or_404(session, section_id, lock=True)
+    # Phase 1: read section metadata without row locks before external HTTP probe.
+    section = _section_or_404(session, section_id, lock=False)
+    source_locator_type = section.source_locator_type
     section_url = normalise_india_code_url(section.section_url, statute_id=section.statute_id)
-    if section.source_locator_type != "section_deep_link" or not section_url:
+    source_status = section.source_status
+    source_policy = dict(section.source_policy_json or {})
+    observed_source_version = section.source_version
+
+    _release_read_only_tx_before_io(session)
+    if source_locator_type != "section_deep_link" or not section_url:
         health, health_error = "missing", "section_deep_link_unavailable"
     else:
         health, health_error = probe_statute_source(
             source_url=section_url,
-            source_status=section.source_status,
-            source_policy=dict(section.source_policy_json or {}),
+            source_status=source_status,
+            source_policy=source_policy,
             client=client,
+        )
+
+    # Phase 2: acquire row lock in a fresh short write transaction and persist.
+    section = _section_or_404(session, section_id, lock=True)
+    current_section_url = normalise_india_code_url(
+        section.section_url, statute_id=section.statute_id
+    )
+    if (
+        section.source_version != observed_source_version
+        or current_section_url != section_url
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Statute source version changed during link check; retry.",
         )
     section.link_health_status = health
     section.link_last_checked_at = datetime.now(UTC)

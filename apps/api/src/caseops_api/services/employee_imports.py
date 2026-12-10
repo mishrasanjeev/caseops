@@ -562,8 +562,8 @@ def _validate_rows(
             errors.append("Role is required.")
         elif role not in ROLE_VALUES:
             errors.append("Role must be one of admin, partner, member, paralegal, viewer.")
-        elif context.membership.role == MembershipRole.ADMIN and role != MembershipRole.MEMBER:
-            errors.append("Admins can only assign the member role.")
+        elif context.membership.role != MembershipRole.OWNER and role != MembershipRole.MEMBER:
+            errors.append("Only owners can assign elevated employee roles.")
         if employee_code:
             code_key = employee_code.lower()
             if code_key in duplicate_codes:

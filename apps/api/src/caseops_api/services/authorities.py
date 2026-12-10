@@ -37,7 +37,6 @@ from caseops_api.db.models import (
     AuthorityIngestionRun,
     AuthorityIngestionStatus,
     AuthoritySearchObservation,
-    MembershipRole,
 )
 from caseops_api.schemas.authorities import (
     AuthorityContextualQueryPlan,
@@ -61,6 +60,7 @@ from caseops_api.services.authority_sources import (
     get_authority_source_adapter,
     list_supported_authority_sources,
 )
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.court_sync_sources import (
     CASE_NUMBER_PATTERN,
     _extract_case_references,
@@ -516,11 +516,11 @@ def _forum_precedent_boost(
     return table.get(doc_forum.lower(), 0)
 
 
-def _require_admin(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+def _require_admin(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "authorities:ingest"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can ingest authority data.",
+            detail="Authority ingestion requires the authorities:ingest capability.",
         )
 
 
@@ -860,7 +860,7 @@ def ingest_authority_source(
     context: SessionContext,
     payload: AuthorityIngestionRequest,
 ) -> AuthorityIngestionRunRecord:
-    _require_admin(context)
+    _require_admin(session, context)
 
     run = AuthorityIngestionRun(
         requested_by_membership_id=context.membership.id,

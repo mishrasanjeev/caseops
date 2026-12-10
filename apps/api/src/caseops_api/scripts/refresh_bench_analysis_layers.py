@@ -14,6 +14,7 @@ import argparse
 import logging
 import sys
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.bench_analysis_layers import (
     RefreshSummary,
@@ -27,10 +28,7 @@ logger = logging.getLogger("refresh_bench_analysis_layers")
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    configure_logging()
     parser = argparse.ArgumentParser(
         prog="caseops-refresh-bench-analysis-layers",
     )

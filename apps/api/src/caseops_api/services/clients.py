@@ -6,10 +6,11 @@ pattern used across ``matters`` / ``contracts`` / ``outside_counsel``.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -232,16 +233,23 @@ def _client_record(
 
 
 def _visible_matter_links(
-    session: Session, *, context: SessionContext, client_id: str | None = None,
+    session: Session,
+    *,
+    context: SessionContext,
+    client_id: str | None = None,
+    client_ids: Sequence[str] | None = None,
 ) -> dict[str, list[ClientMatterLink]]:
     """Matter summaries per client, limited to Matters the reader can open.
 
     A client profile lists the code, title and status of every linked
     Matter, so it must use the same tenant and visibility predicate as the
     Matter list: a Matter behind an ethical wall, a restricted Matter or
-    another team's Matter is neither listed nor counted. ``client_id`` limits
-    the read to one client; otherwise every client in the tenant is covered.
+    another team's Matter is neither listed nor counted. ``client_id`` or
+    ``client_ids`` limits the read to specific clients; otherwise every
+    client in the tenant is covered.
     """
+    if client_ids is not None and not client_ids:
+        return {}
     stmt = (
         select(MatterClientAssignment, Matter)
         .join(Matter, Matter.id == MatterClientAssignment.matter_id)
@@ -255,6 +263,8 @@ def _visible_matter_links(
     )
     if client_id is not None:
         stmt = stmt.where(MatterClientAssignment.client_id == client_id)
+    elif client_ids is not None:
+        stmt = stmt.where(MatterClientAssignment.client_id.in_(client_ids))
     out: dict[str, list[ClientMatterLink]] = {}
     for assignment, matter in session.execute(stmt).all():
         out.setdefault(assignment.client_id, []).append(
@@ -370,8 +380,16 @@ def create_client(
     return _client_record(client, matters=[])
 
 
+_CLIENT_SEARCH_MAX_TOKENS = 8
+_CLIENT_LIST_MAX_LIMIT = 500
+
+
 def list_clients(
-    session: Session, *, context: SessionContext,
+    session: Session,
+    *,
+    context: SessionContext,
+    q: str | None = None,
+    limit: int | None = None,
 ) -> ClientListResponse:
     stmt = (
         select(Client)
@@ -381,10 +399,40 @@ def list_clients(
         )
         .order_by(Client.is_active.desc(), func.lower(Client.name))
     )
+    cleaned_q = (q or "").strip()
+    if cleaned_q:
+        for token in cleaned_q.split()[:_CLIENT_SEARCH_MAX_TOKENS]:
+            escaped = token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            stmt = stmt.where(
+                or_(
+                    Client.name.ilike(pattern, escape="\\"),
+                    Client.primary_contact_name.ilike(pattern, escape="\\"),
+                    Client.primary_contact_email.ilike(pattern, escape="\\"),
+                    Client.primary_contact_phone.ilike(pattern, escape="\\"),
+                    Client.city.ilike(pattern, escape="\\"),
+                )
+            )
+    clamped_limit: int | None = None
+    if limit is not None:
+        clamped_limit = max(1, min(limit, _CLIENT_LIST_MAX_LIMIT))
+        stmt = stmt.limit(clamped_limit + 1)
     clients = list(session.scalars(stmt))
-    links = _visible_matter_links(session, context=context)
+    has_more = clamped_limit is not None and len(clients) > clamped_limit
+    if has_more and clamped_limit is not None:
+        clients = clients[:clamped_limit]
+    if not clients:
+        links: dict[str, list[ClientMatterLink]] = {}
+    elif cleaned_q or limit is not None or len(clients) <= _CLIENT_LIST_MAX_LIMIT:
+        links = _visible_matter_links(
+            session,
+            context=context,
+            client_ids=[c.id for c in clients],
+        )
+    else:
+        links = _visible_matter_links(session, context=context)
     records = [_client_record(c, matters=links.get(c.id, [])) for c in clients]
-    return ClientListResponse(clients=records, next_cursor=None)
+    return ClientListResponse(clients=records, next_cursor="more" if has_more else None)
 
 
 def get_client(

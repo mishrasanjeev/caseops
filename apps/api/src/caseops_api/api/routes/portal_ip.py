@@ -99,11 +99,17 @@ def download_portal_publication_document(
     version = portal_document_download(
         session, portal_user=portal_user, publication_id=publication_id
     )
-    path: Path = resolve_storage_path(version.storage_key)
+    storage_key = version.storage_key
+    filename = version.display_name
+    media_type = version.content_type or "application/octet-stream"
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+    path: Path = resolve_storage_path(storage_key)
     return FileResponse(
         path=path,
-        filename=version.display_name,
-        media_type=version.content_type or "application/octet-stream",
+        filename=filename,
+        media_type=media_type,
     )
 
 

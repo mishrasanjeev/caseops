@@ -1606,6 +1606,7 @@ function HearingWorkflowCard({
     enabled: Boolean(hearings.data?.hearings.some((hearing) =>
       hearing.reminder_policy?.recipient_membership_ids?.length)),
     retry: false,
+    staleTime: 5 * 60_000,
   });
 
   const refresh = () =>

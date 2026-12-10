@@ -1646,6 +1646,12 @@ def upload_notice_file(
     return _standalone_record(refreshed, visible_ids=visible_ids)
 
 
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
 def get_notice_download(
     session: Session,
     *,
@@ -1663,7 +1669,7 @@ def get_notice_download(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Notice has no file attached.",
             )
-        storage_path = resolve_storage_path(notice.storage_key)
+        storage_key = notice.storage_key
         filename = notice.original_filename
         content_type = notice.content_type
     else:
@@ -1677,10 +1683,12 @@ def get_notice_download(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Notice not found.",
             )
-        storage_path = resolve_storage_path(legacy.storage_key)
+        storage_key = legacy.storage_key
         filename = legacy.original_filename
         content_type = legacy.content_type
 
+    _release_read_only_tx_before_io(session)
+    storage_path = resolve_storage_path(storage_key)
     if not Path(storage_path).exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -31,7 +31,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.orm import Session
 
 from caseops_api.core.automated_test_context import (
@@ -340,17 +340,28 @@ def _collapse(value: str) -> str:
 
 
 def _judgment_excerpt(
-    session: Session, result: AuthoritySearchResult, document_text: str | None
+    session: Session,
+    result: AuthoritySearchResult,
+    document_text: str | None,
+    *,
+    chunks_by_id: dict[str, tuple[int, str | None]] | None = None,
 ) -> str:
     chunk_ids = [chunk_id for chunk_id, _index, _sha in result._grounding_chunks]
     parts: list[str] = []
     if chunk_ids:
-        rows = session.execute(
-            select(AuthorityDocumentChunk.chunk_index, AuthorityDocumentChunk.content)
-            .where(AuthorityDocumentChunk.id.in_(chunk_ids))
-            .order_by(AuthorityDocumentChunk.chunk_index)
-        ).all()
-        parts = [row.content for row in rows if row.content]
+        if chunks_by_id is not None:
+            matched = sorted(
+                (chunks_by_id[cid] for cid in dict.fromkeys(chunk_ids) if cid in chunks_by_id),
+                key=lambda item: item[0],
+            )
+            parts = [content for _index, content in matched if content]
+        else:
+            rows = session.execute(
+                select(AuthorityDocumentChunk.chunk_index, AuthorityDocumentChunk.content)
+                .where(AuthorityDocumentChunk.id.in_(chunk_ids))
+                .order_by(AuthorityDocumentChunk.chunk_index)
+            ).all()
+            parts = [row.content for row in rows if row.content]
     if not parts and document_text:
         # Prefer verbatim judgment text over a generated summary so quoted
         # passages can be verified against the source.
@@ -417,6 +428,58 @@ def _is_citable_section(section: StatuteSection) -> bool:
 def _ref_label(session: Session, ref: tuple[str, str]) -> str:
     statute = session.get(Statute, ref[0])
     return f"{ref[1]}, {statute.long_name}" if statute is not None else f"{ref[1]} ({ref[0]})"
+
+
+def _batch_ref_labels(
+    session: Session, refs: Iterable[tuple[str, str]]
+) -> tuple[str, ...]:
+    ref_list = list(refs)
+    if not ref_list:
+        return ()
+    statute_ids = {ref[0] for ref in ref_list}
+    statutes = {
+        row.id: row
+        for row in session.scalars(select(Statute).where(Statute.id.in_(statute_ids)))
+    }
+    return tuple(
+        f"{ref[1]}, {statutes[ref[0]].long_name}"
+        if ref[0] in statutes
+        else f"{ref[1]} ({ref[0]})"
+        for ref in ref_list
+    )
+
+
+def _batch_known_provisions(
+    session: Session, refs: Iterable[tuple[str, str]]
+) -> set[tuple[str, str]]:
+    unique_refs = set(refs)
+    if not unique_refs:
+        return set()
+    known = {ref for ref in unique_refs if ref[1].startswith("Article")}
+    to_check = unique_refs - known
+    if not to_check:
+        return known
+    statute_ids = {ref[0] for ref in to_check}
+    catalogued_statutes = set(
+        session.scalars(
+            select(StatuteSection.statute_id)
+            .where(StatuteSection.statute_id.in_(statute_ids))
+            .distinct()
+        )
+    )
+    existing_pairs = set(
+        session.execute(
+            select(StatuteSection.statute_id, StatuteSection.section_number).where(
+                tuple_(StatuteSection.statute_id, StatuteSection.section_number).in_(
+                    list(to_check)
+                )
+            )
+        ).all()
+    )
+    for ref in to_check:
+        if ref[0] not in catalogued_statutes or ref in existing_pairs:
+            known.add(ref)
+    return known
 
 
 def _matter_statute_refs(session: Session, matter: Matter | None) -> list[tuple[str, str]]:
@@ -502,14 +565,15 @@ def _resolve_focus(session: Session, query: str, matter: Matter | None) -> _Focu
                 _build_contextual_query_plan(matter_text).statutes_or_sections
             )
         ]
-    refs = [ref for ref in refs if _known_provision(session, ref)][:MAX_FOCUS_REFS]
+    known_refs = _batch_known_provisions(session, refs)
+    refs = [ref for ref in refs if ref in known_refs][:MAX_FOCUS_REFS]
     pending = tuple(number for number in bare if number not in {ref[1] for ref in refs})
     if not refs:
         return _Focus(pending=pending)
     return _Focus(
         refs=tuple(refs),
         origin=origin,
-        labels=tuple(_ref_label(session, ref) for ref in refs),
+        labels=_batch_ref_labels(session, refs),
         pending=pending,
     )
 
@@ -693,22 +757,34 @@ def _statute_sections(
         refs.extend(
             (ref, "judgment_citation") for ref in _cited_refs(document) if ref[0] in focus.acts
         )
-    found: list[_StatuteMatch] = []
+    ordered_refs: list[tuple[tuple[str, str], str]] = []
     seen: set[tuple[str, str]] = set()
-    for (statute_id, section_number), retrieval in refs:
-        if len(found) >= MAX_STATUTE_SECTIONS:
-            break
-        if (statute_id, section_number) in seen:
+    for pair, retrieval in refs:
+        if pair in seen:
             continue
-        seen.add((statute_id, section_number))
-        row = session.execute(
+        seen.add(pair)
+        ordered_refs.append((pair, retrieval))
+
+    rows_by_pair: dict[tuple[str, str], tuple[StatuteSection, Statute]] = {}
+    if ordered_refs:
+        pairs = [pair for pair, _retrieval in ordered_refs]
+        for section, statute in session.execute(
             select(StatuteSection, Statute)
             .join(Statute, Statute.id == StatuteSection.statute_id)
             .where(
-                StatuteSection.statute_id == statute_id,
-                StatuteSection.section_number == section_number,
+                tuple_(StatuteSection.statute_id, StatuteSection.section_number).in_(pairs)
             )
-        ).first()
+        ).all():
+            rows_by_pair.setdefault(
+                (section.statute_id, section.section_number),
+                (section, statute),
+            )
+
+    found: list[_StatuteMatch] = []
+    for pair, retrieval in ordered_refs:
+        if len(found) >= MAX_STATUTE_SECTIONS:
+            break
+        row = rows_by_pair.get(pair)
         if row is None or not _is_citable_section(row[0]):
             continue
         found.append(_StatuteMatch(section=row[0], statute=row[1], retrieval=retrieval))
@@ -795,20 +871,46 @@ CONTEXT_ONLY_JUDGMENTS = 3
 def _candidates(
     session: Session, results: list[AuthoritySearchResult], focus: _Focus, offset: int = 0
 ) -> list[_Candidate]:
-    documents = {
-        row.id: row
-        for row in session.scalars(
-            select(AuthorityDocument).where(
-                AuthorityDocument.id.in_([item.authority_document_id for item in results])
+    doc_ids = [item.authority_document_id for item in results]
+    documents = (
+        {
+            row.id: row
+            for row in session.scalars(
+                select(AuthorityDocument).where(AuthorityDocument.id.in_(doc_ids))
             )
+        }
+        if doc_ids
+        else {}
+    )
+    all_chunk_ids = list(
+        dict.fromkeys(
+            chunk_id
+            for item in results
+            for chunk_id, _index, _sha in item._grounding_chunks
         )
-    }
+    )
+    chunks_by_id: dict[str, tuple[int, str | None]] = (
+        {
+            row.id: (row.chunk_index, row.content)
+            for row in session.execute(
+                select(
+                    AuthorityDocumentChunk.id,
+                    AuthorityDocumentChunk.chunk_index,
+                    AuthorityDocumentChunk.content,
+                ).where(AuthorityDocumentChunk.id.in_(all_chunk_ids))
+            ).all()
+        }
+        if all_chunk_ids
+        else {}
+    )
     picked: list[_Candidate] = []
     for rank, item in enumerate(results, start=offset):
         document = documents.get(item.authority_document_id)
         if document is None:
             continue
-        excerpt = _judgment_excerpt(session, item, document.document_text)
+        excerpt = _judgment_excerpt(
+            session, item, document.document_text, chunks_by_id=chunks_by_id
+        )
         if not excerpt:
             continue
         tier, others = _engagement(document, excerpt, focus) if focus.refs else (0, [])
@@ -830,19 +932,31 @@ def _infer_bare_section_focus(
     numbers = numbers or tuple(bare_section_numbers(query))
     if not numbers:
         return None
-    counts: Counter[tuple[str, str]] = Counter()
+    per_item_refs: list[set[tuple[str, str]]] = []
+    candidate_refs: set[tuple[str, str]] = set()
     for item in pool:
-        refs = set(_cited_refs(item.document)) | set(
-            parse_section_references(
-                " ".join(
-                    part for part in (item.document.title, item.excerpt, item.document.summary)
-                    if part
+        refs = {
+            ref
+            for ref in (
+                set(_cited_refs(item.document))
+                | set(
+                    parse_section_references(
+                        " ".join(
+                            part
+                            for part in (item.document.title, item.excerpt, item.document.summary)
+                            if part
+                        )
+                    )
                 )
             )
-        )
-        counts.update(
-            ref for ref in refs if ref[1] in numbers and _known_provision(session, ref)
-        )
+            if ref[1] in numbers
+        }
+        per_item_refs.append(refs)
+        candidate_refs.update(refs)
+    known_refs = _batch_known_provisions(session, candidate_refs)
+    counts: Counter[tuple[str, str]] = Counter()
+    for refs in per_item_refs:
+        counts.update(ref for ref in refs if ref in known_refs)
     chosen: list[tuple[str, str]] = []
     for number in numbers:
         ranked = sorted(
@@ -852,7 +966,7 @@ def _infer_bare_section_focus(
             chosen.append(ranked[0][1])
     if not chosen:
         return None
-    labels = tuple(_ref_label(session, ref) for ref in chosen)
+    labels = _batch_ref_labels(session, chosen)
     return _Focus(
         refs=tuple(chosen),
         origin="inferred",
@@ -2123,13 +2237,32 @@ def _suggestions(session: Session, answer: ResearchAnswer) -> list[str]:
         candidates.extend(question_refs)
     candidates.extend(ref for ref in _matter_statute_refs(session, matter) if ref not in candidates)
     asked = _collapse(answer.query).casefold()
+    eligible_candidates = [
+        ref
+        for ref in candidates
+        if not (answer.error_code == "no_sources" and ref in question_refs)
+    ]
+    citable_by_pair: dict[tuple[str, str], tuple[StatuteSection, Statute]] = {}
+    if eligible_candidates:
+        for section, statute in session.execute(
+            select(StatuteSection, Statute)
+            .join(Statute, Statute.id == StatuteSection.statute_id)
+            .where(
+                tuple_(StatuteSection.statute_id, StatuteSection.section_number).in_(
+                    eligible_candidates
+                )
+            )
+        ).all():
+            citable_by_pair.setdefault(
+                (section.statute_id, section.section_number),
+                (section, statute),
+            )
     suggestions: list[str] = []
-    for ref in candidates:
-        if answer.error_code == "no_sources" and ref in question_refs:
+    for ref in eligible_candidates:
+        row = citable_by_pair.get(ref)
+        if row is None or not _is_citable_section(row[0]):
             continue
-        if not _ref_is_citable(session, ref):
-            continue
-        label = _ref_label(session, ref)
+        label = f"{ref[1]}, {row[1].long_name}"
         suggestions.append(
             f"What are the essential ingredients, time limits and procedure under {label}?"
         )

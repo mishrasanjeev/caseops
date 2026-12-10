@@ -835,7 +835,11 @@ function RecipientsField({
 }) {
   // Same directory and predicate the picker uses: when every active colleague
   // is already a recipient there is nothing to add, so the picker is disabled.
-  const colleagues = useQuery({ queryKey: ["company-users"], queryFn: () => listCompanyUsers() });
+  const colleagues = useQuery({
+    queryKey: ["company-users"],
+    queryFn: () => listCompanyUsers(),
+    staleTime: 5 * 60_000,
+  });
   const nobodyToAdd = colleagues.isSuccess && !colleagues.data.users.some(
     (user) => user.membership_active && user.user_active && !recipients.includes(user.membership_id),
   );

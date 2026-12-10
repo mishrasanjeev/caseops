@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.case_tracking import (
     case_tracking_window_state,
@@ -29,6 +30,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    configure_logging()
     args = _parser().parse_args(argv)
     enforce_window = should_enforce_case_tracking_window(force=args.force)
     window = case_tracking_window_state()

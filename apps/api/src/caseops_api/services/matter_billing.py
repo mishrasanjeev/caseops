@@ -19,7 +19,6 @@ from caseops_api.db.models import (
     MatterInvoice,
     MatterInvoiceExport,
     MatterOutsideCounselAssignment,
-    MembershipRole,
     OutsideCounsel,
     PortalUser,
 )
@@ -45,6 +44,7 @@ from caseops_api.services.billing_document_verification import (
     issue_verification,
     record_pdf_fingerprint,
 )
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.document_branding import (
     effective_watermark,
     letterhead_lines,
@@ -128,8 +128,8 @@ def _rate_record(rate: MatterBillingRate) -> MatterBillingRateRecord:
     )
 
 
-def _admin_required(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+def _admin_required(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "workspace:admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Matter billing configuration requires workspace admin access.",
@@ -158,7 +158,7 @@ def list_billing_profiles(
     *,
     context: SessionContext,
 ) -> list[MatterBillingProfileRecord]:
-    _admin_required(context)
+    _admin_required(session, context)
     profiles = list(
         session.scalars(
             select(MatterBillingProfile)
@@ -176,7 +176,7 @@ def create_billing_profile(
     context: SessionContext,
     payload: MatterBillingProfileCreateRequest,
 ) -> MatterBillingProfileRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = MatterBillingProfile(
         company_id=context.company.id,
         name=payload.name.strip(),
@@ -232,7 +232,7 @@ def update_billing_profile(
     profile_id: str,
     payload: MatterBillingProfileUpdateRequest,
 ) -> MatterBillingProfileRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = session.scalar(
         select(MatterBillingProfile)
         .options(selectinload(MatterBillingProfile.rates))
@@ -313,7 +313,7 @@ def add_billing_rate(
     profile_id: str,
     payload: MatterBillingRateCreateRequest,
 ) -> MatterBillingRateRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = session.scalar(
         select(MatterBillingProfile).where(
             MatterBillingProfile.id == profile_id,
@@ -395,7 +395,7 @@ def preview_invoice_number(
     context: SessionContext,
     profile_id: str | None = None,
 ) -> InvoiceNumberPreviewResponse:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = None
     if profile_id:
         profile = session.scalar(

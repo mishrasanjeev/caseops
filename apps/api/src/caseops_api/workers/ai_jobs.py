@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 
+import caseops_api.workers._common as _worker_common
 from caseops_api.core.settings import get_settings
 
 AI_JOB_WORKER_ADMISSION_PROTOCOL_VERSION = 1
 
 
 def main(argv: list[str] | None = None) -> int:
+    _worker_common.bootstrap_worker_logging()
     settings = get_settings()
     parser = argparse.ArgumentParser(prog="caseops-ai-job-worker")
     parser.add_argument("--once", action="store_true")

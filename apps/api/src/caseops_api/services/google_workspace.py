@@ -150,6 +150,10 @@ def refresh_google_workspace_access_token(
             "Google authorization must be renewed.", reauthorization_required=True
         )
 
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
     try:
         import httpx
     except ImportError as exc:  # pragma: no cover - dependency is present in app envs

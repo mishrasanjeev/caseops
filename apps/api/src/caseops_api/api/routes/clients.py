@@ -66,8 +66,10 @@ CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
 def get_current_company_clients(
     context: ClientViewer,
     session: DbSession,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
 ) -> ClientListResponse:
-    return list_clients(session, context=context)
+    return list_clients(session, context=context, q=q, limit=limit)
 
 
 @router.post("/", response_model=ClientRecord, summary="Create a client")

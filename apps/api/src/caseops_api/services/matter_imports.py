@@ -76,6 +76,7 @@ MATTER_IMPORT_MAX_ROWS = 500
 MATTER_IMPORT_MAX_DOCUMENT_REFERENCES = 2000
 MATTER_IMPORT_PREVIEW_TTL = timedelta(hours=24)
 MATTER_IMPORT_STALE_AFTER = timedelta(minutes=10)
+MATTER_IMPORT_COMMIT_BATCH_SIZE = 25
 MATTER_IMPORT_XLSX_MAX_ENTRIES = 1000
 MATTER_IMPORT_XLSX_MAX_ENTRY_BYTES = 16 * 1024 * 1024
 MATTER_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
@@ -3392,72 +3393,83 @@ def commit_matter_import(
     session.commit()
 
     valid_row_ids = [row.id for row in persisted_rows if row.status == MatterImportRowStatus.VALID]
-    for row_id in valid_row_ids:
-        # Each row commits independently. Reacquire before loading/flushing the
-        # next row, without extending a tenant lock across the whole import.
+    batch_size = MATTER_IMPORT_COMMIT_BATCH_SIZE
+    for batch_start in range(0, len(valid_row_ids), batch_size):
+        batch_row_ids = valid_row_ids[batch_start : batch_start + batch_size]
+        # Acquire tenant authority admission once per batch BEFORE any row
+        # savepoint, and release it at the batch commit boundary so a large
+        # import neither commits per row nor holds a tenant lock across the
+        # whole job.
         lock_matter_private_authority(session, company_id=context.company.id)
-        row = session.get(MatterBulkImportRow, row_id)
-        if row is None:
-            continue
-        row_number = row.row_number
-        try:
-            created = create_matter(
-                session,
-                context=context,
-                payload=_payload_from_normalized(row.normalized_json),
-                commit=False,
+        batch_rows = {
+            item.id: item
+            for item in session.scalars(
+                select(MatterBulkImportRow).where(
+                    MatterBulkImportRow.id.in_(batch_row_ids)
+                )
             )
-            row.status = MatterImportRowStatus.CREATED
-            row.created_matter_id = created.id
-            row.updated_at = _now()
-            heartbeat = session.get(MatterBulkImportJob, job_id)
-            if heartbeat is not None:
-                heartbeat.updated_at = row.updated_at
-            record_from_context(
-                session,
-                context,
-                action="matter.import.row_created",
-                target_type="matter_import",
-                target_id=job_id,
-                matter_id=created.id,
-                result=AuditResult.SUCCESS,
-                metadata={"row_number": row.row_number},
-            )
-            # Matter creation, its audit/activity records, the row outcome, and
-            # the heartbeat are committed as one transaction.
-            session.commit()
-        except HTTPException as exc:
-            session.rollback()
-            row = session.get(MatterBulkImportRow, row_id)
-            if row is not None:
-                row.status = MatterImportRowStatus.FAILED
-                row.errors_json = [
+        }
+        heartbeat = session.get(MatterBulkImportJob, job_id)
+        for row_id in batch_row_ids:
+            row = batch_rows.get(row_id) or session.get(MatterBulkImportRow, row_id)
+            if row is None:
+                continue
+            row_number = row.row_number
+            row_error: str | None = None
+            try:
+                with session.begin_nested():
+                    created = create_matter(
+                        session,
+                        context=context,
+                        payload=_payload_from_normalized(row.normalized_json),
+                        commit=False,
+                    )
+                    row.status = MatterImportRowStatus.CREATED
+                    row.created_matter_id = created.id
+                    row.updated_at = _now()
+                    if heartbeat is not None:
+                        heartbeat.updated_at = row.updated_at
+                    record_from_context(
+                        session,
+                        context,
+                        action="matter.import.row_created",
+                        target_type="matter_import",
+                        target_id=job_id,
+                        matter_id=created.id,
+                        result=AuditResult.SUCCESS,
+                        metadata={"row_number": row.row_number},
+                    )
+                    session.flush()
+            except HTTPException as exc:
+                row_error = (
                     str(exc.detail)
                     if exc.status_code in {status.HTTP_400_BAD_REQUEST, status.HTTP_409_CONFLICT}
                     else "Matter could not be created after validation."
-                ]
-                row.updated_at = _now()
-                heartbeat = session.get(MatterBulkImportJob, job_id)
-                if heartbeat is not None:
-                    heartbeat.updated_at = row.updated_at
-                session.commit()
-        except Exception:
-            safe_job_id = job_id.replace("\r", r"\r").replace("\n", r"\n")
-            logger.exception(
-                "Unexpected matter import row failure (job_id=%s, row_number=%s)",
-                safe_job_id,
-                row_number,
-            )
-            session.rollback()
-            row = session.get(MatterBulkImportRow, row_id)
-            if row is not None:
-                row.status = MatterImportRowStatus.FAILED
-                row.errors_json = ["Matter could not be created after validation."]
-                row.updated_at = _now()
-                heartbeat = session.get(MatterBulkImportJob, job_id)
-                if heartbeat is not None:
-                    heartbeat.updated_at = row.updated_at
-                session.commit()
+                )
+            except Exception:
+                safe_job_id = job_id.replace("\r", r"\r").replace("\n", r"\n")
+                logger.exception(
+                    "Unexpected matter import row failure (job_id=%s, row_number=%s)",
+                    safe_job_id,
+                    row_number,
+                )
+                row_error = "Matter could not be created after validation."
+
+            if row_error is not None:
+                # Savepoint rollback discarded only this row's partial writes
+                # while keeping all earlier rows in the batch intact.
+                failed_row = session.get(MatterBulkImportRow, row_id)
+                if failed_row is not None:
+                    failed_row.status = MatterImportRowStatus.FAILED
+                    failed_row.errors_json = [row_error]
+                    failed_row.updated_at = _now()
+                    heartbeat = session.get(MatterBulkImportJob, job_id)
+                    if heartbeat is not None:
+                        heartbeat.updated_at = failed_row.updated_at
+                    session.flush()
+        # Commit all created/failed row outcomes, audit/activity rows, and the
+        # job heartbeat for this batch as one transaction.
+        session.commit()
 
     job = _load_job(session, context=context, job_id=job_id)
     final_rows = list(

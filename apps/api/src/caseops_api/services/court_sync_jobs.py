@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -39,7 +41,31 @@ from caseops_api.services.matters import (
 )
 from caseops_api.services.session_context import SessionContext
 
+logger = logging.getLogger(__name__)
+
 _MAX_COURT_SYNC_BATCH = 25
+MAX_COURT_SYNC_ATTEMPTS = 3
+MAX_ATTEMPTS = MAX_COURT_SYNC_ATTEMPTS
+_COURT_SYNC_RECOVERY_RE = re.compile(
+    r"^Recovered stale court sync job for retry \(attempt (\d+)/(\d+)\)\.$"
+)
+_LEGACY_COURT_SYNC_RECOVERY_MESSAGE = "Recovered stale court sync job for retry."
+
+
+def _parse_stale_recovery_count(error_message: str | None) -> int:
+    if not error_message:
+        return 0
+    cleaned = error_message.strip()
+    match = _COURT_SYNC_RECOVERY_RE.match(cleaned)
+    if match:
+        return int(match.group(1))
+    if cleaned == _LEGACY_COURT_SYNC_RECOVERY_MESSAGE:
+        return 1
+    return 0
+
+
+def _is_stale_recovery_marker(error_message: str | None) -> bool:
+    return _parse_stale_recovery_count(error_message) > 0
 
 
 @dataclass(frozen=True)
@@ -281,10 +307,29 @@ def recover_stale_matter_court_sync_jobs(
                 _utc(job.updated_at),
                 _utc(job.started_at),
             ) + timedelta(microseconds=1)
-            job.status = MatterCourtSyncJobStatus.QUEUED
-            job.error_message = "Recovered stale court sync job for retry."
-            job.started_at = None
-            job.completed_at = None
+            attempt_number = _parse_stale_recovery_count(job.error_message) + 1
+            if attempt_number >= MAX_COURT_SYNC_ATTEMPTS:
+                job.status = MatterCourtSyncJobStatus.FAILED
+                job.error_message = (
+                    f"Dead-lettered after {attempt_number} attempts "
+                    f"(max {MAX_COURT_SYNC_ATTEMPTS}): "
+                    "court sync job repeatedly stalled during processing."
+                )
+                job.completed_at = utcnow()
+                logger.warning(
+                    "court_sync_job_dead_lettered job_id=%s attempts=%d max_attempts=%d",
+                    job.id,
+                    attempt_number,
+                    MAX_COURT_SYNC_ATTEMPTS,
+                )
+            else:
+                job.status = MatterCourtSyncJobStatus.QUEUED
+                job.error_message = (
+                    "Recovered stale court sync job for retry "
+                    f"(attempt {attempt_number}/{MAX_COURT_SYNC_ATTEMPTS})."
+                )
+                job.started_at = None
+                job.completed_at = None
             session.add(job)
         session.commit()
         return len(jobs)
@@ -348,12 +393,26 @@ def run_matter_court_sync_job(job_id: str) -> bool:
             session.commit()
             return True
 
+        prior_recoveries = _parse_stale_recovery_count(job.error_message)
+        if prior_recoveries >= MAX_COURT_SYNC_ATTEMPTS:
+            job.status = MatterCourtSyncJobStatus.FAILED
+            job.error_message = (
+                f"Dead-lettered after {prior_recoveries} attempts "
+                f"(max {MAX_COURT_SYNC_ATTEMPTS}): "
+                "court sync job exceeded maximum retry attempts."
+            )
+            job.completed_at = utcnow()
+            session.add(job)
+            session.commit()
+            return True
+
         job.status = MatterCourtSyncJobStatus.PROCESSING
         # The existing timestamp is the claim identity. Recovery advances updated_at,
         # so even a fixed/backward clock cannot reuse an earlier claim timestamp.
         job.started_at = max(_utc(utcnow()), _utc(job.updated_at) + timedelta(microseconds=1))
         job.completed_at = None
-        job.error_message = None
+        if not _is_stale_recovery_marker(job.error_message):
+            job.error_message = None
         session.add(job)
         claim = _CourtSyncClaim(
             job_id=job.id,
@@ -441,6 +500,7 @@ def run_matter_court_sync_job(job_id: str) -> bool:
             job.imported_cause_list_count = len(result.cause_list_entries)
             job.imported_order_count = len(result.orders)
             job.status = MatterCourtSyncJobStatus.COMPLETED
+            job.error_message = None
             job.completed_at = utcnow()
             session.add(job)
             session.commit()

@@ -237,6 +237,7 @@ export default function MattersPage() {
   const tagQuery = useQuery({
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
+    staleTime: 5 * 60_000,
   });
   const tagData = tagQuery.data;
   const [claimError, setClaimError] = useState<string | null>(null);

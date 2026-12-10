@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.db.models import AuthorityDocument, Court, Judge, JudgeMappingReview
@@ -76,18 +77,42 @@ def list_mapping_reviews(
     candidate_ids = {
         candidate_id for row in page for candidate_id in (row.candidate_judge_ids_json or [])
     }
-    authorities = {
-        item.id: item
-        for item in session.scalars(
-            select(AuthorityDocument).where(AuthorityDocument.id.in_(authority_ids))
-        )
-    }
-    courts = {
-        item.id: item for item in session.scalars(select(Court).where(Court.id.in_(court_ids)))
-    }
-    judges = {
-        item.id: item for item in session.scalars(select(Judge).where(Judge.id.in_(candidate_ids)))
-    }
+    authorities = (
+        {
+            item.id: item
+            for item in session.scalars(
+                select(AuthorityDocument)
+                .options(load_only(AuthorityDocument.id, AuthorityDocument.title))
+                .where(AuthorityDocument.id.in_(authority_ids))
+            )
+        }
+        if authority_ids
+        else {}
+    )
+    courts = (
+        {
+            item.id: item
+            for item in session.scalars(
+                select(Court)
+                .options(load_only(Court.id, Court.name))
+                .where(Court.id.in_(court_ids))
+            )
+        }
+        if court_ids
+        else {}
+    )
+    judges = (
+        {
+            item.id: item
+            for item in session.scalars(
+                select(Judge)
+                .options(load_only(Judge.id, Judge.full_name, Judge.court_id))
+                .where(Judge.id.in_(candidate_ids))
+            )
+        }
+        if candidate_ids
+        else {}
+    )
     records: list[JudgeMappingReviewRecord] = []
     for row in page:
         document = authorities[row.authority_document_id]

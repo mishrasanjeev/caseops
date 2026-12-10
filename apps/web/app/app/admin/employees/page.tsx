@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -21,7 +26,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -187,18 +192,35 @@ export default function EmployeesAdminPage() {
   const [role, setRole] = useState<EmployeeRole | "">("");
   const [status, setStatus] = useState<EmployeeEmploymentStatus | "">("");
   const [department, setDepartment] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [debouncedDepartment, setDebouncedDepartment] = useState("");
   const [editing, setEditing] = useState<EmployeeRecord | null>(null);
   const [offboarding, setOffboarding] = useState<EmployeeRecord | null>(null);
 
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebouncedQ(q), 250);
+    return () => window.clearTimeout(handle);
+  }, [q]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebouncedDepartment(department), 250);
+    return () => window.clearTimeout(handle);
+  }, [department]);
+
   const employeesQuery = useQuery({
-    queryKey: ["admin", "employees", { q, role, status, department }],
+    queryKey: [
+      "admin",
+      "employees",
+      { q: debouncedQ, role, status, department: debouncedDepartment },
+    ],
     queryFn: () =>
       listEmployees({
-        q: q.trim(),
+        q: debouncedQ.trim(),
         role,
         status,
-        department: department.trim(),
+        department: debouncedDepartment.trim(),
       }),
+    placeholderData: keepPreviousData,
     enabled: canManageUsers,
   });
 
@@ -598,7 +620,11 @@ function OffboardEmployeeDialog({
         notes: clean(notes),
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "employees"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["notices", "owner-options"] }),
+      ]);
       toast.success("Employee offboarded and supported work reassigned.");
       onClose();
     },
@@ -844,7 +870,11 @@ function BulkEmployeeImportDialog() {
       return commitEmployeeImport(job.id);
     },
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "employees"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["notices", "owner-options"] }),
+      ]);
       setJob(result.job);
       const created = result.created_employees.length;
       const delivered = result.created_employees.filter((row) => row.setup.delivered).length;
@@ -1190,7 +1220,11 @@ function NewEmployeeDialog() {
         joinedOn: clean(joinedOn),
       }),
     onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "employees"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["notices", "owner-options"] }),
+      ]);
       notifySetupDelivery(result.setup, { created: true });
       setFullName("");
       setEmail("");
@@ -1332,7 +1366,11 @@ function EditEmployeeDialog({
         joinedOn: clean(joinedOn),
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "employees"] }),
+        queryClient.invalidateQueries({ queryKey: ["company-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["notices", "owner-options"] }),
+      ]);
       toast.success("Employee updated.");
       onClose();
     },

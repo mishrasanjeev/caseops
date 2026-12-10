@@ -119,7 +119,8 @@ describe("WorkspaceSearch", () => {
     const results = await screen.findByRole("listbox", { name: "Search results" });
     await within(results).findByText("Rao v. Union of India");
     await within(results).findByRole("group", { name: "Clients" });
-    expect(listMattersMock).toHaveBeenCalledWith({ q: "rao", limit: 5 });
+    expect(listMattersMock).toHaveBeenCalledWith({ q: "rao", limit: 5 }, { signal: expect.any(AbortSignal) });
+    expect(listClientsMock).toHaveBeenCalledWith({ q: "rao", limit: 10, signal: expect.any(AbortSignal) });
     expect(optionNames()).toEqual([
       "Rao v. Union of IndiaMTR-2026-014 · Rao Exports",
       "Rao Exports arbitrationMTR-2026-031",

@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+import threading
 import time
 from dataclasses import dataclass
 
 from caseops_api.core.settings import get_settings, is_non_local_env
+from caseops_api.workers._common import (
+    bootstrap_worker_logging,
+    install_shutdown_signal_handlers,
+)
 
+logger = logging.getLogger(__name__)
 DOCUMENT_WORKER_ADMISSION_PROTOCOL_VERSION = 1
 
 
@@ -173,6 +180,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    bootstrap_worker_logging()
     parser = _build_parser()
     args = parser.parse_args(argv)
     settings = get_settings()
@@ -233,7 +241,11 @@ def main(argv: list[str] | None = None) -> int:
 
         run_migrations()
 
-    while True:
+    stop_event = threading.Event()
+    if not args.once:
+        install_shutdown_signal_handlers(stop_event, logger=logger)
+
+    while not stop_event.is_set():
         document_outcomes: dict[str, int] = {}
         if args.documents_only:
             # Disabled admission returns before loading any queue or provider services.
@@ -247,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
 
             summary = WorkerRunSummary(
                 recovered_stale_jobs=recover_stale_document_processing_jobs(
-                    stale_after_minutes=15,
+                    stale_after_minutes=args.stale_after_minutes,
                     limit=min(args.batch_size, MAX_DOCUMENT_JOB_RECOVERY_BATCH),
                 ),
                 queued_reprocessing_jobs=0,
@@ -307,11 +319,13 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
 
-        if args.once:
+        if args.once or stop_event.is_set():
             return 0
 
         if not summary.touched_any_work:
             time.sleep(args.poll_interval_seconds)
+
+    return 0
 
 
 if __name__ == "__main__":

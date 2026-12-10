@@ -634,8 +634,10 @@ describe("centralized notice management", () => {
     expect(screen.queryByText("Outbound response")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
-    await screen.findByText("Alpha demand");
-    expect(screen.queryByText("Beta summons")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.queryByText("Beta summons")).not.toBeInTheDocument();
+    });
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await screen.findByText("Beta summons");
 

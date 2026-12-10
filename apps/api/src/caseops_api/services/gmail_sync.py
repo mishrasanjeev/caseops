@@ -22,7 +22,7 @@ from uuid import uuid4
 import jwt
 from fastapi import HTTPException, status
 from jwt import InvalidTokenError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -1402,7 +1402,28 @@ def list_message_imports(
     if q:
         like = f"%{q.strip()}%"
         filters.append(MailboxMessageImport.subject.ilike(like))
-    rows = list(
+    visible_matter_exists = (
+        select(Matter.id)
+        .where(
+            Matter.id == MailboxMessageImport.matter_id,
+            Matter.company_id == context.company.id,
+            visible_matters_filter(session, context=context),
+        )
+        .exists()
+    )
+    filters.append(
+        or_(
+            and_(
+                MailboxMessageImport.matter_id.is_(None),
+                UserMailboxConnection.membership_id == context.membership.id,
+            ),
+            and_(
+                MailboxMessageImport.matter_id.is_not(None),
+                visible_matter_exists,
+            ),
+        )
+    )
+    visible = list(
         session.scalars(
             select(MailboxMessageImport)
             .options(joinedload(MailboxMessageImport.connection))
@@ -1412,20 +1433,6 @@ def list_message_imports(
             .limit(max(1, min(limit, 100)))
         )
     )
-    visible: list[MailboxMessageImport] = []
-    for row in rows:
-        if row.matter_id is None:
-            if row.connection.membership_id == context.membership.id:
-                visible.append(row)
-            continue
-        matter = session.get(Matter, row.matter_id)
-        if matter is None:
-            continue
-        try:
-            assert_access(session, context=context, matter=matter)
-        except HTTPException:
-            continue
-        visible.append(row)
     return MailboxImportResponse(
         summary=_import_summary(visible),
         imports=[_message_record(row) for row in visible],
@@ -1746,7 +1753,16 @@ def list_attachment_candidates(
     context: SessionContext,
     limit: int = 50,
 ) -> MailboxAttachmentCandidateListResponse:
-    rows = list(
+    visible_matter_exists = (
+        select(Matter.id)
+        .where(
+            Matter.id == MailboxAttachmentCandidate.matter_id,
+            Matter.company_id == context.company.id,
+            visible_matters_filter(session, context=context),
+        )
+        .exists()
+    )
+    visible = list(
         session.scalars(
             select(MailboxAttachmentCandidate)
             .join(
@@ -1756,23 +1772,13 @@ def list_attachment_candidates(
             .where(
                 MailboxAttachmentCandidate.company_id == context.company.id,
                 MailboxAttachmentCandidate.status == MailboxAttachmentCandidateStatus.NEEDS_REVIEW,
+                MailboxAttachmentCandidate.matter_id.is_not(None),
+                visible_matter_exists,
             )
             .order_by(MailboxAttachmentCandidate.created_at.asc())
             .limit(max(1, min(limit, 100)))
         )
     )
-    visible: list[MailboxAttachmentCandidate] = []
-    for row in rows:
-        if row.matter_id is None:
-            continue
-        matter = session.get(Matter, row.matter_id)
-        if matter is None:
-            continue
-        try:
-            assert_access(session, context=context, matter=matter)
-        except HTTPException:
-            continue
-        visible.append(row)
     return MailboxAttachmentCandidateListResponse(
         candidates=[_attachment_record(row) for row in visible],
         pending_count=len(visible),

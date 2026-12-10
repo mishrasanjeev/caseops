@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy.exc import OperationalError
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.embeddings import build_provider
 from caseops_api.services.private_retrieval import (
@@ -391,6 +392,7 @@ def _maintain(
 
 
 def main(argv: Iterable[str] | None = None) -> int:
+    configure_logging()
     parser = argparse.ArgumentParser(
         description="Run bounded tenant-private projection operations."
     )

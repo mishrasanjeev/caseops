@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell, Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Plus, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { toast } from "sonner";
 
@@ -29,6 +29,7 @@ import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 // this box has always done. The arrow keys pick one of the listed results.
 const MIN_CHARS = 2;
 const PER_GROUP = 5;
+const CLIENT_SEARCH_LIMIT = 10;
 const RESEARCH = "research";
 
 type Result = {
@@ -138,7 +139,7 @@ export function WorkspaceSearch() {
   // The list follows the box a fifth of a second behind, so it does not
   // flicker on every key. Whatever was picked is dropped on each change.
   const searching = open && typed.length >= MIN_CHARS && query.length >= MIN_CHARS;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
 
   const role = useRole();
   const resolved = useResolvedCapabilities();
@@ -146,14 +147,13 @@ export function WorkspaceSearch() {
 
   const mattersQuery = useQuery({
     queryKey: ["workspace-search", "matters", query],
-    queryFn: () => listMatters({ q: query, limit: PER_GROUP }),
+    queryFn: ({ signal }) => listMatters({ q: query, limit: PER_GROUP }, { signal }),
     enabled: searching,
     staleTime: 30_000,
   });
-  // The Clients page keeps the same list under the same key.
   const clientsQuery = useQuery({
-    queryKey: ["clients", "list"],
-    queryFn: () => listClients(),
+    queryKey: ["workspace-search", "clients", query],
+    queryFn: ({ signal }) => listClients({ q: query, limit: CLIENT_SEARCH_LIMIT, signal }),
     enabled: searching && canSeeClients,
     staleTime: 60_000,
   });
@@ -169,81 +169,115 @@ export function WorkspaceSearch() {
 
   // Each group shows its first five and says so when there are more, so a
   // short list is never mistaken for the whole answer.
-  const pageMatches = searching
-    ? matchingPages(query, (capability) =>
-        resolved ? resolved.includes(capability) : can(role, capability),
-      )
-    : [];
-  const allows = (capability: Capability) =>
-    resolved ? resolved.includes(capability) : can(role, capability);
-  const actions: Result[] = searching
-    ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
-        id: `action-${action.id}`,
-        group: "Actions" as const,
-        label: action.label,
-        detail: action.detail,
-        href: action.href,
-      }))
-    : [];
-  const shownPages = pageMatches.slice(0, PER_GROUP);
-  const pages: Result[] = shownPages.map((command) => ({
-    id: `page-${command.id}`,
-    group: "Pages" as const,
-    label: command.label,
-    detail: command.summary,
-    href: command.href,
-  }));
-  // The server returns at most five matters and a cursor when more match.
-  const matterMatches = searching ? (mattersQuery.data?.matters ?? []) : [];
-  const matters: Result[] = matterMatches.map((matter) => ({
-    id: `matter-${matter.id}`,
-    group: "Matters" as const,
-    label: matter.title,
-    detail: [matter.matter_code, matter.client_name].filter(Boolean).join(" · "),
-    href: `/app/matters/${matter.id}`,
-  }));
-  const clientMatches =
-    searching && canSeeClients
-      ? (clientsQuery.data?.clients ?? []).filter((client) =>
-          matches(`${client.name} ${client.primary_contact_name ?? ""}`, words),
-        )
+  const { results, resultsByGroup, capNote, optionIds } = useMemo(() => {
+    const allows = (capability: Capability) =>
+      resolved ? resolved.includes(capability) : can(role, capability);
+    const pageMatches = searching ? matchingPages(query, allows) : [];
+    const actions: Result[] = searching
+      ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
+          id: `action-${action.id}`,
+          group: "Actions" as const,
+          label: action.label,
+          detail: action.detail,
+          href: action.href,
+        }))
       : [];
-  const shownClients = clientMatches.slice(0, PER_GROUP);
-  const clients: Result[] = shownClients.map((client) => ({
-    id: `client-${client.id}`,
-    group: "Clients" as const,
-    label: client.name,
-    detail: client.primary_contact_name ?? "",
-    href: `/app/clients/${client.id}`,
-  }));
-  // The server returns at most five notices and the number that match.
-  const noticeMatches = searching ? (noticesQuery.data?.notices ?? []) : [];
-  const notices: Result[] = noticeMatches.map((notice) => ({
-    id: `notice-${notice.id}`,
-    group: "Notices" as const,
-    label: notice.subject,
-    detail: [notice.direction === "sent" ? "Sent" : "Received", notice.matter_links[0]?.matter_code]
-      .filter(Boolean)
-      .join(" · "),
-    // By its id, never its words: a subject does not belong in an address.
-    href: `/app/notices?find=${encodeURIComponent(notice.id)}`,
-  }));
-  const firstOf = (shown: number, total: number) =>
-    total > shown ? `First ${shown} of ${total} shown` : null;
-  const capNote: Record<Result["group"], string | null> = {
-    Actions: null,
-    Pages: firstOf(shownPages.length, pageMatches.length),
-    Matters:
-      searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
-    Clients: firstOf(shownClients.length, clientMatches.length),
-    Notices: firstOf(notices.length, searching ? (noticesQuery.data?.total ?? 0) : 0),
-  };
-  const results = [...actions, ...pages, ...matters, ...clients, ...notices];
-  // The last option is always Research; it is also what Enter does unpicked.
-  const optionIds = [...results.map((result) => result.id), RESEARCH];
+    const shownPages = pageMatches.slice(0, PER_GROUP);
+    const pages: Result[] = shownPages.map((command) => ({
+      id: `page-${command.id}`,
+      group: "Pages" as const,
+      label: command.label,
+      detail: command.summary,
+      href: command.href,
+    }));
+    // The server returns at most five matters and a cursor when more match.
+    const matterMatches = searching ? (mattersQuery.data?.matters ?? []) : [];
+    const matters: Result[] = matterMatches.map((matter) => ({
+      id: `matter-${matter.id}`,
+      group: "Matters" as const,
+      label: matter.title,
+      detail: [matter.matter_code, matter.client_name].filter(Boolean).join(" · "),
+      href: `/app/matters/${matter.id}`,
+    }));
+    const clientMatches =
+      searching && canSeeClients
+        ? (clientsQuery.data?.clients ?? []).filter((client) =>
+            matches(
+              [
+                client.name,
+                client.primary_contact_name,
+                client.primary_contact_email,
+                client.primary_contact_phone,
+                client.city,
+              ]
+                .filter(Boolean)
+                .join(" "),
+              words,
+            ),
+          )
+        : [];
+    const shownClients = clientMatches.slice(0, PER_GROUP);
+    const clients: Result[] = shownClients.map((client) => ({
+      id: `client-${client.id}`,
+      group: "Clients" as const,
+      label: client.name,
+      detail: client.primary_contact_name ?? "",
+      href: `/app/clients/${client.id}`,
+    }));
+    // The server returns at most five notices and the number that match.
+    const noticeMatches = searching ? (noticesQuery.data?.notices ?? []) : [];
+    const notices: Result[] = noticeMatches.map((notice) => ({
+      id: `notice-${notice.id}`,
+      group: "Notices" as const,
+      label: notice.subject,
+      detail: [notice.direction === "sent" ? "Sent" : "Received", notice.matter_links[0]?.matter_code]
+        .filter(Boolean)
+        .join(" · "),
+      // By its id, never its words: a subject does not belong in an address.
+      href: `/app/notices?find=${encodeURIComponent(notice.id)}`,
+    }));
+    const firstOf = (shown: number, total: number) =>
+      total > shown ? `First ${shown} of ${total} shown` : null;
+    const nextCapNote: Record<Result["group"], string | null> = {
+      Actions: null,
+      Pages: firstOf(shownPages.length, pageMatches.length),
+      Matters:
+        searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
+      Clients:
+        searching && clientsQuery.data?.next_cursor
+          ? `First ${shownClients.length} shown`
+          : firstOf(shownClients.length, clientMatches.length),
+      Notices: firstOf(notices.length, searching ? (noticesQuery.data?.total ?? 0) : 0),
+    };
+    const byGroup: Record<Result["group"], Result[]> = {
+      Actions: actions,
+      Pages: pages,
+      Matters: matters,
+      Clients: clients,
+      Notices: notices,
+    };
+    const merged = [...actions, ...pages, ...matters, ...clients, ...notices];
+    return {
+      results: merged,
+      resultsByGroup: byGroup,
+      capNote: nextCapNote,
+      // The last option is always Research; it is also what Enter does unpicked.
+      optionIds: [...merged.map((result) => result.id), RESEARCH],
+    };
+  }, [
+    canSeeClients,
+    clientsQuery.data,
+    mattersQuery.data,
+    noticesQuery.data,
+    query,
+    resolved,
+    role,
+    searching,
+    words,
+  ]);
   const loading =
     searching &&
-    (mattersQuery.isFetching || noticesQuery.isFetching || (canSeeClients && clientsQuery.isPending));
+    (mattersQuery.isFetching || noticesQuery.isFetching || (canSeeClients && clientsQuery.isFetching));
   const failed = [
     mattersQuery.isError ? "matters" : null,
     canSeeClients && clientsQuery.isError ? "clients" : null,
@@ -385,7 +419,7 @@ export function WorkspaceSearch() {
         >
           <div id={listId} role="listbox" aria-label="Search results">
             {GROUPS.map((group) => {
-              const rows = results.filter((result) => result.group === group);
+              const rows = resultsByGroup[group];
               if (rows.length === 0) return null;
               const Icon = GROUP_ICON[group];
               const note = capNote[group];

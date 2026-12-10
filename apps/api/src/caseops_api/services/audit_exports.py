@@ -32,7 +32,7 @@ from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from sqlalchemy.sql.elements import ColumnElement
 
 from caseops_api.core.redaction import redact_provider_error
@@ -215,18 +215,33 @@ def list_export_jobs(
     )
 
 
-def read_export_bytes(job: AuditExportJob) -> Iterator[bytes]:
+def _release_read_only_tx_before_io(session: Session | None) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        assert session is not None
+        session.rollback()
+
+
+def read_export_bytes(
+    job: AuditExportJob,
+    *,
+    session: Session | None = None,
+) -> Iterator[bytes]:
     """Stream the completed artifact from storage. Caller verifies the
     job belongs to the tenant *before* calling this."""
-    if job.status != AuditExportJobStatus.COMPLETED or not job.storage_key:
+    job_status = job.status
+    storage_key = job.storage_key
+    if job_status != AuditExportJobStatus.COMPLETED or not storage_key:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Audit export job is in status {job.status!r}; "
+                f"Audit export job is in status {job_status!r}; "
                 "download is only available once status is 'completed'."
             ),
         )
-    path = resolve_storage_path(job.storage_key)
+    tx_session = session if session is not None else object_session(job)
+    _release_read_only_tx_before_io(tx_session)
+    path = resolve_storage_path(storage_key)
     if not Path(path).exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -380,6 +395,8 @@ def run_export_job(job_id: str) -> bool:
 
             events = list(session.scalars(stmt))
             fmt = (job.format or "jsonl").lower()
+            job_company_id = job.company_id
+            row_count = len(events)
             if fmt == "csv":
                 gen = _iter_events_csv(events)
                 ext = "csv"
@@ -390,27 +407,34 @@ def run_export_job(job_id: str) -> bool:
             stream = _BytesIterStream(gen)
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             filename = f"audit-{stamp}.{ext}"
+            _release_read_only_tx_before_io(session)
             stored = persist_workspace_attachment(
-                company_id=job.company_id,
+                company_id=job_company_id,
                 workspace_id="audit-exports",
-                attachment_id=job.id,
+                attachment_id=job_id,
                 filename=filename,
                 stream=stream,
                 namespace="exports",
             )
 
+            job = session.get(AuditExportJob, job_id)
+            if job is None:
+                return True
             job.storage_key = stored.storage_key
             job.size_bytes = stored.size_bytes
-            job.row_count = len(events)
+            job.row_count = row_count
             job.status = AuditExportJobStatus.COMPLETED
             job.completed_at = datetime.now(UTC)
             session.commit()
         except Exception as exc:  # noqa: BLE001
-            logger.exception("audit export job %s failed", job.id)
-            job.status = AuditExportJobStatus.FAILED
-            job.error = redact_provider_error(exc)
-            job.completed_at = datetime.now(UTC)
-            session.commit()
+            logger.exception("audit export job %s failed", job_id)
+            session.rollback()
+            failed_job = session.get(AuditExportJob, job_id)
+            if failed_job is not None:
+                failed_job.status = AuditExportJobStatus.FAILED
+                failed_job.error = redact_provider_error(exc)
+                failed_job.completed_at = datetime.now(UTC)
+                session.commit()
     return True
 
 

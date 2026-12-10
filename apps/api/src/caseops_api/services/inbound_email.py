@@ -7,7 +7,7 @@ import re
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
@@ -39,7 +39,7 @@ from caseops_api.schemas.inbound_email import (
     InboundEmailWebhookResponse,
 )
 from caseops_api.services.audit import record_from_context
-from caseops_api.services.matter_access import assert_access
+from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
 
@@ -336,7 +336,38 @@ def list_inbound_email_events(
             (InboundEmailEvent.linked_matter_id == matter_id)
             | (InboundEmailEvent.matched_matter_id == matter_id)
         )
-    rows = list(
+    visible_clause = visible_matters_filter(session, context=context)
+    target_matter_id = func.coalesce(
+        InboundEmailEvent.linked_matter_id,
+        InboundEmailEvent.matched_matter_id,
+    )
+    visible_target = (
+        select(Matter.id)
+        .where(
+            Matter.id == target_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    visible_matched = (
+        select(Matter.id)
+        .where(
+            Matter.id == InboundEmailEvent.matched_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    filters.append(or_(target_matter_id.is_(None), visible_target))
+    filters.append(
+        or_(
+            InboundEmailEvent.matched_matter_id.is_(None),
+            InboundEmailEvent.matched_matter_id == InboundEmailEvent.linked_matter_id,
+            visible_matched,
+        )
+    )
+    visible = list(
         session.scalars(
             select(InboundEmailEvent)
             .where(*filters)
@@ -344,18 +375,6 @@ def list_inbound_email_events(
             .limit(max(1, min(limit, 100)))
         )
     )
-    visible: list[InboundEmailEvent] = []
-    for row in rows:
-        target_matter_id = row.linked_matter_id or row.matched_matter_id
-        if target_matter_id:
-            matter = session.get(Matter, target_matter_id)
-            if matter is None:
-                continue
-            try:
-                assert_access(session, context=context, matter=matter)
-            except HTTPException:
-                continue
-        visible.append(row)
     return InboundEmailEventListResponse(
         events=[_event_record(row) for row in visible],
         pending_count=sum(1 for row in visible if row.status == InboundEmailEventStatus.NEW),

@@ -26844,32 +26844,6 @@ export interface components {
             /** Processing Job Ids */
             processing_job_ids: string[];
         };
-        /** InboundEmailWebhookRequest */
-        InboundEmailWebhookRequest: {
-            /** Attachments */
-            attachments?: components["schemas"]["InboundEmailAttachmentMetadata"][];
-            /** Cc Addresses */
-            cc_addresses?: string[];
-            /** From Display */
-            from_display?: string | null;
-            /** From Email */
-            from_email?: string | null;
-            /**
-             * Provider
-             * @default local_safe
-             */
-            provider: string;
-            /** Provider Message Id */
-            provider_message_id: string;
-            /** Received At */
-            received_at?: string | null;
-            /** Snippet */
-            snippet?: string | null;
-            /** Subject */
-            subject?: string | null;
-            /** To Addresses */
-            to_addresses?: string[];
-        };
         /** InboundEmailWebhookResponse */
         InboundEmailWebhookResponse: {
             /** Accepted */
@@ -43676,6 +43650,21 @@ export interface components {
             /** User Id */
             user_id: string;
         };
+        /** MatterWorkspaceNextAction */
+        MatterWorkspaceNextAction: {
+            /** Detail */
+            detail: string;
+            /** Due On Iso */
+            due_on_iso?: string | null;
+            /** Href */
+            href: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Severity */
+            severity: string;
+        };
         /** MatterWorkspaceResponse */
         MatterWorkspaceResponse: {
             /** Activity */
@@ -43698,8 +43687,13 @@ export interface components {
             /** Invoices */
             invoices: components["schemas"]["InvoiceRecord"][];
             matter: components["schemas"]["MatterRecord"];
+            next_action?: components["schemas"]["MatterWorkspaceNextAction"] | null;
             /** Notes */
             notes: components["schemas"]["MatterNoteRecord"][];
+            /** Responsible Lawyer Email */
+            responsible_lawyer_email?: string | null;
+            /** Responsible Lawyer Name */
+            responsible_lawyer_name?: string | null;
             storage_governance: components["schemas"]["StorageUploadPolicy"];
             /** Tasks */
             tasks: components["schemas"]["MatterTaskRecord"][];
@@ -60614,7 +60608,10 @@ export interface operations {
     };
     get_current_company_clients_api_clients__get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number | null;
+                q?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -60628,6 +60625,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -74477,13 +74483,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -74740,11 +74740,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InboundEmailWebhookRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

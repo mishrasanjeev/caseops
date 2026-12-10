@@ -14,6 +14,7 @@ import { listMatters } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
+import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 
 /**
  * Choose one Matter from every Matter the user can see.
@@ -63,6 +64,7 @@ export type MatterPickerProps = {
   required?: boolean;
   disabled?: boolean;
   enabled?: boolean;
+  onLoadSettled?: () => void;
   emptyOptionLabel?: string;
   className?: string;
 };
@@ -144,6 +146,7 @@ export function MatterPicker({
   required,
   disabled,
   enabled = true,
+  onLoadSettled,
   emptyOptionLabel,
   className,
 }: MatterPickerProps) {
@@ -169,6 +172,12 @@ export function MatterPicker({
     getNextPageParam: (page) => page.next_cursor ?? null,
     placeholderData: keepPreviousData,
     enabled,
+  });
+  useSequencedQuerySettled({
+    enabled,
+    identity: selectId,
+    settled: results.isFetched,
+    onSettled: onLoadSettled,
   });
   const loaded = useMemo(
     () => results.data?.pages.flatMap((page) => page.matters) ?? [],

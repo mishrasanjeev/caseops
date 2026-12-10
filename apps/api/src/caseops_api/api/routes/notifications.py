@@ -109,6 +109,32 @@ admin_router = APIRouter()
 rules_router = APIRouter()
 preferences_router = APIRouter()
 
+MAX_WEBHOOK_BODY_BYTES = 1_048_576  # 1 MiB bounded webhook payload cap
+
+
+async def _read_bounded_webhook_body(
+    request: Request,
+    *,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        stripped = content_length.strip()
+        if stripped.isdigit() and int(stripped) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+        body.extend(chunk)
+    return bytes(body)
+
 AdminContext = Annotated[SessionContext, Depends(require_capability("notifications:manage"))]
 PreferenceContext = Annotated[SessionContext, Depends(require_capability("calendar:view"))]
 
@@ -501,10 +527,11 @@ async def sendgrid_events(
     signature: Annotated[str | None, Header(alias="X-Twilio-Email-Event-Webhook-Signature")] = None,
     timestamp: Annotated[str | None, Header(alias="X-Twilio-Email-Event-Webhook-Timestamp")] = None,
 ) -> WebhookAckResponse:
-    body = await request.body()
+    body = await _read_bounded_webhook_body(request)
     settings = get_settings()
     try:
-        valid = _verify_sendgrid_signature(
+        valid = await run_in_threadpool(
+            _verify_sendgrid_signature,
             body,
             signature,
             timestamp,
@@ -1410,6 +1437,12 @@ async def whatsapp_webhook_verify(
     return PlainTextResponse(challenge)
 
 
+def _apply_and_commit_whatsapp_webhook(session: Session, payload: dict) -> dict[str, int]:
+    counts = apply_whatsapp_webhook(session, payload=payload)
+    session.commit()
+    return counts
+
+
 @webhook_router.post(
     "/whatsapp",
     response_model=WebhookAckResponse,
@@ -1420,8 +1453,8 @@ async def whatsapp_webhook(
     session: DbSession,
     signature: Annotated[str | None, Header(alias="X-Hub-Signature-256")] = None,
 ) -> WebhookAckResponse:
-    body = await request.body()
-    _verify_whatsapp_signature(body, signature)
+    body = await _read_bounded_webhook_body(request)
+    await run_in_threadpool(_verify_whatsapp_signature, body, signature)
     try:
         payload = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1432,8 +1465,7 @@ async def whatsapp_webhook(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Expected a JSON object."
         )
-    counts = await run_in_threadpool(apply_whatsapp_webhook, session, payload=payload)
-    await run_in_threadpool(session.commit)
+    counts = await run_in_threadpool(_apply_and_commit_whatsapp_webhook, session, payload)
     return WebhookAckResponse(
         accepted=counts["opt_outs"] + counts["statuses"],
         matched=counts["opt_outs"] + counts["statuses"],

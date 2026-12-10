@@ -772,7 +772,12 @@ def test_outer_matter_writers_enter_before_actor_or_savepoint(
         ):
             assert admitted, sql
     if workflow == "import":
-        assert commits >= 4 and admissions >= 5
+        # Wave 1 batches up to MATTER_IMPORT_COMMIT_BATCH_SIZE rows per commit
+        # (with per-row savepoints inside the admitted batch transaction):
+        # 1 claim commit + 1 batch commit + 1 finalize commit = 3 commits,
+        # with outer tenant admission before batch savepoints plus per-row
+        # create_matter admissions (>= 4 admissions total).
+        assert commits >= 3 and admissions >= 4
     with Session(pg_engine) as verify:
         assert verify.get(DocumentProcessingJob, fixture.job).status == "completed"
         for key in (fixture.matter, other_matter):

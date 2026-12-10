@@ -21,10 +21,13 @@ import sys
 from collections.abc import Iterable
 from typing import Literal
 
+from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.billing_demo import drain_demo_notifications, purge_expired_demo_leads
 from caseops_api.services.hearing_reminders import run_reminder_worker
 from caseops_api.services.notification_delivery import drain_notification_delivery_intents
+
+logger = logging.getLogger(__name__)
 
 
 def run(
@@ -32,40 +35,85 @@ def run(
     mode: Literal["auto", "dry_run", "live"] = "auto",
     limit: int = 100,
 ) -> int:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging()
     SessionFactory = get_session_factory()
     from caseops_api.services.ip_renewal_tracker import reconcile_renewal_series
 
-    with SessionFactory() as renewal_session:
-        renewals = (
-            {"mode": "dry_run", "examined": 0}
-            if mode == "dry_run"
-            else reconcile_renewal_series(renewal_session, limit=limit)
-        )
-    with SessionFactory() as session:
-        report = run_reminder_worker(session, mode=mode, limit=limit)
-        report["portfolio_renewal_series"] = renewals
-        report["durable_intents"] = (
-            {"examined": 0, "external_calls": 0, "mode": "dry_run"}
-            if mode == "dry_run"
-            else drain_notification_delivery_intents(session, limit=limit)
-        )
+    stage_errors: list[str] = []
+
+    renewals: dict[str, object]
+    try:
+        with SessionFactory() as renewal_session:
+            renewals = (
+                {"mode": "dry_run", "examined": 0}
+                if mode == "dry_run"
+                else reconcile_renewal_series(renewal_session, limit=limit)
+            )
+    except Exception as exc:
+        logger.exception("hearing_reminders_stage_failed stage=portfolio_renewal_series")
+        stage_errors.append("portfolio_renewal_series")
+        renewals = {"status": "failed", "error_class": type(exc).__name__}
+
+    report: dict[str, object]
+    try:
+        with SessionFactory() as session:
+            report = run_reminder_worker(session, mode=mode, limit=limit)
+    except Exception as exc:
+        logger.exception("hearing_reminders_stage_failed stage=hearing_reminders")
+        stage_errors.append("hearing_reminders")
+        report = {"mode": mode, "status": "failed", "error_class": type(exc).__name__}
+
+    report["portfolio_renewal_series"] = renewals
+
+    try:
+        if mode == "dry_run":
+            report["durable_intents"] = {
+                "examined": 0,
+                "external_calls": 0,
+                "mode": "dry_run",
+            }
+        else:
+            with SessionFactory() as durable_session:
+                report["durable_intents"] = drain_notification_delivery_intents(
+                    durable_session, limit=limit
+                )
+    except Exception as exc:
+        logger.exception("hearing_reminders_stage_failed stage=durable_intents")
+        stage_errors.append("durable_intents")
+        report["durable_intents"] = {"status": "failed", "error_class": type(exc).__name__}
+
     # Public admissions have no tenant membership; drain their own durable
-    # aggregate after the hearing worker's database session has closed.
-    report["demo_admissions"] = (
-        {"mode": "dry_run", "retention_deleted": 0, "notifications_selected": 0}
-        if mode == "dry_run"
-        else {
-            "retention": purge_expired_demo_leads(limit=min(limit, 100)),
-            "notifications": drain_demo_notifications(limit=min(limit, 100)),
+    # aggregate after the hearing worker's database sessions have closed.
+    if mode == "dry_run":
+        report["demo_admissions"] = {
+            "mode": "dry_run",
+            "retention_deleted": 0,
+            "notifications_selected": 0,
         }
-    )
+    else:
+        demo_report: dict[str, object] = {}
+        try:
+            demo_report["retention"] = purge_expired_demo_leads(limit=min(limit, 100))
+        except Exception as exc:
+            logger.exception("hearing_reminders_stage_failed stage=demo_retention")
+            stage_errors.append("demo_retention")
+            demo_report["retention"] = {"status": "failed", "error_class": type(exc).__name__}
+        try:
+            demo_report["notifications"] = drain_demo_notifications(limit=min(limit, 100))
+        except Exception as exc:
+            logger.exception("hearing_reminders_stage_failed stage=demo_notifications")
+            stage_errors.append("demo_notifications")
+            demo_report["notifications"] = {
+                "status": "failed",
+                "error_class": type(exc).__name__,
+            }
+        report["demo_admissions"] = demo_report
+
+    if stage_errors:
+        report["stage_errors"] = stage_errors
     # Machine-readable output for Cloud Scheduler → Cloud Run Job logs.
     sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
-    return 0
+    return 1 if stage_errors else 0
 
 
 def main(argv: Iterable[str] | None = None) -> int:
