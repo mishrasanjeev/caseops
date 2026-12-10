@@ -633,6 +633,7 @@ def create_team(
     *,
     context: SessionContext,
     payload: TeamCreateRequest,
+    commit: bool = True,
 ) -> TeamRecord:
     _lock_team_company(session, company_id=context.company.id)
     memberships = lock_company_memberships_for_assignment(
@@ -669,7 +670,10 @@ def create_team(
         metadata={"name": team.name, "slug": team.slug, "kind": team.kind},
     )
     session.flush()
-    return _team_record(session, team)
+    result = _team_record(session, team)
+    if commit:
+        session.commit()
+    return result
 
 
 def update_team(
@@ -678,6 +682,7 @@ def update_team(
     context: SessionContext,
     team_id: str,
     payload: TeamUpdateRequest,
+    commit: bool = True,
 ) -> TeamRecord:
     advisory_team = _load_team(session, context=context, team_id=team_id)
     team_snapshot = _team_mutation_snapshot(advisory_team)
@@ -741,7 +746,10 @@ def update_team(
             metadata=changes,
         )
         session.flush()
-    return _team_record(session, team)
+    result = _team_record(session, team)
+    if commit:
+        session.commit()
+    return result
 
 
 def _team_deletion_impact(
@@ -865,7 +873,11 @@ def get_team_deletion_impact(
 
 
 def delete_team(
-    session: Session, *, context: SessionContext, team_id: str
+    session: Session,
+    *,
+    context: SessionContext,
+    team_id: str,
+    commit: bool = True,
 ) -> None:
     team, memberships, role_fence, matters, dockets = _lock_whole_team_access_fence(
         session,
@@ -907,6 +919,8 @@ def delete_team(
         },
     )
     session.flush()
+    if commit:
+        session.commit()
 
 
 def _set_team_member_lead(
@@ -942,6 +956,7 @@ def add_team_member(
     team_id: str,
     membership_id: str,
     is_lead: bool = False,
+    commit: bool = True,
 ) -> TeamRecord:
     _lock_team_company(session, company_id=context.company.id)
     memberships = lock_company_memberships_for_assignment(
@@ -978,7 +993,10 @@ def add_team_member(
     if row is not None:
         # Preserve legacy add/upsert callers. The checkbox uses update only.
         _set_team_member_lead(session, context=context, row=row, is_lead=is_lead)
-        return _team_record(session, team)
+        result = _team_record(session, team)
+        if commit:
+            session.commit()
+        return result
 
     row = TeamMembership(
         team_id=team.id,
@@ -996,7 +1014,10 @@ def add_team_member(
         metadata={"team_id": team.id, "membership_id": membership_id, "is_lead": is_lead},
     )
     session.flush()
-    return _team_record(session, team)
+    result = _team_record(session, team)
+    if commit:
+        session.commit()
+    return result
 
 
 def update_team_member_lead(
@@ -1006,6 +1027,7 @@ def update_team_member_lead(
     team_id: str,
     team_membership_id: str,
     is_lead: bool,
+    commit: bool = True,
 ) -> TeamRecord:
     company_id = context.company.id
     _lock_team_company(session, company_id=company_id)
@@ -1044,7 +1066,10 @@ def update_team_member_lead(
     if row is None:
         raise _team_membership_changed()
     _set_team_member_lead(session, context=context, row=row, is_lead=is_lead)
-    return _team_record(session, team)
+    result = _team_record(session, team)
+    if commit:
+        session.commit()
+    return result
 
 
 def _team_membership_changed() -> HTTPException:
@@ -1064,6 +1089,7 @@ def remove_team_member(
     team_id: str,
     membership_id: str,
     expected_team_membership_id: str | None = None,
+    commit: bool = True,
 ) -> TeamRecord:
     team, row, memberships, role_fence, _matters, dockets = (
         _lock_single_team_member_access_fence(
@@ -1092,11 +1118,18 @@ def remove_team_member(
         metadata={"team_id": team.id, "membership_id": membership_id},
     )
     session.flush()
-    return _team_record(session, team)
+    result = _team_record(session, team)
+    if commit:
+        session.commit()
+    return result
 
 
 def set_team_scoping(
-    session: Session, *, context: SessionContext, enabled: bool
+    session: Session,
+    *,
+    context: SessionContext,
+    enabled: bool,
+    commit: bool = True,
 ) -> bool:
     discovered_enabled = session.scalar(
         select(Company.team_scoping_enabled).where(Company.id == context.company.id)
@@ -1146,6 +1179,8 @@ def set_team_scoping(
             detail="Team scoping changed; retry the update.",
         )
     if bool(company.team_scoping_enabled) == enabled:
+        if commit:
+            session.commit()
         return enabled
     if enabled:
         _assert_fence_unchanged_before_parent_locks(
@@ -1183,6 +1218,8 @@ def set_team_scoping(
         metadata={"enabled": enabled},
     )
     session.flush()
+    if commit:
+        session.commit()
     return enabled
 
 

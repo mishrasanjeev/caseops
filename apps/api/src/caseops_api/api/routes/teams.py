@@ -63,9 +63,7 @@ def post_team(
     context: TeamManager,
     session: DbSession,
 ) -> TeamRecord:
-    result = create_team(session, context=context, payload=payload)
-    session.commit()
-    return result
+    return create_team(session, context=context, payload=payload)
 
 
 @router.patch(
@@ -79,11 +77,9 @@ def patch_team(
     context: TeamManager,
     session: DbSession,
 ) -> TeamRecord:
-    result = update_team(
+    return update_team(
         session, context=context, team_id=team_id, payload=payload
     )
-    session.commit()
-    return result
 
 
 @router.get(
@@ -119,7 +115,6 @@ def delete_team_endpoint(
     session: DbSession,
 ) -> None:
     delete_team(session, context=context, team_id=team_id)
-    session.commit()
 
 
 @router.post(
@@ -133,15 +128,13 @@ def post_team_member(
     context: TeamManager,
     session: DbSession,
 ) -> TeamRecord:
-    result = add_team_member(
+    return add_team_member(
         session,
         context=context,
         team_id=team_id,
         membership_id=payload.membership_id,
         is_lead=payload.is_lead,
     )
-    session.commit()
-    return result
 
 
 @router.delete(
@@ -160,15 +153,13 @@ def delete_team_member(
         Query(min_length=1, max_length=36, description="Remove only this team membership row."),
     ] = None,
 ) -> TeamRecord:
-    result = remove_team_member(
+    return remove_team_member(
         session,
         context=context,
         team_id=team_id,
         membership_id=membership_id,
         expected_team_membership_id=expected_team_membership_id,
     )
-    session.commit()
-    return result
 
 
 @router.patch(
@@ -187,15 +178,13 @@ def patch_team_member_lead(
     context: TeamManager,
     session: DbSession,
 ) -> TeamRecord:
-    result = update_team_member_lead(
+    return update_team_member_lead(
         session,
         context=context,
         team_id=team_id,
         team_membership_id=team_membership_id,
         is_lead=payload.is_lead,
     )
-    session.commit()
-    return result
 
 
 @router.put(
@@ -209,5 +198,4 @@ def put_team_scoping(
     session: DbSession,
 ) -> TeamScopingResponse:
     enabled = set_team_scoping(session, context=context, enabled=payload.enabled)
-    session.commit()
     return TeamScopingResponse(enabled=enabled)
