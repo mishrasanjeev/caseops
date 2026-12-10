@@ -1,7 +1,7 @@
 """Consolidate pgvector storage across statute chunks and private projections.
 
 Revision ID: 20261211_0002
-Revises: 20261210_0001
+Revises: 20261211_0001
 DATA-GOVERNANCE-MAP: updated
 Map: docs/ip-implementation/DATA_GOVERNANCE_MAP.yaml.
 This migration relaxes ``statute_section_chunks.embedding_json`` to nullable so
@@ -24,10 +24,9 @@ and ``SET LOCAL statement_timeout = '60s'`` bound the metadata-only transaction:
 ``ADD COLUMN IF NOT EXISTS embedding_vector vector(1024)`` on
 ``private_index_projections``, and replacing ``ck_private_projection_tombstone_shape``
 with ``NOT VALID`` do not scan or rewrite table rows. Constraint validation
-(``VALIDATE CONSTRAINT``, ``SHARE UPDATE EXCLUSIVE``) and
-``CREATE INDEX CONCURRENTLY`` for ``ix_private_index_projections_embedding_hnsw``
-run outside the transaction in ``autocommit_block()`` without blocking reads or
-writes. SQLite applies ``batch_alter_table`` only on ``statute_section_chunks``.
+(``VALIDATE CONSTRAINT``, ``SHARE UPDATE EXCLUSIVE``) and concurrent HNSW index
+creation for ``ix_private_index_projections_embedding_hnsw`` run outside the
+transaction in ``autocommit_block()`` without blocking reads or writes. SQLite applies ``batch_alter_table`` only on ``statute_section_chunks``.
 MIGRATION-ROLLBACK: restore-forward. Downgrade refuses before any DDL so no
 nullable statute column, pgvector column, hardened tombstone constraint, or
 concurrent HNSW index is dropped destructively.
@@ -40,7 +39,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261211_0002"
-down_revision = "20261210_0001"
+down_revision = "20261211_0001"
 branch_labels = None
 depends_on = None
 

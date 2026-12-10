@@ -35,6 +35,7 @@ REQUIRED_POSTGRES_SPECIAL_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("authority_document_chunks", "ix_authority_document_chunks_embedding_hnsw", "hnsw"),
     ("matter_attachment_chunks", "ix_matter_attachment_chunks_embedding_hnsw", "hnsw"),
     ("statute_section_chunks", "ix_statute_section_chunks_embedding_hnsw", "hnsw"),
+    ("private_index_projections", "ix_private_index_projections_embedding_hnsw", "hnsw"),
     ("authority_documents", "ix_authority_documents_act_section_trgm", "gin"),
     ("authority_documents", "ix_authority_documents_citation_trgm", "gin"),
     ("authority_documents", "ix_authority_documents_court_name_trgm", "gin"),

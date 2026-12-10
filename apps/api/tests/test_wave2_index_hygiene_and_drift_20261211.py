@@ -119,6 +119,7 @@ _PGVECTOR_COLUMNS: set[tuple[str, str]] = {
     ("authority_document_chunks", "embedding_vector"),
     ("matter_attachment_chunks", "embedding_vector"),
     ("statute_section_chunks", "embedding_vector"),
+    ("private_index_projections", "embedding_vector"),
 }
 
 _PG_EXPRESSION_INDEXES: set[tuple[str, str]] = {
