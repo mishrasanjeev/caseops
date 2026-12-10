@@ -1296,7 +1296,11 @@ def _lock_ip_access_responsibility_fence(
     docket_id: str,
     commit_denial: bool = True,
 ) -> tuple[IpDocketRecord, dict[str, CompanyMembership], set[str]]:
-    session.scalar(select(Company.id).where(Company.id == context.company.id).with_for_update())
+    session.scalar(
+        select(Company.id)
+        .where(Company.id == context.company.id)
+        .with_for_update(key_share=True)
+    )
     advisory = _load_ip_docket_for_access_management(
         session,
         context=context,
@@ -2648,7 +2652,11 @@ def _lock_matter_access_responsibility_fence(
     dict[str, CompanyMembership],
     dict[str, set[str]],
 ]:
-    session.scalar(select(Company.id).where(Company.id == context.company.id).with_for_update())
+    session.scalar(
+        select(Company.id)
+        .where(Company.id == context.company.id)
+        .with_for_update(key_share=True)
+    )
     advisory_matter = _load_matter_or_404(
         session,
         context.company.id,

@@ -315,6 +315,7 @@ def generate_hearing_pack(
         session,
         matter=matter,
         operation="generate a hearing pack",
+        lock_for_write=False,
     )
     hearing: MatterHearing | None = None
     if hearing_id:
@@ -376,6 +377,7 @@ def generate_hearing_pack(
             context=llm_context,
             max_tokens=max_tokens_for_purpose(PURPOSE_HEARING_PACK),
             session=session,
+            release_session_before_provider=True,
         )
 
     # Ram BUG-029 (2026-05-01) parallel pattern fix — single retry on
@@ -434,6 +436,17 @@ def generate_hearing_pack(
                 + fallback_refusal_suffix(exc)
             ),
         ) from exc
+
+    # Phase 2: re-load and lock the operational matter (and verify the hearing
+    # still exists) before persisting the generated pack.
+    matter = _load_matter(session, context, matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="generate a hearing pack",
+        lock_for_write=True,
+    )
+    hearing = _load_hearing(session, matter, hearing_id) if hearing_id else None
 
     model_run = _write_model_run(
         session,
