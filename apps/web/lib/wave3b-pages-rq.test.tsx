@@ -471,6 +471,81 @@ describe("Wave 3B Track 2 — lazy-loading, React Query migrations & display con
     });
   });
 
+  it("5b. WorkspaceAssistant hides and scrubs cached conversation lists after authorization failures on stale remount", async () => {
+    const client = makeClient();
+    const archivedItem = {
+      ...ASSISTANT_SESSION,
+      id: "sess-arch-1",
+      title: "Private archived matter",
+      status: "archived" as const,
+    };
+    mocks.listAssistantSessions.mockImplementation(async (params?: { status?: string }) =>
+      params?.status === "archived"
+        ? { items: [archivedItem], total: 1, has_more: false }
+        : { items: [ASSISTANT_SESSION], total: 1, has_more: false },
+    );
+
+    const first = render(wrap(<WorkspaceAssistant />, client));
+    expect(await screen.findByRole("button", { name: ASSISTANT_SESSION.title })).toBeVisible();
+    first.unmount();
+
+    // Subsequent stale remount receives 403 capability denial: cached private titles must vanish.
+    const forbidden = Object.assign(new Error("Capability required"), {
+      status: 403,
+      problemType: "forbidden",
+    });
+    mocks.listAssistantSessions.mockRejectedValue(forbidden);
+    await client.invalidateQueries({ queryKey: ["workspace-assistant", "sessions"] });
+
+    render(wrap(<WorkspaceAssistant />, client));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: ASSISTANT_SESSION.title })).toBeNull();
+      expect(screen.queryByRole("button", { name: archivedItem.title })).toBeNull();
+      expect(
+        client.getQueryData<{ items: unknown[] }>(["workspace-assistant", "sessions", "active"])?.items,
+      ).toEqual([]);
+      expect(
+        client.getQueryData<{ items: unknown[] }>(["workspace-assistant", "sessions", "archived"])?.items,
+      ).toEqual([]);
+    });
+  });
+
+  it("5c. WorkspaceAssistant replaces stale cached archived pages cleanly instead of double-counting or resurrecting deleted rows", async () => {
+    const client = makeClient();
+    const makeArchived = (idx: number) => ({
+      ...ASSISTANT_SESSION,
+      id: `arch-${idx}`,
+      title: `Archived conversation ${idx}`,
+      status: "archived" as const,
+      updated_at: `2026-12-01T00:${String(idx).padStart(2, "0")}:00Z`,
+    });
+    // Simulate a previous mount that had loaded multiple pages (3 cached rows, including one deleted in another tab).
+    client.setQueryData(["workspace-assistant", "sessions", "archived"], {
+      items: [makeArchived(3), makeArchived(2), makeArchived(1)],
+      total: 3,
+      has_more: true,
+    });
+    // Server now returns a fresh first page where arch-1 was deleted elsewhere and total is 2.
+    mocks.listAssistantSessions.mockImplementation(async (params?: { status?: string }) =>
+      params?.status === "archived"
+        ? { items: [makeArchived(3)], total: 2, has_more: true }
+        : { items: [], total: 0, has_more: false },
+    );
+
+    render(wrap(<WorkspaceAssistant />, client));
+    await waitFor(() => {
+      const archived = client.getQueryData<{
+        items: Array<{ id: string }>;
+        total: number;
+        has_more: boolean;
+      }>(["workspace-assistant", "sessions", "archived"]);
+      expect(archived?.items.map((r) => r.id)).toEqual(["arch-3"]);
+      expect(archived?.total).toBe(2);
+      expect(archived?.has_more).toBe(true);
+    });
+    expect(screen.getByRole("button", { name: "Earlier conversations (2)" })).toBeVisible();
+  });
+
   it("6. forumLevelLabel consolidates forum-level labels and removes duplicate maps", () => {
     expect(forumLevelLabel("supreme_court")).toBe("Supreme Court");
     expect(forumLevelLabel("high_court")).toBe("High Court");

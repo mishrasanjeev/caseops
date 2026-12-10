@@ -210,6 +210,8 @@ export function WorkspaceAssistant() {
   const readEpoch = useRef(0);
   const historyPending = useRef(false);
   const citationPending = useRef(false);
+  const archivedFetchSeq = useRef(0);
+  const archivedAddedDuringFetch = useRef(new Map<number, AssistantSessionSummary[]>());
   // Aishwarya 2026-12-03 row 1: a reopened conversation used to start at its
   // oldest message with the question box below all of it. Opening a
   // conversation or receiving an answer now brings the latest message and the
@@ -228,8 +230,19 @@ export function WorkspaceAssistant() {
   const activeSessionsQuery = useQuery({
     queryKey: ASSISTANT_SESSIONS_KEYS.active,
     queryFn: async () => {
-      const response = await listAssistantSessions({ status: "active" });
-      return normalizeSessionList(response);
+      try {
+        const response = await listAssistantSessions({ status: "active" });
+        return normalizeSessionList(response);
+      } catch (caught) {
+        if (!isTransientHistoryError(caught)) {
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+          if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
+            setPolicyDisabled(true);
+          }
+        }
+        throw caught;
+      }
     },
     retry: false,
     refetchOnWindowFocus: false,
@@ -237,22 +250,39 @@ export function WorkspaceAssistant() {
 
   // Not held to the conversation's epoch: pressing "Use the whole
   // workspace" before this list lands must not throw it away. A cleared
-  // conversation added meanwhile is kept, and counted if the answer was
-  // written before it was cleared.
+  // conversation added while this first-page read is in flight is kept and
+  // counted if the answer was written before it was cleared, without retaining
+  // stale pages from earlier mounts or conversations deleted elsewhere.
   const earlierSessionsQuery = useQuery({
     queryKey: ASSISTANT_SESSIONS_KEYS.archived,
     queryFn: async () => {
-      const response = await listAssistantSessions({ status: "archived" });
-      const incoming = normalizeSessionList(response);
-      const existing = queryClient.getQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived);
-      if (!existing || existing.items.length === 0) return incoming;
-      const listedIds = new Set(incoming.items.map((row) => row.id));
-      const sinceAdded = existing.items.filter((row) => !listedIds.has(row.id)).length;
-      return {
-        items: mergeSessions(existing.items, incoming.items),
-        total: incoming.total + sinceAdded,
-        has_more: incoming.has_more,
-      };
+      const fetchSeq = ++archivedFetchSeq.current;
+      archivedAddedDuringFetch.current.set(fetchSeq, []);
+      try {
+        const response = await listAssistantSessions({ status: "archived" });
+        const incoming = normalizeSessionList(response);
+        const addedDuringFetch = archivedAddedDuringFetch.current.get(fetchSeq) ?? [];
+        if (addedDuringFetch.length === 0) return incoming;
+        const listedIds = new Set(incoming.items.map((row) => row.id));
+        const newlyAdded = addedDuringFetch.filter((row) => !listedIds.has(row.id));
+        if (newlyAdded.length === 0) return incoming;
+        return {
+          items: mergeSessions(newlyAdded, incoming.items),
+          total: incoming.total + newlyAdded.length,
+          has_more: incoming.has_more,
+        };
+      } catch (caught) {
+        if (!isTransientHistoryError(caught)) {
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+          if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
+            setPolicyDisabled(true);
+          }
+        }
+        throw caught;
+      } finally {
+        archivedAddedDuringFetch.current.delete(fetchSeq);
+      }
     },
     retry: false,
     refetchOnWindowFocus: false,
@@ -280,14 +310,38 @@ export function WorkspaceAssistant() {
     mutationFn: (sessionId: string) => deleteAssistantSession(sessionId),
   });
 
-  const sessions = activeSessionsQuery.data?.items ?? [];
-  const sessionTotal = activeSessionsQuery.data?.total ?? 0;
-  const sessionsHaveMore = activeSessionsQuery.data?.has_more ?? false;
+  const activeNonTransientError =
+    activeSessionsQuery.isError && !isTransientHistoryError(activeSessionsQuery.error);
+  const earlierNonTransientError =
+    earlierSessionsQuery.isError && !isTransientHistoryError(earlierSessionsQuery.error);
+  const sessionListDenied = activeNonTransientError || earlierNonTransientError;
+
+  const sessions =
+    activeSessionsQuery.isError || sessionListDenied
+      ? []
+      : (activeSessionsQuery.data?.items ?? []);
+  const sessionTotal =
+    activeSessionsQuery.isError || sessionListDenied
+      ? 0
+      : (activeSessionsQuery.data?.total ?? 0);
+  const sessionsHaveMore =
+    activeSessionsQuery.isError || sessionListDenied
+      ? false
+      : (activeSessionsQuery.data?.has_more ?? false);
   const loadingSessions = loadMoreSessionsMutation.isPending;
 
-  const earlier = earlierSessionsQuery.data?.items ?? [];
-  const earlierTotal = earlierSessionsQuery.data?.total ?? 0;
-  const earlierHaveMore = earlierSessionsQuery.data?.has_more ?? false;
+  const earlier =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? []
+      : (earlierSessionsQuery.data?.items ?? []);
+  const earlierTotal =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? 0
+      : (earlierSessionsQuery.data?.total ?? 0);
+  const earlierHaveMore =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? false
+      : (earlierSessionsQuery.data?.has_more ?? false);
   const loadingEarlier = loadMoreEarlierMutation.isPending;
   // Say so: an unread list must not look like "no earlier conversations".
   // When the assistant is switched off there is no list to speak of.
@@ -723,6 +777,12 @@ export function WorkspaceAssistant() {
           : await archiveSessionMutation.mutateAsync({ id: active.id, version: active.version });
       if (readEpoch.current !== epoch) return;
       if (active.status !== "archived") {
+        // Track conversations archived while any initial archived-list fetch is in flight.
+        for (const bucket of archivedAddedDuringFetch.current.values()) {
+          if (!bucket.some((row) => row.id === archived.id)) {
+            bucket.push(archived);
+          }
+        }
         // Cleared just now: it leaves the working list and joins the earlier ones.
         queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
           if (!current) return current;
@@ -816,6 +876,12 @@ export function WorkspaceAssistant() {
     }
     if (readEpoch.current !== epoch) return;
     setConfirmingDelete(false);
+    for (const [seq, bucket] of archivedAddedDuringFetch.current.entries()) {
+      archivedAddedDuringFetch.current.set(
+        seq,
+        bucket.filter((row) => row.id !== deleted.id),
+      );
+    }
     // It leaves whichever list holds it, and that list's count. The record's
     // own status is not the guide: a conversation cleared in another tab is
     // still listed here as in use.
