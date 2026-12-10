@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.schema import Table
 
@@ -257,16 +258,32 @@ def exercise_current_names_and_foreign_actor(client):
         foreign_id = foreign.id
         session.commit()
     before = immutable_side_effects()
+    # Composite tenant FKs prevent binding a foreign tenant's membership to
+    # assignment/spend actor columns at the database layer.
+    with pytest.raises(IntegrityError):
+        with get_engine().begin() as connection:
+            connection.execute(
+                update(MatterOutsideCounselAssignment)
+                .where(MatterOutsideCounselAssignment.id == uid(1))
+                .values(assigned_by_membership_id=foreign_id)
+            )
+    with pytest.raises(IntegrityError):
+        with get_engine().begin() as connection:
+            connection.execute(
+                update(OutsideCounselSpendRecord)
+                .where(OutsideCounselSpendRecord.id == uid(20001))
+                .values(recorded_by_membership_id=foreign_id)
+            )
     with get_engine().begin() as connection:
         connection.execute(
             update(MatterOutsideCounselAssignment)
             .where(MatterOutsideCounselAssignment.id == uid(1))
-            .values(assigned_by_membership_id=foreign_id)
+            .values(assigned_by_membership_id=None)
         )
         connection.execute(
             update(OutsideCounselSpendRecord)
             .where(OutsideCounselSpendRecord.id == uid(20001))
-            .values(recorded_by_membership_id=foreign_id)
+            .values(recorded_by_membership_id=None)
         )
     result = get(case)
     assert result.status_code == 200, result.text

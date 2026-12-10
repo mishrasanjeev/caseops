@@ -8,6 +8,7 @@ import httpx
 import pytest
 from email_validator import deliverability
 from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.core.settings import Settings
 from caseops_api.db.models import (
@@ -490,13 +491,24 @@ def test_usage_without_trusted_history_is_unknown_not_inferred_from_rows(client)
             practice_area="Litigation", forum_level="high_court",
             created_at=now-timedelta(days=90), updated_at=now,
         ))
-        _activity(session, foreign_membership, now, company_id=company.id)
+        _activity(session, foreign_membership, now)
         session.add(AuditEvent(
             company_id=company.id, actor_type=AuditActorType.HUMAN,
             actor_membership_id=None, action="matter.created", target_type="matter",
             result=AuditResult.SUCCESS, created_at=now,
         ))
         session.commit()
+        company_id = company.id
+        foreign_membership_id = foreign_membership.id
+    # Composite tenant FK fk_audit_events_actor_membership_company blocks
+    # attributing a foreign tenant's membership to this company's audit log.
+    with get_session_factory()() as bad_session:
+        foreign_row = bad_session.get(CompanyMembership, foreign_membership_id)
+        _activity(bad_session, foreign_row, now, company_id=company_id)
+        with pytest.raises(IntegrityError):
+            bad_session.commit()
+        bad_session.rollback()
+    with get_session_factory()() as session:
         report = build_activity_report(session, now=now)
     account = next(
         a for a in report["segments"]["solo_lawyers"]["accounts"] if a["name"] == "Practice 1"

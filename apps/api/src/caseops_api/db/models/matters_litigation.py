@@ -558,9 +558,10 @@ class Matter(Base):
     )
     tag_assignments: Mapped[list[MatterTagAssignment]] = relationship(
         back_populates="matter",
+        primaryjoin="Matter.id == MatterTagAssignment.matter_id",
+        foreign_keys="[MatterTagAssignment.matter_id]",
         cascade="all, delete-orphan",
         order_by="asc(MatterTagAssignment.created_at)",
-        overlaps="company",
     )
     cause_list_entries: Mapped[list[MatterCauseListEntry]] = relationship(
         back_populates="matter",
@@ -754,8 +755,12 @@ class MatterTagAssignment(Base):
         nullable=False,
     )
 
-    company: Mapped[Any] = relationship("Company", overlaps="matter,tag_assignments")
-    matter: Mapped[Matter] = relationship(back_populates="tag_assignments", overlaps="company")
+    company: Mapped[Any] = relationship("Company")
+    matter: Mapped[Matter] = relationship(
+        back_populates="tag_assignments",
+        primaryjoin="Matter.id == MatterTagAssignment.matter_id",
+        foreign_keys="[MatterTagAssignment.matter_id]",
+    )
     tag: Mapped[MatterTag] = relationship(back_populates="assignments")
     created_by_membership: Mapped[Any | None] = relationship(
         "CompanyMembership",

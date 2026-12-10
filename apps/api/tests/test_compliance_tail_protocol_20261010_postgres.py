@@ -20,7 +20,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy import ColumnDefault, MetaData, Table, event, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, registry
 
 from alembic import command
@@ -1241,20 +1241,52 @@ def test_native_model_run_link_requires_exact_tenant_target_and_purpose(
     database = tail_database
     other = _fixture(database.engine, active=False, historical_attachment=True)
     command.upgrade(database.cfg, "head")
+    if field in {"company_id", "matter_id"}:
+        # Composite tenant FK fk_model_runs_matter_company blocks inserting a
+        # cross-tenant ModelRun where company_id disagrees with matter_id.
+        with Session(database.engine) as bad_session:
+            bad_session.add(
+                ModelRun(
+                    company_id=(
+                        other.company if field == "company_id" else database.fixture.company
+                    ),
+                    matter_id=(
+                        database.fixture.matter if field == "company_id" else other.matter
+                    ),
+                    purpose="compliance_extraction",
+                    provider="mock",
+                    model="local",
+                )
+            )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
     with Session(database.engine) as session:
+        model_company = database.fixture.company
+        model_matter = database.fixture.matter
+        model_purpose = "compliance_extraction"
+        if field == "company_id":
+            model_company = other.company
+            model_matter = other.matter
+        elif field == "matter_id":
+            sibling = Matter(
+                company_id=database.fixture.company,
+                title="Same-tenant sibling matter",
+                matter_code=f"TAIL-SIB-{uuid4().hex[:8]}",
+                practice_area="Litigation",
+                forum_level="high_court",
+            )
+            session.add(sibling)
+            session.flush()
+            model_matter = sibling.id
+        else:
+            model_purpose = "metadata_extract"
         model = ModelRun(
-            **{
-                "company_id": database.fixture.company,
-                "matter_id": database.fixture.matter,
-                "purpose": "compliance_extraction",
-                "provider": "mock",
-                "model": "local",
-                field: {
-                    "company_id": other.company,
-                    "matter_id": other.matter,
-                    "purpose": "metadata_extract",
-                }[field],
-            }
+            company_id=model_company,
+            matter_id=model_matter,
+            purpose=model_purpose,
+            provider="mock",
+            model="local",
         )
         session.add(model)
         session.flush()
