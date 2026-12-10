@@ -56,7 +56,7 @@ export default async function LandingPage() {
         <ProductGallery />
         <Workflows />
         <MobileApp />
-        <Container><IpDomainAvailability /></Container>
+        <Container className="pb-20 md:pb-28"><IpDomainAvailability /></Container>
         <Security />
         <Pricing />
         <FAQ />

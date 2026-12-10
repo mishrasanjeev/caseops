@@ -136,8 +136,13 @@ function libraryRule(selector: string): Map<string, string> {
   return rule.declarations;
 }
 
+// The product's values. Notices are mounted with the product providers only
+// (lib/public-look.test.ts holds that), and later blocks of the stylesheet set
+// other values of the same tokens for the public pages.
+const themeStart = themeCss.indexOf("@theme {");
+const productTheme = themeCss.slice(themeStart, themeCss.indexOf("\n}", themeStart));
 const houseTokens = new Map(
-  [...themeCss.matchAll(/(--color-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]),
+  [...productTheme.matchAll(/(--color-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]),
 );
 
 /** Rules in a stylesheet of ours that set variables on the light-theme notice list. */

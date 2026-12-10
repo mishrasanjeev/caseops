@@ -69,21 +69,21 @@ export function MobileApp() {
       id="mobile"
       tabIndex={-1}
       aria-labelledby="mobile-heading"
-      className="border-t border-[var(--color-line)] py-16 focus:outline-none md:py-24"
+      className="border-t border-[var(--color-line-2)] py-20 focus:outline-none md:py-28"
     >
       <Container>
         <div className="grid gap-12 md:grid-cols-[minmax(0,1fr)_16rem] md:items-start lg:gap-20">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--color-mute-2)]">
+            <p className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
               Android app · on Google Play
             </p>
             <h2
               id="mobile-heading"
-              className="font-display mt-3 max-w-2xl text-balance text-3xl font-normal leading-tight tracking-tight text-[var(--color-ink)] md:text-4xl"
+              className="font-display mt-3.5 max-w-[20ch] text-balance text-[clamp(2rem,1.2rem+2.6vw,3.25rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]"
             >
               Your matters, between court and chambers.
             </h2>
-            <p className="mt-4 max-w-[65ch] text-base leading-relaxed text-[var(--color-mute)]">
+            <p className="mt-3.5 max-w-[56ch] text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]">
               Sign in with your existing CaseOps account. Available records and actions depend
               on your workspace and role, exactly as they do on the web.
             </p>
@@ -91,7 +91,7 @@ export function MobileApp() {
             <dl className="mt-8 grid max-w-3xl gap-x-10 border-t border-[var(--color-line)] sm:grid-cols-2">
               {capabilities.map((item) => (
                 <div key={item.title} className="border-b border-[var(--color-line)] py-4">
-                  <dt className="text-sm font-semibold text-[var(--color-ink)]">{item.title}</dt>
+                  <dt className="text-[0.9375rem] font-medium text-[var(--color-ink)]">{item.title}</dt>
                   <dd className="mt-1 text-sm leading-relaxed text-[var(--color-mute)]">
                     {item.body}
                   </dd>
@@ -107,7 +107,7 @@ export function MobileApp() {
             <GooglePlayBadge className="-ml-2 mt-6 md:hidden" />
           </div>
 
-          <figure className="hidden flex-col items-center rounded-xl border border-[var(--color-line)] bg-white p-6 md:flex">
+          <figure className="hidden flex-col items-center rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6 md:flex">
             <QRCodeSVG
               value={siteConfig.mobileApp.googlePlayUrl}
               size={176}

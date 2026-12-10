@@ -27,13 +27,13 @@ describe("third-party license notices", () => {
     expect(sitemap().some((entry) => new URL(entry.url).pathname.startsWith("/third-party-notices"))).toBe(false);
   });
 
-  it("renders one heading, twenty-three named components and twenty-nine full notices", () => {
+  it("renders one heading, twenty-five named components and thirty-one full notices", () => {
     render(<ThirdPartyNoticesPage />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Third-party notices");
     const article = screen.getByRole("article");
-    expect(within(article).getAllByRole("heading", { level: 2 })).toHaveLength(23);
-    expect(article.querySelectorAll("details")).toHaveLength(29);
+    expect(within(article).getAllByRole("heading", { level: 2 })).toHaveLength(25);
+    expect(article.querySelectorAll("details")).toHaveLength(31);
     for (const { component, notice } of allNotices) {
       const section = document.getElementById(component.id)!;
       expect(section).toHaveTextContent(component.packageName);
@@ -66,6 +66,8 @@ describe("third-party license notices", () => {
       ["@fontsource/atkinson-hyperlegible", "5.2.8"],
       ["@fontsource/jetbrains-mono", "5.2.8"],
       ["@fontsource/libre-caslon-text", "5.2.7"],
+      ["@fontsource-variable/geist", "5.3.1"],
+      ["@fontsource-variable/newsreader", "5.3.1"],
       ["pako", "1.0.11"],
       ["qrcode.react", "4.2.0"],
       ["node", "22.23.5"],

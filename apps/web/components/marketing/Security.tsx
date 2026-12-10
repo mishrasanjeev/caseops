@@ -38,7 +38,8 @@ const pillars = [
 
 export function Security() {
   return (
-    <section id="security" className="py-20 md:py-28">
+    // The one dark band on the page: `surface-ink` turns the same tokens light on ink.
+    <section id="security" className="surface-ink py-20 md:py-28">
       <Container>
         <SectionHeader
           eyebrow="Trust"
@@ -46,16 +47,11 @@ export function Security() {
           description="CaseOps is enterprise-shaped from day one. Multi-tenant, auditable, and explicit about which controls are live, review-first, provider-gated, or planned."
         />
 
-        <div className="mt-16 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-12 grid gap-x-10 md:grid-cols-2 lg:grid-cols-3">
           {pillars.map((pillar) => (
-            <article
-              key={pillar.title}
-              className="flex flex-col rounded-2xl border border-[var(--color-line)] bg-white p-6"
-            >
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-ink)] text-white">
-                <pillar.icon className="h-5 w-5" aria-hidden />
-              </span>
-              <h3 className="mt-5 text-lg font-semibold tracking-tight text-[var(--color-ink)]">
+            <article key={pillar.title} className="border-t border-[var(--color-line)] pb-9 pt-5">
+              <h3 className="flex items-center gap-2.5 text-[1.0625rem] font-medium tracking-[-0.012em] text-[var(--color-ink)]">
+                <pillar.icon className="h-4 w-4 shrink-0 text-[var(--color-ink-3)]" aria-hidden />
                 {pillar.title}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">{pillar.body}</p>
@@ -63,10 +59,10 @@ export function Security() {
           ))}
         </div>
 
-        <div className="mt-14 rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg)] p-6 md:p-8">
+        <div className="mt-6 rounded-[var(--radius-xl)] border border-[var(--color-line)] p-6 md:p-8">
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div>
-              <h3 className="text-lg font-semibold tracking-tight text-[var(--color-ink)]">
+              <h3 className="text-[1.0625rem] font-medium tracking-[-0.012em] text-[var(--color-ink)]">
                 AI with source-review checks.
               </h3>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--color-mute)]">
@@ -76,17 +72,15 @@ export function Security() {
                 schema validation alone does not establish legal or factual accuracy.
               </p>
             </div>
-            <ul className="grid grid-cols-2 gap-3 text-xs text-[var(--color-ink-2)] md:grid-cols-1">
+            <ul className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-2.5 text-xs font-medium text-[var(--color-ink-2)] md:grid-cols-1">
               {[
                 "Citation verification",
                 "Hallucination checks",
                 "Prompt-injection tests",
                 "Tenant-data leak red-team",
               ].map((item) => (
-                <li
-                  key={item}
-                  className="rounded-full border border-[var(--color-line)] bg-white px-3 py-1.5 text-center font-medium"
-                >
+                <li key={item} className="flex items-center gap-2">
+                  <span aria-hidden className="h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]" />
                   {item}
                 </li>
               ))}

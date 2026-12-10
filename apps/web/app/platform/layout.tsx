@@ -16,5 +16,5 @@ export const metadata: Metadata = {
 };
 
 export default function PlatformLayout({ children }: { children: ReactNode }) {
-  return <PlatformSessionProvider><div className="min-h-screen min-w-0 bg-[var(--color-bg)] text-[var(--color-ink)]">{children}</div></PlatformSessionProvider>;
+  return <PlatformSessionProvider><div data-product-surface className="min-h-screen min-w-0 bg-[var(--color-bg)] text-[var(--color-ink)]">{children}</div></PlatformSessionProvider>;
 }

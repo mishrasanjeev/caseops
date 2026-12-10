@@ -99,7 +99,7 @@ const features = [
 
 export function Features() {
   return (
-    <section id="product" className="py-20 md:py-28">
+    <section id="product" className="border-t border-[var(--color-line-2)] py-20 md:py-28">
       <Container>
         <SectionHeader
           eyebrow="Product"
@@ -107,16 +107,12 @@ export function Features() {
           description="CaseOps connects the work, the sources, and the decisions. Not another chatbot, not another CRM — a system of work for legal teams."
         />
 
-        <div className="mt-16 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {/* A ruled list, not a grid of cards: each entry sits under its own hairline. */}
+        <div className="mt-12 grid gap-x-10 md:grid-cols-2 lg:grid-cols-3">
           {features.map((feature) => (
-            <article
-              key={feature.title}
-              className="group relative flex flex-col rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-[var(--shadow-soft)] transition-all hover:-translate-y-0.5 hover:border-[var(--color-ink-3)]/30 hover:shadow-[var(--shadow-raised)]"
-            >
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-brand-50)] text-[var(--color-brand-700)]">
-                <feature.icon className="h-5 w-5" aria-hidden />
-              </span>
-              <h3 className="mt-5 text-lg font-semibold tracking-tight text-[var(--color-ink)]">
+            <article key={feature.title} className="border-t border-[var(--color-line)] pb-9 pt-5">
+              <h3 className="flex items-center gap-2.5 text-[1.0625rem] font-medium tracking-[-0.012em] text-[var(--color-ink)]">
+                <feature.icon className="h-4 w-4 shrink-0 text-[var(--color-ink-3)]" aria-hidden />
                 {feature.title}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">

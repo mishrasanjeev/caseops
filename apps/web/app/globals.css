@@ -11,6 +11,10 @@
  * Colour: OKLCH only. Neutrals are tinted toward the indigo brand hue
  * (~265°) at chroma 0.008 so brand and UI feel of a piece. Accent is
  * rare by design (60-30-10) — overuse kills its power.
+ *
+ * The product (the signed-in app, sign-in, account pages and the portals)
+ * uses the values in @theme. The public pages have their own look and their
+ * own typefaces; see the "Public pages" block below.
  */
 
 @theme {
@@ -48,9 +52,21 @@
   --color-mute-2: oklch(0.55 0.014 265);
   --color-line: oklch(0.93 0.006 265);
   --color-line-2: oklch(0.96 0.004 265);
+  /* A heavier hairline: around a field or an outlined button. */
+  --color-rule: oklch(0.87 0.010 265);
   --color-bg: oklch(0.985 0.003 265);
   --color-bg-2: oklch(0.965 0.005 265);
+  /* A deeper tint: the stage a drawn product screen stands on. */
+  --color-bg-3: oklch(0.94 0.008 265);
   --color-surface: oklch(1 0 0);
+
+  /* A dark sidebar, as the public pages draw one in their pictures of the
+   * product. Text and muted text keep 4.5:1 or better on both shades. */
+  --color-side: oklch(0.235 0.045 265);
+  --color-side-2: oklch(0.32 0.065 265);
+  --color-side-line: oklch(0.34 0.045 265);
+  --color-side-text: oklch(0.90 0.018 265);
+  --color-side-mute: oklch(0.76 0.03 265);
 
   /* Brand scale — indigo anchored around oklch(0.55 0.18 265). */
   --color-brand-50:  oklch(0.97 0.018 265);
@@ -131,6 +147,89 @@
   --shadow-lifted:
     0 10px 40px oklch(0.15 0.024 265 / 0.10),
     0 2px 6px oklch(0.15 0.024 265 / 0.06);
+
+  /* Button values. They are tokens so that a public page, and a dark band on
+   * one, can set its own; here they are the values Button always had. The
+   * two whites are Tailwind's own `white`, as `text-white` and `bg-white`
+   * were: an equal oklch white is anti-aliased differently, and the product's
+   * buttons would no longer match pixel for pixel. */
+  --button-primary-bg: var(--color-ink);
+  --button-primary-bg-hover: var(--color-ink-2);
+  --button-primary-text: var(--color-white);
+  --button-outline-bg: var(--color-white);
+  --button-outline-border: var(--color-line);
+}
+
+/* Public pages (home, pricing, the audience and resource pages, the public
+ * guide and the legal pages). The owner chose their look on 2026-12-10 from
+ * pictures ("Option A"): a modern serif for headlines over a plain sans, warm
+ * white and near-black, black buttons, the indigo kept for a rare accent, and
+ * hairlines in place of cards. A product layout marks itself with
+ * `data-product-surface`; a page without that mark reads the values below.
+ * An alias declared in @theme is resolved on :root, so each alias of a value
+ * changed here is declared again. The faces are loaded in app/layout.tsx. */
+@layer base {
+  body:not(:has([data-product-surface])) {
+    --font-sans:
+      "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+      Roboto, sans-serif;
+    --font-serif:
+      "Newsreader Variable", ui-serif, Georgia, "Times New Roman", serif;
+
+    /* Warm neutrals (hue 60 to 85), where the product's are indigo. */
+    --color-ink: oklch(0.17 0.006 60);
+    --color-ink-2: oklch(0.29 0.006 60);
+    --color-ink-3: oklch(0.42 0.006 60);
+    --color-mute: oklch(0.45 0.006 60);
+    --color-mute-2: oklch(0.50 0.006 60);
+    --color-line: oklch(0.90 0.004 80);
+    --color-line-1: oklch(0.92 0.004 80);
+    --color-line-2: oklch(0.935 0.004 80);
+    --color-rule: oklch(0.85 0.004 80);
+    --color-bg: oklch(0.986 0.003 85);
+    --color-bg-2: oklch(0.958 0.005 85);
+    --color-bg-3: oklch(0.925 0.007 80);
+    --color-side: oklch(0.17 0.006 60);
+    --color-side-2: oklch(0.26 0.006 60);
+    --color-side-line: oklch(0.30 0.006 60);
+    --color-side-text: oklch(0.93 0.004 80);
+    --color-side-mute: oklch(0.72 0.005 80);
+    /* The accent: a deeper indigo, and a warm tint where the product has a
+     * blue one. */
+    --color-brand-50: oklch(0.958 0.005 85);
+    --color-brand-500: oklch(0.50 0.15 265);
+    --color-brand-600: oklch(0.42 0.14 265);
+    --color-brand-700: oklch(0.36 0.13 265);
+    --color-ink-1: var(--color-ink);
+    --color-border: var(--color-line);
+    --color-bg-subtle: var(--color-bg-2);
+    --color-surface-muted: var(--color-bg-2);
+    --color-primary: var(--color-brand-700);
+
+    --radius-xs: 3px;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 10px;
+    --radius-2xl: 10px;
+    --radius-3xl: 10px;
+
+    /* Only the drawn product screen casts a shadow. --shadow-soft is a
+     * zero-size shadow, not `none`: a utility that composes it with a focus
+     * ring would otherwise lose the ring. */
+    --shadow-soft: 0 0 0 0 oklch(0.20 0.01 60 / 0);
+    --shadow-raised:
+      0 0 0 1px oklch(0.20 0.01 60 / 0.05),
+      0 8px 20px -8px oklch(0.20 0.01 60 / 0.20);
+    --shadow-lifted: 0 30px 70px -30px oklch(0.20 0.01 60 / 0.35);
+
+    --button-primary-bg: var(--color-ink);
+    --button-primary-bg-hover: var(--color-ink-2);
+    --button-outline-border: var(--color-rule);
+
+    font-feature-settings: "liga", "kern";
+    letter-spacing: -0.006em;
+  }
 }
 
 @layer base {
@@ -347,21 +446,43 @@
   }
 }
 
-@utility grid-fade {
-  background-image:
-    linear-gradient(
-      to right,
-      oklch(0.15 0.024 265 / 0.06) 1px,
-      transparent 1px
-    ),
-    linear-gradient(
-      to bottom,
-      oklch(0.15 0.024 265 / 0.06) 1px,
-      transparent 1px
-    );
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse at top, black 40%, transparent 75%);
-  -webkit-mask-image: radial-gradient(ellipse at top, black 40%, transparent 75%);
+/* A dark band on a public page: the trust section, the footer, a dark slide.
+ * It sets the neutral values again for everything inside it, so the same
+ * markup reads light on ink. Each @theme alias of a changed value is declared
+ * again, as in the public block. */
+@utility surface-ink {
+  --color-bg: oklch(0.17 0.006 60);
+  --color-bg-2: oklch(0.22 0.006 60);
+  --color-bg-3: oklch(0.26 0.006 60);
+  --color-surface: oklch(0.22 0.006 60);
+  --color-ink: oklch(0.97 0.003 85);
+  --color-ink-2: oklch(0.88 0.004 80);
+  --color-ink-3: oklch(0.74 0.005 80);
+  --color-mute: oklch(0.74 0.005 80);
+  --color-mute-2: oklch(0.68 0.005 80);
+  --color-line: oklch(0.30 0.006 60);
+  --color-line-1: oklch(0.28 0.006 60);
+  --color-line-2: oklch(0.27 0.006 60);
+  --color-rule: oklch(0.36 0.006 60);
+  --color-brand-500: oklch(0.78 0.08 265);
+  --color-brand-600: oklch(0.84 0.05 265);
+  --color-brand-700: oklch(0.88 0.04 265);
+  --color-ink-1: var(--color-ink);
+  --color-border: var(--color-line);
+  --color-bg-subtle: var(--color-bg-2);
+  --color-surface-muted: var(--color-bg-2);
+  --color-surface-raised: var(--color-surface);
+  --color-primary: var(--color-brand-700);
+  --color-brand-50: oklch(0.24 0.006 60);
+  --color-brand-100: oklch(0.32 0.006 60);
+  /* On ink the one filled button is the light one. */
+  --button-primary-bg: oklch(0.97 0.003 85);
+  --button-primary-bg-hover: oklch(0.90 0.004 80);
+  --button-primary-text: oklch(0.17 0.006 60);
+  --button-outline-bg: oklch(0.22 0.006 60);
+  --button-outline-border: oklch(0.42 0.006 60);
+  background: var(--color-bg);
+  color: var(--color-ink);
 }
 
 @layer base {
@@ -371,5 +492,13 @@
      390px phone. */
   select {
     max-width: 100%;
+  }
+}
+
+@layer base {
+  /* On a public page the ownership strip under the footer continues the
+     footer's dark band. */
+  body:not(:has([data-product-surface])) > aside[aria-label="CaseOps product ownership"] {
+    @apply surface-ink;
   }
 }

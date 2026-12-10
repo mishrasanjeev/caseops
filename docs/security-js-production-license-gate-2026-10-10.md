@@ -199,6 +199,8 @@ Exact current lock IDs outside the allowlist, including compound expressions:
 
 | Package ID | Locked Expression | Local Installation |
 | --- | --- | --- |
+| `@fontsource-variable/geist@5.3.1` | `OFL-1.1` | installed |
+| `@fontsource-variable/newsreader@5.3.1` | `OFL-1.1` | installed |
 | `@fontsource/atkinson-hyperlegible@5.2.8` | `OFL-1.1` | installed |
 | `@fontsource/jetbrains-mono@5.2.8` | `OFL-1.1` | installed |
 | `@fontsource/libre-caslon-text@5.2.7` | `OFL-1.1` | installed |

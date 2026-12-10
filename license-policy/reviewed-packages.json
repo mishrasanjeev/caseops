@@ -3,9 +3,41 @@
   "scope": "managed-saas-only",
   "review_document": {
     "path": "docs/security/js-license-compliance-review-2026-10-12.md",
-    "sha256": "7f1b1aaff05081928f5b3f9ddb0d204afdd510971484bfa673fa6fd1be76be25"
+    "sha256": "9dd63e3fd9a7c93d9a878cdc8f1ac1aff3d647cc23a7a686952623e914a39450"
   },
   "packages": [
+    {
+      "name": "@fontsource-variable/geist",
+      "version": "5.3.1",
+      "license": "OFL-1.1",
+      "integrity": "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w==",
+      "materials": [
+        {
+          "path": "license-policy/upstream/_fontsource-variable_geist_5.3.1/upstream-package.json",
+          "sha256": "90cd5325d8dc8d04a343fcc5c8ca69314fec9f61873dfaa75930706c2d808364"
+        },
+        {
+          "path": "apps/web/public/third-party-notices/geist-5.3.1-LICENSE.txt",
+          "sha256": "71609cbb5c78b5870d712eab73a31d76622635c6ed034ab5cee3b9ecbda8685f"
+        }
+      ]
+    },
+    {
+      "name": "@fontsource-variable/newsreader",
+      "version": "5.3.1",
+      "license": "OFL-1.1",
+      "integrity": "sha512-4Q0C5ZKVhL2s6H89ZGsbqdSkA7mc4mcbjw1281TLggSU5ukNrCmF4Ut+4FQmirV/uXzqJ8bw68oe6xRs+tDf3A==",
+      "materials": [
+        {
+          "path": "license-policy/upstream/_fontsource-variable_newsreader_5.3.1/upstream-package.json",
+          "sha256": "0c1b9655da370e51d7d8a9347f7620038000659fb99b3417956f8a27f766e0be"
+        },
+        {
+          "path": "apps/web/public/third-party-notices/newsreader-5.3.1-LICENSE.txt",
+          "sha256": "26028ec4e13b650065fa525a09532176f8a668b76ff849ea01c564a7480f91e7"
+        }
+      ]
+    },
     {
       "name": "@fontsource/atkinson-hyperlegible",
       "version": "5.2.8",

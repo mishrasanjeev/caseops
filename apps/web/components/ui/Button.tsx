@@ -10,14 +10,16 @@ const base =
   "inline-flex items-center justify-center gap-2 font-medium rounded-[var(--radius-md)] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]";
 
 const variants: Record<Variant, string> = {
+  // Fill and text come from tokens: on a dark band of a public page the
+  // filled button is the light one.
   primary:
-    "bg-[var(--color-ink)] text-white hover:bg-[var(--color-ink-2)] shadow-[var(--shadow-soft)]",
+    "bg-[var(--button-primary-bg)] text-[var(--button-primary-text)] hover:bg-[var(--button-primary-bg-hover)] shadow-[var(--shadow-soft)]",
   secondary:
     "bg-[var(--color-brand-700)] text-white hover:bg-[var(--color-brand-800)] shadow-[var(--shadow-soft)]",
   ghost:
     "bg-transparent text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
   outline:
-    "bg-white border border-[var(--color-line)] text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] hover:text-[var(--color-ink)]",
+    "bg-[var(--button-outline-bg)] border border-[var(--button-outline-border)] text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] hover:text-[var(--color-ink)]",
 };
 
 const sizes: Record<Size, string> = {

@@ -2,19 +2,26 @@ import Link from "next/link";
 
 import { cn } from "@/lib/cn";
 
-export function Logo({ className }: { className?: string }) {
+/** `onInk` draws the mark for a dark band: a white square on ink. */
+export function Logo({ className, onInk = false }: { className?: string; onInk?: boolean }) {
   return (
     <Link
       href="/"
       className={cn(
-        "inline-flex items-center gap-2.5 text-[var(--color-ink)] transition-opacity hover:opacity-80",
+        "inline-flex items-center gap-2.5 transition-opacity hover:opacity-80",
+        onInk ? "text-white" : "text-[var(--color-ink)]",
         className,
       )}
       aria-label="CaseOps home"
     >
       <span
         aria-hidden
-        className="relative inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--color-ink)] text-white shadow-[var(--shadow-soft)]"
+        className={cn(
+          "relative inline-flex items-center justify-center",
+          onInk
+            ? "h-7 w-7 rounded-[var(--radius-md)] bg-white text-[var(--color-side)]"
+            : "h-8 w-8 rounded-[10px] bg-[var(--color-ink)] text-white shadow-[var(--shadow-soft)]",
+        )}
       >
         <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4" aria-hidden>
           <path

@@ -97,10 +97,10 @@ export default async function LegalMatterManagementIndiaPage() {
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <header className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] py-14 md:py-20">
           <Container>
-            <p className="text-xs font-semibold uppercase text-[var(--color-brand-700)]">
+            <p className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
               Practice operations / India
             </p>
-            <h1 className="mt-4 max-w-4xl font-display text-4xl font-normal leading-tight text-[var(--color-ink)] md:text-5xl">
+            <h1 className="font-display mt-3.5 max-w-[24ch] text-balance text-[clamp(2.25rem,1.3rem+3vw,3.5rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]">
               Legal matter management in India
             </h1>
             <p className="mt-5 max-w-3xl text-lg leading-relaxed text-[var(--color-ink-2)]">
@@ -119,7 +119,7 @@ export default async function LegalMatterManagementIndiaPage() {
           <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_14rem]">
             <article className="min-w-0 max-w-3xl space-y-14 text-[var(--color-ink-2)]">
               <section id="definition" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   What is legal matter management software?
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -139,7 +139,7 @@ export default async function LegalMatterManagementIndiaPage() {
               </section>
 
               <section id="checklist" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   Seven checks to run in a demo
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -149,11 +149,11 @@ export default async function LegalMatterManagementIndiaPage() {
                 <ol className="mt-7 divide-y divide-[var(--color-line)] border-y border-[var(--color-line)]">
                   {criteria.map((criterion, index) => (
                     <li key={criterion.title} className="grid gap-3 py-6 sm:grid-cols-[2.5rem_minmax(0,1fr)]">
-                      <span className="font-mono text-sm text-[var(--color-brand-700)]">
+                      <span className="tabular text-sm font-medium text-[var(--color-mute)]">
                         {String(index + 1).padStart(2, "0")}
                       </span>
                       <div>
-                        <h3 className="font-semibold text-[var(--color-ink)]">{criterion.title}</h3>
+                        <h3 className="font-medium text-[var(--color-ink)]">{criterion.title}</h3>
                         <p className="mt-2 leading-relaxed">{criterion.question}</p>
                         <p className="mt-2 text-sm leading-relaxed">
                           <strong className="text-[var(--color-ink)]">Test it: </strong>
@@ -166,7 +166,7 @@ export default async function LegalMatterManagementIndiaPage() {
               </section>
 
               <section id="court-data" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   Treat court data as evidence, not a promise
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -188,7 +188,7 @@ export default async function LegalMatterManagementIndiaPage() {
               </section>
 
               <section id="caseops" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   Where CaseOps fits
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -214,20 +214,20 @@ export default async function LegalMatterManagementIndiaPage() {
               </section>
 
               <section id="questions" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   Common questions
                 </h2>
                 <dl className="mt-5 space-y-6">
                   <div>
-                    <dt className="font-semibold text-[var(--color-ink)]">Can software guarantee the next hearing date?</dt>
+                    <dt className="font-medium text-[var(--color-ink)]">Can software guarantee the next hearing date?</dt>
                     <dd className="mt-2 leading-relaxed">No. Keep the source and timestamp visible, verify the court record, and review conflicts before changing a matter date.</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[var(--color-ink)]">Is a CNR the same as an internal matter number?</dt>
+                    <dt className="font-medium text-[var(--color-ink)]">Is a CNR the same as an internal matter number?</dt>
                     <dd className="mt-2 leading-relaxed">No. A CNR is a court case identifier. A firm&apos;s matter code is its own filing reference; software should store both without substitution.</dd>
                   </div>
                   <div>
-                    <dt className="font-semibold text-[var(--color-ink)]">Should AI-generated legal work go straight to filing?</dt>
+                    <dt className="font-medium text-[var(--color-ink)]">Should AI-generated legal work go straight to filing?</dt>
                     <dd className="mt-2 leading-relaxed">No. A lawyer should inspect source links, missing facts, assumptions, and the current legal position before approving a draft or deadline.</dd>
                   </div>
                 </dl>
@@ -235,7 +235,7 @@ export default async function LegalMatterManagementIndiaPage() {
             </article>
 
             <nav aria-label="On this page" className="hidden self-start border-l border-[var(--color-line)] pl-5 text-sm lg:sticky lg:top-24 lg:block">
-              <p className="font-semibold text-[var(--color-ink)]">On this page</p>
+              <p className="font-medium text-[var(--color-ink)]">On this page</p>
               <ul className="mt-4 space-y-3">
                 <li><a href="#definition" className="hover:underline">Definition</a></li>
                 <li><a href="#checklist" className="hover:underline">Demo checklist</a></li>

@@ -13,6 +13,8 @@
     "gen:api-types": "npx --yes openapi-typescript@7.13.0 --alphabetize http://localhost:8000/openapi.json --output lib/api/openapi-types.ts"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/atkinson-hyperlegible": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8",
     "@fontsource/libre-caslon-text": "^5.2.7",

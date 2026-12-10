@@ -29,7 +29,7 @@ export default function ThirdPartyNoticesPage() {
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <header className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] py-10">
           <Container>
-            <h1 className="font-display text-3xl font-normal leading-tight text-[var(--color-ink)]">
+            <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-normal leading-[1.08] tracking-[-0.022em] text-[var(--color-ink)]">
               Third-party notices
             </h1>
             <p className="mt-4 max-w-3xl text-sm leading-relaxed text-[var(--color-ink-2)]">
@@ -48,7 +48,7 @@ export default function ThirdPartyNoticesPage() {
                 aria-labelledby={`${component.id}-title`}
                 className="min-w-0 space-y-4 py-6 first:pt-0"
               >
-                <h2 id={`${component.id}-title`} className="text-xl font-semibold text-[var(--color-ink)]">
+                <h2 id={`${component.id}-title`} className="text-xl font-medium text-[var(--color-ink)]">
                   {component.name}
                 </h2>
                 <p className="break-words text-sm [overflow-wrap:anywhere]">
