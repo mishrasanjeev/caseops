@@ -317,7 +317,7 @@ def generate_hearing_pack(
         operation="generate a hearing pack",
         lock_for_write=False,
     )
-    admitted_lifecycle_version = matter.lifecycle_version
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     hearing: MatterHearing | None = None
     if hearing_id:
         hearing = _load_hearing(session, matter, hearing_id)

@@ -247,7 +247,7 @@ def ask_matter_file_question(
         )
 
     resolved_matter_id = matter.id
-    admitted_lifecycle_version = matter.lifecycle_version
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     company_id = context.company.id
     actor_membership_id = context.membership.id
     messages = _build_messages(

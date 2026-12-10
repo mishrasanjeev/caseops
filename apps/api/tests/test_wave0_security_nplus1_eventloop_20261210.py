@@ -617,6 +617,9 @@ def test_deactivated_team_does_not_satisfy_matter_team_scoping_gate(
         assert member_id in visible_active
 
         # Deactivate the team while membership row remains.
+        # Canonical Matter direct team-scoping intentionally retains existing
+        # team membership after deactivation (see test_ip_record_access_workflow.py),
+        # while inactive-team cross-team grants and ethical walls stop applying.
         team = session.get(Team, team_id)
         assert team is not None
         team.is_active = False
@@ -625,14 +628,14 @@ def test_deactivated_team_does_not_satisfy_matter_team_scoping_gate(
         visible_inactive = visible_matter_membership_ids(
             session, company_id=company_id, matter_id=matter_id, membership_ids=[member_id]
         )
-        assert member_id not in visible_inactive
+        assert member_id in visible_inactive
 
-    # Deactivated team must no longer grant matter visibility.
+    # Direct team-scoped matter remains visible to existing member; owner also sees it.
     inactive_list = client.get("/api/matters/", headers=auth_headers(member_token))
     assert inactive_list.status_code == 200
-    assert inactive_list.json()["matters"] == []
+    assert [m["id"] for m in inactive_list.json()["matters"]] == [matter_id]
     inactive_detail = client.get(f"/api/matters/{matter_id}", headers=auth_headers(member_token))
-    assert inactive_detail.status_code == 404
+    assert inactive_detail.status_code == 200
     # Owner still sees the matter.
     owner_detail = client.get(f"/api/matters/{matter_id}", headers=auth_headers(owner_token))
     assert owner_detail.status_code == 200

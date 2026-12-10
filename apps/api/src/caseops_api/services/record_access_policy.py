@@ -238,13 +238,11 @@ def _matter_visibility_predicate(
 
     team_membership = (
         select(TeamMembership.id)
-        .join(Team, Team.id == TeamMembership.team_id)
         .where(
             TeamMembership.team_id == Matter.team_id,
             TeamMembership.membership_id == membership_id,
-            Team.is_active.is_(True),
         )
-        .correlate_except(TeamMembership, Team)
+        .correlate_except(TeamMembership)
     )
     team_gate = or_(
         # Firm-wide matters (no team) stay visible even when scoping

@@ -269,7 +269,7 @@ def generate_matter_summary(
         operation="generate a matter summary",
         lock_for_write=False,
     )
-    admitted_lifecycle_version = matter.lifecycle_version
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
 
     resolved_matter_id = matter.id
     dossier = _load_matter_context(session, matter)

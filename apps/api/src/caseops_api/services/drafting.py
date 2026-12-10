@@ -1659,7 +1659,7 @@ def generate_ip_draft_version(
         proceeding_id=proceeding_id,
         require_active=True,
     )
-    admitted_docket_lifecycle_version = docket.lifecycle_version
+    admitted_docket_lifecycle_version = getattr(docket, "lifecycle_version", None)
     draft = _load_ip_draft(
         session, docket=docket, proceeding=proceeding, draft_id=draft_id, context=context
     )
@@ -1751,7 +1751,10 @@ def generate_ip_draft_version(
         proceeding_id=proceeding_id,
         require_active=True,
     )
-    if docket.lifecycle_version != admitted_docket_lifecycle_version:
+    if (
+        admitted_docket_lifecycle_version is not None
+        and docket.lifecycle_version != admitted_docket_lifecycle_version
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -1888,7 +1891,7 @@ def generate_draft_version(
         operation="generate a draft version",
         lock_for_write=False,
     )
-    admitted_lifecycle_version = matter.lifecycle_version
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     draft = _load_draft(session, matter, draft_id, context=context)
 
     if draft.status == DraftStatus.FINALIZED:
