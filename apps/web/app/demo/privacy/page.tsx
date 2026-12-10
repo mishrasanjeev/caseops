@@ -5,7 +5,7 @@ export const metadata = { title: "Demo request privacy notice", alternates: { ca
 
 export default function DemoPrivacyPage() {
   return <main className="mx-auto max-w-2xl px-5 py-10 text-[var(--color-ink)]">
-    <h1 className="text-3xl font-semibold">Demo request privacy notice</h1>
+    <h1 className="font-display text-[2.25rem] font-normal leading-[1.08] tracking-[-0.022em]">Demo request privacy notice</h1>
     <p className="mt-3 text-sm text-[var(--color-mute)]">Version 2026-10-21. This notice covers public demo, pilot and pricing requests, not tenant workspace records.</p>
     <div className="mt-8 space-y-6 text-base leading-relaxed">
       <p>We save the contact details and optional notes you submit so authorized platform managers with multi-factor authentication can review and respond to your request in the protected Leads dashboard. Do not submit client names, case details, privileged material or confidential documents.</p>

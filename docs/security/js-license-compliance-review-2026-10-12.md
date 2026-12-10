@@ -28,6 +28,7 @@ The reviewed families are:
 | Packages | Exact Version | Locked License |
 | --- | --- | --- |
 | Three Fontsource packages: Atkinson Hyperlegible, JetBrains Mono, Libre Caslon Text | 5.2.8 / 5.2.8 / 5.2.7 | OFL-1.1 |
+| Two Fontsource variable packages: Geist, Newsreader | 5.3.1 / 5.3.1 | OFL-1.1 |
 | Ten `@img/sharp-libvips-*` Darwin, Linux and musl platform packages | 1.3.4 | LGPL-3.0-or-later |
 | Three `@img/sharp-win32-*` arm64, ia32, x64 packages | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | `@img/sharp-wasm32` | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT |
@@ -239,3 +240,20 @@ under `license-policy/` is renamed from `package.json` to
 GitHub Dependency Graph does not classify historical attribution metadata as
 live npm manifests. No global allowlist term, managed-SaaS-only scope, or
 redistribution condition was relaxed.
+
+## December 10: public-page typefaces
+
+The public pages take two self-hosted variable typefaces,
+`@fontsource-variable/geist@5.3.1` and `@fontsource-variable/newsreader@5.3.1`,
+both OFL-1.1 and both imported as CSS by `apps/web/app/layout.tsx`, the same
+way as the three existing Fontsource packages. No font is fetched from a third
+party at run time. The active managed-SaaS exception registry grows from 18 to
+20 packages (five Fontsource OFL-1.1 packages, fourteen `@img/sharp-*` LGPL
+packages and `pako@1.0.11`) and the public `/third-party-notices` inventory
+from 23 components / 29 notices to 25 components / 31 notices. Each new package
+has its retained manifest under `license-policy/upstream/` and its full licence
+text under `apps/web/public/third-party-notices/`, both bound by hash in
+`license-policy/reviewed-packages.json`. The registry now names 63 material
+paths against the gate's limit of 64, so the next addition needs that limit
+reviewed first. A third package, `@fontsource-variable/geist-mono`, was left
+out for that reason; the public pages keep JetBrains Mono for monospaced text.

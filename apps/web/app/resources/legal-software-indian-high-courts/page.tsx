@@ -125,7 +125,7 @@ function HighCourtEntry({ court }: { court: HighCourt }) {
       data-high-court={court.id}
       className="min-w-0 scroll-mt-24 border-t border-[var(--color-line)] pt-5"
     >
-      <h3 className="font-semibold text-[var(--color-ink)]">{court.name}</h3>
+      <h3 className="font-medium text-[var(--color-ink)]">{court.name}</h3>
       <dl className="mt-3 grid gap-x-4 gap-y-2 text-sm leading-relaxed sm:grid-cols-[8.5rem_minmax(0,1fr)]">
         <dt className="font-medium text-[var(--color-ink)]">Seat and benches</dt>
         <dd>
@@ -189,10 +189,10 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <header className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] py-12 md:py-16">
           <Container>
-            <p className="text-xs font-semibold uppercase text-[var(--color-brand-700)]">
+            <p className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
               Practice operations / High Courts
             </p>
-            <h1 className="mt-4 max-w-4xl font-display text-3xl font-normal leading-tight text-[var(--color-ink)] md:text-5xl">
+            <h1 className="font-display mt-3.5 max-w-[24ch] text-balance text-[clamp(2.25rem,1.3rem+3vw,3.5rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]">
               {title}
             </h1>
             <p className="mt-5 max-w-[70ch] text-lg leading-relaxed text-[var(--color-ink-2)]">
@@ -220,7 +220,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
 
           <article className="mt-10 min-w-0 space-y-14 text-[var(--color-ink-2)]">
             <section id="availability" className="max-w-[70ch] scroll-mt-24">
-              <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+              <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                 Offered online across India
               </h2>
               <p className="mt-4 leading-relaxed">
@@ -233,7 +233,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
             </section>
 
             <section id="practice" className="max-w-[70ch] scroll-mt-24">
-              <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+              <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                 Running High Court matters: what to record
               </h2>
               <p className="mt-4 leading-relaxed">
@@ -243,11 +243,11 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
               <ol className="mt-7 divide-y divide-[var(--color-line)] border-y border-[var(--color-line)]">
                 {practiceSteps.map((step, index) => (
                   <li key={step.title} className="grid gap-3 py-6 sm:grid-cols-[2.5rem_minmax(0,1fr)]">
-                    <span className="font-mono text-sm text-[var(--color-brand-700)]">
+                    <span className="tabular text-sm font-medium text-[var(--color-mute)]">
                       {String(index + 1).padStart(2, "0")}
                     </span>
                     <div>
-                      <h3 className="font-semibold text-[var(--color-ink)]">{step.title}</h3>
+                      <h3 className="font-medium text-[var(--color-ink)]">{step.title}</h3>
                       <p className="mt-2 leading-relaxed">{step.body}</p>
                     </div>
                   </li>
@@ -256,7 +256,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
             </section>
 
             <section id="caseops" className="max-w-[70ch] scroll-mt-24">
-              <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+              <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                 What CaseOps does for High Court practice, and its limits
               </h2>
               <p className="mt-4 leading-relaxed">
@@ -290,7 +290,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
             </section>
 
             <section id={DELHI_NCR_ANCHOR} className="max-w-[70ch] scroll-mt-24">
-              <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+              <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                 Delhi NCR: one market, three High Courts
               </h2>
               <p className="mt-4 leading-relaxed">
@@ -304,7 +304,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
                   const cities = DELHI_NCR_CITIES.filter((listed) => listed.highCourtId === group.courtId);
                   return (
                     <div key={group.courtId} className="grid gap-2 py-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
-                      <dt className="font-semibold text-[var(--color-ink)]">
+                      <dt className="font-medium text-[var(--color-ink)]">
                         <a className="underline underline-offset-4" href={`#${court.id}`}>{court.name}</a>
                       </dt>
                       <dd className="leading-relaxed">
@@ -328,7 +328,7 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
 
             <section id="directory" className="scroll-mt-24">
               <div className="max-w-[70ch]">
-                <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                   High Court directory: seats, benches and cities
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -358,24 +358,24 @@ export default async function LegalSoftwareIndianHighCourtsPage() {
             </section>
 
             <section id="questions" className="max-w-[70ch] scroll-mt-24">
-              <h2 className="font-display text-2xl text-[var(--color-ink)] md:text-3xl">
+              <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)] md:text-[2rem]">
                 Common questions
               </h2>
               <dl className="mt-5 space-y-6">
                 <div>
-                  <dt className="font-semibold text-[var(--color-ink)]">Does CaseOps claim a local presence near my High Court?</dt>
+                  <dt className="font-medium text-[var(--color-ink)]">Does CaseOps claim a local presence near my High Court?</dt>
                   <dd className="mt-2 leading-relaxed">No. CaseOps is offered online, and the same product is available whichever High Court you practise before. What varies by court is data access: court sync is listed for six courts, and other courts rely on eCourts case tracking where eligible, or manual entry.</dd>
                 </div>
                 <div>
-                  <dt className="font-semibold text-[var(--color-ink)]">Is a CNR enough to track a High Court case?</dt>
+                  <dt className="font-medium text-[var(--color-ink)]">Is a CNR enough to track a High Court case?</dt>
                   <dd className="mt-2 leading-relaxed">A CNR, or an exact case number with its court, can make a tracked-case lookup possible. It does not guarantee that a provider has every bench, record or current date, so keep the source and timestamp visible and verify before a hearing.</dd>
                 </div>
                 <div>
-                  <dt className="font-semibold text-[var(--color-ink)]">Why do some cities appear with two names?</dt>
+                  <dt className="font-medium text-[var(--color-ink)]">Why do some cities appear with two names?</dt>
                   <dd className="mt-2 leading-relaxed">Several cities are known by more than one name or spelling, such as Gurugram and Gurgaon, Bengaluru and Bangalore, or Prayagraj and Allahabad. Each appears once, with the other spellings in brackets.</dd>
                 </div>
                 <div>
-                  <dt className="font-semibold text-[var(--color-ink)]">Is this directory legal advice on jurisdiction?</dt>
+                  <dt className="font-medium text-[var(--color-ink)]">Is this directory legal advice on jurisdiction?</dt>
                   <dd className="mt-2 leading-relaxed">No. Territorial jurisdiction and bench allocation depend on statute, notifications and the facts of a matter. Check the High Court&apos;s own notifications before filing.</dd>
                 </div>
               </dl>

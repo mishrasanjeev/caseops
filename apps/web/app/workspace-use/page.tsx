@@ -27,10 +27,10 @@ export default function WorkspaceUsePage() {
         <header className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] py-10 md:py-14">
           <Container>
             <div className="max-w-[70ch] space-y-5">
-              <p className="text-sm font-semibold text-[var(--color-mute)]">
+              <p className="text-sm font-medium text-[var(--color-mute)]">
                 CaseOps policy · <time dateTime={rules.version}>{rules.version}</time>
               </p>
-              <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-normal leading-tight text-[var(--color-ink)]">
+              <h1 className="font-display text-[clamp(2rem,4vw,3rem)] font-normal leading-[1.08] tracking-[-0.022em] text-[var(--color-ink)]">
                 {rules.title}
               </h1>
               <p className="text-lg leading-relaxed text-[var(--color-ink-2)]">{rules.intro}</p>
@@ -42,7 +42,7 @@ export default function WorkspaceUsePage() {
           <article aria-label={rules.title} className="max-w-[70ch] text-base leading-7 text-[var(--color-ink-2)]">
             {rules.sections.map(({ id, title, text }) => (
               <section key={id} aria-labelledby={id} className="space-y-3 border-b border-[var(--color-line)] py-6 first:pt-0">
-                <h2 id={id} className="text-xl font-semibold text-[var(--color-ink)]">{title}</h2>
+                <h2 id={id} className="text-xl font-medium text-[var(--color-ink)]">{title}</h2>
                 <p>{text}</p>
               </section>
             ))}

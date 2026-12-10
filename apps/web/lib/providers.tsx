@@ -27,6 +27,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={client}>
+      {/* Every product layout (the app, sign-in, account pages, the portals)
+          renders through here. The mark gives those pages the product look in
+          app/globals.css; a public page has no mark and keeps its own. */}
+      <div data-product-surface hidden />
       <SessionProvider>
         <TooltipProvider>
           {children}

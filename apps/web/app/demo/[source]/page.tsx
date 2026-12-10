@@ -19,7 +19,7 @@ export default async function DemoPage({ params }: { params: Promise<{ source: s
   if (!entry) notFound();
   return <main className="mx-auto max-w-2xl px-5 py-10">
     <Logo />
-    <h1 className="mt-8 text-3xl font-semibold">Request a CaseOps conversation</h1>
+    <h1 className="font-display mt-8 text-[2.25rem] font-normal leading-[1.08] tracking-[-0.022em]">Request a CaseOps conversation</h1>
     <p className="mb-8 mt-3 text-sm leading-relaxed text-[var(--color-mute)]">Discuss supported workflows and a possible pilot. Scheduling, coverage, duration and pricing are confirmed separately. A request is not a subscription or payment authorization.</p>
     <DemoRequestForm {...entry} />
   </main>;

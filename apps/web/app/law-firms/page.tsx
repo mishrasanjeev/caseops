@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import type { ComponentType, ReactNode } from "react";
 import {
   BadgeCheck,
   BarChart3,
@@ -29,11 +28,11 @@ import {
 } from "lucide-react";
 
 import { Logo } from "@/components/marketing/Logo";
+import { PitchCard, ReviewRow, Slide } from "@/components/marketing/pitch/primitives";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { SkipLink } from "@/components/ui/SkipLink";
-import { cn } from "@/lib/cn";
 import { siteConfig } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -271,10 +270,10 @@ export default function LawFirmPitchPage() {
           <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="max-w-2xl">
               <div className="flex flex-wrap gap-3">
-                <Badge tone="brand">Built for Indian legal workflows</Badge>
-                <Badge className="border-white/20 bg-white/10 text-white">Live at caseops.ai</Badge>
+                <Badge>Built for Indian legal workflows</Badge>
+                <Badge>Live at caseops.ai</Badge>
               </div>
-              <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/78">
+              <p className="mt-6 max-w-xl text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]">
                 One workspace for matters, research, drafting, hearing preparation, contracts,
                 trade mark and patent dockets, outside counsel and billing, with control
                 surfaces that legal teams can trust.
@@ -289,44 +288,37 @@ export default function LawFirmPitchPage() {
                   variant="outline"
                   target="_blank"
                   rel="noreferrer"
-                  className="border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
                 >
                   Open live site
                 </Button>
               </div>
-              <div className="mt-8 grid gap-3 sm:grid-cols-3">
+              <div className="mt-10 grid gap-x-6 gap-y-4 sm:grid-cols-3">
                 <MetricCard label="System" value="Matter-native" />
                 <MetricCard label="Output" value="Cited legal work" />
                 <MetricCard label="Control" value="Audit + review" />
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-x-8 md:grid-cols-2">
               <PitchCard
                 icon={Scale}
                 title="Matter cockpit"
                 body="Parties, forum, stage, documents, deadlines and the next hearing in one operating view."
-                className="md:translate-y-10"
-                inverse
               />
               <PitchCard
                 icon={Sparkles}
                 title="Drafting studio"
                 body="Grounded first drafts with inline citations, assumptions and missing-fact placeholders."
-                inverse
               />
               <PitchCard
                 icon={Gavel}
                 title="Hearing pack"
                 body="Chronology, last order, bench brief and oral points assembled from the matter record."
-                inverse
               />
               <PitchCard
                 icon={Wallet}
                 title="Billing and recovery"
                 body="Time, invoice approval, payment state, and provider-gated payment readiness tied back to the same matter economics."
-                className="md:-translate-y-10"
-                inverse
               />
             </div>
           </div>
@@ -340,14 +332,14 @@ export default function LawFirmPitchPage() {
           title="Most firms do not have a legal stack. They have fragments."
           description="The issue is not a lack of tools. It is that the tools do not share the same operational truth."
         >
-          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="grid content-start gap-x-8 md:grid-cols-2">
               {fracturePoints.map((point) => (
                 <PitchCard key={point.title} title={point.title} body={point.body} />
               ))}
             </div>
-            <div className="rounded-[2rem] border border-[var(--color-line)] bg-[linear-gradient(180deg,rgba(15,23,42,0.98),rgba(15,23,42,0.88))] p-8 text-white shadow-[var(--shadow-soft)]">
-              <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+            <div className="surface-ink self-start rounded-2xl p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 What firms pay for
               </div>
               <div className="mt-6 grid gap-4">
@@ -355,25 +347,21 @@ export default function LawFirmPitchPage() {
                   icon={Clock3}
                   title="Context switching"
                   body="Associates rebuild the state of the matter every time they change workflows."
-                  inverse
                 />
                 <ReviewRow
                   icon={BadgeCheck}
                   title="Review friction"
                   body="Partners review a draft without the whole chain of facts, authorities and hearing context."
-                  inverse
                 />
                 <ReviewRow
                   icon={Landmark}
                   title="Deadline risk"
                   body="Orders, listings and team ownership fall through gaps between systems."
-                  inverse
                 />
                 <ReviewRow
                   icon={Wallet}
                   title="Late commercial visibility"
                   body="Revenue tracking arrives after legal work, instead of guiding it in real time."
-                  inverse
                 />
               </div>
             </div>
@@ -388,25 +376,25 @@ export default function LawFirmPitchPage() {
           title="Everything hangs off the matter."
           description="CaseOps uses the matter as the unit of legal work, so documents, drafts, hearings, teams and billing stay attached to one live record."
         >
-          <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
+            <div className="grid content-start gap-x-8 sm:grid-cols-2">
               <MatterNode title="Parties" body="Claimants, respondents, counsel and role context." />
               <MatterNode title="Documents" body="Orders, pleadings, annexures and evidence with indexing state." />
               <MatterNode title="Hearings" body="Listings, chronology, last order and hearing packs." />
               <MatterNode title="Billing" body="Time entries, invoices, collections and payment state." />
             </div>
-            <div className="rounded-[2rem] border border-[var(--color-line)] bg-white p-8 shadow-[var(--shadow-soft)]">
-              <div className="inline-flex rounded-full border border-[var(--color-brand-100)] bg-[var(--color-brand-50)] px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-700)]">
+            <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Matter cockpit
               </div>
-              <h3 className="mt-5 font-display text-3xl font-normal tracking-tight text-[var(--color-ink)]">
+              <h3 className="font-display mt-3 text-[1.75rem] font-normal leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                 The same record powers every workflow.
               </h3>
-              <div className="mt-6 grid gap-4 md:grid-cols-2">
+              <div className="mt-6 grid gap-x-6 md:grid-cols-2">
                 {matterCapabilities.map((capability) => (
                   <div
                     key={capability}
-                    className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4 text-sm leading-relaxed text-[var(--color-ink-2)]"
+                    className="border-t border-[var(--color-line)] py-3.5 text-sm leading-relaxed text-[var(--color-ink-2)]"
                   >
                     {capability}
                   </div>
@@ -424,28 +412,28 @@ export default function LawFirmPitchPage() {
           title="Draft faster without giving up accountability."
           description="The goal is not to produce unverifiable text faster. The goal is to produce reviewable legal work anchored to sources and the matter record."
         >
-          <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-            <div className="rounded-[2rem] border border-[var(--color-line)] bg-[var(--color-ink)] p-8 text-white shadow-[var(--shadow-soft)]">
-              <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+          <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
+            <div className="surface-ink self-start rounded-2xl p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 How the drafting loop works
               </div>
               <div className="mt-6 space-y-4">
                 {draftingFlow.map((step, index) => (
                   <div
                     key={step}
-                    className="flex gap-4 rounded-2xl border border-white/10 bg-white/5 p-4"
+                    className="flex gap-4 border-t border-[var(--color-line)] pt-4"
                   >
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-sm font-semibold">
+                    <span className="tabular w-4 shrink-0 text-sm font-medium text-[var(--color-mute)]">
                       {index + 1}
                     </span>
-                    <p className="text-sm leading-relaxed text-white/82">{step}</p>
+                    <p className="text-sm leading-relaxed text-[var(--color-ink-2)]">{step}</p>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="border-y border-[var(--color-line)] py-5 md:col-span-2">
-                <h3 className="text-lg font-semibold text-[var(--color-ink)]">
+            <div className="grid content-start gap-x-8 md:grid-cols-2">
+              <div className="border-t border-[var(--color-line)] pb-6 pt-5 md:col-span-2">
+                <h3 className="text-[1.0625rem] font-medium tracking-[-0.012em] text-[var(--color-ink)]">
                   Source-backed judge research
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">
@@ -494,18 +482,18 @@ export default function LawFirmPitchPage() {
           description="The team should not rebuild chronology, last order context and oral points by hand on the morning of a listing."
         >
           <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-            <div className="grid gap-4">
+            <div className="grid content-start border-b border-[var(--color-line)]">
               {hearingFlow.map((item) => (
                 <div
                   key={item}
-                  className="rounded-2xl border border-[var(--color-line)] bg-white p-5 text-sm leading-relaxed text-[var(--color-ink-2)] shadow-[var(--shadow-soft)]"
+                  className="border-t border-[var(--color-line)] py-4 text-sm leading-relaxed text-[var(--color-ink-2)]"
                 >
                   {item}
                 </div>
               ))}
             </div>
-            <div className="rounded-[2rem] border border-[var(--color-line)] bg-[linear-gradient(180deg,#111827,#1f2937)] p-8 text-white shadow-[var(--shadow-soft)]">
-              <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+            <div className="surface-ink self-start rounded-2xl p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 What the team walks into court with
               </div>
               <div className="mt-6 space-y-4">
@@ -513,19 +501,16 @@ export default function LawFirmPitchPage() {
                   icon={Gavel}
                   title="Litigation intelligence brief"
                   body="Current posture, proceeding directions, affidavit prep, source-backed bench context and review-required items."
-                  inverse
                 />
                 <ReviewRow
                   icon={FileText}
                   title="Chronology"
                   body="A defensible timeline assembled from filings, orders and matter activity."
-                  inverse
                 />
                 <ReviewRow
                   icon={Scale}
                   title="Oral points"
                   body="The key propositions and supporting authorities, assembled into a usable hearing pack."
-                  inverse
                 />
               </div>
             </div>
@@ -540,7 +525,7 @@ export default function LawFirmPitchPage() {
           title="Run more of the practice in the same system."
           description="CaseOps is designed to keep adjacent legal workflows attached to the matter graph instead of forcing the firm back into disconnected tools."
         >
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-x-10 md:grid-cols-2 xl:grid-cols-3">
             {platformMoves.map((item) => (
               <PitchCard
                 key={item.title}
@@ -560,49 +545,45 @@ export default function LawFirmPitchPage() {
           title="Work and revenue live together."
           description="Legal teams should not finish the work and only then discover whether the matter was properly captured, billed and collected."
         >
-          <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-            <div className="rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-[var(--shadow-soft)]">
+          <div className="grid gap-8 lg:grid-cols-[1fr_1fr]">
+            <div className="rounded-2xl border border-[var(--color-line)] p-8">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+                  <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                     Billing path
                   </div>
-                  <h3 className="mt-3 font-display text-3xl font-normal tracking-tight text-white">
+                  <h3 className="font-display mt-3 text-[1.75rem] font-normal leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                     Time -&gt; invoice -&gt; payment state -&gt; recovery
                   </h3>
                 </div>
-                <Wallet className="h-10 w-10 text-white/80" />
+                <Wallet className="h-6 w-6 shrink-0 text-[var(--color-ink-3)]" />
               </div>
               <div className="mt-8 grid gap-4 md:grid-cols-3">
-                <MetricCard label="Capture" value="Time + expense" inverse />
-                <MetricCard label="Dispatch" value="Invoice workflow" inverse />
-                <MetricCard label="Settlement" value="UAT gated" inverse />
+                <MetricCard label="Capture" value="Time + expense" />
+                <MetricCard label="Dispatch" value="Invoice workflow" />
+                <MetricCard label="Settlement" value="UAT gated" />
               </div>
             </div>
-            <div className="grid gap-4">
+            <div className="grid content-start">
               <PitchCard
                 icon={Clock3}
                 title="Timekeeping inside the matter"
                 body="Capture effort where work actually happens, instead of asking the team to reconstruct it later."
-                inverse
               />
               <PitchCard
                 icon={FileText}
                 title="Invoice approval and dispatch"
                 body="Billing states are visible, traceable and auditable from the same record used for legal work."
-                inverse
               />
               <PitchCard
                 icon={Wallet}
                 title="Collections visibility"
                 body="Payment state, partial recovery and write-off posture are visible without leaving the platform."
-                inverse
               />
               <PitchCard
                 icon={BarChart3}
                 title="Provider spend by workspace"
                 body="Indian Kanoon and eCourts usage is attributed separately against one shared monthly account budget, with spend, remaining budget, and explicit unlimited status visible to the workspace."
-                inverse
               />
             </div>
           </div>
@@ -616,19 +597,19 @@ export default function LawFirmPitchPage() {
           title="Control is built in, not bolted on."
           description="For law firms, product quality is not only speed. It is whether the system preserves boundaries, ownership and reviewer accountability."
         >
-          <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
-            <div className="grid gap-3">
+          <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
+            <div className="grid content-start border-b border-[var(--color-line)]">
               {trustLayers.map((layer) => (
                 <div
                   key={layer}
-                  className="rounded-2xl border border-[var(--color-line)] bg-white p-4 text-sm leading-relaxed text-[var(--color-ink-2)] shadow-[var(--shadow-soft)]"
+                  className="border-t border-[var(--color-line)] py-3.5 text-sm leading-relaxed text-[var(--color-ink-2)]"
                 >
                   {layer}
                 </div>
               ))}
             </div>
-            <div className="rounded-[2rem] border border-[var(--color-line)] bg-[var(--color-ink)] p-8 text-white shadow-[var(--shadow-soft)]">
-              <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/55">
+            <div className="surface-ink self-start rounded-2xl p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Review-required legal AI
               </div>
               <div className="mt-6 grid gap-4">
@@ -636,19 +617,16 @@ export default function LawFirmPitchPage() {
                   icon={ShieldCheck}
                   title="Scoped access"
                   body="The system acts inside tenant and matter boundaries, not with broad, invisible privilege."
-                  inverse
                 />
                 <ReviewRow
                   icon={BadgeCheck}
                   title="Acceptances are explicit"
                   body="Recommendations and draft approvals are tracked actions with ownership, not silent automation."
-                  inverse
                 />
                 <ReviewRow
                   icon={Lock}
                   title="Legal outputs stay accountable"
                   body="The workflow is designed so a firm can justify what was used, what was reviewed and who accepted it."
-                  inverse
                 />
               </div>
             </div>
@@ -663,7 +641,7 @@ export default function LawFirmPitchPage() {
           title="AI as associate leverage, not as an autopilot."
           description="AI supports the matter workflow using available source context and review checks. Generated output can contain legal or factual errors. Check cited authorities, statute attribution and the current law before use; a refusal or placeholder is not a guarantee that all errors were detected."
         >
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={Sparkles}
               title="Drafting Studio"
@@ -686,10 +664,10 @@ export default function LawFirmPitchPage() {
             />
           </div>
 
-          <div className="mt-8 rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-[var(--shadow-soft)] md:p-8">
+          <div className="mt-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6 md:p-8">
             <div className="grid gap-5 md:grid-cols-[1.1fr_0.9fr] md:items-center">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-600)]">
+                <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                   The partner's payoff
                 </div>
                 <p className="mt-3 text-[15.5px] leading-relaxed text-[var(--color-ink-2)]">
@@ -701,8 +679,8 @@ export default function LawFirmPitchPage() {
                   chambers.
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4 text-[13.5px] leading-relaxed text-[var(--color-mute)]">
-                <span className="font-semibold text-[var(--color-ink-2)]">Agentic scope:</span>{" "}
+              <div className="border-t border-[var(--color-line)] pt-4 text-[13.5px] leading-relaxed text-[var(--color-mute)] md:border-l md:border-t-0 md:pl-6 md:pt-0">
+                <span className="font-medium text-[var(--color-ink-2)]">Agentic scope:</span>{" "}
                 today, four narrow agents — cause-list watcher, corpus ingest, structured
                 extraction, document retry. Agent grant, revocation, budget, and execution-audit
                 records are readiness-only; Temporal-durable filing-deadline, obligation, and
@@ -724,17 +702,17 @@ export default function LawFirmPitchPage() {
           className="border-b-0"
         >
           <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-end">
-            <div className="rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-[var(--shadow-soft)]">
-              <div className="text-sm uppercase tracking-[0.2em] text-white/55">
+            <div className="rounded-2xl border border-[var(--color-line)] p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Direct contact
               </div>
               <a
                 href="/demo/law-firms"
-                className="mt-4 inline-block font-display text-[2.6rem] font-normal leading-none tracking-tight text-white hover:text-white/85 md:text-[3.5rem]"
+                className="font-display mt-4 inline-block text-[2.25rem] font-normal leading-[1.05] tracking-[-0.022em] text-[var(--color-ink)] hover:text-[var(--color-ink-2)] md:text-[3rem]"
               >
                 Request a conversation
               </a>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-white/75">
+              <p className="mt-4 max-w-xl text-base leading-relaxed text-[var(--color-ink-2)]">
                 Request a walkthrough or discuss a law-firm pilot. Scheduling, supported
                 workflows and commercial terms require separate confirmation.
               </p>
@@ -748,31 +726,27 @@ export default function LawFirmPitchPage() {
                   variant="outline"
                   target="_blank"
                   rel="noreferrer"
-                  className="border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white"
                 >
                   Visit caseops.ai
                 </Button>
               </div>
             </div>
 
-            <div className="grid gap-4">
+            <div className="grid content-start">
               <PitchCard
                 icon={Users}
                 title="For litigation-heavy firms"
                 body="A stronger operating system for firms where matters, hearings and drafting drive the workload."
-                inverse
               />
               <PitchCard
                 icon={Landmark}
                 title="For growth-stage partnerships"
                 body="Get operational visibility without turning legal work into generic workflow software."
-                inverse
               />
               <PitchCard
                 icon={ShieldCheck}
                 title="For teams that need control"
                 body="Review, audit and access boundaries remain visible even as the product becomes more capable."
-                inverse
               />
             </div>
           </div>
@@ -784,7 +758,7 @@ export default function LawFirmPitchPage() {
 
 function PitchHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--color-line)] bg-white/90 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-[var(--color-line)] bg-[var(--color-bg)]">
       <Container className="flex min-h-16 items-center justify-between gap-6 py-3">
         <div className="flex min-w-0 items-center gap-4">
           <Logo />
@@ -818,198 +792,20 @@ function PitchHeader() {
   );
 }
 
-function Slide({
-  id,
-  index,
-  eyebrow,
-  title,
-  description,
-  tone,
-  headingLevel = 2,
-  className,
-  children,
-}: {
-  id: string;
-  index: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  tone: "light" | "ink" | "brand";
-  headingLevel?: 1 | 2;
-  className?: string;
-  children: ReactNode;
-}) {
-  const isDark = tone === "ink";
-  const Heading = headingLevel === 1 ? "h1" : "h2";
-
-  return (
-    <section
-      id={id}
-      data-slide-index={index}
-      className={cn(
-        "relative overflow-hidden border-b border-[var(--color-line)]",
-        tone === "light" && "bg-white",
-        tone === "ink" && "bg-[linear-gradient(180deg,#0f172a,#111827)] text-white",
-        tone === "brand" &&
-          "bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.16),transparent_35%),linear-gradient(180deg,#f8fafc,#eef2ff)]",
-        className,
-      )}
-    >
-      <Container className="relative grid min-h-[88svh] content-center gap-10 py-16 md:min-h-[92svh] md:py-24">
-        <div className="relative max-w-3xl">
-          <div
-            className={cn(
-              "text-xs font-semibold uppercase tracking-[0.24em]",
-              isDark ? "text-white/55" : "text-[var(--color-brand-700)]",
-            )}
-          >
-            {eyebrow}
-          </div>
-          <Heading
-            className={cn(
-              "mt-4 font-display text-4xl font-normal leading-[1.03] tracking-tight md:text-[4.5rem]",
-              isDark ? "text-white" : "text-[var(--color-ink)]",
-            )}
-          >
-            {title}
-          </Heading>
-          <p
-            className={cn(
-              "mt-5 max-w-2xl text-lg leading-relaxed md:text-xl",
-              isDark ? "text-white/76" : "text-[var(--color-mute)]",
-            )}
-          >
-            {description}
-          </p>
-        </div>
-
-        <div className="relative">{children}</div>
-      </Container>
-    </section>
-  );
-}
-
-function PitchCard({
-  title,
-  body,
-  icon: Icon,
-  className,
-  inverse = false,
-}: {
-  title: string;
-  body: string;
-  icon?: ComponentType<{ className?: string }>;
-  className?: string;
-  inverse?: boolean;
-}) {
-  return (
-    <article
-      className={cn(
-        "rounded-[1.75rem] border p-6 shadow-[var(--shadow-soft)]",
-        inverse
-          ? "border-white/10 bg-white/5 text-white"
-          : "border-[var(--color-line)] bg-white text-[var(--color-ink)]",
-        className,
-      )}
-    >
-      {Icon ? (
-        <div
-          className={cn(
-            "inline-flex h-11 w-11 items-center justify-center rounded-2xl border",
-            inverse
-              ? "border-white/10 bg-white/10 text-white"
-              : "border-[var(--color-brand-100)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
-          )}
-        >
-          <Icon className="h-5 w-5" />
-        </div>
-      ) : null}
-      <h3
-        className={cn(
-          "mt-4 text-lg font-semibold tracking-tight",
-          inverse ? "text-white" : "text-[var(--color-ink)]",
-        )}
-      >
-        {title}
-      </h3>
-      <p
-        className={cn(
-          "mt-3 text-sm leading-relaxed",
-          inverse ? "text-white/74" : "text-[var(--color-mute)]",
-        )}
-      >
-        {body}
-      </p>
-    </article>
-  );
-}
-
 function MatterNode({ title, body }: { title: string; body: string }) {
   return (
-    <div className="rounded-[1.75rem] border border-[var(--color-line)] bg-white p-5 shadow-[var(--shadow-soft)]">
-      <div className="text-sm font-semibold tracking-tight text-[var(--color-ink)]">{title}</div>
+    <div className="border-t border-[var(--color-line)] pb-6 pt-4">
+      <div className="text-[0.9375rem] font-medium text-[var(--color-ink)]">{title}</div>
       <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">{body}</p>
     </div>
   );
 }
 
-function ReviewRow({
-  icon: Icon,
-  title,
-  body,
-  inverse = false,
-}: {
-  icon: ComponentType<{ className?: string }>;
-  title: string;
-  body: string;
-  inverse?: boolean;
-}) {
+function MetricCard({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex gap-4">
-      <div
-        className={cn(
-          "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border",
-          inverse
-            ? "border-white/10 bg-white/10 text-white"
-            : "border-[var(--color-brand-100)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
-        )}
-      >
-        <Icon className="h-5 w-5" />
-      </div>
-      <div>
-        <div
-          className={cn(
-            "text-base font-semibold tracking-tight",
-            inverse ? "text-white" : "text-[var(--color-ink)]",
-          )}
-        >
-          {title}
-        </div>
-        <p
-          className={cn(
-            "mt-1 text-sm leading-relaxed",
-            inverse ? "text-white/74" : "text-[var(--color-mute)]",
-          )}
-        >
-          {body}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function MetricCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-  inverse?: boolean;
-}) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-4">
-      <div className="text-xs uppercase tracking-[0.2em] text-white/48">{label}</div>
-      <div className="mt-2 text-lg font-semibold tracking-tight text-white">{value}</div>
+    <div className="border-t border-[var(--color-line)] pt-3">
+      <div className="text-xs font-medium text-[var(--color-mute-2)]">{label}</div>
+      <div className="mt-1.5 text-lg font-medium tracking-[-0.012em] text-[var(--color-ink)]">{value}</div>
     </div>
   );
 }

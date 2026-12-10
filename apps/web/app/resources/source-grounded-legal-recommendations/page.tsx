@@ -66,10 +66,10 @@ export default async function SourceGroundedLegalRecommendationsPage() {
       <main id="main" tabIndex={-1} className="focus:outline-none">
         <header className="border-b border-[var(--color-line)] bg-[var(--color-bg-2)] py-12 md:py-16">
           <Container>
-            <p className="text-xs font-semibold uppercase text-[var(--color-brand-700)]">
+            <p className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
               CaseOps journal / Law firm workflows
             </p>
-            <h1 className="mt-4 max-w-3xl font-display text-3xl font-normal leading-tight text-[var(--color-ink)] md:text-4xl">
+            <h1 className="font-display mt-3.5 max-w-[24ch] text-balance text-[clamp(2.25rem,1.3rem+3vw,3.5rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]">
               {title}
             </h1>
             <p className="mt-5 max-w-[70ch] text-lg leading-relaxed text-[var(--color-ink-2)]">
@@ -97,7 +97,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
 
             <article className="mt-10 min-w-0 space-y-12 text-[var(--color-ink-2)]">
               <section id="reviewable-record" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   The answer should survive opening the source
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -116,12 +116,12 @@ export default async function SourceGroundedLegalRecommendationsPage() {
               </section>
 
               <section id="workflow" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   From the matter record to a lawyer&apos;s decision
                 </h2>
-                <ol className="mt-6 list-decimal space-y-6 pl-6 marker:font-semibold marker:text-[var(--color-brand-700)]">
+                <ol className="mt-6 list-decimal space-y-6 pl-6 marker:font-medium marker:text-[var(--color-mute)]">
                   <li className="pl-2">
-                    <h3 className="font-semibold text-[var(--color-ink)]">Define the question and the scope</h3>
+                    <h3 className="font-medium text-[var(--color-ink)]">Define the question and the scope</h3>
                     <p className="mt-2 leading-relaxed">
                       Start in the relevant matter and choose the recommendation type and
                       objective. Add the lawyer&apos;s thinking where it helps explain what the
@@ -130,7 +130,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
                     </p>
                   </li>
                   <li className="pl-2">
-                    <h3 className="font-semibold text-[var(--color-ink)]">Establish what evidence is available</h3>
+                    <h3 className="font-medium text-[var(--color-ink)]">Establish what evidence is available</h3>
                     <p className="mt-2 leading-relaxed">
                       Check the matter facts, relevant document versions and available authority
                       context. An upload still being processed, a missing order or an incomplete
@@ -140,7 +140,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
                     </p>
                   </li>
                   <li className="pl-2">
-                    <h3 className="font-semibold text-[var(--color-ink)]">Compare the options, not just the first answer</h3>
+                    <h3 className="font-medium text-[var(--color-ink)]">Compare the options, not just the first answer</h3>
                     <p className="mt-2 leading-relaxed">
                       Read each option&apos;s rationale and its own supporting citations. Inspect
                       risk notes, assumptions and missing facts before choosing a course of
@@ -150,7 +150,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
                     </p>
                   </li>
                   <li className="pl-2">
-                    <h3 className="font-semibold text-[var(--color-ink)]">Check the sources and the reasoning</h3>
+                    <h3 className="font-medium text-[var(--color-ink)]">Check the sources and the reasoning</h3>
                     <p className="mt-2 leading-relaxed">
                       Open the cited authority or document using the available source path.
                       Confirm that the passage supports the proposition, the facts match the
@@ -160,7 +160,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
                     </p>
                   </li>
                   <li className="pl-2">
-                    <h3 className="font-semibold text-[var(--color-ink)]">Record the review decision</h3>
+                    <h3 className="font-medium text-[var(--color-ink)]">Record the review decision</h3>
                     <p className="mt-2 leading-relaxed">
                       An authorized reviewer can accept an option, reject the recommendation
                       or defer it. CaseOps retains recommendation decisions for review and
@@ -172,7 +172,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
               </section>
 
               <section id="source-checks" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   A citation is the start of review, not its conclusion
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -192,7 +192,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
               </section>
 
               <section id="controlled-access" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   Keep the recommendation inside its authorized context
                 </h2>
                 <p className="mt-4 leading-relaxed">
@@ -212,7 +212,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
               </section>
 
               <section id="team-checklist" className="scroll-mt-24">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   Five questions for the reviewing partner
                 </h2>
                 <ul className="mt-5 list-disc space-y-3 pl-6 leading-relaxed">
@@ -231,7 +231,7 @@ export default async function SourceGroundedLegalRecommendationsPage() {
               </section>
 
               <section id="next-read" className="scroll-mt-24 border-t border-[var(--color-line)] pt-8">
-                <h2 className="font-display text-2xl text-[var(--color-ink)]">
+                <h2 className="font-display text-[1.625rem] leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
                   Put the workflow in context
                 </h2>
                 <p className="mt-4 leading-relaxed">

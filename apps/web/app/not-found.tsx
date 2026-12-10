@@ -6,10 +6,8 @@ import { Button } from "@/components/ui/Button";
 export default function NotFound() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--color-bg)] px-6 text-center">
-      <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--color-brand-50)] text-[var(--color-brand-700)]">
-        <Compass className="h-5 w-5" aria-hidden />
-      </span>
-      <h1 className="text-3xl font-semibold tracking-tight text-[var(--color-ink)]">
+      <Compass className="h-6 w-6 text-[var(--color-ink-3)]" aria-hidden />
+      <h1 className="font-display text-[2.25rem] font-normal leading-[1.08] tracking-[-0.022em] text-[var(--color-ink)]">
         This page isn't on the matter graph
       </h1>
       <p className="max-w-md text-sm leading-relaxed text-[var(--color-mute)]">

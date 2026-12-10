@@ -174,7 +174,7 @@ def test_runner_retains_public_notices_and_nonpublic_operator_materials():
 
 def test_shipped_upstream_inventory_equals_hash_bound_review_materials():
     record = json.loads((ROOT / REGISTRY).read_text(encoding="utf-8"))
-    assert len(record["packages"]) == 18
+    assert len(record["packages"]) == 20
     expected = {
         material["path"]: material["sha256"]
         for entry in record["packages"] for material in entry["materials"]
@@ -199,11 +199,11 @@ def test_shipped_upstream_inventory_equals_hash_bound_review_materials():
         relative = path.relative_to(ROOT).as_posix()
         assert relative in expected, "Undeclared operator material must not enter the image"
         actual.add(relative)
-        assert len(actual) <= 78
+        assert len(actual) <= 80
         assert path.stat().st_size <= 1024 * 1024
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected[relative]
     assert actual == set(expected)
-    assert len(actual) == 78
+    assert len(actual) == 80
     document_hash = hashlib.sha256((ROOT / REVIEW).read_bytes()).hexdigest()
     assert document_hash == record["review_document"]["sha256"]
 

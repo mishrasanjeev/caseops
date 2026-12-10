@@ -7,6 +7,7 @@ import { DemoRequestForm } from "@/components/marketing/DemoRequestForm";
 
 import { Logo } from "@/components/marketing/Logo";
 import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
 import {
   fetchBillingPlans,
 } from "@/lib/api/endpoints";
@@ -182,7 +183,7 @@ export function PricingPageClient() {
 
   return (
     <main className="min-h-screen bg-[var(--color-bg)]">
-      <header className="border-b border-[var(--color-line)] bg-white">
+      <header className="border-b border-[var(--color-line)] bg-[var(--color-bg)]">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
           <Logo />
           <div className="flex items-center gap-2">
@@ -203,16 +204,16 @@ export function PricingPageClient() {
         </div>
       </header>
 
-      <section className="mx-auto grid max-w-7xl gap-8 px-5 py-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
+      <section className="mx-auto grid max-w-7xl gap-8 px-5 pb-10 pt-12 md:pt-16 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
         <div>
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-brand-700)]">
+          <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--color-mute)]">
             <ShieldCheck className="h-4 w-4" aria-hidden />
             Rate card {catalog?.version ?? "2026.11.v1"}
           </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--color-ink)] md:text-5xl">
+          <h1 className="font-display mt-3.5 text-balance text-[clamp(2.25rem,1.3rem+3vw,3.5rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]">
             Published prices for Indian legal practice.
           </h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-[var(--color-mute)]">
+          <p className="mt-4 max-w-xl text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]">
             Every plan includes research, drafting, matter management and court
             tracking, and the limits shown are the limits the product applies.
             Start with a 14-day trial; no card needed.
@@ -221,18 +222,19 @@ export function PricingPageClient() {
             <Button href={TRIAL_HREF}>Start 14-day trial</Button>
           </div>
         </div>
-        <div className="grid gap-3 rounded-2xl border border-[var(--color-line)] bg-white p-4 shadow-[var(--shadow-soft)] sm:grid-cols-3">
+        <div className="grid overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] sm:grid-cols-3">
           {SEGMENTS.map((segment) => (
             <button
               key={segment.key}
               type="button"
               aria-pressed={activeSegment === segment.key}
               onClick={() => { setActiveSegment(segment.key); setSelectedPlan(null); }}
-              className={
+              className={cn(
+                "border-b border-[var(--color-line)] px-4 py-3 text-left last:border-b-0 sm:border-b-0 sm:border-l sm:first:border-l-0",
                 activeSegment === segment.key
-                  ? "rounded-md bg-[var(--color-ink)] px-4 py-3 text-left text-white"
-                  : "rounded-md px-4 py-3 text-left text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
-              }
+                  ? "bg-[var(--color-ink)] text-white"
+                  : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
+              )}
             >
               <span className="block text-sm font-semibold">{segment.label}</span>
               <span className="mt-1 block text-xs opacity-80">{segment.description}</span>
@@ -243,7 +245,7 @@ export function PricingPageClient() {
 
       <section className="mx-auto max-w-7xl px-5 pb-12">
         {loading ? (
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--color-line)] bg-white p-5 text-sm text-[var(--color-mute)]">
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-5 text-sm text-[var(--color-mute)]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading plans...
           </div>
         ) : error && !catalog ? (
@@ -251,7 +253,7 @@ export function PricingPageClient() {
             {error}
           </div>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-3">
+          <div className="grid overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-line)] lg:grid-cols-3">
             {visiblePlans.map((plan) => {
               const monthly = priceFor(plan, "month");
               const annual = priceFor(plan, "year");
@@ -260,35 +262,33 @@ export function PricingPageClient() {
               const perUser = perUserMonthlyMinor(plan);
               const saving = annualSavingMinor(plan);
               const inclusive = primary?.tax_behavior === "inclusive";
-              const subtle = highlighted ? "text-white/75" : "text-[var(--color-mute)]";
               return (
                 <article
                   key={plan.plan_code}
                   data-testid={`plan-${plan.plan_code}`}
-                  className={
-                    highlighted
-                      ? "flex flex-col rounded-2xl border border-[var(--color-ink)] bg-[var(--color-ink)] p-6 text-white shadow-[var(--shadow-soft)]"
-                      : "flex flex-col rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-[var(--shadow-soft)]"
-                  }
+                  className={cn(
+                    "flex flex-col border-b border-[var(--color-line)] p-6 last:border-b-0 lg:border-b-0 lg:border-l lg:first:border-l-0",
+                    highlighted && "bg-[var(--color-bg-2)] shadow-[inset_0_2px_0_0_var(--color-ink)]",
+                  )}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h2 className="text-lg font-semibold">{plan.display_name}</h2>
-                      <p className={`mt-1 text-sm ${subtle}`}>
+                      <h2 className="text-lg font-medium tracking-[-0.012em] text-[var(--color-ink)]">{plan.display_name}</h2>
+                      <p className="mt-1 text-sm text-[var(--color-mute)]">
                         {plan.description ?? "CaseOps plan"}
                       </p>
                     </div>
                     {highlighted ? (
-                      <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold">
+                      <span className="shrink-0 text-xs font-medium text-[var(--color-ink-2)]">
                         Recommended
                       </span>
                     ) : null}
                   </div>
                   <div className="mt-5 tabular-nums">
-                    <div className="text-3xl font-semibold tracking-tight">
+                    <div className="font-display text-4xl font-normal tracking-[-0.02em] text-[var(--color-ink)]">
                       {formatMoneyMinor(primary?.amount_minor, primary?.currency ?? "INR")}
                     </div>
-                    <div className={`text-sm ${subtle}`}>
+                    <div className="mt-1 text-sm text-[var(--color-mute)]">
                       {primary?.amount_minor === null || !primary
                         ? "Custom quote"
                         : primary.interval === "year"
@@ -298,22 +298,22 @@ export function PricingPageClient() {
                             : "per month + GST"}
                     </div>
                     {perUser !== null ? (
-                      <div className={`mt-2 text-sm ${highlighted ? "text-white/85" : "text-[var(--color-ink-2)]"}`}>
+                      <div className="mt-2 text-sm text-[var(--color-ink-2)]">
                         {formatMoneyMinor(perUser)} per user per month
                         {inclusive ? "" : " + GST"}
                       </div>
                     ) : null}
                     {monthly && annual ? (
-                      <div className={`mt-1 text-sm ${highlighted ? "text-white/85" : "text-[var(--color-ink-2)]"}`}>
+                      <div className="mt-1 text-sm text-[var(--color-ink-2)]">
                         Annual {formatMoneyMinor(annual.amount_minor, annual.currency)}
                         {saving !== null ? `, saves ${formatMoneyMinor(saving)}` : ""}
                       </div>
                     ) : null}
                   </div>
-                  <ul className="mt-5 flex-1 space-y-2 text-sm">
+                  <ul className="mt-5 flex-1 space-y-2 text-sm text-[var(--color-ink-2)]">
                     {compactEntitlements(plan).map((item) => (
                       <li key={item} className="flex gap-2">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-ink-3)]" aria-hidden />
                         <span>{item}</span>
                       </li>
                     ))}
@@ -321,7 +321,7 @@ export function PricingPageClient() {
                   <div className="mt-6 flex gap-2">
                     <Button
                       type="button"
-                      variant={highlighted ? "secondary" : "outline"}
+                      variant={highlighted ? "primary" : "outline"}
                       className="flex-1"
                       onClick={() => requestPlan(plan.plan_code)}
                     >
@@ -335,29 +335,29 @@ export function PricingPageClient() {
         )}
       </section>
 
-      <section className="border-t border-[var(--color-line)] bg-white">
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-10 lg:grid-cols-2">
+      <section className="border-t border-[var(--color-line-2)]">
+        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 lg:grid-cols-2">
           <div>
-            <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)]">
+            <h2 className="text-xl font-medium tracking-[-0.015em] text-[var(--color-ink)]">
               Included in every plan
             </h2>
             <ul className="mt-4 space-y-2 text-sm text-[var(--color-ink-2)]">
               {INCLUDED_IN_EVERY_PLAN.map((item) => (
                 <li key={item} className="flex gap-2">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand-600)]" aria-hidden />
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-ink-3)]" aria-hidden />
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h2 className="text-xl font-semibold tracking-tight text-[var(--color-ink)]">
+            <h2 className="text-xl font-medium tracking-[-0.015em] text-[var(--color-ink)]">
               How plan limits work
             </h2>
             <dl className="mt-4 divide-y divide-[var(--color-line)] text-sm">
               {PLAN_TERMS.map(({ term, detail }) => (
                 <div key={term} className="grid gap-1 py-3 sm:grid-cols-[9rem_1fr] sm:gap-4">
-                  <dt className="font-semibold text-[var(--color-ink)]">{term}</dt>
+                  <dt className="font-medium text-[var(--color-ink)]">{term}</dt>
                   <dd className="max-w-[70ch] leading-relaxed text-[var(--color-mute)]">{detail}</dd>
                 </div>
               ))}
@@ -366,13 +366,13 @@ export function PricingPageClient() {
         </div>
       </section>
 
-      <section id="pricing-request" className="border-t border-[var(--color-line)] bg-white">
-        <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 lg:grid-cols-[0.8fr_1.2fr]">
+      <section id="pricing-request" className="border-t border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-5 py-14 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+            <h2 className="font-display text-[1.75rem] font-normal leading-tight tracking-[-0.018em] text-[var(--color-ink)]">
               Start a trial or request a plan.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[var(--color-mute)]">
+            <p className="mt-3 text-[0.9375rem] leading-relaxed text-[var(--color-ink-2)]">
               Plans and add-ons are activated by the CaseOps team: tell us
               what you want and we confirm your limits and raise the invoice. Online
               payment is not open yet. Corporate and enterprise plans can be

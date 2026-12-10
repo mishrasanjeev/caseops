@@ -71,16 +71,16 @@ export default function GeneralCounselsPage() {
           description="Portfolio, counsel, contracts, obligations and compliance — one matter graph that gives the GC a real answer when the CEO asks, 'what are we exposed to?'"
         >
           <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard inverse value="1" label="Portfolio view" note="Every matter, counsel and spend line on one surface." />
-              <MetricCard inverse value="Audit export" label="Board preparation" note="Date-scoped records and retained activity history." />
-              <MetricCard inverse value="Tenant-scoped" label="Access controls" note="Authorization is checked against the firm's records and permissions." />
+            <div className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
+              <MetricCard value="1" label="Portfolio view" note="Every matter, counsel and spend line on one surface." />
+              <MetricCard value="Audit export" label="Board preparation" note="Date-scoped records and retained activity history." />
+              <MetricCard value="Tenant-scoped" label="Access controls" note="Authorization is checked against the firm's records and permissions." />
             </div>
-            <div className="flex flex-col gap-3 lg:items-end">
+            <div className="flex flex-col items-start gap-3 lg:items-end">
               <PersonaSwitch active="gcs" />
               <a
                 href="/demo/general-counsels"
-                className="inline-flex items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[var(--color-ink)] transition-colors hover:bg-white/85"
+                className="inline-flex items-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-5 py-2.5 text-sm font-medium text-[var(--color-bg)] transition-colors hover:bg-[var(--color-ink-2)]"
               >
                 Talk to the founder
               </a>
@@ -96,7 +96,7 @@ export default function GeneralCounselsPage() {
           title="A shared record for legal-team coordination."
           description="A GC stitches a matter tracker, a contract repo, an outside-counsel spreadsheet, a compliance calendar and a board deck. Nothing rolls up. The quarterly board answer is improvised."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={Briefcase}
               title="Matter tracker"
@@ -118,8 +118,8 @@ export default function GeneralCounselsPage() {
               body="A PDF owner's list; the owner left two quarters ago."
             />
           </div>
-          <div className="mt-8 rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg-2)] p-6 text-[14px] leading-relaxed text-[var(--color-ink-2)]">
-            <span className="font-semibold text-[var(--color-ink)]">The real cost:</span>{" "}
+          <div className="mt-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg-2)] p-6 text-[14px] leading-relaxed text-[var(--color-ink-2)]">
+            <span className="font-medium text-[var(--color-ink)]">The real cost:</span>{" "}
             every board meeting becomes a fire drill. The GC can answer the question, but
             only by paying a human week to reconcile four systems. CaseOps replaces the
             reconciliation, not the humans.
@@ -134,7 +134,7 @@ export default function GeneralCounselsPage() {
           title="Explainable answers the board will accept."
           description="Review supported matter and contract workflows, records and dates in context. AI output depends on permitted sources, coverage and plan limits; it requires human verification and is not legal advice."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={FileSearch}
               title="Contract → obligation — shipped"
@@ -162,10 +162,10 @@ export default function GeneralCounselsPage() {
             />
           </div>
 
-          <div className="mt-8 rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-[var(--shadow-soft)] md:p-8">
+          <div className="mt-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6 md:p-8">
             <div className="grid gap-5 md:grid-cols-2 md:items-start">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-600)]">
+                <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                   What the GC can answer (illustrative figures)
                 </div>
                 <p className="mt-3 text-[15.5px] leading-relaxed text-[var(--color-ink-2)]">
@@ -175,8 +175,8 @@ export default function GeneralCounselsPage() {
                   every AI action that went into those numbers."
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4 text-[13.5px] leading-relaxed text-[var(--color-mute)]">
-                <span className="font-semibold text-[var(--color-ink-2)]">Agentic posture:</span>{" "}
+              <div className="border-t border-[var(--color-line)] pt-4 text-[13.5px] leading-relaxed text-[var(--color-mute)] md:border-l md:border-t-0 md:pl-6 md:pt-0">
+                <span className="font-medium text-[var(--color-ink-2)]">Agentic posture:</span>{" "}
                 AI assistance is review-first: cause-list candidates, obligation-due
                 suggestions, and intake triage stay behind human approval. Autonomous
                 scoped-agent execution is planned, not live. Cross-tenant training is off by default.
@@ -193,7 +193,7 @@ export default function GeneralCounselsPage() {
           title="Every matter on one surface, rolling up to the board."
           description="A matter is the unit of work. Its stage, documents, counsel, spend and obligations all attach to the same record. The portfolio view is the same record, aggregated."
         >
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-x-10 md:grid-cols-2 lg:grid-cols-3">
             <PitchCard
               icon={Layers}
               title="Single matter graph"
@@ -235,7 +235,7 @@ export default function GeneralCounselsPage() {
           title="Brief, budget and measure — without a spreadsheet."
           description="Outside counsel becomes a first-class workspace. Assign a matter to a firm with a budget ceiling, log spend against it, and review the firm's invoices and work product in one place."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-x-10 md:grid-cols-2 xl:grid-cols-3">
             <PitchCard
               icon={Briefcase}
               title="Counsel panel"
@@ -267,9 +267,9 @@ export default function GeneralCounselsPage() {
               body="Attach available source-verified provisions to the matter and inspect their exact source version. Catalog coverage remains incomplete; unverified entries are not selectable as verified references."
             />
           </div>
-          <div className="mt-8 grid gap-4 rounded-2xl border border-[var(--color-line)] bg-white p-6 md:grid-cols-[1fr_1fr] md:p-8">
+          <div className="mt-4 grid gap-6 rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6 md:grid-cols-[1fr_1fr] md:p-8">
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand-600)]">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Board reporting
               </div>
               <p className="mt-3 text-[15px] leading-relaxed text-[var(--color-ink-2)]">
@@ -279,7 +279,7 @@ export default function GeneralCounselsPage() {
               </p>
             </div>
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand-600)]">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Evidence limits
               </div>
               <p className="mt-3 text-[15px] leading-relaxed text-[var(--color-mute)]">
@@ -298,7 +298,7 @@ export default function GeneralCounselsPage() {
           title="Pull duties out of contracts. Track them where they live."
           description="Store contracts, review AI-extracted clauses, track obligations and compare against a playbook. Extraction depends on document quality and provider availability; review the source contract before relying on the result."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={FileSearch}
               title="Clause extraction"
@@ -330,43 +330,39 @@ export default function GeneralCounselsPage() {
           title="Control is built in, not bolted on."
           description="The standard a GC should expect: tenant isolation by construction, matter-level ethical walls, audit on sensitive actions, AI policy enforcement, malware-scan guardrails, and documented rotation runbooks. Enterprise SSO/SCIM, autonomous agents, and dedicated provider connectors remain planned or provider-gated until readiness evidence is complete."
         >
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="grid gap-3">
+          <div className="grid gap-8 md:grid-cols-2">
+            <div className="grid content-start gap-5">
               <ReviewRow
-                inverse
                 icon={ShieldCheck}
                 title="Tenant isolation at the engine layer"
                 body="Every record carries a tenant id. Storage, query and retrieval filter by it, not only the application layer."
               />
               <ReviewRow
-                inverse
                 icon={Landmark}
                 title="Matter-level ethical walls"
                 body="A walled person, admins included, gets 'not found' on every list, search and detail view, and the attempt is audited. Workspace owners always keep access."
               />
               <ReviewRow
-                inverse
                 icon={Activity}
                 title="Audit on every sensitive action"
                 body="Upload, draft, approval, AI run, recommendation accept, invoice state change — recorded with actor and before/after state."
               />
               <ReviewRow
-                inverse
                 icon={BadgeCheck}
                 title="AI policy enforced at runtime"
                 body="Tenant-scoped tenant_ai_policy gate runs on every structured AI call (matter summary, draft preview, recommendations, hearing pack). Blocked-model attempts return HTTP 403 with the specific model that was rejected, and a ModelRun audit row records the refusal."
               />
             </div>
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
+            <div className="rounded-2xl border border-[var(--color-line)] p-6">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 When the board asks for evidence
               </div>
-              <p className="mt-3 text-[14.5px] leading-relaxed text-white/85">
+              <p className="mt-3 text-[14.5px] leading-relaxed text-[var(--color-ink-2)]">
                 Export the audit trail for a date range as JSONL or CSV. Every sensitive
                 action is recorded with actor, timestamp and before/after state.
                 Recommendation acceptances are distinguishable from human actions.
               </p>
-              <p className="mt-3 text-[14.5px] leading-relaxed text-white/85">
+              <p className="mt-3 text-[14.5px] leading-relaxed text-[var(--color-ink-2)]">
                 Cross-tenant training is off by default. Your matters and contracts are not
                 pooled for model training without an explicit written opt-in.
               </p>
@@ -382,13 +378,13 @@ export default function GeneralCounselsPage() {
           title="Sources you can inspect."
           description="Review the cited source and its available coverage. Corpus size and retrieval quality are different measures; a self-recall probe is not a guarantee of legal relevance."
         >
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-x-8 gap-y-6 md:grid-cols-4">
             <MetricCard value="Source-linked" label="Judgment references" note="Open the cited authority and inspect its provenance." />
             <MetricCard value="Voyage" label="Embedding pipeline" note="Production retrieval uses voyage-4-large embeddings." />
             <MetricCard value="Reranked" label="Research results" note="Cross-encoder ranking supports source-based review." />
             <MetricCard value="Not certified" label="Corpus quality score" note="No representative legal-retrieval rating is claimed here." />
           </div>
-          <div className="mt-8 grid gap-5 md:grid-cols-2">
+          <div className="mt-10 grid gap-x-10 md:grid-cols-2">
             <PitchCard
               icon={Users}
               title="Tenant-private by default"
@@ -412,17 +408,17 @@ export default function GeneralCounselsPage() {
           className="border-b-0"
         >
           <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-8">
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-white/55">
+            <div className="rounded-2xl border border-[var(--color-line)] p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Direct contact
               </div>
               <a
                 href="/demo/general-counsels"
-                className="mt-4 inline-block font-display text-[2.25rem] font-normal leading-none tracking-tight text-white hover:text-white/85 md:text-[3rem]"
+                className="mt-4 inline-block font-display text-[2.25rem] font-normal leading-[1.05] tracking-[-0.022em] text-[var(--color-ink)] hover:text-[var(--color-ink-2)] md:text-[3rem]"
               >
                 Request a conversation
               </a>
-              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-white/75">
+              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-[var(--color-ink-2)]">
                 Request a walkthrough or a security and DPA conversation. Availability,
                 workspace scope and commercial terms are confirmed separately.
               </p>
