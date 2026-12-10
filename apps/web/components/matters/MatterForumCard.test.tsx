@@ -225,7 +225,7 @@ describe("MatterForumCard", () => {
     expect(badge).toHaveAttribute("href", "https://delhihighcourt.nic.in/");
     await user.click(screen.getByTestId("matter-forum-edit"));
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
-    await user.selectOptions(screen.getByTestId("matter-edit-forum-state"), "Karnataka");
+    await user.selectOptions(await screen.findByTestId("matter-edit-forum-state"), "Karnataka");
     await user.click(screen.getByTestId("matter-forum-save"));
 
     await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
@@ -268,7 +268,7 @@ describe("MatterForumCard", () => {
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
 
     await user.selectOptions(
-      screen.getByTestId("matter-edit-forum-category"),
+      await screen.findByTestId("matter-edit-forum-category"),
       "high_court",
     );
     await user.selectOptions(
@@ -326,7 +326,7 @@ describe("MatterForumCard", () => {
     await user.click(screen.getByTestId("matter-forum-edit"));
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByTestId("matter-edit-forum-category")).toHaveValue(
+    expect(await screen.findByTestId("matter-edit-forum-category")).toHaveValue(
       "district_court",
     );
     expect(screen.getByTestId("matter-edit-forum-district-state")).toHaveValue(
@@ -395,7 +395,7 @@ describe("MatterForumCard", () => {
     await user.click(screen.getByTestId("matter-forum-edit"));
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByTestId("matter-edit-forum-category")).toHaveValue(
+    expect(await screen.findByTestId("matter-edit-forum-category")).toHaveValue(
       "district_court",
     );
     expect(screen.getByTestId("matter-edit-forum-district-state")).toHaveValue(
@@ -461,7 +461,7 @@ describe("MatterForumCard", () => {
     await user.click(screen.getByTestId("matter-forum-edit"));
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByTestId("matter-edit-forum-category")).toHaveValue(
+    expect(await screen.findByTestId("matter-edit-forum-category")).toHaveValue(
       "district_commission",
     );
     expect(screen.getByTestId("matter-edit-forum-consumer-state")).toHaveValue(
@@ -532,7 +532,7 @@ describe("MatterForumCard", () => {
     await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
 
     await user.selectOptions(
-      screen.getByTestId("matter-edit-forum-category"),
+      await screen.findByTestId("matter-edit-forum-category"),
       "district_commission",
     );
     await user.selectOptions(

@@ -41,6 +41,13 @@ export const FORUM_LEVEL_LABELS: Record<string, string> = {
   advisory: "Advisory",
 };
 
+export function forumLevelLabel(
+  value: string | null | undefined,
+  fallback = "",
+): string {
+  return codeLabel(value, FORUM_LEVEL_LABELS) || fallback;
+}
+
 export const TASK_STATUS_LABELS: Record<string, string> = {
   todo: "To do",
   in_progress: "In progress",

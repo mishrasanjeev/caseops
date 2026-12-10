@@ -18,13 +18,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { listCourts } from "@/lib/api/endpoints";
-
-const FORUM_LABEL: Record<string, string> = {
-  supreme_court: "Supreme Court",
-  high_court: "High Court",
-  lower_court: "Lower court",
-  tribunal: "Tribunal",
-};
+import { forumLevelLabel } from "@/lib/display-labels";
 
 export default function CourtsIndexPage() {
   const [filter, setFilter] = useState("");
@@ -104,7 +98,7 @@ export default function CourtsIndexPage() {
             <Card key={forum}>
               <CardHeader>
                 <CardTitle as="h2" className="text-base">
-                  {FORUM_LABEL[forum] ?? forum.replace(/_/g, " ")} ({courts.length})
+                  {forumLevelLabel(forum)} ({courts.length})
                 </CardTitle>
                 <CardDescription>
                   {forum === "supreme_court"
