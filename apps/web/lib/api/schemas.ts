@@ -129,6 +129,7 @@ export const matter = z.object({
   assignee_membership_id: z.string().nullable().optional(),
   responsible_lawyer_membership_id: z.string().nullable().optional(),
   responsible_lawyer_name: z.string().nullable().optional(),
+  responsible_lawyer_email: z.string().nullable().optional(),
   team_id: z.string().nullable().optional(),
   // Phase C-3c (MOD-TS-016, 2026-04-25). Per-matter outside-counsel
   // cross-visibility flag. Defaults False on read (backend's DB
@@ -159,6 +160,7 @@ export const matterWorkspaceSchema = z
   .object({
     matter,
     responsible_lawyer_name: z.string().nullable().optional(),
+    responsible_lawyer_email: z.string().nullable().optional(),
     next_action: matterNextActionSchema.nullable().optional(),
   })
   .passthrough();

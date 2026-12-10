@@ -4291,6 +4291,11 @@ def get_matter_workspace(
         if responsible_membership is not None and responsible_membership.user is not None
         else None
     )
+    responsible_lawyer_email = (
+        responsible_membership.user.email
+        if responsible_membership is not None and responsible_membership.user is not None
+        else None
+    )
     from caseops_api.services.today_view import build_matter_next_action
 
     next_action_item = (
@@ -4341,6 +4346,7 @@ def get_matter_workspace(
         hearings=[_hearing_record(hearing) for hearing in matter.hearings],
         activity=[_activity_record(activity) for activity in matter.activity_events],
         responsible_lawyer_name=responsible_lawyer_name,
+        responsible_lawyer_email=responsible_lawyer_email,
         next_action=next_action,
     )
 

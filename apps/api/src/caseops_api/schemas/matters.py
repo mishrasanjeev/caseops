@@ -1347,4 +1347,5 @@ class MatterWorkspaceResponse(BaseModel):
     hearings: list[MatterHearingRecord]
     activity: list[MatterActivityRecord]
     responsible_lawyer_name: str | None = None
+    responsible_lawyer_email: str | None = None
     next_action: MatterWorkspaceNextAction | None = None

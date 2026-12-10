@@ -495,15 +495,18 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
     const parsed = matterWorkspaceSchema.parse(
       baseWorkspace({
         responsible_lawyer_name: "Adv. Meera Krishnan",
+        responsible_lawyer_email: "meera@firm.example",
         next_action: embeddedNextAction,
       }),
     );
     expect(parsed.responsible_lawyer_name).toBe("Adv. Meera Krishnan");
+    expect(parsed.responsible_lawyer_email).toBe("meera@firm.example");
     expect(parsed.next_action?.label).toBe("File reply affidavit");
 
     mocks.useMatterWorkspace.mockReturnValue({
       data: baseWorkspace({
         responsible_lawyer_name: "Adv. Meera Krishnan",
+        responsible_lawyer_email: "meera@firm.example",
         next_action: embeddedNextAction,
       }),
       isLoading: false,
@@ -514,7 +517,9 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
 
     render(wrap(<MatterOverviewPage />));
 
-    expect(await screen.findByText("Adv. Meera Krishnan")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Adv. Meera Krishnan — meera@firm.example"),
+    ).toBeInTheDocument();
     expect(await screen.findByText("File reply affidavit")).toBeInTheDocument();
     await waitFor(() => expect(mocks.fetchMatterIpLinks).toHaveBeenCalled());
     expect(mocks.listCompanyUsers).not.toHaveBeenCalled();

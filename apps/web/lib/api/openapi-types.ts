@@ -43690,6 +43690,8 @@ export interface components {
             next_action?: components["schemas"]["MatterWorkspaceNextAction"] | null;
             /** Notes */
             notes: components["schemas"]["MatterNoteRecord"][];
+            /** Responsible Lawyer Email */
+            responsible_lawyer_email?: string | null;
             /** Responsible Lawyer Name */
             responsible_lawyer_name?: string | null;
             storage_governance: components["schemas"]["StorageUploadPolicy"];

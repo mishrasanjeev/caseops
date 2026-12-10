@@ -298,10 +298,12 @@ function MatterDetail({
 function ResponsibleLawyerDetail({
   membershipId,
   embeddedName,
+  embeddedEmail,
   hasEmbeddedName = false,
 }: {
   membershipId: string | null | undefined;
   embeddedName?: string | null;
+  embeddedEmail?: string | null;
   hasEmbeddedName?: boolean;
 }) {
   const users = useQuery({
@@ -311,10 +313,15 @@ function ResponsibleLawyerDetail({
     staleTime: 5 * 60_000,
   });
   const person = (users.data?.users ?? []).find((user) => user.membership_id === membershipId);
+  const embeddedLabel = embeddedName
+    ? embeddedEmail
+      ? `${embeddedName} — ${embeddedEmail}`
+      : embeddedName
+    : null;
   const value = !membershipId
     ? null
     : hasEmbeddedName
-      ? embeddedName || "A former member of this workspace"
+      ? embeddedLabel || "A former member of this workspace"
       : person
         ? personLabel(person)
         : users.isPending
@@ -529,6 +536,13 @@ export default function MatterOverviewPage() {
     data.matter.responsible_lawyer_name !== undefined;
   const embeddedResponsibleLawyerName =
     data.responsible_lawyer_name ?? data.matter.responsible_lawyer_name ?? null;
+  const embeddedResponsibleLawyerEmail =
+    data.responsible_lawyer_email ??
+    data.matter.responsible_lawyer_email ??
+    (data.available_assignees ?? []).find(
+      (u) => u.membership_id === data.matter.responsible_lawyer_membership_id,
+    )?.email ??
+    null;
 
   return (
     <div className="grid gap-5 lg:grid-cols-3">
@@ -1273,6 +1287,7 @@ export default function MatterOverviewPage() {
                 <ResponsibleLawyerDetail
                   membershipId={data.matter.responsible_lawyer_membership_id}
                   embeddedName={embeddedResponsibleLawyerName}
+                  embeddedEmail={embeddedResponsibleLawyerEmail}
                   hasEmbeddedName={hasEmbeddedResponsibleLawyerName}
                 />
               </div>

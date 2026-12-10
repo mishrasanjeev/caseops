@@ -38,6 +38,7 @@ export type WorkspaceMatter = {
   claim_amount_notes?: string | null;
   responsible_lawyer_membership_id?: string | null;
   responsible_lawyer_name?: string | null;
+  responsible_lawyer_email?: string | null;
   tags?: Array<{
     id: string;
     company_id: string;
@@ -304,5 +305,6 @@ export type WorkspaceResponse = {
   court_orders: WorkspaceCourtOrder[];
   cause_list_entries: WorkspaceCauseListEntry[];
   responsible_lawyer_name?: string | null;
+  responsible_lawyer_email?: string | null;
   next_action?: MatterNextAction | null;
 };

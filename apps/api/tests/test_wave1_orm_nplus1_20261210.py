@@ -1475,6 +1475,7 @@ def test_matter_workspace_enrichment_responsible_lawyer_and_next_action(
     assert na_resp.status_code == 200, na_resp.text
 
     assert ws_body["responsible_lawyer_name"] == "Adv. Meera Nair"
+    assert ws_body["responsible_lawyer_email"] == "lead@w1-workspace-enrich.example"
     assert ws_body["next_action"] is not None
     assert ws_body["next_action"] == na_resp.json()
 
@@ -1484,6 +1485,7 @@ def test_matter_workspace_enrichment_responsible_lawyer_and_next_action(
     )
     assert ws_assg.status_code == 200, ws_assg.text
     assert ws_assg.json()["responsible_lawyer_name"] == "Adv. Rohan Kapoor"
+    assert ws_assg.json()["responsible_lawyer_email"] == "owner2@w1-workspace-enrich.example"
     assert ws_assg.json()["next_action"] is None
 
     ws_none = client.get(
@@ -1492,6 +1494,7 @@ def test_matter_workspace_enrichment_responsible_lawyer_and_next_action(
     )
     assert ws_none.status_code == 200, ws_none.text
     assert ws_none.json()["responsible_lawyer_name"] is None
+    assert ws_none.json()["responsible_lawyer_email"] is None
     assert ws_none.json()["next_action"] is None
 
 
