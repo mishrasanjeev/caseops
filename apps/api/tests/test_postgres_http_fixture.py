@@ -76,7 +76,7 @@ def test_dated_protocol_templates_match_fresh_history_and_isolate_failed_clones(
     template = request.getfixturevalue(fixture_name)
     source_url = make_url(os.environ["CASEOPS_TEST_POSTGRES_URL"])
     original = _schema_signature(pg_engine)
-    with historical_database(pg_engine, revision, fresh_from_template0=True) as (fresh, _config):
+    with historical_database(pg_engine, revision) as (fresh, _config):
         fresh_signature = _schema_signature(fresh)
         assert fresh_signature["revision"] == [(revision,)]
         with fresh.connect() as connection:

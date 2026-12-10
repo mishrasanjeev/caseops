@@ -21,11 +21,6 @@ from caseops_api.db.index_coverage import database_foreign_key_gaps
 from caseops_api.db.models import User
 from caseops_api.db.session import clear_engine_cache
 from tests.fixtures_postgres_client import temporary_http_database
-from tests.migration_template_cache import (
-    DEFAULT_PG_FRESH_ENGINE_MILESTONE,
-    get_or_build_pg_http_template,
-    is_migration_cache_disabled,
-)
 
 PREVIOUS = "20261019_0001"
 HEAD = "20261020_0001"
@@ -40,23 +35,10 @@ KINDS = ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]
 
 
 @contextmanager
-def fresh_engine(
-    kind,
-    tmp_path,
-    *,
-    template_revision: str | None = None,
-    fresh_from_template0: bool = False,
-):
+def fresh_engine(kind, tmp_path):
     if kind == "postgres":
-        source_url = make_url(os.environ["CASEOPS_TEST_POSTGRES_URL"])
-        if fresh_from_template0 or is_migration_cache_disabled():
-            with temporary_http_database(source_url) as engine:
-                yield engine
-        else:
-            milestone = template_revision or DEFAULT_PG_FRESH_ENGINE_MILESTONE
-            template_url = get_or_build_pg_http_template(source_url, milestone)
-            with temporary_http_database(source_url, template=template_url) as engine:
-                yield engine
+        with temporary_http_database(make_url(os.environ["CASEOPS_TEST_POSTGRES_URL"])) as engine:
+            yield engine
     else:
         engine = create_engine(
             f"sqlite+pysqlite:///{(tmp_path / 'console-migration.db').as_posix()}"

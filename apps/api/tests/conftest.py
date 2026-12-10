@@ -14,12 +14,10 @@ from caseops_api.core.settings import get_settings
 from caseops_api.db.session import clear_engine_cache
 from caseops_api.main import create_application
 from tests.migration_template_cache import (
-    cleanup_pg_templates,
-    get_or_build_sqlite_template,
-    init_sqlite_cache_dir,
-    install_sqlite_upgrade_interceptor,
+    copy_app_template_to_target,
+    get_or_build_app_template_db,
     is_migration_cache_disabled,
-    uninstall_sqlite_upgrade_interceptor,
+    resolve_app_template_cache_dir,
 )
 from tests.raiseload_guard import forbid_lazy_loads
 
@@ -171,23 +169,6 @@ def _build_migrated_template_db(target: Path) -> None:
     os.replace(staged, target)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _migration_template_cache(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Generator[None]:
-    """Enable the keyed per-revision migration template cache for this session.
-
-    Opt out via ``CASEOPS_DISABLE_MIGRATION_CACHE=1`` for raw migration runs.
-    """
-    init_sqlite_cache_dir(tmp_path_factory)
-    install_sqlite_upgrade_interceptor()
-    try:
-        yield
-    finally:
-        uninstall_sqlite_upgrade_interceptor()
-        cleanup_pg_templates()
-
-
 @pytest.fixture
 def strict_raiseload() -> Generator[None]:
     """Fail immediately if any ORM query triggers an accidental lazy load."""
@@ -196,17 +177,16 @@ def strict_raiseload() -> Generator[None]:
 
 
 @pytest.fixture(scope="session")
-def _migrated_template_db(
-    tmp_path_factory: pytest.TempPathFactory,
-    _migration_template_cache: None,
-) -> Path:
+def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     worker_id = os.environ.get("PYTEST_XDIST_WORKER")
     local_template = tmp_path_factory.mktemp("caseops-schema") / "template.db"
     if not is_migration_cache_disabled():
-        # Share the keyed per-revision SQLite cache for ``head`` so client tests
-        # and migration tests never duplicate a full 268+ revision replay.
-        cached_head = get_or_build_sqlite_template("head")
-        shutil.copyfile(cached_head, local_template)
+        # Ordinary application-fixture SQLite cache keyed by
+        # ``(alembic_fingerprint, "head")`` with xdist FileLock and WAL
+        # truncation. Dedicated migration rehearsals are never intercepted.
+        cache_root = resolve_app_template_cache_dir(tmp_path_factory)
+        shared_template = get_or_build_app_template_db(cache_root)
+        copy_app_template_to_target(shared_template, local_template)
         return local_template
 
     if not worker_id or worker_id == "master":

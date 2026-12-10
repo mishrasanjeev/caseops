@@ -1,56 +1,46 @@
-"""Wave 4A contract tests for the keyed per-revision migration template cache.
+"""Wave 4A contract tests for the keyed SQLite application-fixture template cache.
 
 Verifies:
-1. Exact SQLite schema catalog equivalence (``sqlite_master`` tables, indexes,
-   triggers, views, and ``alembic_version``) between a cache-seeded database
-   and a ``CASEOPS_DISABLE_MIGRATION_CACHE=1`` fresh-from-base database.
-2. Incremental DAG ancestor stepping (including merge-branch safety around
-   ``20261027_0001``).
-3. Strict isolation & non-interference: seeding rows at ``PREVIOUS`` and
-   upgrading to ``HEAD`` executes real migration DDL/data logic on DB #1 while
-   leaving DB #2 from the same cache completely clean (0 seeded rows).
-4. Bypass safety: synthetic ``script_location``, ``:memory:``, ``sql=True``,
-   ``tag``, monkeypatched ``sqlalchemy.engine_from_config``, mismatched
-   ``CASEOPS_DATABASE_URL``, external ``Engine``/``Pool`` listeners, and
-   ``CASEOPS_DISABLE_MIGRATION_CACHE=1`` all bypass cleanly.
-5. PostgreSQL 17 template equivalence, milestone stepping, ``fresh_engine``
-   compatibility, and complete ``DROP DATABASE ... WITH (FORCE)`` cleanup
-   (``@pytest.mark.postgres``).
+1. Keyed ``(alembic_fingerprint, "head")`` SQLite application template matches
+   a fresh uncached ``alembic.command.upgrade(..., "head")`` build across full
+   ``sqlite_master`` DDL and SQLAlchemy ``inspect()`` reflection, with WAL
+   truncated and zero lingering sidecar files.
+2. Cache hits and strict cross-test isolation: mutating DB #1 copied from the
+   template leaves the cached template and DB #2 completely clean (0 rows).
+3. Schema-fingerprint invalidation: editing a migration script changes
+   ``compute_alembic_fingerprint(...)`` and a new fingerprint routes to a
+   distinct keyed cache entry instead of serving a stale template.
+4. ``CASEOPS_DISABLE_MIGRATION_CACHE=1`` opt-out bypasses the keyed cache.
+5. Explicit ``AGENTS.md:L1740-L1742`` guardrail: dedicated migration rehearsals
+   (``alembic.command.upgrade``, ``fixtures_historical_migrations.historical_database``,
+   and ``test_platform_console_migration.fresh_engine``) are NEVER monkeypatched,
+   intercepted, or replaced with a clone by default.
 """
 
 from __future__ import annotations
 
+import ast
+import inspect as pyinspect
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import sqlalchemy
 from alembic.config import Config
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.pool import Pool
 
 from alembic import command
 from caseops_api.core.security import hash_password
 from caseops_api.core.settings import get_settings
 from caseops_api.db.session import clear_engine_cache
+from tests import conftest as test_conftest
+from tests import fixtures_historical_migrations as historical_fixtures
 from tests import migration_template_cache as mtc
-from tests.fixtures_historical_migrations import historical_database
-from tests.test_platform_console_migration import (
-    HEAD as CONSOLE_HEAD,
-)
-from tests.test_platform_console_migration import (
-    PREVIOUS as CONSOLE_PREVIOUS,
-)
-from tests.test_platform_console_migration import (
-    TABLES as CONSOLE_TABLES,
-)
-from tests.test_platform_console_migration import (
-    fresh_engine,
-    migration_config,
-)
+from tests import test_platform_console_migration as console_migration
+from tests.test_platform_console_migration import fresh_engine, migration_config
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -157,309 +147,242 @@ def _configure_sqlite_alembic(db_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     return config
 
 
-def test_sqlite_cached_db_matches_fresh_uncached_schema_catalog_exactly(
+def test_app_template_cache_matches_fresh_uncached_head_schema_exactly(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    target_rev = CONSOLE_HEAD  # 20261020_0001
+    head_rev = mtc.resolve_canonical_head_revision()
+    cache_root = tmp_path / "app-cache"
 
-    cached_path = tmp_path / "cached.db"
-    monkeypatch.delenv("CASEOPS_DISABLE_MIGRATION_CACHE", raising=False)
-    cached_cfg = _configure_sqlite_alembic(cached_path, monkeypatch)
-    command.upgrade(cached_cfg, target_rev)
+    # Build keyed app-fixture template at (alembic_fingerprint, "head").
+    cached_template = mtc.get_or_build_app_template_db(cache_root)
+    assert cached_template.exists()
+    assert cached_template.name == f"{head_rev}.db"
+    assert cached_template.parent.name == mtc.compute_alembic_fingerprint()[:16]
+    assert not any(sidecar.exists() for sidecar in mtc.sqlite_sidecar_paths(cached_template))
 
-    fresh_path = tmp_path / "fresh.db"
+    # Build a completely independent fresh SQLite DB via direct alembic.command.upgrade.
+    fresh_path = tmp_path / "fresh-head.db"
     monkeypatch.setenv("CASEOPS_DISABLE_MIGRATION_CACHE", "1")
     fresh_cfg = _configure_sqlite_alembic(fresh_path, monkeypatch)
-    command.upgrade(fresh_cfg, target_rev)
+    command.upgrade(fresh_cfg, "head")
 
-    cached_catalog = _sqlite_schema_catalog(cached_path)
+    cached_catalog = _sqlite_schema_catalog(cached_template)
     fresh_catalog = _sqlite_schema_catalog(fresh_path)
 
     assert cached_catalog == fresh_catalog
-    assert cached_catalog["alembic_version"] == [(target_rev,)]
+    assert cached_catalog["alembic_version"] == [(head_rev,)]
     assert cached_catalog["companies"] == 0
     assert cached_catalog["users"] == 0
     assert len(cached_catalog["sqlite_master"]) > 200
 
 
-def test_sqlite_incremental_dag_ancestor_stepping_and_merge_safety(
+def test_app_template_cache_hit_and_cross_test_isolation(
     tmp_path: Path,
+    _migrated_template_db: Path,
 ) -> None:
-    # DAG safety around merge revision 20261027_0001 = merge(20261024_0002, 20261026_0001):
-    # sibling branch 20261024_0002 must NEVER be picked as ancestor of 20261026_0001,
-    # and MUST be eligible as an ancestor of merge revision 20261027_0001.
-    assert mtc.find_best_ancestor("20261026_0001", ["20261024_0002"]) is None
-    assert mtc.find_best_ancestor("20261027_0001", ["20261024_0002"]) == "20261024_0002"
-    assert mtc.find_best_ancestor("20261020_0001", ["20261019_0001"]) == "20261019_0001"
+    # Seed an isolated cache root from the session's already-built head template
+    # so we test cache hits and cross-test copy isolation without replaying 268+
+    # migrations a second time.
+    head_rev = mtc.resolve_canonical_head_revision()
+    fp = mtc.compute_alembic_fingerprint()
+    cache_root = tmp_path / "isolated-cache"
+    keyed_dir = cache_root / fp[:16]
+    keyed_dir.mkdir(parents=True, exist_ok=True)
+    mtc.copy_app_template_to_target(_migrated_template_db, keyed_dir / f"{head_rev}.db")
 
-    # Incremental stepping inside an isolated private cache directory:
-    # Step 1 builds CONSOLE_PREVIOUS; Step 2 builds CONSOLE_HEAD from CONSOLE_PREVIOUS!
-    isolated_cache = tmp_path / "isolated-cache"
-    before_steps = mtc.CACHE_STATS["sqlite_ancestor_steps"]
+    hits_before = mtc.CACHE_STATS["hits"]
+    misses_before = mtc.CACHE_STATS["misses"]
+    cached_template = mtc.get_or_build_app_template_db(cache_root)
+    assert mtc.CACHE_STATS["hits"] == hits_before + 1
+    assert mtc.CACHE_STATS["misses"] == misses_before
 
-    prev_db = mtc.get_or_build_sqlite_template(CONSOLE_PREVIOUS, cache_dir=isolated_cache)
-    assert prev_db.exists()
-    assert not any(p.exists() for p in mtc._sqlite_sidecar_paths(prev_db))
-
-    head_db = mtc.get_or_build_sqlite_template(CONSOLE_HEAD, cache_dir=isolated_cache)
-    assert head_db.exists()
-    assert mtc.CACHE_STATS["sqlite_ancestor_steps"] == before_steps + 1
-
-    # Second call for CONSOLE_HEAD hits the cache immediately.
-    before_hits = mtc.CACHE_STATS["sqlite_hits"]
-    assert mtc.get_or_build_sqlite_template(CONSOLE_HEAD, cache_dir=isolated_cache) == head_db
-    assert mtc.CACHE_STATS["sqlite_hits"] == before_hits + 1
-
-
-def test_sqlite_isolation_and_non_interference_across_seeded_upgrades(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("CASEOPS_DISABLE_MIGRATION_CACHE", raising=False)
-
-    # DB #1: upgrade to PREVIOUS (cache-seeded), seed a User row, then upgrade to HEAD.
-    db1_path = tmp_path / "db1.db"
-    cfg1 = _configure_sqlite_alembic(db1_path, monkeypatch)
-    command.upgrade(cfg1, CONSOLE_PREVIOUS)
-
+    # Copy to DB #1 and mutate it by inserting a User row.
+    db1_path = tmp_path / "app-test-1.db"
+    mtc.copy_app_template_to_target(cached_template, db1_path)
     engine1 = create_engine(f"sqlite+pysqlite:///{db1_path.as_posix()}")
     try:
-        assert CONSOLE_TABLES.isdisjoint(inspect(engine1).get_table_names())
         with engine1.begin() as conn:
             conn.execute(
                 text(
                     "INSERT INTO users "
                     "(id, email, full_name, password_hash, is_active, created_at) "
-                    "VALUES (:id, :email, :full_name, :password_hash, 1, '2026-10-19 00:00:00')"
+                    "VALUES (:id, :email, :full_name, :password_hash, 1, '2026-12-12 00:00:00')"
                 ),
                 {
                     "id": str(uuid4()),
-                    "email": "db1-isolated@wave4.example",
-                    "full_name": "DB1 Only User",
+                    "email": "app-test-1@wave4.example",
+                    "full_name": "Test 1 User",
                     "password_hash": hash_password("Wave4IsolationPass123!"),
                 },
             )
-
-        # Non-empty DB #1 MUST bypass the cache and execute real migration code to HEAD!
-        bypasses_before = mtc.CACHE_STATS["sqlite_bypasses"]
-        command.upgrade(cfg1, CONSOLE_HEAD)
-        assert mtc.CACHE_STATS["sqlite_bypasses"] == bypasses_before + 1
-
-        assert CONSOLE_TABLES <= set(inspect(engine1).get_table_names())
         with engine1.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == CONSOLE_HEAD
             assert conn.scalar(text("SELECT count(*) FROM users")) == 1
     finally:
         engine1.dispose()
 
-    # DB #2: fresh target upgraded to PREVIOUS from the SAME cache has 0 leaked rows.
-    db2_path = tmp_path / "db2.db"
-    cfg2 = _configure_sqlite_alembic(db2_path, monkeypatch)
-    hits_before = mtc.CACHE_STATS["sqlite_hits"]
-    command.upgrade(cfg2, CONSOLE_PREVIOUS)
-    assert mtc.CACHE_STATS["sqlite_hits"] == hits_before + 1
-
-    catalog2 = _sqlite_schema_catalog(db2_path)
-    assert catalog2["alembic_version"] == [(CONSOLE_PREVIOUS,)]
-    assert catalog2["users"] == 0
-    assert catalog2["companies"] == 0
+    # Copy to DB #2 from the same cached template -> strictly 0 leaked rows.
+    db2_path = tmp_path / "app-test-2.db"
+    mtc.copy_app_template_to_target(cached_template, db2_path)
+    with closing(sqlite3.connect(str(db2_path))) as conn:
+        assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM companies").fetchone()[0] == 0
+    with closing(sqlite3.connect(str(cached_template))) as conn:
+        assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 0
 
 
-def test_sqlite_cache_bypasses_synthetic_script_location(
+def test_app_template_cache_invalidates_on_fingerprint_change(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    _migrated_template_db: Path,
 ) -> None:
-    """Synthetic tmp_path histories (like migration_head_boundary tests) bypass cleanly."""
-    alembic_dir = tmp_path / "synthetic_alembic"
+    # 1. Verify compute_alembic_fingerprint changes whenever a migration script changes.
+    synth_root = tmp_path / "synth-api"
+    alembic_dir = synth_root / "alembic"
     versions_dir = alembic_dir / "versions"
     versions_dir.mkdir(parents=True)
-    (alembic_dir / "env.py").write_text(
-        "from alembic import context\n"
-        "from sqlalchemy import create_engine\n"
-        "engine = create_engine(context.config.get_main_option('sqlalchemy.url'))\n"
-        "with engine.begin() as conn:\n"
-        "    context.configure(connection=conn, target_metadata=None)\n"
-        "    with context.begin_transaction():\n"
-        "        context.run_migrations()\n"
-        "engine.dispose()\n",
-        encoding="utf-8",
+    ini_path = synth_root / "alembic.ini"
+    ini_path.write_text("[alembic]\nscript_location = alembic\n", encoding="utf-8")
+    (alembic_dir / "env.py").write_text("# env\n", encoding="utf-8")
+    rev_file = versions_dir / "20260101_0001_init.py"
+    rev_file.write_text("revision = '20260101_0001'\n", encoding="utf-8")
+
+    fp_before = mtc.compute_alembic_fingerprint(
+        alembic_dir=alembic_dir,
+        alembic_ini=ini_path,
+        schema_helpers=(),
     )
-    (versions_dir / "synth_0001.py").write_text(
-        "from alembic import op\n"
-        "import sqlalchemy as sa\n"
-        "revision = 'synth_0001'\n"
-        "down_revision = None\n"
-        "branch_labels = None\n"
-        "depends_on = None\n"
-        "def upgrade():\n"
-        "    op.create_table('synthetic_probe', sa.Column('id', sa.Integer, primary_key=True))\n"
-        "def downgrade():\n"
-        "    op.drop_table('synthetic_probe')\n",
-        encoding="utf-8",
+    rev_file.write_text("revision = '20260101_0001'\n# updated schema\n", encoding="utf-8")
+    st = rev_file.stat()
+    os.utime(rev_file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    fp_after = mtc.compute_alembic_fingerprint(
+        alembic_dir=alembic_dir,
+        alembic_ini=ini_path,
+        schema_helpers=(),
     )
+    assert fp_before != fp_after
 
-    db_path = tmp_path / "synthetic.db"
-    url = f"sqlite+pysqlite:///{db_path.as_posix()}"
-    monkeypatch.setenv("CASEOPS_DATABASE_URL", url)
-    get_settings.cache_clear()
+    # 2. Verify two distinct fingerprints map to distinct keyed cache subdirectories.
+    head_rev = mtc.resolve_canonical_head_revision()
+    cache_root = tmp_path / "fp-cache"
+    fp_a = "a" * 64
+    fp_b = "b" * 64
+    for fp in (fp_a, fp_b):
+        keyed = cache_root / fp[:16]
+        keyed.mkdir(parents=True, exist_ok=True)
+        mtc.copy_app_template_to_target(_migrated_template_db, keyed / f"{head_rev}.db")
 
-    config = Config()
-    config.set_main_option("script_location", str(alembic_dir))
-    config.set_main_option("sqlalchemy.url", url)
-
-    bypasses_before = mtc.CACHE_STATS["sqlite_bypasses"]
-    command.upgrade(config, "head")
-    assert mtc.CACHE_STATS["sqlite_bypasses"] == bypasses_before + 1
-
-    with closing(sqlite3.connect(str(db_path))) as conn:
-        tables = {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-        }
-        assert "synthetic_probe" in tables
+    path_a = mtc.get_or_build_app_template_db(cache_root, fingerprint=fp_a)
+    path_b = mtc.get_or_build_app_template_db(cache_root, fingerprint=fp_b)
+    assert path_a != path_b
+    assert path_a.parent.name == fp_a[:16]
+    assert path_b.parent.name == fp_b[:16]
 
 
-def test_sqlite_cache_bypass_preconditions_memory_sql_tag_monkeypatch_listeners_and_env(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    db_path = tmp_path / "bypass-probe.db"
-    cfg = _configure_sqlite_alembic(db_path, monkeypatch)
-
-    # 1. Baseline: all preconditions satisfied -> target resolved!
-    resolved = mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None)
-    assert resolved == (db_path.resolve(), CONSOLE_PREVIOUS)
-
-    # 2. sql=True bypasses (and offline SQL generation works end-to-end).
-    assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=True, tag=None) is None
-    sql_cfg = Config(str(API_ROOT / "alembic.ini"))
-    sql_cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
-    sql_cfg.set_main_option("sqlalchemy.url", f"sqlite+pysqlite:///{db_path.as_posix()}")
-    bypasses_before = mtc.CACHE_STATS["sqlite_bypasses"]
-    capsys.readouterr()
-    command.upgrade(sql_cfg, f"{CONSOLE_PREVIOUS}:{CONSOLE_HEAD}", sql=True)
-    assert mtc.CACHE_STATS["sqlite_bypasses"] == bypasses_before + 1
-    assert "CREATE TABLE platform_report_admins" in capsys.readouterr().out
-
-    # 3. tag != None bypasses.
-    assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag="custom") is None
-
-    # 4. :memory: SQLite URL bypasses.
-    mem_cfg = Config(str(API_ROOT / "alembic.ini"))
-    mem_cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
-    mem_cfg.set_main_option("sqlalchemy.url", "sqlite:///:memory:")
-    with monkeypatch.context() as patch:
-        patch.setenv("CASEOPS_DATABASE_URL", "sqlite:///:memory:")
-        get_settings.cache_clear()
-        mem_target = mtc._resolve_sqlite_cache_target(
-            mem_cfg, CONSOLE_PREVIOUS, sql=False, tag=None
-        )
-        assert mem_target is None
-    get_settings.cache_clear()
-
-    # 5. Mismatched CASEOPS_DATABASE_URL vs config sqlalchemy.url bypasses.
-    other_path = tmp_path / "different.db"
-    with monkeypatch.context() as patch:
-        patch.setenv("CASEOPS_DATABASE_URL", f"sqlite+pysqlite:///{other_path.as_posix()}")
-        get_settings.cache_clear()
-        assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) is None
-    get_settings.cache_clear()
-
-    # 6. Monkeypatched sqlalchemy.engine_from_config bypasses.
-    with monkeypatch.context() as patch:
-        patch.setattr(sqlalchemy, "engine_from_config", lambda *a, **kw: None)
-        assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) is None
-
-    # 7. External Engine / Pool class-level listeners bypass.
-    def _dummy_cursor(*_args, **_kwargs) -> None:
-        return None
-
-    event.listen(Engine, "before_cursor_execute", _dummy_cursor)
-    try:
-        assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) is None
-    finally:
-        event.remove(Engine, "before_cursor_execute", _dummy_cursor)
-
-    def _dummy_pool_connect(*_args, **_kwargs) -> None:
-        return None
-
-    event.listen(Pool, "connect", _dummy_pool_connect)
-    try:
-        assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) is None
-    finally:
-        event.remove(Pool, "connect", _dummy_pool_connect)
-
-    # 8. CASEOPS_DISABLE_MIGRATION_CACHE=1 bypasses.
-    with monkeypatch.context() as patch:
-        patch.setenv("CASEOPS_DISABLE_MIGRATION_CACHE", "1")
-        assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) is None
-
-    # 9. After removing all bypass triggers, target resolves again.
-    assert mtc._resolve_sqlite_cache_target(cfg, CONSOLE_PREVIOUS, sql=False, tag=None) == (
-        db_path.resolve(),
-        CONSOLE_PREVIOUS,
-    )
-
-
-@pytest.mark.postgres
-def test_postgres_template_cache_equivalence_stepping_and_cleanup(
-    pg_engine,
+def test_disable_migration_cache_env_opt_out_bypasses_keyed_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.test_postgres_http_fixture import _schema_signature
+    monkeypatch.delenv("CASEOPS_DISABLE_MIGRATION_CACHE", raising=False)
+    assert mtc.is_migration_cache_disabled() is False
+
+    monkeypatch.setenv("CASEOPS_DISABLE_MIGRATION_CACHE", "1")
+    assert mtc.is_migration_cache_disabled() is True
+
+    # Verify _migrated_template_db's opt-out branch calls _build_migrated_template_db
+    # directly rather than touching get_or_build_app_template_db.
+    built_targets: list[Path] = []
+
+    def _fake_build(target: Path) -> None:
+        target.write_bytes(b"uncached-probe")
+        built_targets.append(target)
+
+    def _forbidden_cache(*_args, **_kwargs) -> Path:
+        raise AssertionError("Keyed app template cache must not run when disabled")
+
+    monkeypatch.setattr(test_conftest, "_build_migrated_template_db", _fake_build)
+    monkeypatch.setattr(test_conftest, "get_or_build_app_template_db", _forbidden_cache)
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+
+    class _FakeTempPathFactory:
+        def mktemp(self, basename: str) -> Path:
+            out = tmp_path / basename
+            out.mkdir(parents=True, exist_ok=True)
+            return out
+
+    result = test_conftest._migrated_template_db.__wrapped__(_FakeTempPathFactory())
+    assert result.read_bytes() == b"uncached-probe"
+    assert built_targets == [result]
+
+
+def test_dedicated_migration_rehearsals_are_never_intercepted_or_cloned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Guardrail for AGENTS.md:L1740-L1742.
+
+    Dedicated migration upgrade and downgrade rehearsals must start independently
+    fresh; test-speed work must never monkeypatch ``alembic.command.upgrade`` or
+    replace ``historical_database`` / ``fresh_engine`` with a clone.
+    """
+    # 1. alembic.command.upgrade is the genuine upstream function, never wrapped.
+    assert command.upgrade.__module__ == "alembic.command"
+    assert command.upgrade.__name__ == "upgrade"
+
+    # 2. Neither conftest.py nor migration_template_cache.py assigns command.upgrade.
+    for module in (test_conftest, mtc):
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if (
+                        isinstance(target, ast.Attribute)
+                        and target.attr == "upgrade"
+                        and isinstance(target.value, ast.Name)
+                        and target.value.id == "command"
+                    ):
+                        pytest.fail(
+                            f"{module.__name__} must not monkeypatch alembic.command.upgrade"
+                        )
+
+    # 3. fresh_engine("sqlite", tmp_path) starts genuinely empty and executes real DDL.
+    observed_sql: list[str] = []
+
+    def _observe_ddl(_conn, _cursor, statement, _params, _ctx, _many) -> None:
+        observed_sql.append(str(statement))
 
     monkeypatch.delenv("CASEOPS_DISABLE_MIGRATION_CACHE", raising=False)
+    event.listen(Engine, "before_cursor_execute", _observe_ddl)
+    try:
+        with fresh_engine("sqlite", tmp_path) as engine:
+            assert inspect(engine).get_table_names() == []
+            cfg = migration_config(engine, monkeypatch)
+            command.upgrade(cfg, "20260416_0001")
+            with engine.connect() as conn:
+                assert (
+                    conn.scalar(text("SELECT version_num FROM alembic_version"))
+                    == "20260416_0001"
+                )
+    finally:
+        event.remove(Engine, "before_cursor_execute", _observe_ddl)
 
-    # 1. Cached historical_database matches a fresh template0 build semantically.
-    with historical_database(pg_engine, CONSOLE_PREVIOUS, fresh_from_template0=True) as (
-        fresh_engine_conn,
-        _cfg,
-    ):
-        fresh_sig = _schema_signature(fresh_engine_conn)
+    assert any("CREATE TABLE alembic_version" in sql for sql in observed_sql)
+    assert any("CREATE TABLE companies" in sql for sql in observed_sql)
 
-    with historical_database(pg_engine, CONSOLE_PREVIOUS) as (cached_engine_conn, _cfg):
-        cached_sig = _schema_signature(cached_engine_conn)
-
-    assert {
-        key: value for key, value in cached_sig.items() if key not in {"aliases", "alias_rows"}
-    } == {
-        key: value for key, value in fresh_sig.items() if key not in {"aliases", "alias_rows"}
-    }
-    assert len(cached_sig["alias_rows"]) == len(fresh_sig["alias_rows"]) > 0
-
-    # 2. Second call for the same revision is a cache hit; later revision steps from ancestor.
-    hits_before = mtc.CACHE_STATS["pg_historical_hits"]
-    with historical_database(pg_engine, CONSOLE_PREVIOUS) as (hit_engine, _cfg):
-        assert _schema_signature(hit_engine) == cached_sig
-    assert mtc.CACHE_STATS["pg_historical_hits"] == hits_before + 1
-
-    steps_before = mtc.CACHE_STATS["pg_historical_ancestor_steps"]
-    with historical_database(pg_engine, CONSOLE_HEAD) as (stepped_engine, _cfg):
-        with stepped_engine.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == CONSOLE_HEAD
-            assert conn.scalar(text("SELECT count(*) FROM companies")) == 0
-    assert mtc.CACHE_STATS["pg_historical_ancestor_steps"] >= steps_before
-
-    # 3. fresh_engine("postgres", tmp_path) clones from frozen HTTP milestone template cleanly.
-    with fresh_engine("postgres", tmp_path) as fe:
-        fe_cfg = migration_config(fe, monkeypatch)
-        command.upgrade(fe_cfg, CONSOLE_PREVIOUS)
-        with fe.connect() as conn:
-            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == CONSOLE_PREVIOUS
-            assert conn.scalar(text("SELECT count(*) FROM companies")) == 0
-
-    # 4. Cleanup drops all cached template DBs cleanly via DROP DATABASE ... WITH (FORCE).
-    tracked_names = [name for _url, name in mtc._PG_HISTORICAL_CLEANUP] + [
-        url.database for url in mtc._PG_HTTP_TEMPLATES.values() if url.database
+    # 4. historical_database and fresh_engine("postgres", ...) never substitute clones.
+    hist_src = pyinspect.getsource(historical_fixtures.historical_database)
+    assert "TEMPLATE template0" in hist_src
+    assert "command.upgrade(config, revision)" in hist_src
+    assert "migration_template_cache" not in hist_src
+    assert list(pyinspect.signature(historical_fixtures.historical_database).parameters) == [
+        "source_engine",
+        "revision",
     ]
-    assert tracked_names
-    mtc.cleanup_pg_templates()
-    with pg_engine.connect() as conn:
-        remaining = conn.execute(
-            text("SELECT datname FROM pg_database WHERE datname = ANY(:names)"),
-            {"names": tracked_names},
-        ).scalars().all()
-    assert remaining == []
+
+    fe_src = pyinspect.getsource(console_migration.fresh_engine)
+    assert "temporary_http_database(make_url(" in fe_src
+    assert "template=" not in fe_src
+    assert "migration_template_cache" not in fe_src
+    assert list(pyinspect.signature(console_migration.fresh_engine).parameters) == [
+        "kind",
+        "tmp_path",
+    ]
