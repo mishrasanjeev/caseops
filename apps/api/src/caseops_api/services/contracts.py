@@ -69,6 +69,11 @@ from caseops_api.services.document_storage import (
     sanitize_filename,
 )
 from caseops_api.services.identity import get_session_context
+from caseops_api.services.matter_access import (
+    assert_access,
+    can_access,
+    visible_matters_filter,
+)
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
 
@@ -125,17 +130,54 @@ def _resolve_contract_type_values(
     return ContractTypeKey.OTHER.value, cleaned_notes or legacy_label
 
 
-def _contract_record(contract: Contract) -> ContractRecord:
+def _contract_record(
+    contract: Contract,
+    *,
+    linked_matter_visible: bool = True,
+) -> ContractRecord:
     resolved_key, resolved_notes = _resolve_contract_type_values(
         contract.contract_type,
         contract.contract_type_key,
         contract.contract_type_notes,
     )
-    return ContractRecord.model_validate(contract).model_copy(
-        update={
-            "contract_type_key": resolved_key,
-            "contract_type_notes": resolved_notes,
-        }
+    updates: dict[str, object] = {
+        "contract_type_key": resolved_key,
+        "contract_type_notes": resolved_notes,
+    }
+    if not linked_matter_visible:
+        updates["linked_matter_id"] = None
+    return ContractRecord.model_validate(contract).model_copy(update=updates)
+
+
+def _visible_linked_matter_ids(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_ids: set[str],
+) -> set[str]:
+    if not matter_ids:
+        return set()
+    return set(
+        session.scalars(
+            select(Matter.id).where(
+                Matter.company_id == context.company.id,
+                Matter.id.in_(matter_ids),
+                visible_matters_filter(session, context=context),
+            )
+        )
+    )
+
+
+def _contract_linked_matter_visible(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str | None,
+) -> bool:
+    if not matter_id:
+        return True
+    return matter_id in _visible_linked_matter_ids(
+        session, context=context, matter_ids={matter_id}
     )
 
 
@@ -412,6 +454,15 @@ def _get_operational_linked_matter(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Linked matter not found in the current company.",
         )
+    try:
+        assert_access(session, context=context, matter=matter)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Linked matter not found in the current company.",
+            ) from exc
+        raise
     return require_operational_matter(
         session,
         matter=matter,
@@ -1050,9 +1101,23 @@ def list_contracts(
     next_cursor = (
         encode_cursor(rows[-1].updated_at, rows[-1].id) if has_more and rows else None
     )
+    visible_linked_ids = _visible_linked_matter_ids(
+        session,
+        context=context,
+        matter_ids={contract.linked_matter_id for contract in rows if contract.linked_matter_id},
+    )
     return ContractListResponse(
         company_id=context.company.id,
-        contracts=[_contract_record(contract) for contract in rows],
+        contracts=[
+            _contract_record(
+                contract,
+                linked_matter_visible=(
+                    contract.linked_matter_id is None
+                    or contract.linked_matter_id in visible_linked_ids
+                ),
+            )
+            for contract in rows
+        ],
         next_cursor=next_cursor,
         total_count=total_count,
     )
@@ -1069,7 +1134,12 @@ def get_contract(session: Session, *, context: SessionContext, contract_id: str)
     )
     if contract is None:
         raise HTTPException(status_code=404, detail="Contract not found.")
-    return _contract_record(contract)
+    return _contract_record(
+        contract,
+        linked_matter_visible=_contract_linked_matter_visible(
+            session, context=context, matter_id=contract.linked_matter_id
+        ),
+    )
 
 
 def update_contract(
@@ -1103,7 +1173,13 @@ def update_contract(
 
     if "linked_matter_id" in raw_updates:
         linked_matter_id = raw_updates.pop("linked_matter_id")
-        contract.linked_matter_id = locked_linked_matter.id if linked_matter_id else None
+        if linked_matter_id:
+            assert locked_linked_matter is not None
+            contract.linked_matter_id = locked_linked_matter.id
+        elif _contract_linked_matter_visible(
+            session, context=context, matter_id=contract.linked_matter_id
+        ):
+            contract.linked_matter_id = None
 
     if "owner_membership_id" in raw_updates:
         owner_membership_id = raw_updates.pop("owner_membership_id")
@@ -1131,7 +1207,12 @@ def update_contract(
         and _contract_metadata_snapshot(contract) == metadata_before
     ):
         session.commit()
-        return _contract_record(contract)
+        return _contract_record(
+            contract,
+            linked_matter_visible=_contract_linked_matter_visible(
+                session, context=context, matter_id=contract.linked_matter_id
+            ),
+        )
 
     session.add(contract)
     _append_activity(
@@ -1166,7 +1247,12 @@ def update_contract(
         )
     session.commit()
     session.refresh(contract)
-    return _contract_record(contract)
+    return _contract_record(
+        contract,
+        linked_matter_visible=_contract_linked_matter_visible(
+            session, context=context, matter_id=contract.linked_matter_id
+        ),
+    )
 
 
 def get_contract_workspace(
@@ -1189,11 +1275,20 @@ def get_contract_workspace(
         for membership in memberships
         if membership.is_active and membership.user.is_active
     ]
+    linked_matter_visible = (
+        contract.linked_matter is not None
+        and can_access(session, context=context, matter=contract.linked_matter)
+    )
     return ContractWorkspaceResponse(
-        contract=_contract_record(contract),
+        contract=_contract_record(
+            contract,
+            linked_matter_visible=(
+                contract.linked_matter_id is None or linked_matter_visible
+            ),
+        ),
         linked_matter=(
             _linked_matter_record(contract.linked_matter)
-            if contract.linked_matter
+            if linked_matter_visible and contract.linked_matter is not None
             else None
         ),
         owner=_membership_summary(contract.owner_membership) if contract.owner_membership else None,
@@ -1252,7 +1347,12 @@ def update_contract_metadata(
         )
     session.commit()
     session.refresh(contract)
-    return _contract_record(contract)
+    return _contract_record(
+        contract,
+        linked_matter_visible=_contract_linked_matter_visible(
+            session, context=context, matter_id=contract.linked_matter_id
+        ),
+    )
 
 
 def list_contract_legal_references(

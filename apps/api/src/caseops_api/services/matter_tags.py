@@ -52,7 +52,11 @@ def _assignment_record(assignment: MatterTagAssignment) -> MatterTagAssignmentRe
 
 
 def _can_see_all_tags(context: SessionContext) -> bool:
-    return context.membership.role in (MembershipRole.OWNER, MembershipRole.ADMIN)
+    # Only the workspace owner bypasses ethical walls and restricted-matter
+    # boundaries (matching record_access_policy._is_owner). Admins can be
+    # ethically walled from matters, so they must not enumerate tags used
+    # exclusively on hidden matters.
+    return context.membership.role == MembershipRole.OWNER
 
 
 def _visible_tags_query(session: Session, *, context: SessionContext):
@@ -204,7 +208,7 @@ def update_tag(
     tag_id: str,
     payload: MatterTagUpdateRequest,
 ) -> MatterTagRecord:
-    tag = _load_tag(session, context=context, tag_id=tag_id)
+    tag = _load_tag(session, context=context, tag_id=tag_id, require_visible=True)
     before = {"name": tag.name, "slug": tag.slug, "color_key": tag.color_key}
     if payload.name is not None:
         next_name = payload.name.strip()
@@ -241,7 +245,7 @@ def update_tag(
 
 
 def delete_tag(session: Session, *, context: SessionContext, tag_id: str) -> None:
-    tag = _load_tag(session, context=context, tag_id=tag_id)
+    tag = _load_tag(session, context=context, tag_id=tag_id, require_visible=True)
     metadata = {"name": tag.name, "slug": tag.slug, "color_key": tag.color_key}
     record_from_context(
         session,

@@ -538,11 +538,16 @@ def test_lw_s1_tag_listing_respects_matter_access_boundaries(
         {"visible-shared", "restricted-mirror", "walled-secret"}
     )
 
+    # Admins are bound by restricted-matter and ethical-wall boundaries just
+    # like other non-owners (only OWNER bypasses record_access_policy). Here
+    # the admin can see the open and member-walled matters, not the restricted
+    # matter without an explicit grant.
     admin_tags = client.get("/api/matter-tags/", headers=_auth(admin_token))
     assert admin_tags.status_code == 200
-    assert {tag["slug"] for tag in admin_tags.json()["tags"]}.issuperset(
-        {"visible-shared", "restricted-mirror", "walled-secret"}
-    )
+    assert {tag["slug"] for tag in admin_tags.json()["tags"]} == {
+        "visible-shared",
+        "walled-secret",
+    }
 
     member_tags = client.get("/api/matter-tags/", headers=_auth(member_token))
     assert member_tags.status_code == 200
