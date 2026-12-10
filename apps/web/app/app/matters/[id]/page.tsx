@@ -430,9 +430,6 @@ export default function MatterOverviewPage() {
       setMatterEditConcurrencyError(null);
       toast.success(linkClientId ? "Matter updated and client linked." : "Matter updated.");
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["matters", params.id, "workspace"],
-        }),
         queryClient.invalidateQueries({ queryKey: ["matters"] }),
         ...(linkClientId
           ? [queryClient.invalidateQueries({ queryKey: ["clients"] })]
@@ -455,9 +452,6 @@ export default function MatterOverviewPage() {
       const isStaleWrite = isApiErrorShape(err) && err.status === 409;
       setMatterEditConcurrencyError(isStaleWrite ? message : null);
       if (isStaleWrite) {
-        await queryClient.invalidateQueries({
-          queryKey: ["matters", params.id, "workspace"],
-        });
         await queryClient.invalidateQueries({ queryKey: ["matters"] });
       }
       toast.error(message);

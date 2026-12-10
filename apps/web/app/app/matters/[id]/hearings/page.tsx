@@ -154,6 +154,13 @@ function sortOrders(
   });
 }
 
+const ACTIVE_REMINDER_STATUSES = new Set<string>([
+  "pending",
+  "queued",
+  "scheduled",
+  "retrying",
+]);
+
 export default function MatterHearingsPage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
@@ -175,13 +182,19 @@ export default function MatterHearingsPage() {
     [data?.attachments],
   );
   // Strict Ledger #5 (BUG-013 in-app visibility, 2026-04-22):
-  // per-matter reminder rows. Re-fetched on a 30s polling cadence
-  // so the user sees the queue → sent → delivered transitions
-  // without a hard refresh after the worker fires.
+  // per-matter reminder rows. Poll every 30s only while at least one
+  // reminder is still in flight (queued/pending/scheduled/retrying) so
+  // completed or empty matters never poll forever.
   const remindersQuery = useQuery({
     queryKey: ["matters", matterId, "reminders"],
     queryFn: () => listMatterReminders(matterId),
-    refetchInterval: 30_000,
+    refetchInterval: (query) => {
+      const reminders = query.state.data?.reminders;
+      if (!reminders || reminders.length === 0) return false;
+      return reminders.some((reminder) => ACTIVE_REMINDER_STATUSES.has(reminder.status))
+        ? 30_000
+        : false;
+    },
     enabled: Boolean(matterId),
   });
   const proceedingQuery = useQuery({

@@ -73,7 +73,6 @@ export default function ClientProfilePage() {
     onSuccess: async () => {
       toast.success("Client restored.");
       await queryClient.invalidateQueries({ queryKey: ["clients"] });
-      await queryClient.invalidateQueries({ queryKey: ["clients", clientId] });
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not restore client."));

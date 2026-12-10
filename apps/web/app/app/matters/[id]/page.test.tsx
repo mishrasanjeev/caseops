@@ -783,7 +783,9 @@ describe("MatterOverviewPage", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
     );
-    expect(invalidateQueries).toHaveBeenCalledTimes(2);
+    expect(invalidateQueries).toHaveBeenCalledExactlyOnceWith({
+      queryKey: ["matters"],
+    });
     expect(screen.queryByTestId("matter-edit-conflict-gate")).toBeNull();
     finishInvalidation?.();
   });

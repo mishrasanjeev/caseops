@@ -72,7 +72,6 @@ export function MatterActionsMenu({
         onOpenChange={setLifecycleOpen}
         returnFocusTo={triggerRef}
         onChanged={async () => {
-          await queryClient.invalidateQueries({ queryKey: ["matters", matter.id, "workspace"] });
           await queryClient.invalidateQueries({ queryKey: ["matters"] });
         }}
       />

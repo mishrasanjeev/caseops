@@ -128,6 +128,9 @@ export default function ResearchPage() {
       return;
     }
     previousUrlCriteria.current = { query: nextQ, mode: nextMode };
+    if (nextQ.length > 0 && searchParams?.get("tab") !== "answer") {
+      setTool("search");
+    }
     setResearchSource("caseops_corpus");
     setQuery(nextQ);
     setSearchMode(nextMode);
@@ -185,6 +188,7 @@ export default function ResearchPage() {
     },
     enabled:
       canSearch &&
+      tool === "search" &&
       researchSource === "caseops_corpus" &&
       (searchCriteria?.query.trim().length ?? 0) >= 2,
   });
@@ -192,7 +196,7 @@ export default function ResearchPage() {
   const licensedReadinessQuery = useQuery({
     queryKey: ["authorities", "providers", "indian-kanoon", "readiness"],
     queryFn: fetchIndianKanoonReadiness,
-    enabled: canSearch && researchSource === "indian_kanoon",
+    enabled: canSearch && tool === "search" && researchSource === "indian_kanoon",
   });
 
   const licensedSearchQuery = useQuery({
@@ -214,6 +218,7 @@ export default function ResearchPage() {
     },
     enabled:
       canSearch &&
+      tool === "search" &&
       researchSource === "indian_kanoon" &&
       licensedReadinessQuery.data?.external_calls_enabled === true &&
       (searchCriteria?.query.trim().length ?? 0) >= 2,

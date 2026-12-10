@@ -9,6 +9,8 @@ import {
 } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  Archive,
+  ArchiveRestore,
   Briefcase,
   Filter,
   Loader2,
@@ -238,6 +240,9 @@ export default function MattersPage() {
   });
   const tagData = tagQuery.data;
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [lifecycleTarget, setLifecycleTarget] = useState<Matter | null>(null);
+  const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  const lifecycleTriggerRef = useRef<HTMLButtonElement | null>(null);
   const statusMutation = useMutation({
     mutationFn: (input: { matter: Matter; status: MatterStatusValue }) => {
       if (!input.matter.updated_at) {
@@ -259,6 +264,10 @@ export default function MattersPage() {
       toast.error(apiErrorMessage(err, "Could not update matter status."));
     },
   });
+  const updateStatus = statusMutation.mutate;
+  const pendingStatusMatterId = statusMutation.isPending
+    ? (statusMutation.variables?.matter.id ?? null)
+    : null;
 
   const columns = useMemo<ColumnDef<Matter>[]>(
     () => [
@@ -352,9 +361,8 @@ export default function MattersPage() {
           if (!canEditMatters && !canArchiveMatters) {
             return <StatusBadge status={ctx.getValue<string>()} />;
           }
-          const rowPending =
-            statusMutation.isPending &&
-            statusMutation.variables?.matter.id === matter.id;
+          const rowPending = pendingStatusMatterId === matter.id;
+          const isReopen = matter.status === "disposed";
           return (
             <div
               className="flex items-center gap-2"
@@ -362,7 +370,7 @@ export default function MattersPage() {
               onKeyDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
             >
-              {canEditMatters && matter.status !== "disposed" ? (
+              {canEditMatters && !isReopen ? (
                 <select
                   aria-label={`Status for ${matter.matter_code}`}
                   className="h-9 min-w-32 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
@@ -371,7 +379,7 @@ export default function MattersPage() {
                   onChange={(event) => {
                     const nextStatus = event.target.value as MatterStatusValue;
                     if (nextStatus !== matter.status) {
-                      statusMutation.mutate({ matter, status: nextStatus });
+                      updateStatus({ matter, status: nextStatus });
                     }
                   }}
                 >
@@ -385,15 +393,32 @@ export default function MattersPage() {
                 <StatusBadge status={matter.status} />
               )}
               {canArchiveMatters ? (
-                <MatterLifecycleDialog
-                  matter={matter}
-                  compact
-                  onChanged={async () => {
-                    await queryClient.invalidateQueries({
-                      queryKey: ["matters"],
-                    });
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!matter.updated_at}
+                  title={
+                    matter.updated_at
+                      ? undefined
+                      : "Refresh this matter before changing its lifecycle."
+                  }
+                  data-testid={
+                    isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"
+                  }
+                  onClick={(event) => {
+                    lifecycleTriggerRef.current = event.currentTarget;
+                    setLifecycleTarget(matter);
+                    setLifecycleOpen(true);
                   }}
-                />
+                >
+                  {isReopen ? (
+                    <ArchiveRestore className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <Archive className="h-4 w-4" aria-hidden />
+                  )}
+                  {isReopen ? "Reopen" : "Dispose"}
+                </Button>
               ) : null}
               {rowPending ? (
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--color-mute)]" />
@@ -403,7 +428,7 @@ export default function MattersPage() {
         },
       },
     ],
-    [canArchiveMatters, canEditMatters, queryClient, statusMutation],
+    [canArchiveMatters, canEditMatters, pendingStatusMatterId, updateStatus],
   );
 
   // The rows on screen: the current server page. "Tag visible" acts on these.
@@ -789,6 +814,18 @@ export default function MattersPage() {
           }}
         />
       )}
+      {lifecycleTarget ? (
+        <MatterLifecycleDialog
+          key={`${lifecycleTarget.id}:${lifecycleTarget.updated_at ?? ""}`}
+          matter={lifecycleTarget}
+          open={lifecycleOpen}
+          returnFocusTo={lifecycleTriggerRef}
+          onOpenChange={setLifecycleOpen}
+          onChanged={async () => {
+            await queryClient.invalidateQueries({ queryKey: ["matters"] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

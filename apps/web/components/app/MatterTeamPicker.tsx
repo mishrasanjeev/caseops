@@ -43,7 +43,7 @@ export function MatterTeamPicker({
       assignMatterTeam({ matterId, teamId, expectedUpdatedAt }),
     onSettled: () => {
       setPending(null);
-      void queryClient.invalidateQueries({ queryKey: ["matter-workspace", matterId] });
+      void queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
     },
   });
 

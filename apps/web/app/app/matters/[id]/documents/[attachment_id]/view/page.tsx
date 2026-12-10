@@ -24,12 +24,12 @@ import {
   type MatterAttachmentAnnotationRecord,
   fetchMatterAttachmentBlob,
   fetchMatterAttachmentPreview,
-  fetchMatterWorkspace,
   listMatterAttachmentAnnotations,
   matterAttachmentDownloadUrl,
 } from "@/lib/api/endpoints";
-import type { WorkspaceAttachment, WorkspaceResponse } from "@/lib/api/workspace-types";
+import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
+import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 const PDFViewer = dynamic(
   () => import("@/components/document/PDFViewer").then((m) => m.PDFViewer),
@@ -85,11 +85,7 @@ export default function AttachmentViewerPage(): React.JSX.Element {
     () => (annotationsQuery.data ?? []).map(recordToAnnotation),
     [annotationsQuery.data],
   );
-  const workspaceQuery = useQuery({
-    queryKey: ["matter-workspace", matterId, "attachment-viewer"],
-    queryFn: () => fetchMatterWorkspace(matterId) as Promise<WorkspaceResponse>,
-    enabled: Boolean(matterId),
-  });
+  const workspaceQuery = useMatterWorkspace(matterId);
   const attachment: WorkspaceAttachment | undefined = useMemo(
     () =>
       workspaceQuery.data?.attachments.find((item) => item.id === attachmentId),

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -1623,5 +1623,102 @@ describe("MatterHearingsPage", () => {
       "title",
       "Disposed matters cannot run court sync. Reopen to Intake first.",
     );
+  });
+
+  it("does not poll reminders when none are queued or pending", async () => {
+    vi.useFakeTimers();
+    try {
+      listMatterRemindersMock.mockResolvedValue({
+        matter_id: "m1",
+        reminders: [
+          {
+            id: "rem-1",
+            hearing_id: "h1",
+            recipient_email: "counsel@firm.example",
+            channel: "email",
+            status: "delivered",
+            scheduled_for: "2026-06-10T09:00:00Z",
+            sent_at: "2026-06-10T09:00:05Z",
+            delivered_at: "2026-06-10T09:00:10Z",
+            last_error: null,
+            attempts: 1,
+          },
+        ],
+      });
+
+      render(withClient(<MatterHearingsPage />));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(listMatterRemindersMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(95_000);
+      });
+      expect(listMatterRemindersMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("polls reminders every 30s while a queued reminder exists and stops once terminal", async () => {
+    vi.useFakeTimers();
+    try {
+      listMatterRemindersMock
+        .mockResolvedValueOnce({
+          matter_id: "m1",
+          reminders: [
+            {
+              id: "rem-queued",
+              hearing_id: "h1",
+              recipient_email: "counsel@firm.example",
+              channel: "email",
+              status: "queued",
+              scheduled_for: "2026-06-10T09:00:00Z",
+              sent_at: null,
+              delivered_at: null,
+              last_error: null,
+              attempts: 0,
+            },
+          ],
+        })
+        .mockResolvedValue({
+          matter_id: "m1",
+          reminders: [
+            {
+              id: "rem-queued",
+              hearing_id: "h1",
+              recipient_email: "counsel@firm.example",
+              channel: "email",
+              status: "sent",
+              scheduled_for: "2026-06-10T09:00:00Z",
+              sent_at: "2026-06-10T09:00:05Z",
+              delivered_at: null,
+              last_error: null,
+              attempts: 1,
+            },
+          ],
+        });
+
+      render(withClient(<MatterHearingsPage />));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(listMatterRemindersMock).toHaveBeenCalledTimes(1);
+
+      // Still queued → polls after 30s.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_100);
+      });
+      expect(listMatterRemindersMock).toHaveBeenCalledTimes(2);
+
+      // Now terminal ("sent") → no further polling.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000);
+      });
+      expect(listMatterRemindersMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
