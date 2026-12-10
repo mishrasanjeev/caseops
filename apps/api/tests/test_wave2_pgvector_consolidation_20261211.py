@@ -1417,11 +1417,10 @@ def test_matter_file_qa_embedding_rejects_unsafe_transactions_before_provider_io
     engine = create_engine("sqlite+pysqlite:///" + db_file.as_posix())
     config = _alembic_config(engine, monkeypatch)
     command.upgrade(config, TARGET_REVISION)
-    provider_calls = 0
+    provider_calls: list[str] = []
 
     def _forbidden_build_provider():
-        nonlocal provider_calls
-        provider_calls += 1
+        provider_calls.append("called")
         return _FixedAxisEmbedder(dims=1024, model="must-not-run")
 
     monkeypatch.setattr(embeddings, "build_provider", _forbidden_build_provider)
@@ -1432,7 +1431,6 @@ def test_matter_file_qa_embedding_rejects_unsafe_transactions_before_provider_io
             assert plain_session.in_transaction()
             with pytest.raises(RuntimeError):
                 matter_file_qa._embed_matter_qa_query(plain_session, "What is the claim amount?")
-        assert provider_calls == 0
 
         # 2. CaseOpsSession with a flushed write must fail closed before provider construction.
         with CaseOpsSession(engine) as write_session:
@@ -1440,7 +1438,7 @@ def test_matter_file_qa_embedding_rejects_unsafe_transactions_before_provider_io
             with pytest.raises(RuntimeError):
                 matter_file_qa._embed_matter_qa_query(write_session, "What is the claim amount?")
             write_session.rollback()
-        assert provider_calls == 0
+        assert not provider_calls
 
         # 3. Clean read-only CaseOpsSession releases its read transaction BEFORE calling provider.
         observed_in_tx: list[bool] = []
