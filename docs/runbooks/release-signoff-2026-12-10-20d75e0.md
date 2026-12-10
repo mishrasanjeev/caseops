@@ -104,8 +104,8 @@ Sequence around it, all UTC:
   9.18 s against a 10 s wait. The same first-page read took 3.50 s and 3.62 s
   on `43394d956`, 6.89 s and 6.52 s on `d0b11b43b`, and 7.29 s and 9.18 s on
   `63e2c4e70`. The cause of the slowdown is not established.
-- `test-legal-batches` was cancelled at 11:46:09Z; the 86 tests that had
-  finished passed.
+- `test-legal-batches` was cancelled at 11:46:09Z, at its 38-minute job limit;
+  the 88 tests that had finished passed and 6 were not reached.
 
 #777 changes no API source and the public pages do not call that read, so the
 failure is not attributed to it. The triage is recorded on #776.
@@ -120,8 +120,9 @@ failure is not attributed to it. The triage is recorded on #776.
   (12:14Z). It returns to ENABLED only through the close of a release:
   production verification success, two clean maintenance runs, then the guarded
   resume. Until then the maintenance job does not run.
-- The release of `63e2c4e70` is not closed. Its sign-off belongs to that
-  release.
+- The release of `63e2c4e70` was not closed at the time of this record. Its
+  sign-off, including how the scheduler returned to ENABLED at 14:40Z, is
+  `release-signoff-2026-12-10-63e2c4e.md`.
 - Product screens and sign-in keep the earlier look, so there is a visible
   change of typeface between the public pages and sign-in. This is the scope of
   #777, not a defect.
