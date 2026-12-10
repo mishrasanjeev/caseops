@@ -406,7 +406,7 @@ def list_clients(
             pattern = f"%{escaped}%"
             stmt = stmt.where(
                 or_(
-                    Client.name.ilike(pattern, escape="\\"),
+                    func.lower(Client.name).like(pattern.lower(), escape="\\"),
                     Client.primary_contact_name.ilike(pattern, escape="\\"),
                     Client.primary_contact_email.ilike(pattern, escape="\\"),
                     Client.primary_contact_phone.ilike(pattern, escape="\\"),

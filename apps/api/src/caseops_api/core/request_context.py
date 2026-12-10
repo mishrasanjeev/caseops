@@ -84,7 +84,7 @@ def _request_path(scope: Scope) -> str:
     return path
 
 
-def _is_private_response_path(path: str) -> bool:
+def is_private_response_path(path: str) -> bool:
     return path in _PRIVATE_RESPONSE_PATHS or path.startswith(_PRIVATE_RESPONSE_PREFIXES)
 
 
@@ -110,7 +110,7 @@ class RequestContextMiddleware:
         )
         replay_token = set_provider_replay_request(headers.get(PROVIDER_REPLAY_HEADER))
         deadline_token = _start_request_fallback_deadline()
-        is_private_path = _is_private_response_path(_request_path(scope))
+        is_private_path = is_private_response_path(_request_path(scope))
 
         async def send_with_request_context(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -138,5 +138,6 @@ __all__ = [
     "REQUEST_ID_HEADER",
     "REQUEST_PERSISTENCE_MARGIN_SECONDS",
     "RequestContextMiddleware",
+    "is_private_response_path",
     "request_fallback_deadline",
 ]

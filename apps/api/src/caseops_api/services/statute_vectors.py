@@ -81,6 +81,7 @@ MAX_CHUNK_CHARS = 1500
 SEMANTIC_CANDIDATE_CHUNKS = 40
 # SQLite (tests and offline development) scores in Python; bound the scan.
 _SQLITE_MAX_CHUNKS = 20_000
+_PGVECTOR_DIMENSIONS = 1024
 _MAX_QUERY_CHARS = 600
 # The shared ranker maps cosine similarity onto 0..240; lexical scores are
 # capped to the same scale before blending.
@@ -525,7 +526,8 @@ def sync_statute_section_chunks(
         }
         vectors = iter(result.vectors)
         now = datetime.now(UTC)
-        written: list[tuple[StatuteSectionChunk, list[float]]] = []
+        is_pg = _postgres(session)
+        written: list[tuple[StatuteSectionChunk, str]] = []
         for plan in batch:
             plan_vectors = [next(vectors) for _ in plan.chunks]
             fresh = current.get(plan.section_id)
@@ -537,6 +539,7 @@ def sync_statute_section_chunks(
             )
             for chunk, vector in zip(plan.chunks, plan_vectors, strict=True):
                 encoded_vector = _encode_vector(vector)
+                use_pgvector = is_pg and len(vector) == _PGVECTOR_DIMENSIONS
                 row = StatuteSectionChunk(
                     statute_id=plan.statute_id,
                     section_id=plan.section_id,
@@ -553,15 +556,16 @@ def sync_statute_section_chunks(
                     embedded_text_sha256=chunk.embedded_text_sha256,
                     embedding_model=result.model,
                     embedding_dimensions=result.dimensions,
-                    embedding_json=encoded_vector,
+                    embedding_json=None if use_pgvector else encoded_vector,
                     embedded_at=now,
                 )
                 session.add(row)
-                written.append((row, encoded_vector))
+                if use_pgvector:
+                    written.append((row, encoded_vector))
             summary.embedded_sections += 1
             summary.embedded_chunks += len(plan.chunks)
         session.flush()
-        if written and _postgres(session):
+        if written:
             session.execute(
                 text(
                     "UPDATE statute_section_chunks "
@@ -692,6 +696,8 @@ def _nearest_chunks(
         statement = statement.where(StatuteSectionChunk.statute_id == statute_id)
     scored = []
     for chunk_id, raw in session.execute(statement.limit(_SQLITE_MAX_CHUNKS)).all():
+        if not raw:
+            continue
         try:
             vector = [float(value) for value in json.loads(raw)]
         except (TypeError, ValueError):

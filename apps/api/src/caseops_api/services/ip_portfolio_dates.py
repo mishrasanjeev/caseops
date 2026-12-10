@@ -2,7 +2,9 @@
 
 from datetime import date
 
-from sqlalchemy import Integer, and_, case, cast, func, literal, select, tuple_
+from sqlalchemy import Date, Integer, and_, case, cast, func, literal, select, tuple_
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -172,6 +174,32 @@ def raw_date_expression(field, *, data=None, imported_proven=None):
 
 def date_expression(field):
     return valid_iso_date_expression(raw_date_expression(field))
+
+
+class iso_text_as_date(FunctionElement):
+    """Compare a DATE column against a validated ISO-8601 date text expression.
+
+    On PostgreSQL this compiles to ``CAST(<expr> AS DATE)`` so the DATE column
+    stays unwrapped and index-eligible. On SQLite, DATE columns store ISO-8601
+    text and ``CAST('2026-01-15' AS DATE)`` evaluates to integer ``2026`` under
+    NUMERIC affinity, so this compiles to the bare expression.
+    """
+
+    type = Date()
+    name = "iso_text_as_date"
+    inherit_cache = True
+
+
+@compiles(iso_text_as_date, "postgresql")
+def _compile_iso_text_as_date_postgresql(element, compiler, **kw):
+    arg = list(element.clauses)[0]
+    return f"CAST({compiler.process(arg, **kw)} AS DATE)"
+
+
+@compiles(iso_text_as_date)
+def _compile_iso_text_as_date_default(element, compiler, **kw):
+    arg = list(element.clauses)[0]
+    return compiler.process(arg, **kw)
 
 
 def _source_fact_stage(statement, *, name):

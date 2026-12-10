@@ -3705,7 +3705,7 @@ def test_iplf039c_batch_altered_constraints_enforce_on_postgres(pg_engine):
                 "WHERE conrelid = cast('ip_docket_queues' AS regclass) "
                 "AND contype = 'f' "
                 "AND pg_get_constraintdef(oid) LIKE "
-                "'FOREIGN KEY (owner_membership_id)%'"
+                "'FOREIGN KEY (owner_membership_id%'"
             )
         )
         # PostgreSQL encodes ON DELETE CASCADE as `c`. SET NULL (`n`) would

@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, load_only
 from caseops_api.db.models import AuthorityDocument, AuthorityDocumentChunk
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.corpus_ingest import (
+    PGVECTOR_DIMENSIONS,
     _apply_pgvector_batch,
     _encode_vector,
     _postgres_backend,
@@ -318,7 +319,10 @@ def _run(
             logger.warning("Title source changed during embedding; metadata was not replaced.")
             continue
 
+        is_pg = _postgres_backend(session)
         chunk_rows: list[AuthorityDocumentChunk] = []
+        pgvector_chunks: list[AuthorityDocumentChunk] = []
+        pgvector_vectors: list[list[float]] = []
         for (document_id, header, _), vector in zip(
             batch, embed_result.vectors, strict=False
         ):
@@ -327,6 +331,7 @@ def _run(
                     session, document_id=document_id
                 )
             idx = _next_chunk_index(session, document_id=document_id)
+            use_pgvector = is_pg and len(vector) == PGVECTOR_DIMENSIONS
             chunk = AuthorityDocumentChunk(
                 authority_document_id=document_id,
                 chunk_index=idx,
@@ -334,17 +339,20 @@ def _run(
                 token_count=len(header.split()),
                 embedding_model=embed_result.model,
                 embedding_dimensions=embed_result.dimensions,
-                embedding_json=_encode_vector(vector),
+                embedding_json=None if use_pgvector else _encode_vector(vector),
                 embedded_at=datetime.now(UTC),
                 chunk_role="metadata",
             )
             session.add(chunk)
             chunk_rows.append(chunk)
+            if use_pgvector:
+                pgvector_chunks.append(chunk)
+                pgvector_vectors.append(vector)
 
         session.flush()
-        if _postgres_backend(session):
+        if pgvector_chunks:
             _apply_pgvector_batch(
-                session, chunks=chunk_rows, vectors=embed_result.vectors
+                session, chunks=pgvector_chunks, vectors=pgvector_vectors
             )
         session.commit()
         summary.inserted += len(chunk_rows)

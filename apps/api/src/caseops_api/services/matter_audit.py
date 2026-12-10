@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import AuditEvent, Matter
@@ -69,6 +69,23 @@ def matter_audit_event_dict(event: AuditEvent) -> dict[str, Any]:
     return matter_audit_record(event).model_dump(mode="json")
 
 
+def _audit_search_text():
+    """Match the immutable expression indexed by ``ix_audit_events_search_trgm``."""
+    empty = literal("", literal_execute=True)
+    separator = literal(" ", literal_execute=True)
+    return func.lower(
+        func.coalesce(AuditEvent.actor_label, empty)
+        + separator
+        + func.coalesce(AuditEvent.action, empty)
+        + separator
+        + func.coalesce(AuditEvent.target_type, empty)
+    )
+
+
+def _escape_like_term(value: str) -> str:
+    return value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _audit_filters(
     session: Session,
     *,
@@ -93,23 +110,35 @@ def _audit_filters(
     if until is not None:
         filters.append(AuditEvent.created_at <= until)
     if actor:
-        pattern = f"%{actor.strip()}%"
+        actor_value = actor.strip()
+        pattern = f"%{actor_value}%"
+        lower_pattern = f"%{_escape_like_term(actor_value).lower()}%"
         filters.append(
             or_(
-                AuditEvent.actor_membership_id == actor.strip(),
-                AuditEvent.actor_label.ilike(pattern),
+                AuditEvent.actor_membership_id == actor_value,
+                and_(
+                    _audit_search_text().like(lower_pattern, escape="\\"),
+                    AuditEvent.actor_label.ilike(pattern),
+                ),
             )
         )
     if action:
         filters.append(AuditEvent.action == action.strip())
     if keyword:
-        pattern = f"%{keyword.strip()}%"
+        keyword_value = keyword.strip()
+        pattern = f"%{keyword_value}%"
+        lower_pattern = f"%{_escape_like_term(keyword_value).lower()}%"
         filters.append(
             or_(
-                AuditEvent.action.ilike(pattern),
-                AuditEvent.target_type.ilike(pattern),
+                and_(
+                    _audit_search_text().like(lower_pattern, escape="\\"),
+                    or_(
+                        AuditEvent.action.ilike(pattern),
+                        AuditEvent.target_type.ilike(pattern),
+                        AuditEvent.actor_label.ilike(pattern),
+                    ),
+                ),
                 AuditEvent.target_id.ilike(pattern),
-                AuditEvent.actor_label.ilike(pattern),
                 AuditEvent.metadata_json.ilike(pattern),
             )
         )

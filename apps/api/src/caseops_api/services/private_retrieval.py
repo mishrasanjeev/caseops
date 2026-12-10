@@ -18,10 +18,34 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from weakref import WeakSet
 
-from sqlalchemy import and_, delete, exists, func, not_, or_, select, true, update
+from sqlalchemy import (
+    Boolean,
+    Float,
+    Integer,
+    String,
+    and_,
+    cast,
+    delete,
+    exists,
+    false,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    table,
+    text,
+    true,
+    update,
+)
+from sqlalchemy import column as core_column
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_dirty, set_committed_value
+from sqlalchemy.sql import util as sql_util
+from sqlalchemy.types import UserDefinedType
 
 from caseops_api.core.settings import Settings, get_settings
 from caseops_api.db.models import (
@@ -72,6 +96,8 @@ PrivateEventType = Literal["source_changed", "access_changed", "revoked", "tombs
 MAX_PREFILTER_CANDIDATES = 200
 MAX_PRIVATE_RESULTS = 20
 MAX_QUERY_TERMS = 8
+PRIVATE_PGVECTOR_DIMENSIONS = 1024
+_PRIVATE_PGVECTOR_HNSW_EF_SEARCH = 200
 PRIVATE_PROJECTION_EVENT_KEY_MAX_LENGTH = 120
 PRIVATE_SAVED_SOURCE_SCHEMA = "caseops.private-saved-output-source.v1"
 STALE_PRIVATE_PROJECTION_WRITER_DETAIL = (
@@ -81,7 +107,129 @@ _CACHE_TTL = timedelta(seconds=30)
 _CACHE_MAX_ENTRIES = 256
 _CACHE_LOCK = threading.Lock()
 _CANDIDATE_CACHE: OrderedDict[str, tuple[datetime, tuple[str, ...]]] = OrderedDict()
+_PGVECTOR_ENGINES_LOCK = threading.Lock()
+_PGVECTOR_ENGINES: WeakSet[Engine] = WeakSet()
 _TERM_RE = re.compile(r"[\w-]+", re.UNICODE)
+
+
+class _PostgresVector(UserDefinedType):
+    cache_ok = True
+
+    def get_col_spec(self, **_kwargs):
+        return "vector"
+
+
+class _PostgresRegClass(UserDefinedType):
+    cache_ok = True
+
+    def get_col_spec(self, **_kwargs):
+        return "regclass"
+
+
+_PG_ATTRIBUTE = table(
+    "pg_attribute",
+    core_column("attrelid", _PostgresRegClass()),
+    core_column("attname", String),
+    core_column("attnum", Integer),
+    core_column("attisdropped", Boolean),
+    schema="pg_catalog",
+)
+_PG_PRIVATE_PROJECTION_EMBEDDING_VECTOR = core_column("embedding_vector", _PostgresVector())
+_PG_PRIVATE_PROJECTION_UPDATE_TABLE = table(
+    PrivateIndexProjection.__tablename__,
+    *[core_column(col.name, col.type) for col in PrivateIndexProjection.__table__.columns],
+    core_column("embedding_vector", _PostgresVector()),
+)
+_PG_PRIVATE_PROJECTION_ADAPTER = sql_util.ClauseAdapter(
+    _PG_PRIVATE_PROJECTION_UPDATE_TABLE,
+    equivalents={
+        PrivateIndexProjection.__table__.c[col.name]: {
+            _PG_PRIVATE_PROJECTION_UPDATE_TABLE.c[col.name]
+        }
+        for col in PrivateIndexProjection.__table__.columns
+    },
+)
+
+
+def private_projection_pgvector_column():
+    """Return the PG-only ``embedding_vector`` column clause without altering the ORM."""
+
+    return _PG_PRIVATE_PROJECTION_EMBEDDING_VECTOR
+
+
+def private_projection_pgvector_update(predicate, values: dict[str, object]):
+    """Build a single-statement PG UPDATE that also clears ``embedding_vector``."""
+
+    adapted_predicate = _PG_PRIVATE_PROJECTION_ADAPTER.traverse(predicate)
+    return (
+        update(_PG_PRIVATE_PROJECTION_UPDATE_TABLE)
+        .where(adapted_predicate)
+        .values(**values, embedding_vector=None)
+    )
+
+
+def has_private_projection_pgvector(session: Session) -> bool:
+    """Return True only on PostgreSQL schemas that already have ``embedding_vector``.
+
+    Historical migration tests run ``private_retrieval_jobs`` against databases
+    upgraded only to ``20261106_0001`` / ``20261106_0002``. Cache positive hits
+    per ``Engine`` (the Wave 2 migration is restore-forward only) while leaving
+    negative checks uncached so upgrading the same engine immediately enables
+    pgvector. Uses a pure SQLAlchemy Core ``SelectBase`` over ``pg_attribute``
+    so ``CaseOpsSession`` never mistakes the probe for a write.
+    """
+
+    try:
+        bind = session.get_bind()
+    except Exception:
+        return False
+    if bind is None or bind.dialect.name != "postgresql":
+        return False
+    cacheable_engine = (
+        bind if isinstance(bind, Engine) and not isinstance(bind, Connection) else None
+    )
+    if cacheable_engine is not None:
+        with _PGVECTOR_ENGINES_LOCK:
+            if cacheable_engine in _PGVECTOR_ENGINES:
+                return True
+    probe = session.execute(
+        select(literal(1))
+        .select_from(_PG_ATTRIBUTE)
+        .where(
+            _PG_ATTRIBUTE.c.attrelid
+            == cast(literal("private_index_projections"), _PostgresRegClass()),
+            _PG_ATTRIBUTE.c.attname == "embedding_vector",
+            _PG_ATTRIBUTE.c.attnum > 0,
+            _PG_ATTRIBUTE.c.attisdropped.is_(False),
+        )
+        .limit(1)
+    ).first()
+    found = probe is not None
+    if found and cacheable_engine is not None:
+        with _PGVECTOR_ENGINES_LOCK:
+            _PGVECTOR_ENGINES.add(cacheable_engine)
+    return found
+
+
+def _encode_pgvector(values: Sequence[float]) -> str:
+    return json.dumps([float(value) for value in values], separators=(",", ":"))
+
+
+def _apply_private_pgvector_batch(
+    session: Session,
+    *,
+    rows: Sequence[tuple[str, Sequence[float]]],
+) -> None:
+    if not rows:
+        return
+    session.execute(
+        text(
+            "UPDATE private_index_projections "
+            "SET embedding_vector = CAST(:vec AS vector) "
+            "WHERE id = :id"
+        ),
+        [{"vec": _encode_pgvector(vector), "id": row_id} for row_id, vector in rows],
+    )
 # Workspace Assistant sources whose visibility follows their IP docket's ACL.
 _DOCKET_RECORD_SOURCE_MODELS = (
     ("ip_asset", IpAsset),
@@ -601,6 +749,7 @@ def upsert_private_projection(
         )
     )
     now = datetime.now(UTC)
+    is_new = row is None
     if row is None:
         row = PrivateIndexProjection(
             company_id=company_id,
@@ -612,13 +761,31 @@ def upsert_private_projection(
             created_at=now,
         )
         session.add(row)
+    use_pgvector = has_private_projection_pgvector(session)
+    store_in_pgvector = (
+        use_pgvector
+        and payload.embedding is not None
+        and len(payload.embedding) == PRIVATE_PGVECTOR_DIMENSIONS
+    )
     _apply_private_projection_payload(
         row,
         payload=payload,
         generation=generation,
         now=now,
+        store_in_pgvector=store_in_pgvector,
     )
     session.flush()
+    if store_in_pgvector and payload.embedding is not None:
+        _apply_private_pgvector_batch(session, rows=[(row.id, payload.embedding)])
+    elif not is_new and use_pgvector:
+        session.execute(
+            text(
+                "UPDATE private_index_projections "
+                "SET embedding_vector = NULL "
+                "WHERE id = :id"
+            ),
+            {"id": row.id},
+        )
     session.execute(
         delete(PrivateIndexProjectionScope).where(
             PrivateIndexProjectionScope.company_id == company_id,
@@ -637,12 +804,13 @@ def _apply_private_projection_payload(
     payload: PrivateProjectionInput,
     generation: PrivateIndexGeneration,
     now: datetime,
+    store_in_pgvector: bool = False,
 ) -> None:
     content = normalize_private_projection_text(payload.content)
     encoded_embedding = (
-        json.dumps(list(payload.embedding), separators=(",", ":"))
-        if payload.embedding is not None
-        else None
+        None
+        if store_in_pgvector or payload.embedding is None
+        else json.dumps(list(payload.embedding), separators=(",", ":"))
     )
     row.label = payload.label.strip()[:255]
     row.content_text = content
@@ -791,7 +959,9 @@ def insert_private_projection_batch(
         raise PrivateRetrievalConcurrencyError(STALE_PRIVATE_PROJECTION_WRITER_DETAIL)
 
     now = datetime.now(UTC)
+    use_pgvector = has_private_projection_pgvector(session)
     rows: list[PrivateIndexProjection] = []
+    pgvector_rows: list[tuple[PrivateIndexProjection, Sequence[float]]] = []
     for payload in batch:
         row = PrivateIndexProjection(
             company_id=company_id,
@@ -802,15 +972,28 @@ def insert_private_projection_batch(
             chunk_ordinal=payload.chunk_ordinal,
             created_at=now,
         )
+        store_in_pgvector = (
+            use_pgvector
+            and payload.embedding is not None
+            and len(payload.embedding) == PRIVATE_PGVECTOR_DIMENSIONS
+        )
         _apply_private_projection_payload(
             row,
             payload=payload,
             generation=generation,
             now=now,
+            store_in_pgvector=store_in_pgvector,
         )
         rows.append(row)
+        if store_in_pgvector and payload.embedding is not None:
+            pgvector_rows.append((row, payload.embedding))
     session.add_all(rows)
     session.flush()
+    if pgvector_rows:
+        _apply_private_pgvector_batch(
+            session,
+            rows=[(row.id, vector) for row, vector in pgvector_rows],
+        )
     session.add_all(
         [
             scope_row
@@ -1043,8 +1226,9 @@ def prefilter_private_projection_ids(
     query: str,
     source_types: set[PrivateSourceType] | None = None,
     filters: dict[str, object] | None = None,
+    query_embedding: Sequence[float] | None = None,
     required_capability: str = "ai:generate",
-    require_lexical_match: bool = True,
+    require_lexical_match: bool | None = None,
     limit: int = MAX_PREFILTER_CANDIDATES,
 ) -> tuple[str, ...]:
     """Return only SQL-prefiltered IDs; callers must still hydrate/reauthorize."""
@@ -1200,8 +1384,11 @@ def prefilter_private_projection_ids(
                 f"Private retrieval filter {key!r} must be one non-empty value."
             )
         statement = statement.where(column == value)
+    effective_require_lexical = (
+        query_embedding is None if require_lexical_match is None else require_lexical_match
+    )
     terms = _query_terms(query)
-    if require_lexical_match and not terms:
+    if effective_require_lexical and not terms:
         # A punctuation-only or one-character query must not degrade into a
         # newest-row listing of otherwise private content.
         return ()
@@ -1210,17 +1397,42 @@ def prefilter_private_projection_ids(
         PrivateIndexProjection.updated_at.desc(),
         PrivateIndexProjection.id,
     )
-    if terms and require_lexical_match:
+    if terms and effective_require_lexical:
         lowered = func.lower(PrivateIndexProjection.content_text)
         statement = statement.where(or_(*(lowered.contains(term) for term in terms)))
         return tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
-    if terms and not require_lexical_match:
-        # Hybrid lexical + recency candidate union: prevents older matching
-        # rows beyond the newest 200 projections from becoming invisible when
-        # query_embedding is supplied, while keeping recency slots for pure
-        # semantic paraphrases without lexical term overlap.
+
+    vector_ids: tuple[str, ...] = ()
+    if (
+        query_embedding is not None
+        and len(query_embedding) == PRIVATE_PGVECTOR_DIMENSIONS
+        and has_private_projection_pgvector(session)
+    ):
+        vector_cap = max(1, bounded // 2) if terms else bounded
+        vec_col = _PG_PRIVATE_PROJECTION_EMBEDDING_VECTOR
+        distance = vec_col.op("<=>", return_type=Float)(
+            cast(literal(_encode_pgvector(query_embedding)), _PostgresVector())
+        )
+        # Keep hnsw.ef_search aligned with MAX_PREFILTER_CANDIDATES and
+        # CaseOpsSession's read-proven allowlist.
+        session.execute(text(f"SET LOCAL hnsw.ef_search = {_PRIVATE_PGVECTOR_HNSW_EF_SEARCH}"))
+        vector_stmt = (
+            statement.where(
+                PrivateIndexProjection.is_tombstoned == false(),
+                vec_col.is_not(None),
+            )
+            .order_by(distance)
+            .limit(vector_cap)
+        )
+        vector_ids = tuple(session.scalars(vector_stmt).all())
+
+    if terms and not effective_require_lexical:
+        # Hybrid vector + lexical + recency candidate union: preserves HNSW
+        # semantic recall, prevents older lexically matching rows beyond the
+        # newest 200 projections from becoming invisible, and retains recency
+        # slots for legacy/SQLite rows without pgvector embeddings.
         lowered = func.lower(PrivateIndexProjection.content_text)
-        lexical_cap = max(1, bounded // 2)
+        lexical_cap = max(1, bounded // 3) if vector_ids else max(1, bounded // 2)
         lexical_ids = tuple(
             session.scalars(
                 statement.where(or_(*(lowered.contains(term) for term in terms)))
@@ -1231,8 +1443,11 @@ def prefilter_private_projection_ids(
         recent_ids = tuple(
             session.scalars(statement.order_by(*order_by).limit(bounded)).all()
         )
-        return tuple(dict.fromkeys((*lexical_ids, *recent_ids)))[:bounded]
-    return tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
+        return tuple(dict.fromkeys((*vector_ids, *lexical_ids, *recent_ids)))[:bounded]
+    recent_ids = tuple(session.scalars(statement.order_by(*order_by).limit(bounded)).all())
+    if vector_ids:
+        return tuple(dict.fromkeys((*vector_ids, *recent_ids)))[:bounded]
+    return recent_ids
 
 
 def _cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
@@ -1409,6 +1624,72 @@ def _current_authorized_projection_rows(
     return tuple(by_id[row_id] for row_id in ids if row_id in by_id)
 
 
+def _rank_authorized_projections(
+    session: Session,
+    *,
+    rows: tuple[PrivateIndexProjection, ...],
+    query: str,
+    query_embedding: Sequence[float] | None,
+    limit: int,
+) -> tuple[HydratedPrivateResult, ...]:
+    pg_similarities: dict[str, float] = {}
+    if (
+        rows
+        and query_embedding is not None
+        and len(query_embedding) == PRIVATE_PGVECTOR_DIMENSIONS
+        and has_private_projection_pgvector(session)
+    ):
+        vec_col = _PG_PRIVATE_PROJECTION_EMBEDDING_VECTOR
+        distance = vec_col.op("<=>", return_type=Float)(
+            cast(literal(_encode_pgvector(query_embedding)), _PostgresVector())
+        )
+        sim_rows = session.execute(
+            select(
+                PrivateIndexProjection.id,
+                (literal(1.0) - distance).label("similarity"),
+            ).where(
+                PrivateIndexProjection.id.in_([row.id for row in rows]),
+                vec_col.is_not(None),
+            )
+        ).all()
+        pg_similarities = {
+            str(sim_row.id): float(sim_row.similarity)
+            for sim_row in sim_rows
+            if getattr(sim_row, "similarity", None) is not None
+        }
+
+    terms = _query_terms(query)
+    ranked: list[tuple[float, PrivateIndexProjection]] = []
+    for row in rows:
+        lowered = row.content_text.casefold()
+        lexical = sum(lowered.count(term) for term in terms) / max(1, len(terms))
+        vector = 0.0
+        if query_embedding is not None:
+            if row.id in pg_similarities:
+                vector = pg_similarities[row.id]
+            elif row.embedding_json:
+                try:
+                    embedding = tuple(float(value) for value in json.loads(row.embedding_json))
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    embedding = ()
+                vector = _cosine_similarity(tuple(query_embedding), embedding)
+        ranked.append((lexical + vector, row))
+    ranked.sort(key=lambda item: (-item[0], item[1].id))
+    bounded = max(1, min(limit, MAX_PRIVATE_RESULTS))
+    return tuple(
+        HydratedPrivateResult(
+            projection_id=row.id,
+            source_type=row.source_type,
+            source_id=row.source_id,
+            source_version=row.source_version,
+            label=row.label,
+            content=row.content_text,
+            score=score,
+        )
+        for score, row in ranked[:bounded]
+    )
+
+
 def hydrate_private_projection_results(
     session: Session,
     *,
@@ -1440,32 +1721,12 @@ def hydrate_private_projection_results(
         generation=generation,
         projection_ids=ids,
     )
-    terms = _query_terms(query)
-    ranked: list[tuple[float, PrivateIndexProjection]] = []
-    for row in rows:
-        lowered = row.content_text.casefold()
-        lexical = sum(lowered.count(term) for term in terms) / max(1, len(terms))
-        vector = 0.0
-        if query_embedding is not None and row.embedding_json:
-            try:
-                embedding = tuple(float(value) for value in json.loads(row.embedding_json))
-            except (TypeError, ValueError, json.JSONDecodeError):
-                embedding = ()
-            vector = _cosine_similarity(tuple(query_embedding), embedding)
-        ranked.append((lexical + vector, row))
-    ranked.sort(key=lambda item: (-item[0], item[1].id))
-    bounded = max(1, min(limit, MAX_PRIVATE_RESULTS))
-    return tuple(
-        HydratedPrivateResult(
-            projection_id=row.id,
-            source_type=row.source_type,
-            source_id=row.source_id,
-            source_version=row.source_version,
-            label=row.label,
-            content=row.content_text,
-            score=score,
-        )
-        for score, row in ranked[:bounded]
+    return _rank_authorized_projections(
+        session,
+        rows=rows,
+        query=query,
+        query_embedding=query_embedding,
+        limit=limit,
     )
 
 
@@ -1481,20 +1742,24 @@ def private_retrieval_cache_key(
     filters: dict[str, object] | None,
     locale: str,
     required_capability: str = "ai:generate",
+    query_embedding_sha256: str | None = None,
 ) -> str:
+    payload_dict: dict[str, object] = {
+        "company_id": company_id,
+        "membership_id": membership_id,
+        "required_capability": required_capability,
+        "generation_id": generation_id,
+        "access_policy_generation": access_policy_generation,
+        "tombstone_generation": tombstone_generation,
+        "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+        "source_types": sorted(source_types or ()),
+        "filters": filters or {},
+        "locale": locale.casefold(),
+    }
+    if query_embedding_sha256 is not None:
+        payload_dict["query_embedding_sha256"] = query_embedding_sha256
     material = json.dumps(
-        {
-            "company_id": company_id,
-            "membership_id": membership_id,
-            "required_capability": required_capability,
-            "generation_id": generation_id,
-            "access_policy_generation": access_policy_generation,
-            "tombstone_generation": tombstone_generation,
-            "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
-            "source_types": sorted(source_types or ()),
-            "filters": filters or {},
-            "locale": locale.casefold(),
-        },
+        payload_dict,
         sort_keys=True,
         separators=(",", ":"),
         default=str,
@@ -1531,6 +1796,11 @@ def retrieve_private_content(
     )
     if fence is None:
         return ()
+    query_embedding_sha256 = (
+        hashlib.sha256(_encode_pgvector(query_embedding).encode("ascii")).hexdigest()
+        if query_embedding is not None
+        else None
+    )
     key = private_retrieval_cache_key(
         company_id=context.company.id,
         membership_id=context.membership.id,
@@ -1542,6 +1812,7 @@ def retrieve_private_content(
         filters=filters,
         locale=locale,
         required_capability=required_capability,
+        query_embedding_sha256=query_embedding_sha256,
     )
     now = datetime.now(UTC)
     with _CACHE_LOCK:
@@ -1560,6 +1831,7 @@ def retrieve_private_content(
             query=query,
             source_types=source_types,
             filters=filters,
+            query_embedding=query_embedding,
             required_capability=required_capability,
             require_lexical_match=query_embedding is None,
         )
@@ -1605,32 +1877,12 @@ def _private_results_for_delivery(
     # This function is called only at the final serialization boundary. Stream
     # callers open a fresh session for each row, so this one bounded query set
     # is both the last authorization decision and resistant to N+1 work.
-    terms = _query_terms(query)
-    ranked: list[tuple[float, PrivateIndexProjection]] = []
-    for row in rows:
-        lowered = row.content_text.casefold()
-        lexical = sum(lowered.count(term) for term in terms) / max(1, len(terms))
-        vector = 0.0
-        if query_embedding is not None and row.embedding_json:
-            try:
-                embedding = tuple(float(value) for value in json.loads(row.embedding_json))
-            except (TypeError, ValueError, json.JSONDecodeError):
-                embedding = ()
-            vector = _cosine_similarity(tuple(query_embedding), embedding)
-        ranked.append((lexical + vector, row))
-    ranked.sort(key=lambda item: (-item[0], item[1].id))
-    bounded = max(1, min(limit, MAX_PRIVATE_RESULTS))
-    return tuple(
-        HydratedPrivateResult(
-            projection_id=row.id,
-            source_type=row.source_type,
-            source_id=row.source_id,
-            source_version=row.source_version,
-            label=row.label,
-            content=row.content_text,
-            score=score,
-        )
-        for score, row in ranked[:bounded]
+    return _rank_authorized_projections(
+        session,
+        rows=rows,
+        query=query,
+        query_embedding=query_embedding,
+        limit=limit,
     )
 
 
@@ -2327,6 +2579,7 @@ def _apply_private_invalidation(
     predicate,
     values,
     collect_sources: bool = False,
+    clear_pgvector: bool = False,
 ) -> tuple[int, set[tuple[str, str]]]:
     # ORM fetch synchronization buffers one identity per matching retained row.
     # Stream only narrow metadata and synchronize objects already in this session.
@@ -2337,11 +2590,15 @@ def _apply_private_invalidation(
         for state in session.identity_map.all_states()
         if state.class_ is model and state.object is not None
     }
-    table = model.__table__
-    statement = update(table).where(predicate).values(**values)
-    columns = [table.c.id] if cached else []
+    if clear_pgvector and model is PrivateIndexProjection:
+        target_table = _PG_PRIVATE_PROJECTION_UPDATE_TABLE
+        statement = private_projection_pgvector_update(predicate, values)
+    else:
+        target_table = model.__table__
+        statement = update(target_table).where(predicate).values(**values)
+    columns = [target_table.c.id] if cached else []
     if collect_sources:
-        columns.extend((table.c.source_type, table.c.source_id))
+        columns.extend((target_table.c.source_type, target_table.c.source_id))
     if columns:
         statement = statement.returning(*columns)
     result = session.execute(statement)
@@ -2379,17 +2636,21 @@ def apply_private_projection_event(session: Session, *, event_id: str) -> Privat
     if event.status == "applied":
         return event
     now = datetime.now(UTC)
+    use_pgvector = has_private_projection_pgvector(session)
     if event.target_type == "tenant":
         # Tenant disposition must neutralize active, retired, and unreadable
         # shadow generations. A set-based update tolerates a concurrent failed-
         # shadow delete without retaining ORM instances that later go stale.
+        payload_checks = [
+            PrivateIndexProjection.is_tombstoned.is_(False),
+            PrivateIndexProjection.content_text != "",
+            PrivateIndexProjection.embedding_json.is_not(None),
+        ]
+        if use_pgvector:
+            payload_checks.append(_PG_PRIVATE_PROJECTION_EMBEDDING_VECTOR.is_not(None))
         projection_predicate = and_(
             PrivateIndexProjection.company_id == event.company_id,
-            or_(
-                PrivateIndexProjection.is_tombstoned.is_(False),
-                PrivateIndexProjection.content_text != "",
-                PrivateIndexProjection.embedding_json.is_not(None),
-            ),
+            or_(*payload_checks),
         )
     else:
         # Strip private bytes in the database while retaining only source
@@ -2414,6 +2675,7 @@ def apply_private_projection_event(session: Session, *, event_id: str) -> Privat
             "updated_at": now,
         },
         collect_sources=event.target_type != "tenant",
+        clear_pgvector=use_pgvector,
     )
 
     if event.event_type in {"source_changed", "reindex"} and (
@@ -2692,11 +2954,14 @@ __all__ = [
     "count_private_content",
     "create_shadow_private_generation",
     "ensure_active_private_generation",
+    "has_private_projection_pgvector",
     "hydrate_private_projection_results",
     "insert_private_projection_batch",
     "mark_private_generation_ready",
     "normalize_private_projection_text",
     "prefilter_private_projection_ids",
+    "private_projection_pgvector_column",
+    "private_projection_pgvector_update",
     "private_retrieval_activation",
     "private_retrieval_cache_key",
     "private_saved_output_turns_to_hide",

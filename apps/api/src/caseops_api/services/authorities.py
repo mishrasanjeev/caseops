@@ -111,6 +111,7 @@ _AUTHORITY_MIN_DOCUMENT_CANDIDATES = 30
 _AUTHORITY_DOCUMENT_CANDIDATE_MULTIPLIER = 3
 _AUTHORITY_FALLBACK_CHUNKS_PER_DOCUMENT = 2
 _AUTHORITY_COVERAGE_CACHE_TTL_SECONDS = 300.0
+_AUTHORITY_PGVECTOR_DIMENSIONS = 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +140,7 @@ class _AuthorityDocumentSnapshot:
 class _VectorDocumentHit:
     document_id: str
     chunk_id: str
+    similarity: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1236,6 +1238,7 @@ def search_authority_catalog(
 
     pg_document_ids: list[str] | None = None
     preferred_chunk_ids: list[str] = []
+    pg_chunk_similarities: dict[str, float] = {}
     pg_any_attempted = False
     query_embedding_attempted = False
     precomputed_query_vector: list[float] | None = None
@@ -1274,6 +1277,10 @@ def search_authority_catalog(
         seen_ids = set(pg_document_ids)
         seen_chunks = set(preferred_chunk_ids)
         for hit in variant_hits:
+            if hit.similarity is not None:
+                existing_sim = pg_chunk_similarities.get(hit.chunk_id)
+                if existing_sim is None or hit.similarity > existing_sim:
+                    pg_chunk_similarities[hit.chunk_id] = hit.similarity
             if hit.chunk_id not in seen_chunks:
                 seen_chunks.add(hit.chunk_id)
                 preferred_chunk_ids.append(hit.chunk_id)
@@ -1343,6 +1350,7 @@ def search_authority_catalog(
         query_ref_tokens.add(normalized_query)
     candidates: list[RetrievalCandidate] = []
     candidate_to_document: dict[str, _AuthorityDocumentSnapshot] = {}
+    is_pg = _is_postgresql_session(session)
     chunks_by_document = (
         {}
         if structured_mode
@@ -1352,6 +1360,47 @@ def search_authority_catalog(
             preferred_chunk_ids=preferred_chunk_ids,
         )
     )
+    if (
+        is_pg
+        and not structured_mode
+        and precomputed_query_vector is not None
+        and len(precomputed_query_vector) == _AUTHORITY_PGVECTOR_DIMENSIONS
+    ):
+        missing_sim_chunk_ids = [
+            chunk.id
+            for chunks in chunks_by_document.values()
+            for chunk in chunks
+            if chunk.id not in pg_chunk_similarities
+        ]
+        if missing_sim_chunk_ids:
+            pg_chunk_similarities.update(
+                _pg_chunk_similarities_batch(
+                    session,
+                    chunk_ids=missing_sim_chunk_ids,
+                    query_vector=precomputed_query_vector,
+                )
+            )
+    legacy_json_by_chunk: dict[str, list[float]] = {}
+    if is_pg and not structured_mode:
+        legacy_chunk_ids = [
+            chunk.id
+            for chunks in chunks_by_document.values()
+            for chunk in chunks
+            if chunk.id not in pg_chunk_similarities and chunk.embedding_model is not None
+        ]
+        if legacy_chunk_ids:
+            for chunk_id, raw_json in session.execute(
+                select(
+                    AuthorityDocumentChunk.id,
+                    AuthorityDocumentChunk.embedding_json,
+                ).where(
+                    AuthorityDocumentChunk.id.in_(legacy_chunk_ids),
+                    AuthorityDocumentChunk.embedding_json.is_not(None),
+                )
+            ).all():
+                decoded = _decode_embedding(raw_json)
+                if decoded is not None:
+                    legacy_json_by_chunk[str(chunk_id)] = decoded
 
     for document in documents:
         document_chunks = chunks_by_document.get(document.id, [])
@@ -1385,6 +1434,16 @@ def search_authority_catalog(
         if document_chunks:
             for chunk in document_chunks:
                 candidate_id = f"{document.id}:{chunk.chunk_index}"
+                chunk_similarity = pg_chunk_similarities.get(chunk.id)
+                chunk_embedding = (
+                    None
+                    if is_pg and chunk_similarity is not None
+                    else (
+                        legacy_json_by_chunk.get(chunk.id)
+                        if is_pg
+                        else _decode_embedding(chunk.embedding_json)
+                    )
+                )
                 candidates.append(
                     RetrievalCandidate(
                         attachment_id=candidate_id,
@@ -1411,7 +1470,8 @@ def search_authority_catalog(
                         # as the preview reads as dirty OCR and drops a
                         # readable judgment (2026-11-29).
                         snippet_text=chunk.content,
-                        embedding=_decode_embedding(chunk.embedding_json),
+                        embedding=chunk_embedding,
+                        vector_similarity=chunk_similarity,
                     )
                 )
                 candidate_to_document[candidate_id] = doc_snapshot
@@ -2337,7 +2397,7 @@ def _pg_prefilter_document_hits(
         ).label("doc_rank"),
     ).cte("ranked")
     statement = (
-        select(ranked.c.id, ranked.c.chunk_id)
+        select(ranked.c.id, ranked.c.chunk_id, ranked.c.distance)
         .where(ranked.c.doc_rank == 1)
         .order_by(ranked.c.distance)
         .limit(limit)
@@ -2357,9 +2417,52 @@ def _pg_prefilter_document_hits(
         session.rollback()
         return None
     return [
-        _VectorDocumentHit(document_id=str(row.id), chunk_id=str(row.chunk_id))
+        _VectorDocumentHit(
+            document_id=str(row.id),
+            chunk_id=str(row.chunk_id),
+            similarity=(
+                1.0 - float(row.distance)
+                if getattr(row, "distance", None) is not None
+                else None
+            ),
+        )
         for row in rows
     ]
+
+
+def _pg_chunk_similarities_batch(
+    session: Session,
+    *,
+    chunk_ids: list[str],
+    query_vector: list[float],
+) -> dict[str, float]:
+    """Compute pgvector cosine similarity for bounded candidate chunks in one SQL query."""
+    if not chunk_ids or not query_vector:
+        return {}
+    vec_literal = "[" + ",".join(f"{value:.6f}" for value in query_vector) + "]"
+    distance = _PG_AUTHORITY_CHUNKS.c.embedding_vector.op("<=>", return_type=Float)(
+        cast(literal(vec_literal), _PostgresVector())
+    )
+    statement = select(
+        _PG_AUTHORITY_CHUNKS.c.id,
+        (literal(1.0) - distance).label("similarity"),
+    ).where(
+        _PG_AUTHORITY_CHUNKS.c.id.in_(chunk_ids),
+        _PG_AUTHORITY_CHUNKS.c.embedding_vector.is_not(None),
+    )
+    read_only_before = _authority_read_can_release(session)
+    try:
+        rows = session.execute(statement).all()
+    except Exception:
+        if not read_only_before or not _authority_read_can_release(session):
+            raise
+        session.rollback()
+        return {}
+    return {
+        str(row.id): float(row.similarity)
+        for row in rows
+        if getattr(row, "similarity", None) is not None
+    }
 
 
 def _load_bounded_candidate_chunks(
@@ -2372,6 +2475,11 @@ def _load_bounded_candidate_chunks(
     if not document_ids:
         return {}
 
+    chunk_options = (
+        (defer(AuthorityDocumentChunk.embedding_json),)
+        if _is_postgresql_session(session)
+        else ()
+    )
     document_id_set = set(document_ids)
     by_document: dict[str, list[AuthorityDocumentChunk]] = {}
     if preferred_chunk_ids:
@@ -2386,7 +2494,9 @@ def _load_bounded_candidate_chunks(
         }
         preferred = list(
             session.scalars(
-                select(AuthorityDocumentChunk).where(
+                select(AuthorityDocumentChunk)
+                .options(*chunk_options)
+                .where(
                     AuthorityDocumentChunk.id.in_(preferred_order),
                     AuthorityDocumentChunk.authority_document_id.in_(document_id_set),
                 )
@@ -2416,6 +2526,7 @@ def _load_bounded_candidate_chunks(
         fallback_chunks = list(
             session.scalars(
                 select(AuthorityDocumentChunk)
+                .options(*chunk_options)
                 .join(ranked_ids, ranked_ids.c.chunk_id == AuthorityDocumentChunk.id)
                 .where(
                     ranked_ids.c.candidate_rank

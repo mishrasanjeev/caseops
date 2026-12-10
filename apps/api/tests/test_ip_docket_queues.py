@@ -399,9 +399,10 @@ def test_calops09_queue05_owner_delete_cascades_personal_queue() -> None:
 
     from caseops_api.db.models import IpDocketQueue
 
-    owner_fk = next(
+    owner_fks = [
         constraint
         for constraint in IpDocketQueue.__table__.foreign_key_constraints
-        if constraint.column_keys == ["owner_membership_id"]
-    )
-    assert owner_fk.ondelete == "CASCADE"
+        if "owner_membership_id" in constraint.column_keys
+    ]
+    assert owner_fks
+    assert all(constraint.ondelete == "CASCADE" for constraint in owner_fks)

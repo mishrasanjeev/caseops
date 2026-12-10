@@ -831,7 +831,6 @@ class CompanyMembership(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -955,7 +954,6 @@ class CustomRole(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(140), nullable=False)
@@ -1032,7 +1030,6 @@ class EmployeeProfile(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -1142,7 +1139,8 @@ class AccountSetupToken(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1205,7 +1203,8 @@ class EmployeeBulkImportJob(Base):
         DateTime(timezone=True),
         default=lambda: utcnow() + timedelta(hours=24),
         nullable=False,
-    )
+            index=True,
+)
     committed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -1366,7 +1365,6 @@ class MatterBulkImportRow(Base):
     job_id: Mapped[str] = mapped_column(
         ForeignKey("matter_bulk_import_jobs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     row_number: Mapped[int] = mapped_column(Integer, nullable=False)
     raw_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
@@ -1410,7 +1408,7 @@ class MatterBulkUpdateOperation(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     uploader_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
@@ -1456,7 +1454,6 @@ class Matter(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     assignee_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -1564,7 +1561,8 @@ class Matter(Base):
     court_id: Mapped[str | None] = mapped_column(
         ForeignKey("courts.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     forum_catalog_entry_id: Mapped[str | None] = mapped_column(
         ForeignKey("forum_catalog_entries.id", ondelete="SET NULL"),
         nullable=True,
@@ -1600,7 +1598,8 @@ class Matter(Base):
     executive_summary_model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1750,7 +1749,6 @@ class MatterTag(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -1793,7 +1791,6 @@ class MatterTagAssignment(Base):
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     tag_id: Mapped[str] = mapped_column(
         ForeignKey("matter_tags.id", ondelete="CASCADE"),
@@ -1974,6 +1971,8 @@ class MatterTask(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_fk_matter_tasks_matter_id_compa_661bcc82", "matter_id", "company_id"),
+        Index("ix_fk_matter_tasks_ip_docket_id_co_ce31dbc4", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1983,12 +1982,10 @@ class MatterTask(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -2075,7 +2072,8 @@ class MatterConflictCheck(Base):
     ran_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     matter_lifecycle_version: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
@@ -2094,7 +2092,8 @@ class MatterConflictCheck(Base):
     resolved_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ran_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -2175,6 +2174,8 @@ class MatterHearing(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_fk_matter_hearings_matter_id_compa_d952f484", "matter_id", "company_id"),
+        Index("ix_fk_matter_hearings_ip_docket_id_co_f0fd09c3", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -2184,12 +2185,10 @@ class MatterHearing(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     hearing_on: Mapped[date] = mapped_column(Date, nullable=False)
     time_status: Mapped[str] = mapped_column(
@@ -2551,33 +2550,31 @@ class HearingReminder(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_hearing_reminders_queue_pull", "status", "scheduled_for"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     hearing_id: Mapped[str] = mapped_column(
         ForeignKey("matter_hearings.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     recipient_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     recipient_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     recipient_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     channel: Mapped[str] = mapped_column(
@@ -2600,7 +2597,6 @@ class HearingReminder(Base):
         String(16),
         nullable=False,
         default=HearingReminderStatus.QUEUED,
-        index=True,
     )
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     provider_message_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -2679,7 +2675,6 @@ class EmailSuppression(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     # Stored lowercase to match SendGrid event payloads; the upsert
     # path normalises before insert/lookup.
@@ -2729,7 +2724,6 @@ class UserCalendarConnection(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -2787,7 +2781,6 @@ class TenantOutlookConfiguration(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider: Mapped[str] = mapped_column(
         String(24),
@@ -2998,18 +2991,23 @@ class CalendarEventSync(Base):
             "ix_calendar_event_syncs_reconciliation_candidate_id",
             "reconciliation_candidate_id",
         ),
+        Index("ix_calendar_event_syncs_company_drift", "company_id", "drift_status"),
+        Index(
+            "ix_calendar_event_syncs_company_status_next_attempt",
+            "company_id",
+            "sync_status",
+            "next_attempt_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     calendar_connection_id: Mapped[str] = mapped_column(
         ForeignKey("user_calendar_connections.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     source_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     source_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
@@ -3123,17 +3121,15 @@ class CalendarProjectionReconciliationCandidate(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     calendar_event_sync_id: Mapped[str] = mapped_column(
         ForeignKey("calendar_event_syncs.id", ondelete="RESTRICT"),
         nullable=False,
-        index=True,
     )
     calendar_connection_id: Mapped[str] = mapped_column(
         ForeignKey("user_calendar_connections.id", ondelete="RESTRICT"),
         nullable=False,
-        index=True,
     )
     source_type: Mapped[str] = mapped_column(String(40), nullable=False)
     source_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -3145,10 +3141,10 @@ class CalendarProjectionReconciliationCandidate(Base):
     snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
     detected_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True
     )
     decided_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="RESTRICT"), nullable=True
     )
     decision_evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -3177,7 +3173,6 @@ class UserMailboxConnection(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -3242,7 +3237,6 @@ class UserDriveConnection(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -3301,7 +3295,6 @@ class MailboxMessageImport(Base):
     mailbox_connection_id: Mapped[str] = mapped_column(
         ForeignKey("user_mailbox_connections.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
@@ -3375,7 +3368,6 @@ class MailboxAttachmentCandidate(Base):
     message_import_id: Mapped[str] = mapped_column(
         ForeignKey("mailbox_message_imports.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
@@ -3444,7 +3436,6 @@ class MailboxWebhookEvent(Base):
         String(24),
         nullable=False,
         default=MailboxProvider.GMAIL,
-        index=True,
     )
     history_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     email_address_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
@@ -3490,7 +3481,6 @@ class ConnectorHealthRecord(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     account_ref_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="tenant")
@@ -3593,7 +3583,6 @@ class DriveSyncControl(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider: Mapped[str] = mapped_column(
         String(32),
@@ -3640,7 +3629,6 @@ class DriveFileCandidate(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     drive_connection_id: Mapped[str | None] = mapped_column(
         ForeignKey("user_drive_connections.id", ondelete="SET NULL"),
@@ -3720,7 +3708,6 @@ class CalendarEventCandidate(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     calendar_connection_id: Mapped[str | None] = mapped_column(
         ForeignKey("user_calendar_connections.id", ondelete="SET NULL"),
@@ -3798,7 +3785,6 @@ class InboundEmailAlias(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -3855,7 +3841,6 @@ class InboundEmailEvent(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     alias_id: Mapped[str | None] = mapped_column(
         ForeignKey("inbound_email_aliases.id", ondelete="SET NULL"),
@@ -3966,7 +3951,6 @@ class UserNotificationPreference(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -4032,7 +4016,6 @@ class NotificationPhoneContact(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     # E.164 with the leading plus, for example +919812345678.
@@ -4125,12 +4108,10 @@ class InAppNotification(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     recipient_membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     event_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -4236,7 +4217,6 @@ class NotificationDeliveryIntent(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     recipient_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -4254,9 +4234,8 @@ class NotificationDeliveryIntent(Base):
         index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_docket_records.id", ondelete="SET NULL"),
+        String(36),
         nullable=True,
-        index=True,
     )
     notification_rule_id: Mapped[str | None] = mapped_column(
         ForeignKey("notification_rules.id", ondelete="SET NULL"),
@@ -4266,7 +4245,6 @@ class NotificationDeliveryIntent(Base):
     in_app_notification_id: Mapped[str | None] = mapped_column(
         ForeignKey("in_app_notifications.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     channel: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
     event_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -4411,7 +4389,7 @@ class HearingReminderDeliveryIntent(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     hearing_reminder_id: Mapped[str] = mapped_column(
-        ForeignKey("hearing_reminders.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("hearing_reminders.id", ondelete="CASCADE"), nullable=False
     )
     intent_id: Mapped[str] = mapped_column(
         ForeignKey("notification_delivery_intents.id", ondelete="CASCADE"),
@@ -4491,7 +4469,6 @@ class JudgmentAlert(Base):
     rule_id: Mapped[str] = mapped_column(
         ForeignKey("judgment_alert_rules.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
@@ -4603,7 +4580,6 @@ class LegalUpdateAlert(Base):
     watchlist_id: Mapped[str] = mapped_column(
         ForeignKey("legal_update_watchlists.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     source_record_key: Mapped[str] = mapped_column(String(160), nullable=False)
     source_record_id: Mapped[str | None] = mapped_column(
@@ -4710,7 +4686,7 @@ class LegalUpdateSourceRecord(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    source_key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)
     source_record_key: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     update_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -4742,7 +4718,8 @@ class LegalUpdateSourceRecord(Base):
     model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -4780,7 +4757,6 @@ class StatuteChangeEvent(Base):
         String(64),
         ForeignKey("statutes.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     source_record_id: Mapped[str] = mapped_column(
         ForeignKey("legal_update_source_records.id", ondelete="CASCADE"),
@@ -4821,7 +4797,6 @@ class TrackedCase(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     identity_key: Mapped[str] = mapped_column(String(260), nullable=False, index=True)
@@ -4920,7 +4895,6 @@ class TrackedCaseBookmark(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     tracked_case_id: Mapped[str] = mapped_column(
         ForeignKey("tracked_cases.id", ondelete="CASCADE"),
@@ -4981,7 +4955,6 @@ class TrackedCaseUpdate(Base):
     tracked_case_id: Mapped[str] = mapped_column(
         ForeignKey("tracked_cases.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     update_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     source_record_key: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
@@ -5000,7 +4973,8 @@ class TrackedCaseUpdate(Base):
     model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -5080,7 +5054,7 @@ class TrackedCaseProviderOperation(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     tracked_case_id: Mapped[str] = mapped_column(
         ForeignKey("tracked_cases.id", ondelete="CASCADE"), nullable=False, index=True
@@ -5362,7 +5336,6 @@ class MatterProceedingSignal(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -5528,7 +5501,6 @@ class MatterComplianceItem(Base):
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     court_order_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_court_orders.id", ondelete="CASCADE"),
@@ -5646,14 +5618,12 @@ class MatterNextHearingHistory(Base):
         index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     old_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     new_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -5768,14 +5738,12 @@ class MatterNextHearingSuggestion(Base):
         index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     suggested_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     existing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -6094,14 +6062,12 @@ class CompanyNotice(Base):
         index=True,
     )
     owner_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"),
+        String(36),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="RESTRICT"),
+        String(36),
         nullable=False,
-        index=True,
     )
     direction: Mapped[str] = mapped_column(
         String(16),
@@ -6208,12 +6174,10 @@ class CompanyNoticeMatterLink(Base):
     notice_id: Mapped[str] = mapped_column(
         String(36),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         String(36),
         nullable=False,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -6243,12 +6207,11 @@ class MatterAttachmentChunk(Base):
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     embedding_dimensions: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedded_at: Mapped[datetime | None] = mapped_column(
@@ -6354,7 +6317,6 @@ class AffidavitStatement(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("affidavit_intelligence_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
@@ -6422,7 +6384,6 @@ class AffidavitQuestion(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("affidavit_intelligence_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
@@ -6594,7 +6555,6 @@ class MockHearingQuestion(Base):
     session_id: Mapped[str] = mapped_column(
         ForeignKey("mock_hearing_sessions.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     source_affidavit_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("affidavit_intelligence_runs.id", ondelete="SET NULL"),
@@ -6816,7 +6776,6 @@ class LegalKnowledgeGraphRun(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -6898,7 +6857,6 @@ class LegalKnowledgeGraphNode(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("legal_knowledge_graph_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
@@ -6965,7 +6923,6 @@ class LegalKnowledgeGraphEdge(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("legal_knowledge_graph_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
@@ -7013,7 +6970,6 @@ class MatterBillingProfile(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
@@ -7223,7 +7179,6 @@ class BillingDocumentVerification(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -7356,7 +7311,6 @@ class MatterInvoice(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -7528,7 +7482,7 @@ class BillingPlanVersion(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    plan_code: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    plan_code: Mapped[str] = mapped_column(String(80), nullable=False)
     version: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     segment: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -7592,7 +7546,6 @@ class BillingPlanEntitlement(Base):
     plan_version_id: Mapped[str] = mapped_column(
         ForeignKey("billing_plan_versions.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     entitlement_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     value_type: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -7852,7 +7805,7 @@ class BillingProviderEvent(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    provider: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
     provider_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     webhook_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     webhook_timestamp: Mapped[datetime | None] = mapped_column(
@@ -7930,7 +7883,6 @@ class BillingUsageEvent(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     subscription_id: Mapped[str | None] = mapped_column(
         ForeignKey("billing_subscriptions.id", ondelete="SET NULL"),
@@ -8016,7 +7968,6 @@ class CompanyProviderSpendPolicy(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     monthly_limit_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -8056,7 +8007,6 @@ class ProviderSpendReservation(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     actor_membership_id: Mapped[str | None] = mapped_column(
@@ -8095,7 +8045,6 @@ class BillingUsageRollup(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     period_start: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
@@ -8194,7 +8143,8 @@ class BillingEnrollment(Base):
     sales_owner_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status_timestamps_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -8229,7 +8179,8 @@ class BillingAdminNote(Base):
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -8266,7 +8217,8 @@ class BillingManualInvoice(Base):
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -8298,7 +8250,8 @@ class BillingCoupon(Base):
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -8336,7 +8289,8 @@ class BillingCouponRedemption(Base):
     redeemed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -8368,7 +8322,8 @@ class PlatformAdminMembership(Base):
     created_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -8567,7 +8522,7 @@ class ConnectorSecretRotationEvidence(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    provider: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(120), nullable=False)
     affected_app: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     credential_label: Mapped[str] = mapped_column(String(160), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="blocked", index=True)
@@ -8602,7 +8557,7 @@ class PlatformOperationalReadinessEvidence(Base):
     __table_args__ = (UniqueConstraint("category", "gate_code", name="uq_platform_readiness_gate"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    category: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(80), nullable=False)
     gate_code: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     label: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="blocked", index=True)
@@ -8674,7 +8629,6 @@ class UserMFARecoveryCode(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
@@ -8968,7 +8922,6 @@ class PineLabsUATScenarioEvidence(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("pine_labs_uat_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     scenario_code: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -9065,7 +9018,6 @@ class ProductionBillingSignoffEvidence(Base):
     signoff_id: Mapped[str] = mapped_column(
         ForeignKey("production_billing_signoffs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     check_code: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     result_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
@@ -9130,7 +9082,6 @@ class BillingSettlementRow(Base):
     settlement_import_id: Mapped[str] = mapped_column(
         ForeignKey("billing_settlement_imports.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     provider: Mapped[str] = mapped_column(String(40), nullable=False, default="pine_labs_plural")
@@ -9452,7 +9403,7 @@ class CaseTrackingSupportMatrix(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    provider: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(80), nullable=False)
     court: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     bench_jurisdiction: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     lookup_method: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -9510,7 +9461,8 @@ class BillingOveragePolicy(Base):
     approved_by_platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -9537,7 +9489,7 @@ class ProviderCostProfile(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    category: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
     provider: Mapped[str] = mapped_column(String(80), nullable=False, default="default", index=True)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR", index=True)
     unit_amount_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -9668,7 +9620,6 @@ class Client(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     client_type: Mapped[str] = mapped_column(
@@ -9713,14 +9664,16 @@ class Client(Base):
     kyc_verified_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     kyc_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     kyc_documents_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -9760,7 +9713,6 @@ class MatterClientAssignment(Base):
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     client_id: Mapped[str] = mapped_column(
         ForeignKey("clients.id", ondelete="CASCADE"),
@@ -9787,7 +9739,6 @@ class OutsideCounsel(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     primary_contact_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -9842,12 +9793,10 @@ class MatterOutsideCounselAssignment(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     counsel_id: Mapped[str] = mapped_column(
         ForeignKey("outside_counsel.id", ondelete="CASCADE"),
@@ -9902,7 +9851,6 @@ class OutsideCounselSpendRecord(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -9973,7 +9921,6 @@ class Contract(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
@@ -10104,7 +10051,6 @@ class ContractObligation(Base):
     contract_id: Mapped[str] = mapped_column(
         ForeignKey("contracts.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     owner_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -10423,7 +10369,6 @@ class ContractAttachmentChunk(Base):
     attachment_id: Mapped[str] = mapped_column(
         ForeignKey("contract_attachments.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -10449,7 +10394,6 @@ class DocumentProcessingJob(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     requested_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -10550,7 +10494,7 @@ class AuthorityResearchReport(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -10593,7 +10537,7 @@ class ResearchAnswer(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
@@ -10748,6 +10692,14 @@ class AuthorityDocument(Base):
     )
 
 
+Index(
+    "ix_authority_documents_decision_updated",
+    AuthorityDocument.decision_date.desc(),
+    AuthorityDocument.updated_at.desc(),
+    info={"caseops_postgresql_only": True},
+).ddl_if(dialect="postgresql")
+
+
 class AuthorityResearchReportSource(Base):
     """Indexed lineage from a frozen report result to its source version."""
 
@@ -10769,7 +10721,6 @@ class AuthorityResearchReportSource(Base):
     report_id: Mapped[str] = mapped_column(
         ForeignKey("authority_research_reports.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"), nullable=False
@@ -10795,7 +10746,6 @@ class AuthorityDocumentChunk(Base):
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -10804,7 +10754,7 @@ class AuthorityDocumentChunk(Base):
     # pgvector's `vector(N)` type and queried with cosine distance; on
     # SQLite (tests only) it stays as a JSON-encoded array so retrieval
     # code has a uniform shape.
-    embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     embedding_dimensions: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedded_at: Mapped[datetime | None] = mapped_column(
@@ -10846,7 +10796,6 @@ class AuthorityCitation(Base):
     source_authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     cited_authority_document_id: Mapped[str | None] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="SET NULL"),
@@ -11002,12 +10951,10 @@ class ModelRun(Base):
     ip_docket_id: Mapped[str | None] = mapped_column(
         String(36),
         nullable=True,
-        index=True,
     )
     ip_proceeding_id: Mapped[str | None] = mapped_column(
         String(36),
         nullable=True,
-        index=True,
     )
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -11043,6 +10990,9 @@ class VoyageUsage(Base):
     """
 
     __tablename__ = "voyage_usage"
+    __table_args__ = (
+        Index("ix_voyage_usage_created_at_status", "created_at", "status"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str | None] = mapped_column(
@@ -11083,6 +11033,8 @@ class JudgeDecisionIndex(Base):
             "authority_document_id",
             name="uq_judge_decision_index_unique",
         ),
+        Index("ix_judge_decision_index_analytics", "judge_id", "is_analytics_eligible", "year"),
+        Index("ix_judge_decision_index_year", "judge_id", "year"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -11093,7 +11045,6 @@ class JudgeDecisionIndex(Base):
     judge_id: Mapped[str] = mapped_column(
         ForeignKey("judges.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
@@ -11143,6 +11094,7 @@ class JudgeAuthorityAffinity(Base):
             "cited_authority_document_id",
             name="uq_judge_authority_affinity_unique",
         ),
+        Index("ix_judge_authority_affinity_count", "judge_id", "citation_count"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -11153,7 +11105,6 @@ class JudgeAuthorityAffinity(Base):
     judge_id: Mapped[str] = mapped_column(
         ForeignKey("judges.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     cited_authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
@@ -11165,7 +11116,8 @@ class JudgeAuthorityAffinity(Base):
     sample_judgment_id: Mapped[str | None] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     refreshed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -11186,6 +11138,7 @@ class JudgeStatuteFocus(Base):
             "statute_section_id",
             name="uq_judge_statute_focus_unique",
         ),
+        Index("ix_judge_statute_focus_count", "judge_id", "citation_count"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -11196,7 +11149,6 @@ class JudgeStatuteFocus(Base):
     judge_id: Mapped[str] = mapped_column(
         ForeignKey("judges.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     statute_section_id: Mapped[str] = mapped_column(
         ForeignKey("statute_sections.id", ondelete="CASCADE"),
@@ -11208,7 +11160,8 @@ class JudgeStatuteFocus(Base):
     sample_judgment_id: Mapped[str | None] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     refreshed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -11381,7 +11334,7 @@ class PredictiveOutcomeClassification(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    source_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
     source_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     source_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     company_id: Mapped[str | None] = mapped_column(
@@ -11608,12 +11561,10 @@ class Recommendation(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     ip_proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -11621,7 +11572,8 @@ class Recommendation(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(400), nullable=False)
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
@@ -11635,7 +11587,8 @@ class Recommendation(Base):
     model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     # PG-109 (2026-05-01) — source-used / source-ignored panel.
     # JSON list of retrieved authority identifiers the LLM was given
     # for this recommendation. UI computes cited-vs-considered by
@@ -11713,7 +11666,6 @@ class RecommendationOption(Base):
     recommendation_id: Mapped[str] = mapped_column(
         ForeignKey("recommendations.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     rank: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     label: Mapped[str] = mapped_column(String(400), nullable=False)
@@ -11738,12 +11690,12 @@ class RecommendationDecision(Base):
     recommendation_id: Mapped[str] = mapped_column(
         ForeignKey("recommendations.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     decision: Mapped[str] = mapped_column(String(24), nullable=False)  # accepted|rejected|edited
     selected_option_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -11851,13 +11803,13 @@ class HearingPack(Base):
             "ix_hearing_pack_matter_hearing_generated_id",
             "matter_id", "hearing_id", "generated_at", "id",
         ),
+        Index("ix_hearing_packs_matter_status", "matter_id", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     hearing_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_hearings.id", ondelete="SET NULL"),
@@ -11867,15 +11819,18 @@ class HearingPack(Base):
     generated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default=HearingPackStatus.DRAFT)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -11906,7 +11861,6 @@ class HearingPackItem(Base):
     pack_id: Mapped[str] = mapped_column(
         ForeignKey("hearing_packs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     item_type: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -12015,26 +11969,26 @@ class Draft(Base):
             "source_recommendation_id",
             name="uq_draft_source_recommendation",
         ),
+        Index("ix_drafts_matter_status", "matter_id", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
+        String(36),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    ip_proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    ip_proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_recommendation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     draft_type: Mapped[str] = mapped_column(String(40), nullable=False, default=DraftType.BRIEF)
     template_type: Mapped[str | None] = mapped_column(String(60), nullable=True)
@@ -12056,7 +12010,8 @@ class Draft(Base):
         default=utcnow,
         onupdate=utcnow,
         nullable=False,
-    )
+            index=True,
+)
 
     versions: Mapped[list[DraftVersion]] = relationship(
         back_populates="draft",
@@ -12129,28 +12084,30 @@ class DraftingDataExtractionField(Base):
             "company_id",
             "ip_docket_id",
         ),
+        Index("ix_drafting_data_extraction_company_matter", "company_id", "matter_id"),
+        Index("ix_drafting_data_ip_docket_id", "ip_docket_id"),
+        Index("ix_drafting_data_source_ip_document_id", "source_ip_document_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
-    ip_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    ip_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_attachment_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
-    source_ip_document_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    source_ip_document_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_ip_document_version_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -12217,16 +12174,17 @@ class DraftVersion(Base):
     draft_id: Mapped[str] = mapped_column(
         ForeignKey("drafts.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     generated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     model_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("model_runs.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     # Stored as JSON text on both Postgres and SQLite so the model
@@ -12248,21 +12206,25 @@ class DraftVersion(Base):
 
 class DraftReview(Base):
     __tablename__ = "draft_reviews"
+    __table_args__ = (
+        Index("ix_draft_reviews_draft_created", "draft_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     draft_id: Mapped[str] = mapped_column(
         ForeignKey("drafts.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     version_id: Mapped[str | None] = mapped_column(
         ForeignKey("draft_versions.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     action: Mapped[str] = mapped_column(String(24), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
@@ -12315,6 +12277,7 @@ class AuditEvent(Base):
             "target_id",
             "ip_docket_id",
         ),
+        Index("ix_audit_events_company_created", "company_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -12327,20 +12290,22 @@ class AuditEvent(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     actor_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
-    action: Mapped[str] = mapped_column(String(80), nullable=False)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     target_type: Mapped[str] = mapped_column(String(80), nullable=False)
-    target_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     result: Mapped[str] = mapped_column(String(24), nullable=False, default=AuditResult.SUCCESS)
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -12514,6 +12479,17 @@ class MatterAccessGrant(Base):
                 "revoked_at IS NULL AND ip_docket_id IS NOT NULL AND team_id IS NOT NULL"
             ),
         ),
+        Index("ix_fk_matter_access_grants_matter_id_compa_c40d7c99", "matter_id", "company_id"),
+        Index(
+            "ix_fk_matter_access_grants_ip_docket_id_co_72a80060",
+            "ip_docket_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_matter_access_grants_membership_id_c_038f87ca",
+            "membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -12523,17 +12499,14 @@ class MatterAccessGrant(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     team_id: Mapped[str | None] = mapped_column(
         ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
@@ -12545,7 +12518,8 @@ class MatterAccessGrant(Base):
     granted_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     effective_from: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=True, index=True
     )
@@ -12675,6 +12649,13 @@ class EthicalWall(Base):
                 "revoked_at IS NULL AND ip_docket_id IS NOT NULL AND excluded_team_id IS NOT NULL"
             ),
         ),
+        Index("ix_fk_ethical_walls_matter_id_compa_dcb48195", "matter_id", "company_id"),
+        Index("ix_fk_ethical_walls_ip_docket_id_co_c4a882d5", "ip_docket_id", "company_id"),
+        Index(
+            "ix_fk_ethical_walls_excluded_member_602afdec",
+            "excluded_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -12684,17 +12665,14 @@ class EthicalWall(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     excluded_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     excluded_team_id: Mapped[str | None] = mapped_column(
         ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
@@ -12703,7 +12681,8 @@ class EthicalWall(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     effective_from: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=True, index=True
     )
@@ -12861,10 +12840,9 @@ class ForumCatalogAlias(Base):
     forum_catalog_entry_id: Mapped[str] = mapped_column(
         ForeignKey("forum_catalog_entries.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     alias: Mapped[str] = mapped_column(String(255), nullable=False)
-    normalized_alias: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    normalized_alias: Mapped[str] = mapped_column(String(255), nullable=False)
     alias_type: Mapped[str] = mapped_column(String(32), nullable=False, default="court_complex")
     source_name: Mapped[str] = mapped_column(String(160), nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -12916,7 +12894,6 @@ class Bench(Base):
     court_id: Mapped[str] = mapped_column(
         ForeignKey("courts.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     seat_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -12954,7 +12931,6 @@ class Judge(Base):
     court_id: Mapped[str] = mapped_column(
         ForeignKey("courts.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     full_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     honorific: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -13015,7 +12991,6 @@ class JudgeAlias(Base):
     judge_id: Mapped[str] = mapped_column(
         ForeignKey("judges.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     alias_text: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     alias_normalised: Mapped[str] = mapped_column(
@@ -13058,7 +13033,7 @@ class BenchAlias(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     bench_id: Mapped[str] = mapped_column(
-        ForeignKey("benches.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("benches.id", ondelete="CASCADE"), nullable=False
     )
     alias_text: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     alias_normalised: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
@@ -13093,7 +13068,6 @@ class JudgeMappingReview(Base):
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     court_id: Mapped[str | None] = mapped_column(
         ForeignKey("courts.id", ondelete="SET NULL"), nullable=True, index=True
@@ -13145,6 +13119,7 @@ class JudgeAppointment(Base):
             "start_date",
             name="uq_judge_appointments_unique",
         ),
+        Index("ix_judge_appointments_timeline", "judge_id", "start_date"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -13155,7 +13130,6 @@ class JudgeAppointment(Base):
     judge_id: Mapped[str] = mapped_column(
         ForeignKey("judges.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     court_id: Mapped[str] = mapped_column(
         ForeignKey("courts.id", ondelete="RESTRICT"),
@@ -13247,6 +13221,7 @@ class StatuteSection(Base):
             "section_number",
             name="uq_statute_sections_unique",
         ),
+        Index("ix_statute_sections_lookup", "statute_id", "ordinal"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -13257,7 +13232,6 @@ class StatuteSection(Base):
     statute_id: Mapped[str] = mapped_column(
         ForeignKey("statutes.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     section_number: Mapped[str] = mapped_column(String(64), nullable=False)
     section_label: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -13322,7 +13296,8 @@ class StatuteSection(Base):
     parent_section_id: Mapped[str | None] = mapped_column(
         ForeignKey("statute_sections.id", ondelete="CASCADE"),
         nullable=True,
-    )
+            index=True,
+)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -13389,7 +13364,7 @@ class StatuteSectionChunk(Base):
     embedded_text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
-    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -13414,7 +13389,6 @@ class StatuteSourceVersion(Base):
     section_id: Mapped[str] = mapped_column(
         ForeignKey("statute_sections.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     proposed_source_version: Mapped[int] = mapped_column(Integer, nullable=False)
     candidate_text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -13507,7 +13481,6 @@ class MatterStatuteReference(Base):
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     section_id: Mapped[str] = mapped_column(
         ForeignKey("statute_sections.id", ondelete="RESTRICT"),
@@ -13521,7 +13494,8 @@ class MatterStatuteReference(Base):
     added_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -13558,7 +13532,6 @@ class AuthorityStatuteReference(Base):
     authority_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     section_id: Mapped[str] = mapped_column(
         ForeignKey("statute_sections.id", ondelete="RESTRICT"),
@@ -13619,7 +13592,6 @@ class EvaluationCase(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     case_key: Mapped[str] = mapped_column(String(120), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -13804,12 +13776,14 @@ class AuditExportJob(Base):
     """
 
     __tablename__ = "audit_export_jobs"
+    __table_args__ = (
+        Index("ix_audit_export_jobs_company_status", "company_id", "status"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     requested_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
@@ -13865,7 +13839,6 @@ class AuthorityAnnotation(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     authority_document_id: Mapped[str] = mapped_column(
         ForeignKey("authority_documents.id", ondelete="CASCADE"),
@@ -14042,6 +14015,8 @@ class MatterDeadline(Base):
             "ip_docket_id",
             "neutralized_by_ip_lifecycle_version",
         ),
+        Index("ix_matter_deadlines_matter_status_due", "matter_id", "status", "due_on"),
+        Index("ix_fk_matter_deadlines_ip_docket_id_co_0d6c68e8", "ip_docket_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -14051,12 +14026,10 @@ class MatterDeadline(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_docket_records.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     kind: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -14076,7 +14049,8 @@ class MatterDeadline(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -14190,6 +14164,11 @@ class TenantAIPolicy(Base):
 
 class MatterIntakeRequest(Base):
     __tablename__ = "matter_intake_requests"
+    __table_args__ = (
+        Index("ix_matter_intake_requests_assigned_to", "assigned_to_membership_id"),
+        Index("ix_matter_intake_requests_linked_matter", "linked_matter_id"),
+        Index("ix_matter_intake_requests_submitted_by", "submitted_by_membership_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -14200,17 +14179,14 @@ class MatterIntakeRequest(Base):
     submitted_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     assigned_to_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     linked_matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -14271,7 +14247,6 @@ class Team(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -14300,7 +14275,6 @@ class TeamMembership(Base):
     team_id: Mapped[str] = mapped_column(
         ForeignKey("teams.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     membership_id: Mapped[str] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="CASCADE"),
@@ -14377,18 +14351,17 @@ class Communication(Base):
             ondelete="NO ACTION",
         ),
         Index("ix_communications_company_client", "company_id", "client_id"),
+        Index("ix_communications_matter_id_occurred_at", "matter_id", "occurred_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
         nullable=True,
-        index=True,
     )
     client_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     direction: Mapped[str] = mapped_column(
@@ -14473,7 +14446,6 @@ class EmailCalendarCandidate(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str] = mapped_column(
         ForeignKey("matters.id", ondelete="CASCADE"),
@@ -14509,7 +14481,8 @@ class EmailCalendarCandidate(Base):
     duplicate_of_candidate_id: Mapped[str | None] = mapped_column(
         ForeignKey("email_calendar_candidates.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
@@ -14518,11 +14491,13 @@ class EmailCalendarCandidate(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     reviewed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -14562,7 +14537,6 @@ class EmailTemplate(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -14641,7 +14615,6 @@ class PortalUser(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -14658,7 +14631,8 @@ class PortalUser(Base):
     invited_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -14804,20 +14778,19 @@ class MatterPortalGrant(Base):
     portal_user_id: Mapped[str] = mapped_column(
         String(36),
         nullable=False,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         String(36),
         nullable=True,
-        index=True,
     )
-    ip_docket_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    ip_docket_record_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False)
     scope_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     granted_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     granted_by_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     granted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -14874,7 +14847,7 @@ class ReportArtifact(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     report_kind: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     schema_version: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -14893,11 +14866,11 @@ class ReportArtifact(Base):
     snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     generated_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     generated_by_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     approved_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     approved_by_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -14961,8 +14934,6 @@ class PortalPublication(Base):
             "status",
             "scheduled_for",
         ),
-        Index("ix_portal_publications_report_artifact_id", "report_artifact_id"),
-        Index("ix_portal_publications_document_version_id", "document_version_id"),
         Index("ix_portal_publications_revoked_by_membership_id", "revoked_by_membership_id"),
     )
 
@@ -14970,7 +14941,7 @@ class PortalPublication(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    portal_user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    portal_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     report_artifact_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     document_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -14985,7 +14956,7 @@ class PortalPublication(Base):
         index=True,
     )
     approved_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     approved_by_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -15042,9 +15013,9 @@ class PortalPublicationTarget(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    publication_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    portal_grant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    ip_docket_record_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    publication_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    portal_grant_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    ip_docket_record_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_version: Mapped[int] = mapped_column(Integer, nullable=False)
     lifecycle_version: Mapped[int] = mapped_column(Integer, nullable=False)
     access_policy_version: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -15079,7 +15050,6 @@ class TenantContractPlaybook(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -15090,7 +15060,8 @@ class TenantContractPlaybook(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -15138,7 +15109,8 @@ class TenantContractPlaybookRule(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-    )
+            index=True,
+)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -15590,7 +15562,7 @@ class IpWorkflowDefinition(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(160), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -15746,7 +15718,7 @@ class IpWorkflowVersion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    definition_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    definition_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -15816,13 +15788,7 @@ class IpPortfolioSavedView(Base):
             "name",
             name="uq_ip_portfolio_view_member_name",
         ),
-        Index(
-            "ix_ip_portfolio_views_company_member",
-            "company_id",
-            "membership_id",
-        ),
         Index("ix_ip_portfolio_views_membership", "membership_id"),
-        Index("ix_ip_portfolio_views_team", "team_id"),
         CheckConstraint(
             "(scope = 'personal' AND team_id IS NULL) OR (scope = 'team' AND team_id IS NOT NULL)",
             name="ck_ip_portfolio_view_scope_owner",
@@ -16023,7 +15989,7 @@ class IpDocketRecord(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
-    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     record_type: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     primary_identifier: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -16047,11 +16013,11 @@ class IpDocketRecord(Base):
     lifecycle_outcome: Mapped[str | None] = mapped_column(String(120), nullable=True)
     lifecycle_source: Mapped[str | None] = mapped_column(String(80), nullable=True)
     lifecycle_evidence_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    successor_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    successor_docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_definition_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
-    workflow_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    workflow_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workflow_version_number: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     archived_by_matter_disposal: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
@@ -16062,7 +16028,7 @@ class IpDocketRecord(Base):
     )
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -16217,8 +16183,8 @@ class IpDocketEvent(Base):
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     recordal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     foreign_associate_instruction_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True, index=True
@@ -16230,8 +16196,8 @@ class IpDocketEvent(Base):
     entered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
-    responsible_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    entered_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    responsible_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    entered_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     document_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
@@ -16245,9 +16211,9 @@ class IpDocketEvent(Base):
     candidate_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="confirmed", server_default="confirmed"
     )
-    supersedes_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    supersedes_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     correction_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reconciles_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    reconciles_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     reconciliation_decision: Mapped[str | None] = mapped_column(String(40), nullable=True)
     payload_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(
@@ -16349,10 +16315,10 @@ class IpMatterLink(Base):
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     retirement_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     retired_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -16777,7 +16743,7 @@ class TrademarkApplication(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     asset_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     office: Mapped[str] = mapped_column(String(80), nullable=False)
     jurisdiction: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -17045,8 +17011,8 @@ class IpProceeding(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     proceeding_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     side: Mapped[str] = mapped_column(String(24), nullable=False)
     office: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -17129,8 +17095,8 @@ class IpIdentifier(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     identifier_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     raw_value: Mapped[str] = mapped_column(String(160), nullable=False)
     normalized_value: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -17144,13 +17110,13 @@ class IpIdentifier(Base):
         String(32), nullable=False, default="confirmed"
     )
     supersedes_identifier_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_identifiers.id", ondelete="RESTRICT"), nullable=True, index=True
+        String(36), nullable=True
     )
     # Direction matters: ``supersedes_identifier_id`` belongs on a new
     # correction and points backward. This field belongs on the retired row
     # and points forward to the surviving identifier selected by reconciliation.
     superseded_by_identifier_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     correction_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -17192,7 +17158,7 @@ class IpPartyAndRole(Base):
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     party_name: Mapped[str] = mapped_column(String(255), nullable=False)
     role_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -17314,7 +17280,6 @@ class IpRelationship(Base):
             "effective_from",
             name="uq_ip_relationship_effective",
         ),
-        Index("ix_ip_relationships_company_source", "company_id", "source_docket_id"),
         Index("ix_ip_relationships_company_target", "company_id", "target_docket_id"),
         Index(
             "uq_ip_relationship_patent_owner",
@@ -17541,8 +17506,6 @@ class TrademarkInternationalRegistration(Base):
             "wipo_status",
             "national_status",
         ),
-        Index("ix_tm_international_created_by", "created_by_membership_id"),
-        Index("ix_tm_international_updated_by", "updated_by_membership_id"),
         CheckConstraint(
             "record_kind IN ('international_registration', 'international_designation')",
             name="ck_tm_international_record_kind",
@@ -17584,7 +17547,7 @@ class TrademarkInternationalRegistration(Base):
     parent_registration_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True, index=True
     )
-    basic_application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    basic_application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     international_application_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
     ir_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
     wipo_reference: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -17693,8 +17656,8 @@ class IpRegistryLink(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     office: Mapped[str] = mapped_column(String(80), nullable=False)
     jurisdiction: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -17723,7 +17686,7 @@ class IpRegistryLink(Base):
     last_normalized_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -17798,12 +17761,12 @@ class IpRegistrySyncAttempt(Base):
     response_class: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     external_call: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    replay_of_attempt_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    replay_of_attempt_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     cost_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="INR")
     error_redacted: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -17941,7 +17904,7 @@ class IpRegistryDiff(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    snapshot_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    snapshot_id: Mapped[str] = mapped_column(String(36), nullable=False)
     field_path: Mapped[str] = mapped_column(String(500), nullable=False)
     change_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     before_value_json: Mapped[object | None] = mapped_column(JSON, nullable=True)
@@ -17955,10 +17918,10 @@ class IpRegistryDiff(Base):
     resolution_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     mapped_field_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     resolved_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    emitted_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    emitted_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     deadline_recalculation_state: Mapped[str] = mapped_column(
         String(24), nullable=False, default="not_applicable"
     )
@@ -18023,12 +17986,12 @@ class IpTrackedCaseLink(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    proceeding_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    proceeding_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    tracked_case_id: Mapped[str] = mapped_column(String(36), nullable=False)
     link_status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
     purpose: Mapped[str] = mapped_column(String(120), nullable=False)
     evidence_reference: Mapped[str] = mapped_column(String(800), nullable=False)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -18086,7 +18049,7 @@ class IpJournalPublication(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False)
     journal_number: Mapped[str] = mapped_column(String(80), nullable=False)
     journal_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -18111,7 +18074,7 @@ class IpJournalPublication(Base):
     raw_evidence_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     source_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     supersedes_publication_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     correction_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     ingestion_delay_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -18161,7 +18124,7 @@ class IpJournalIngestionRun(Base):
     hit_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     stale_source_alert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error_redacted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    requested_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -18199,7 +18162,7 @@ class IpWatchProfile(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     provider_key: Mapped[str] = mapped_column(String(80), nullable=False, default="manual-journal")
     word_terms_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
@@ -18219,7 +18182,7 @@ class IpWatchProfile(Base):
     next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     criteria_version: Mapped[str] = mapped_column(String(80), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18269,8 +18232,8 @@ class IpWatchHit(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     profile_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    publication_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    duplicate_of_hit_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    publication_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    duplicate_of_hit_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     compared_mark_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     candidate_mark_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     classes_goods_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -18288,7 +18251,7 @@ class IpWatchHit(Base):
     disposition: Mapped[str] = mapped_column(String(32), nullable=False, default="new")
     disposition_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewer_decision_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -18340,7 +18303,7 @@ class IpWatchHandoff(Base):
     reviewer_decision_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     request_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     error_redacted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -18370,10 +18333,6 @@ class IpWorkspaceConfiguration(Base):
         ),
         UniqueConstraint("id", "company_id", name="uq_ip_workspace_config_id_company"),
         UniqueConstraint("company_id", name="uq_ip_workspace_config_company"),
-        Index(
-            "ix_ip_workspace_config_terms_actor",
-            "provider_terms_accepted_by_membership_id",
-        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -18396,7 +18355,7 @@ class IpWorkspaceConfiguration(Base):
     )
     critical_event_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     escalation_owner_membership_id: Mapped[str] = mapped_column(
-        String(36), nullable=False, index=True
+        String(36), nullable=False
     )
     provider_keys_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     provider_terms_version: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -18408,7 +18367,7 @@ class IpWorkspaceConfiguration(Base):
     )
     enabled_automations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     workspace_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18459,7 +18418,7 @@ class IpWorkspaceTestResult(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False)
     failure_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     details_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    performed_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    performed_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     performed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18483,7 +18442,7 @@ class IpDocumentTaxonomyEntry(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(80), nullable=False)
     label: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -18492,7 +18451,7 @@ class IpDocumentTaxonomyEntry(Base):
     is_seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18522,12 +18481,12 @@ class IpDocumentTaxonomyAlias(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False)
     alias: Mapped[str] = mapped_column(String(160), nullable=False)
     normalized_alias: Mapped[str] = mapped_column(String(160), nullable=False)
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="tenant")
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18575,12 +18534,12 @@ class IpDocument(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    taxonomy_entry_id: Mapped[str] = mapped_column(String(36), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     confidentiality: Mapped[str] = mapped_column(String(24), nullable=False, default="internal")
     is_privileged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18652,7 +18611,7 @@ class IpDocumentVersion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    document_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    document_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -18669,9 +18628,9 @@ class IpDocumentVersion(Base):
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ocr_quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
-    uploaded_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    uploaded_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     locked_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -18761,16 +18720,16 @@ class IpDocumentLink(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    document_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    document_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     target_type: Mapped[str] = mapped_column(String(24), nullable=False)
     target_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    event_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    deadline_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    application_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    proceeding_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    deadline_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -18817,7 +18776,7 @@ class IpTrademarkParticularVersion(Base):
     readiness_status: Mapped[str] = mapped_column(String(24), nullable=False)
     readiness_errors_json: Mapped[list] = mapped_column(JSON, nullable=False)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -18980,11 +18939,12 @@ class CompanyNoticeIpLink(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("notice_id", "docket_id", name="uq_notice_ip_link"),
+        Index("ix_notice_ip_links_company", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     notice_id: Mapped[str] = mapped_column(String(36), nullable=False)
     link_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     accepted_effect: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -19053,7 +19013,7 @@ class IpEvidenceCandidate(Base):
     )
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -19099,10 +19059,21 @@ class IpDeadlineCoverage(Base):
             initially="DEFERRED",
         ),
         UniqueConstraint("docket_id", "matter_deadline_id", name="uq_ip_deadline_coverage"),
+        Index("ix_ip_deadline_coverage_company", "company_id"),
+        Index(
+            "ix_fk_ip_deadline_coverages_emergency_escal_ed91fa40",
+            "emergency_escalation_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_deadline_coverages_pending_replace_afda98db",
+            "pending_replacement_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_deadline_id: Mapped[str] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="RESTRICT"),
@@ -19120,7 +19091,7 @@ class IpDeadlineCoverage(Base):
     # does not move until it is accepted, or until time-boxed emergency cover
     # is approved.
     pending_replacement_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     replacement_decision: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
     replacement_decided_at: Mapped[datetime | None] = mapped_column(
@@ -19129,7 +19100,7 @@ class IpDeadlineCoverage(Base):
     replacement_decision_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     emergency_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     emergency_escalation_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     reassignment_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
@@ -19188,19 +19159,12 @@ class IpDeadlineIncident(Base):
             name="ck_ip_deadline_incident_terminal_evidence",
         ),
         Index("ix_ip_deadline_incidents_company_status", "company_id", "status"),
-        Index("ix_ip_deadline_incident_creator", "created_by_membership_id"),
-        Index(
-            "ix_ip_deadline_incident_impact_completed_actor",
-            "impact_scan_completed_by_membership_id",
-        ),
-        Index("ix_ip_deadline_incident_resolver", "resolved_by_membership_id"),
-        Index("ix_ip_deadline_incident_verifier", "verified_by_membership_id"),
         UniqueConstraint("id", "company_id", name="uq_ip_deadline_incident_id_company"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
@@ -19279,7 +19243,6 @@ class IpDeadlineIncidentImpact(Base):
             name="uq_ip_deadline_incident_impact_record",
         ),
         Index("ix_ip_deadline_incident_impact_incident", "incident_id", "assessed_at"),
-        Index("ix_ip_deadline_incident_impact_actor", "assessed_by_membership_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -19321,7 +19284,6 @@ class IpDeadlineIncidentAction(Base):
             name="ck_ip_deadline_incident_action_status",
         ),
         Index("ix_ip_deadline_incident_action_incident", "incident_id", "recorded_at"),
-        Index("ix_ip_deadline_incident_action_actor", "recorded_by_membership_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -19373,12 +19335,12 @@ class IpDeadlineIncidentNotificationDecision(Base):
             name="uq_ip_deadline_incident_notice_version",
         ),
         Index("ix_ip_deadline_incident_notice_incident", "incident_id", "decided_at"),
-        Index("ix_ip_deadline_incident_notice_actor", "decided_by_membership_id"),
+        Index("ix_ip_deadline_incident_notices_company_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     incident_id: Mapped[str] = mapped_column(String(36), nullable=False)
     recipient_type: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -19432,9 +19394,6 @@ class IpIncidentKillSwitch(Base):
             sqlite_where=text("status = 'active'"),
             postgresql_where=text("status = 'active'"),
         ),
-        Index("ix_ip_incident_kill_switch_incident", "incident_id"),
-        Index("ix_ip_incident_kill_switch_activator", "activated_by_membership_id"),
-        Index("ix_ip_incident_kill_switch_releaser", "released_by_membership_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -19543,11 +19502,11 @@ class IpPostRegistrationRecordal(Base):
         JSON, nullable=False, default=list
     )
     deadline_rule_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    registry_snapshot_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    registry_snapshot_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="draft")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    created_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -19574,7 +19533,6 @@ class IpTitleInterest(Base):
         CheckConstraint("version > 0", name="ck_ip_title_interest_version_positive"),
         UniqueConstraint("id", "company_id", name="uq_ip_title_interest_id_company"),
         Index("ix_ip_title_interests_company_docket", "company_id", "docket_id"),
-        Index("ix_ip_title_interests_source_recordal", "source_recordal_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -19623,11 +19581,12 @@ class IpRelatedRightObligation(Base):
             "status",
             "due_on",
         ),
+        Index("uq_ip_related_obligation_scope", "id", "company_id", "docket_id", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
     title_interest_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_title_interests.id", ondelete="SET NULL"),
         nullable=True,
@@ -19636,7 +19595,7 @@ class IpRelatedRightObligation(Base):
     obligation_type: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    owner_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    owner_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
@@ -19747,7 +19706,7 @@ class IpCostItem(Base):
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     # Nullable since IPLF-039F: UJ-52-EXC-01 requires nonbillable legal-cost
     # capture to survive the absence of a billing Matter.
-    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     category: Mapped[str] = mapped_column(String(40), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     # The amount exactly as incurred. When the FX columns below are set this
@@ -19884,7 +19843,7 @@ class LegalWorkingCalendar(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(120), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -19936,7 +19895,7 @@ class LegalWorkingCalendarVersion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    calendar_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    calendar_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -19949,11 +19908,11 @@ class LegalWorkingCalendarVersion(Base):
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     proposed_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     proposer_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     approved_by_membership_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     approver_label_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -20021,7 +19980,7 @@ class IpRuleVersion(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     rule_set_id: Mapped[str] = mapped_column(
-        ForeignKey("ip_rule_sets.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("ip_rule_sets.id", ondelete="CASCADE"), nullable=False
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
@@ -20079,12 +20038,12 @@ class CompanyIpRulePolicy(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     rule_set_id: Mapped[str] = mapped_column(
-        ForeignKey("ip_rule_sets.id", ondelete="CASCADE"), nullable=False, index=True
+        String(36), nullable=False, index=True
     )
-    active_rule_version_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    active_rule_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
     auto_confirm_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     internal_target_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -20150,17 +20109,17 @@ class IpDeadline(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    trigger_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    trigger_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     rule_version_id: Mapped[str] = mapped_column(
         ForeignKey("ip_rule_versions.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    calendar_version_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    calendar_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="RESTRICT"), nullable=True
     )
     supersedes_deadline_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
     deadline_kind: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -20539,11 +20498,11 @@ class IpClientInstruction(Base):
     source_communication_id: Mapped[str | None] = mapped_column(
         ForeignKey("communications.id", ondelete="RESTRICT"), nullable=True
     )
-    source_portal_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    source_portal_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_portal_grant_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True
+        String(36), nullable=True
     )
-    portal_publication_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    portal_publication_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     authority_name: Mapped[str] = mapped_column(String(255), nullable=False)
     authority_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     evidence_refs_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
@@ -20711,34 +20670,6 @@ class IpForeignAssociateInstruction(Base):
         ),
         Index("ix_ip_foreign_associate_outside_counsel_id", "outside_counsel_id"),
         Index("ix_ip_foreign_associate_assignment_id", "assignment_id"),
-        Index(
-            "ix_ip_foreign_associate_source_client_instruction_id",
-            "source_client_instruction_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_supersedes_instruction_id",
-            "supersedes_instruction_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_responsible_membership_id",
-            "responsible_membership_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_approved_by_membership_id",
-            "approved_by_membership_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_privileged_approved_by_membership_id",
-            "privileged_approved_by_membership_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_created_by_membership_id",
-            "created_by_membership_id",
-        ),
-        Index(
-            "ix_ip_foreign_associate_updated_by_membership_id",
-            "updated_by_membership_id",
-        ),
         Index("ix_ip_foreign_associate_dispatch_communication_id", "dispatch_communication_id"),
         Index("ix_ip_foreign_associate_estimate_cost_item_id", "estimate_cost_item_id"),
         Index("ix_ip_foreign_associate_actual_cost_item_id", "actual_cost_item_id"),
@@ -20879,9 +20810,9 @@ class IpResponsibilityAssignment(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    docket_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    deadline_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    deadline_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     membership_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -20948,7 +20879,7 @@ class DataRetentionPolicy(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(160), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -21057,8 +20988,8 @@ class DataRetentionPolicyVersion(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    policy_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    policy_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default=DataRetentionPolicyVersionStatus.CANDIDATE
@@ -21162,7 +21093,7 @@ class LegalHold(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(160), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -21216,7 +21147,7 @@ class AccessReviewCampaign(Base):
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), index=True
+        ForeignKey("companies.id", ondelete="RESTRICT")
     )
     matter_id: Mapped[str | None] = mapped_column(String(36))
     ip_docket_id: Mapped[str | None] = mapped_column(String(36))
@@ -21294,7 +21225,7 @@ class LegalHoldReleaseRequest(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), index=True
+        ForeignKey("companies.id", ondelete="RESTRICT")
     )
     legal_hold_id: Mapped[str] = mapped_column(String(36), nullable=False)
     dry_run_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -21342,8 +21273,8 @@ class LegalHoldItem(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    legal_hold_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    legal_hold_id: Mapped[str] = mapped_column(String(36), nullable=False)
     data_class_id: Mapped[str] = mapped_column(String(160), nullable=False)
     target_type: Mapped[str] = mapped_column(String(80), nullable=False)
     target_reference_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -21492,15 +21423,11 @@ class TenantDataOperation(Base):
             "requested_by_membership_id",
             "requested_by_membership_company_id",
         ),
-        Index(
-            "ix_tenant_data_operations_retention_policy_version_id",
-            "retention_policy_version_id",
-        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
     operation_type: Mapped[str] = mapped_column(String(40), nullable=False)
     execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="dry_run")
@@ -21594,12 +21521,11 @@ class TenantDataOperationItem(Base):
             "operation_id",
             "item_status",
         ),
-        Index("ix_tenant_data_operation_items_legal_hold_id", "legal_hold_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    company_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    operation_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    operation_id: Mapped[str] = mapped_column(String(36), nullable=False)
     data_class_id: Mapped[str] = mapped_column(String(160), nullable=False)
     target_type: Mapped[str] = mapped_column(String(80), nullable=False)
     target_reference_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -21643,12 +21569,16 @@ class BulkImportJob(Base):
             name="ck_bulk_import_job_status",
         ),
         CheckConstraint("total_rows >= 0", name="ck_bulk_import_job_total_rows"),
-        Index("ix_bulk_import_jobs_company_domain", "company_id", "domain"),
+        Index(
+            "ix_fk_bulk_import_jobs_created_by_memb_243b39bd",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     domain: Mapped[str] = mapped_column(String(32), nullable=False)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -21666,7 +21596,7 @@ class BulkImportJob(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
     committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     creator_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -21720,8 +21650,9 @@ class IpImportRow(Base):
         ),
         Index("ix_ip_import_rows_job_commit", "job_id", "commit_status"),
         Index(
-            "ix_ip_import_rows_reconciled_target",
-            "reconciled_target_docket_id",
+            "ix_fk_ip_import_rows_created_docket__35c9b392",
+            "created_docket_id",
+            "company_id",
         ),
     )
 
@@ -21729,7 +21660,7 @@ class IpImportRow(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    job_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    job_id: Mapped[str] = mapped_column(String(36), nullable=False)
     row_number: Mapped[int] = mapped_column(Integer, nullable=False)
     raw_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     normalized_json: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -21741,7 +21672,7 @@ class IpImportRow(Base):
     commit_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     commit_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_docket_id: Mapped[str | None] = mapped_column(
-        ForeignKey("ip_docket_records.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("ip_docket_records.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -21816,11 +21747,21 @@ class IpDocketControlReview(Base):
         ),
         Index("ix_ip_docket_control_reviews_company_generated", "company_id", "generated_at"),
         Index("ix_ip_control_review_predecessor", "predecessor_review_id"),
+        Index(
+            "ix_fk_ip_docket_control_reviews_created_by_memb_1109219e",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_docket_control_reviews_signed_off_by_m_0120b302",
+            "signed_off_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     filters_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -21840,13 +21781,13 @@ class IpDocketControlReview(Base):
     export_status: Mapped[str] = mapped_column(String(16), nullable=False, default="not_requested")
     export_error_redacted: Mapped[str | None] = mapped_column(String(500), nullable=True)
     signed_off_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     signer_label_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)
     signed_off_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -21896,7 +21837,7 @@ class IpControlReviewExceptionDecision(Base):
     disposition: Mapped[str] = mapped_column(String(16), nullable=False)
     annotation: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
-    decided_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    decided_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     decided_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -21934,7 +21875,7 @@ class IpControlReviewSampleEvidence(Base):
     )
     review_id: Mapped[str] = mapped_column(String(36), nullable=False)
     docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    reviewer_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    reviewer_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     source_evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
     calculation_evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
     coverage_evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -21980,6 +21921,12 @@ class IpControlReviewSignature(Base):
         UniqueConstraint("review_id", "sequence", name="uq_ip_control_signature_sequence"),
         UniqueConstraint("review_id", "signer_role", name="uq_ip_control_signature_role"),
         Index("ix_ip_control_signature_manifest_sha256", "manifest_sha256"),
+        Index(
+            "ix_fk_ip_control_review_signatures_review_id_compa_70dcbd1c",
+            "review_id",
+            "company_id",
+            "manifest_sha256",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -21987,7 +21934,7 @@ class IpControlReviewSignature(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )
     review_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    signer_membership_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    signer_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     signer_role: Mapped[str] = mapped_column(String(16), nullable=False)
     signer_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     attestation: Mapped[str] = mapped_column(Text, nullable=False)
@@ -22035,23 +21982,28 @@ class IpDocketQueue(Base):
             name="ck_ip_docket_queue_has_scope",
         ),
         Index("ix_ip_docket_queues_company_team", "company_id", "team_id"),
+        Index(
+            "ix_fk_ip_docket_queues_created_by_memb_3203521f",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
-        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     filters_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     team_id: Mapped[str | None] = mapped_column(
-        ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True
+        String(36), nullable=True, index=True
     )
     owner_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="CASCADE"), nullable=True, index=True
+        String(36), nullable=True
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -22311,6 +22263,9 @@ class PrivateIndexProjectionScope(Base):
             "projection_id",
             "company_id",
         ),
+        Index("ix_fk_private_projection_scope_client", "client_id", "company_id"),
+        Index("ix_fk_private_projection_scope_docket", "ip_docket_id", "company_id"),
+        Index("ix_fk_private_projection_scope_matter", "matter_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -22411,6 +22366,8 @@ class PrivateProjectionEvent(Base):
             "target_id",
             "created_at",
         ),
+        Index("ix_fk_private_projection_event_actor", "actor_membership_id", "company_id"),
+        Index("ix_fk_private_projection_event_generation", "generation_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -22614,6 +22571,7 @@ class PrivateSavedOutputAccess(Base):
             "source_id",
             "state",
         ),
+        Index("ix_fk_private_saved_output_generation", "generation_id", "company_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

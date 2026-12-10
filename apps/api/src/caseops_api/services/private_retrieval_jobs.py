@@ -20,7 +20,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import (
+    Text,
     and_,
+    cast,
     delete,
     exists,
     false,
@@ -63,9 +65,12 @@ from caseops_api.services.private_retrieval import (
     apply_private_projection_event,
     create_shadow_private_generation,
     ensure_active_private_generation,
+    has_private_projection_pgvector,
     insert_private_projection_batch,
     mark_private_generation_ready,
     normalize_private_projection_text,
+    private_projection_pgvector_column,
+    private_projection_pgvector_update,
     private_source_projection_text,
     private_source_version,
 )
@@ -323,6 +328,7 @@ def purge_retained_private_payloads(
     bounded_batch = max(1, min(int(batch_size), MAX_PRIVATE_RETAINED_PURGE_BATCH))
     bounded_batches = max(1, min(int(max_batches), MAX_PRIVATE_RETAINED_PURGE_BATCHES))
     table = PrivateIndexProjection.__table__
+    use_pgvector = has_private_projection_pgvector(session)
     purged = 0
     batches = 0
     for condition, order in _retained_payload_reads(company_id):
@@ -338,17 +344,25 @@ def purge_retained_private_payloads(
             )
             if not ids:
                 break
-            result = session.execute(
-                update(table)
-                .where(table.c.id.in_(ids), condition)
-                .values(
-                    label="",
-                    content_text="",
-                    embedding_json=None,
-                    embedding_dimensions=None,
-                    updated_at=datetime.now(UTC),
+            purge_values = {
+                "label": "",
+                "content_text": "",
+                "embedding_json": None,
+                "embedding_dimensions": None,
+                "updated_at": datetime.now(UTC),
+            }
+            if use_pgvector:
+                purge_stmt = private_projection_pgvector_update(
+                    and_(table.c.id.in_(ids), condition),
+                    purge_values,
                 )
-            )
+            else:
+                purge_stmt = (
+                    update(table)
+                    .where(table.c.id.in_(ids), condition)
+                    .values(**purge_values)
+                )
+            result = session.execute(purge_stmt)
             purged += max(int(result.rowcount or 0), 0)
             batches += 1
             session.commit()
@@ -916,6 +930,15 @@ def _reuse_current_embeddings(
         tuple[str, str, int, str],
         tuple[tuple[float, ...], str | None, str | None],
     ] = {}
+    use_pgvector = has_private_projection_pgvector(session)
+    embedding_column = (
+        func.coalesce(
+            cast(private_projection_pgvector_column(), Text),
+            PrivateIndexProjection.embedding_json,
+        ).label("embedding_json")
+        if use_pgvector
+        else PrivateIndexProjection.embedding_json
+    )
     total_seen = 0
     last_id: str | None = None
     while True:
@@ -927,7 +950,7 @@ def _reuse_current_embeddings(
             PrivateIndexProjection.source_id,
             PrivateIndexProjection.chunk_ordinal,
             PrivateIndexProjection.content_sha256,
-            PrivateIndexProjection.embedding_json,
+            embedding_column,
             PrivateIndexProjection.embedding_dimensions,
             PrivateIndexProjection.embedding_model,
             PrivateIndexProjection.embedding_version,
@@ -1602,6 +1625,12 @@ def inspect_private_index_integrity(
         for row in live_sources
     )
     mark("sources")
+    unsafe_checks = [
+        PrivateIndexProjection.content_text != "",
+        PrivateIndexProjection.embedding_json.is_not(None),
+    ]
+    if has_private_projection_pgvector(session):
+        unsafe_checks.append(private_projection_pgvector_column().is_not(None))
     unsafe_tombstones = int(
         session.scalar(
             select(func.count(PrivateIndexProjection.id)).where(
@@ -1610,10 +1639,7 @@ def inspect_private_index_integrity(
                 # predicate; PostgreSQL never uses that index for "IS true",
                 # and this count then reads every retained generation (B4-ADJ-36).
                 PrivateIndexProjection.is_tombstoned,
-                or_(
-                    PrivateIndexProjection.content_text != "",
-                    PrivateIndexProjection.embedding_json.is_not(None),
-                ),
+                or_(*unsafe_checks),
             )
         )
         or 0

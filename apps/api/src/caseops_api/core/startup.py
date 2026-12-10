@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from threading import Thread
 from time import perf_counter
 
@@ -88,6 +89,9 @@ async def _ping_scanner(host: str, port: int) -> None:
     finally:
         if writer is not None:
             writer.close()
+            with suppress(OSError, TimeoutError):
+                async with asyncio.timeout(SCANNER_ATTEMPT_SECONDS):
+                    await writer.wait_closed()
 
 
 async def wait_for_required_scanner() -> None:
