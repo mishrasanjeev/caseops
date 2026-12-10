@@ -128,10 +128,7 @@ def sqlite_sidecar_paths(db_path: Path) -> tuple[Path, ...]:
 
 
 def _remove_file_if_exists(path: Path) -> None:
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        pass
+    path.unlink(missing_ok=True)
 
 
 @contextmanager
