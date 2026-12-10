@@ -51,7 +51,7 @@ def test_workflow_activation_is_runtime_state_not_a_project_gate() -> None:
     feedback = _read("docs/FEEDBACK_MERGE_BACKLOG_2026-08-16.md")
     resolutions = _read("docs/OPEN_ITEM_RESOLUTIONS_2026-08-16.md")
     ownership = _read("docs/ip-implementation/OWNERSHIP_LEDGER.yaml")
-    models = _read("apps/api/src/caseops_api/db/models.py")
+    models = _read("apps/api/src/caseops_api/db/models/ip_portfolio.py")
 
     assert "No manual project approval or sign-off gates" in backlog
     assert "Machine-enforced runtime controls remain" in backlog
