@@ -77,6 +77,45 @@ class ClientKycDocument(Base):
         ),
         CheckConstraint("size_bytes > 0", name="ck_client_kyc_documents_size"),
         Index("ix_client_kyc_documents_client_company", "client_id", "company_id"),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_client_kyc_documents_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_client_kyc_documents_uploaded_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_by_portal_user_id", "company_id"],
+            ["portal_users.id", "portal_users.company_id"],
+            name="fk_client_kyc_documents_uploaded_by_portal_user_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_client_kyc_documents_reviewed_by_mem_46d20346",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_client_kyc_documents_uploaded_by_mem_98bc4ab2",
+            "uploaded_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_client_kyc_documents_uploaded_by_por_a230edf7",
+            "uploaded_by_portal_user_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -93,15 +132,15 @@ class ClientKycDocument(Base):
     sha256_hex: Mapped[str] = mapped_column(String(64), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(500), nullable=False)
     uploaded_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True,
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True,
     )
     uploaded_by_portal_user_id: Mapped[str | None] = mapped_column(
-        ForeignKey("portal_users.id", ondelete="SET NULL"), nullable=True, index=True,
+        ForeignKey("portal_users.id", ondelete="SET NULL"), nullable=True,
     )
     review_decision: Mapped[str | None] = mapped_column(String(16), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True,
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True,
     )
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

@@ -80,6 +80,19 @@ class LitigationIntelligenceReviewAction(Base):
             "action in ('mark_reviewed', 'accept', 'reject', 'edit_note')",
             name="ck_li_review_actions_action",
         ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_litigation_intelligence_review_actions_actor_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_litigation_intelligence_review_a_actor_membershi_2940ea9b",
+            "actor_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -100,7 +113,6 @@ class LitigationIntelligenceReviewAction(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -130,6 +142,19 @@ class LegalKnowledgeGraphRun(Base):
             "status in ('completed', 'no_source_records')",
             name="ck_legal_knowledge_graph_runs_status",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_legal_knowledge_graph_runs_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_legal_knowledge_graph_runs_created_by_memb_27df4105",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -141,7 +166,6 @@ class LegalKnowledgeGraphRun(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(
         String(32),
@@ -322,6 +346,34 @@ class LegalKnowledgeGraphEdge(Base):
 
 class AgentGrant(Base):
     __tablename__ = "agent_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_grants_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["principal_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_grants_principal_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_agent_grants_created_by_memb_80e0cb02",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_agent_grants_principal_membe_54f8107f",
+            "principal_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -334,7 +386,6 @@ class AgentGrant(Base):
     principal_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     scopes_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     tool_budget_minor: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -349,7 +400,6 @@ class AgentGrant(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -371,6 +421,21 @@ class AgentGrant(Base):
 
 class AgentExecution(Base):
     __tablename__ = "agent_executions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["started_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_executions_started_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_agent_executions_started_by_memb_1d93df2c",
+            "started_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -389,7 +454,6 @@ class AgentExecution(Base):
     started_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -398,7 +462,10 @@ class AgentExecution(Base):
     audit_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     grant: Mapped[AgentGrant | None] = relationship()
-    started_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    started_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[started_by_membership_id],
+    )
 
 
 class AgentToolCall(Base):
@@ -425,6 +492,21 @@ class AgentToolCall(Base):
 
 class AIGovernanceApproval(Base):
     __tablename__ = "ai_governance_approvals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["approved_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ai_governance_approvals_approved_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ai_governance_approvals_approved_by_mem_a8505e32",
+            "approved_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -455,7 +537,6 @@ class AIGovernanceApproval(Base):
     approved_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -468,7 +549,10 @@ class AIGovernanceApproval(Base):
 
     company: Mapped[Any] = relationship("Company")
     eval_run: Mapped[EvaluationRun | None] = relationship()
-    approved_by_membership: Mapped[Any | None] = relationship("CompanyMembership")
+    approved_by_membership: Mapped[Any | None] = relationship(
+        "CompanyMembership",
+        foreign_keys=[approved_by_membership_id],
+    )
 
 
 class ModelRun(Base):
@@ -496,6 +580,32 @@ class ModelRun(Base):
             "ip_proceeding_id IS NULL OR ip_docket_id IS NOT NULL",
             name="ck_model_run_ip_proceeding_requires_docket",
         ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_model_runs_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_model_runs_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_model_runs_actor_membershi_c3a9aa5d",
+            "actor_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_model_runs_matter_id_compa_bbc02a09",
+            "matter_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -507,7 +617,6 @@ class ModelRun(Base):
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     ip_docket_id: Mapped[str | None] = mapped_column(
         String(36),
@@ -520,7 +629,6 @@ class ModelRun(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     purpose: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     provider: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -594,6 +702,19 @@ class PredictiveSignalRun(Base):
             name="fk_predictive_signal_runs_matter_company",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_predictive_signal_runs_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_predictive_signal_runs_actor_membershi_efce2936",
+            "actor_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -606,7 +727,6 @@ class PredictiveSignalRun(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="completed")
     mode: Mapped[str] = mapped_column(String(32), nullable=False, default="predictive")
@@ -996,6 +1116,19 @@ class Recommendation(Base):
             "finalized_by_membership_id",
             "company_id",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_recommendations_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_recommendations_created_by_memb_838b228b",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1013,7 +1146,6 @@ class Recommendation(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(400), nullable=False)
@@ -1202,6 +1334,19 @@ class Draft(Base):
             name="uq_draft_source_recommendation",
         ),
         Index("ix_drafts_matter_status", "matter_id", "status"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_drafts_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_drafts_created_by_memb_551da737",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1219,7 +1364,6 @@ class Draft(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     draft_type: Mapped[str] = mapped_column(String(40), nullable=False, default=DraftType.BRIEF)
@@ -1329,6 +1473,32 @@ class DraftingDataExtractionField(Base):
         Index("ix_drafting_data_extraction_company_matter", "company_id", "matter_id"),
         Index("ix_drafting_data_ip_docket_id", "ip_docket_id"),
         Index("ix_drafting_data_source_ip_document_id", "source_ip_document_id"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_drafting_data_extraction_fields_created_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_drafting_data_extraction_fields_reviewed_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_drafting_data_extraction_fields_created_by_memb_88d7a6de",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_drafting_data_extraction_fields_reviewed_by_mem_7ceb8bea",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -1354,12 +1524,10 @@ class DraftingDataExtractionField(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     field_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     label: Mapped[str] = mapped_column(String(120), nullable=False)

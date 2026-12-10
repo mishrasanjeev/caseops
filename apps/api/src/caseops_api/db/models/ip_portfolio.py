@@ -3692,6 +3692,32 @@ class IpDeadlineIncident(Base):
         ),
         Index("ix_ip_deadline_incidents_company_status", "company_id", "status"),
         UniqueConstraint("id", "company_id", name="uq_ip_deadline_incident_id_company"),
+        ForeignKeyConstraint(
+            ["correction_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_incidents_correction_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_deadline_incidents_matter_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_deadline_incidents_correction_dead_f5e6547e",
+            "correction_deadline_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_deadline_incidents_matter_deadline_58f4645b",
+            "matter_deadline_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -3700,7 +3726,6 @@ class IpDeadlineIncident(Base):
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     summary: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -3718,7 +3743,6 @@ class IpDeadlineIncident(Base):
     correction_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
     impact_scan_completed_at: Mapped[datetime | None] = mapped_column(
@@ -4114,6 +4138,32 @@ class IpRelatedRightObligation(Base):
             "due_on",
         ),
         Index("uq_ip_related_obligation_scope", "id", "company_id", "docket_id", unique=True),
+        ForeignKeyConstraint(
+            ["matter_deadline_id", "company_id"],
+            ["matter_deadlines.id", "matter_deadlines.company_id"],
+            name="fk_ip_related_right_obligations_matter_deadline_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["title_interest_id", "company_id"],
+            ["ip_title_interests.id", "ip_title_interests.company_id"],
+            name="fk_ip_related_right_obligations_title_interest_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_related_right_obligations_matter_deadline_4f0ec1ed",
+            "matter_deadline_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_related_right_obligations_title_interest__76b21f45",
+            "title_interest_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4122,7 +4172,6 @@ class IpRelatedRightObligation(Base):
     title_interest_id: Mapped[str | None] = mapped_column(
         ForeignKey("ip_title_interests.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     obligation_type: Mapped[str] = mapped_column(String(40), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -4131,7 +4180,6 @@ class IpRelatedRightObligation(Base):
     matter_deadline_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_deadlines.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
     evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -4231,6 +4279,19 @@ class IpCostItem(Base):
             name="uq_ip_cost_item_id_company_docket",
         ),
         Index("ix_ip_cost_items_company_docket", "company_id", "docket_id"),
+        ForeignKeyConstraint(
+            ["reconciled_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_cost_items_reconciled_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_cost_items_reconciled_by_m_4ecab073",
+            "reconciled_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4272,7 +4333,6 @@ class IpCostItem(Base):
     reconciled_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -4377,6 +4437,19 @@ class LegalWorkingCalendar(Base):
             "jurisdiction",
             "office",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_legal_working_calendars_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_legal_working_calendars_created_by_memb_3d1de07c",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4388,7 +4461,7 @@ class LegalWorkingCalendar(Base):
     jurisdiction: Mapped[str] = mapped_column(String(40), nullable=False)
     office: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -4572,6 +4645,19 @@ class CompanyIpRulePolicy(Base):
         ),
         UniqueConstraint("company_id", "rule_set_id", name="uq_company_ip_rule_policy"),
         CheckConstraint("version > 0", name="ck_company_ip_rule_policy_version_positive"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_company_ip_rule_policies_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_company_ip_rule_policies_updated_by_memb_70cb07f1",
+            "updated_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4589,7 +4675,7 @@ class CompanyIpRulePolicy(Base):
     internal_target_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     updater_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -4652,6 +4738,32 @@ class IpDeadline(Base):
             name="ck_ip_deadline_nonprovisional_result",
         ),
         Index("ix_ip_deadlines_company_state_result", "company_id", "state", "result_on"),
+        ForeignKeyConstraint(
+            ["confirmed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_deadlines_confirmed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_deadlines_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_deadlines_confirmed_by_me_34a0dfc4",
+            "confirmed_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_ip_deadlines_created_by_memb_6498f135",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -4691,7 +4803,7 @@ class IpDeadline(Base):
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="candidate")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     confirmed_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     confirmer_label_snapshot: Mapped[str | None] = mapped_column(String(255), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -4699,7 +4811,7 @@ class IpDeadline(Base):
     override_evidence_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
     completed_evidence_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     creator_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -5354,6 +5466,19 @@ class IpResponsibilityAssignment(Base):
             "role",
             "effective_until",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_responsibility_assignments_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ip_responsibility_assignments_created_by_memb_15da2d8c",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -5371,7 +5496,7 @@ class IpResponsibilityAssignment(Base):
     escalation_policy_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     creator_label_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

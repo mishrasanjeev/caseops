@@ -757,6 +757,9 @@ def test_wave4d_migration_preaudit_and_sqlite_upgrade_preserve_triggers_and_drif
             }
             assert triggers_after == triggers_before
 
+        # Upgrade to head before comparing against current Base.metadata.
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
             mc = MigrationContext.configure(conn)
             diffs = compare_metadata(mc, Base.metadata)
             unexpected = _filter_compare_metadata_diffs(

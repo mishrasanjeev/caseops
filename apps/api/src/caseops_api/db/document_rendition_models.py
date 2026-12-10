@@ -98,6 +98,32 @@ class MatterAttachmentRendition(Base):
             "kind = 'ocr' OR (source_rendition_id IS NOT NULL AND target_language IS NOT NULL)",
             name="ck_matter_rendition_translation_source",
         ),
+        ForeignKeyConstraint(
+            ["requested_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_attachment_renditions_requested_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_attachment_renditions_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_matter_attachment_renditions_requested_by_me_f6416cfd",
+            "requested_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_matter_attachment_renditions_reviewed_by_mem_0caae7b1",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -143,10 +169,10 @@ class MatterAttachmentRendition(Base):
     output_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     processing_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     requested_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True,
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True,
     )
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
-        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True, index=True,
+        ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)

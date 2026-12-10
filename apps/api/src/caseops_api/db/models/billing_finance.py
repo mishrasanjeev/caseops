@@ -48,6 +48,19 @@ class CompanyDocumentBranding(Base):
     __tablename__ = "company_document_brandings"
     __table_args__ = (
         UniqueConstraint("company_id", name="uq_company_document_branding_company"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_company_document_brandings_updated_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_company_document_brandings_updated_by_memb_8783b7f9",
+            "updated_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -72,7 +85,6 @@ class CompanyDocumentBranding(Base):
     updated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -110,6 +122,19 @@ class BillingDocumentVerification(Base):
             "source_type",
             "source_id",
         ),
+        ForeignKeyConstraint(
+            ["generated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_document_verifications_generated_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_document_verifications_generated_by_me_cdf016c4",
+            "generated_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -132,7 +157,6 @@ class BillingDocumentVerification(Base):
     generated_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -373,6 +397,19 @@ class BillingCheckoutSession(Base):
             "'failed', 'cancelled', 'expired')",
             name="ck_billing_checkout_sessions_status",
         ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_checkout_sessions_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_checkout_sessions_created_by_memb_876eff03",
+            "created_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -421,7 +458,6 @@ class BillingCheckoutSession(Base):
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -533,6 +569,21 @@ class BillingProviderEvent(Base):
 
 class BillingCreditLedger(Base):
     __tablename__ = "billing_credit_ledger"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_credit_ledger_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_credit_ledger_actor_membershi_e87e0e45",
+            "actor_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -555,7 +606,6 @@ class BillingCreditLedger(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     platform_admin_id: Mapped[str | None] = mapped_column(
         ForeignKey("platform_admin_memberships.id", ondelete="SET NULL"),
@@ -605,6 +655,47 @@ class BillingUsageEvent(Base):
 
 class BillingUsageAttribution(Base):
     __tablename__ = "billing_usage_attribution"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_usage_attribution_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_billing_usage_attribution_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_billing_usage_attribution_tracked_case_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_actor_membershi_33c7744d",
+            "actor_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_matter_id_compa_3ca306b2",
+            "matter_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_billing_usage_attribution_tracked_case_id_f1c1b2aa",
+            "tracked_case_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
@@ -625,17 +716,14 @@ class BillingUsageAttribution(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     matter_id: Mapped[str | None] = mapped_column(
         ForeignKey("matters.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     tracked_case_id: Mapped[str | None] = mapped_column(
         ForeignKey("tracked_cases.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     feature_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     provider_key: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
@@ -707,6 +795,19 @@ class ProviderSpendReservation(Base):
             "status",
             "expires_at",
         ),
+        ForeignKeyConstraint(
+            ["actor_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_provider_spend_reservations_actor_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_provider_spend_reservations_actor_membershi_688f5660",
+            "actor_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -718,7 +819,6 @@ class ProviderSpendReservation(Base):
     actor_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     operation_key: Mapped[str] = mapped_column(String(120), nullable=False)
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -968,6 +1068,21 @@ class BillingCoupon(Base):
 
 class BillingCouponRedemption(Base):
     __tablename__ = "billing_coupon_redemptions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["redeemed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_billing_coupon_redemptions_redeemed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_billing_coupon_redemptions_redeemed_by_mem_4baa1205",
+            "redeemed_by_membership_id",
+            "company_id",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     coupon_id: Mapped[str] = mapped_column(
@@ -995,7 +1110,6 @@ class BillingCouponRedemption(Base):
     redeemed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-            index=True,
 )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

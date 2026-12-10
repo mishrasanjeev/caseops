@@ -347,15 +347,19 @@ def test_wave4c_sqlite_upgrade_drops_triggers_and_table_with_zero_drift(
 
         with engine.connect() as conn:
             assert conn.scalar(text("SELECT version_num FROM alembic_version")) == WAVE4C_REVISION
+
+        # Idempotent forward re-entry.
+        command.upgrade(config, WAVE4C_REVISION)
+
+        # Upgrade to head before comparing against current Base.metadata.
+        command.upgrade(config, "head")
+        with engine.connect() as conn:
             mc = MigrationContext.configure(conn)
             diffs = compare_metadata(mc, Base.metadata)
             unexpected = _filter_compare_metadata_diffs(
                 diffs, dialect_name="sqlite", shadowed_fks=shadowed
             )
             assert unexpected == [], unexpected
-
-        # Idempotent forward re-entry.
-        command.upgrade(config, WAVE4C_REVISION)
 
 
 def _assert_pg_task_queue_catalog(conn) -> None:
@@ -469,13 +473,6 @@ def test_wave4c_postgres_upgrade_catalog_drift_and_non_empty_refusal(
             assert not inspect(conn).has_table("counsel_read_page_members")
             _assert_pg_task_queue_catalog(conn)
 
-            mc = MigrationContext.configure(conn)
-            diffs = compare_metadata(mc, Base.metadata)
-            unexpected = _filter_compare_metadata_diffs(
-                diffs, dialect_name="postgresql", shadowed_fks=shadowed
-            )
-            assert unexpected == [], unexpected
-
         with pytest.raises(RuntimeError, match="restore-forward only"):
             command.downgrade(config, PREVIOUS_REVISION)
 
@@ -484,6 +481,16 @@ def test_wave4c_postgres_upgrade_catalog_drift_and_non_empty_refusal(
 
         # Idempotent forward re-entry.
         command.upgrade(config, WAVE4C_REVISION)
+
+        # Upgrade to head before comparing against current Base.metadata.
+        command.upgrade(config, "head")
+        with engine.connect() as conn:
+            mc = MigrationContext.configure(conn)
+            diffs = compare_metadata(mc, Base.metadata)
+            unexpected = _filter_compare_metadata_diffs(
+                diffs, dialect_name="postgresql", shadowed_fks=shadowed
+            )
+            assert unexpected == [], unexpected
 
 
 @pytest.mark.postgres
