@@ -22,6 +22,8 @@ The response ``Content-Type`` is ``application/problem+json`` per spec.
 """
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, get_args
 
@@ -32,12 +34,52 @@ from fastapi.responses import JSONResponse
 from pydantic_core.core_schema import ErrorType
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
-from starlette.middleware.cors import CORSMiddleware
 from starlette.types import Message
 
 from caseops_api.core.observability import ensure_request_id, get_request_id
+from caseops_api.core.request_context import is_private_response_path
 
 PROBLEM_CONTENT_TYPE = "application/problem+json"
+
+
+@dataclass(frozen=True, slots=True)
+class CorsHeaderPolicy:
+    """Lightweight CORS header rules for unhandled 500 responses.
+
+    Avoids instantiating a second ``CORSMiddleware`` wrapper around the app
+    while preserving identical header admission on responses emitted by
+    Starlette's outer ``ServerErrorMiddleware``.
+    """
+
+    allow_origins: tuple[str, ...] = ()
+    allow_credentials: bool = False
+    expose_headers: tuple[str, ...] = ()
+    allow_origin_regex: re.Pattern[str] | None = None
+
+    @property
+    def allow_all_origins(self) -> bool:
+        return "*" in self.allow_origins
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        if self.allow_all_origins:
+            return True
+        if self.allow_origin_regex is not None and self.allow_origin_regex.fullmatch(origin):
+            return True
+        return origin in self.allow_origins
+
+    def apply(self, response: JSONResponse, origin: str | None) -> None:
+        if not origin or not self.is_allowed_origin(origin):
+            return
+        headers = response.headers
+        if self.allow_all_origins and not self.allow_credentials:
+            headers["Access-Control-Allow-Origin"] = "*"
+        else:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers.add_vary_header("Origin")
+        if self.allow_credentials:
+            headers["Access-Control-Allow-Credentials"] = "true"
+        if self.expose_headers:
+            headers["Access-Control-Expose-Headers"] = ", ".join(self.expose_headers)
 
 
 class ProblemType(StrEnum):
@@ -370,15 +412,7 @@ def problem_json(
         )
     merged_headers["X-Request-ID"] = request_id
     # Unhandled/server errors can be produced outside request middleware.
-    if request.url.path in {
-        "/api/platform-console", "/api/recipient-inbox", "/api/matter-work-queue",
-        "/api/matter-readthrough",
-    } or request.url.path.startswith(
-        (
-            "/api/platform-console/", "/api/recipient-inbox/", "/api/matter-work-queue/",
-            "/api/matter-readthrough/",
-        )
-    ):
+    if is_private_response_path(request.url.path):
         merged_headers["Cache-Control"] = "private, no-store"
         merged_headers["Referrer-Policy"] = "no-referrer"
     return JSONResponse(
@@ -389,7 +423,7 @@ def problem_json(
 
 
 def register_problem_handlers(
-    application: FastAPI, *, cors_policy: CORSMiddleware | None = None
+    application: FastAPI, *, cors_policy: CorsHeaderPolicy | Any | None = None
 ) -> None:
     """Attach RFC 7807 handlers to the FastAPI app. Idempotent."""
 
@@ -476,21 +510,26 @@ def register_problem_handlers(
             detail="An unexpected error occurred.",
             request=request,
         )
-        if cors_policy is not None and request.headers.get("origin"):
+        origin = request.headers.get("origin")
+        if cors_policy is not None and origin:
             # ServerErrorMiddleware owns unexpected 500s outside user middleware.
             # Apply native CORS header admission without changing ASGI app/route
             # contracts, reflecting exceptions or swallowing the server rethrow.
-            async def retain_headers(message: Message) -> None:
-                response.raw_headers = message["headers"]
+            if isinstance(cors_policy, CorsHeaderPolicy) or hasattr(cors_policy, "apply"):
+                cors_policy.apply(response, origin)
+            else:
+                async def retain_headers(message: Message) -> None:
+                    response.raw_headers = message["headers"]
 
-            await cors_policy.send(
-                {"type": "http.response.start", "status": 500, "headers": response.raw_headers},
-                retain_headers,
-                request_headers=request.headers,
-            )
+                await cors_policy.send(
+                    {"type": "http.response.start", "status": 500, "headers": response.raw_headers},
+                    retain_headers,
+                    request_headers=request.headers,
+                )
         return response
 
 __all__ = [
+    "CorsHeaderPolicy",
     "PROBLEM_CONTENT_TYPE",
     "PROBLEM_TYPE_MAP",
     "ProblemHTTPException",

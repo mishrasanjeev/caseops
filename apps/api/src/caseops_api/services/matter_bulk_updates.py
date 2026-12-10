@@ -16,7 +16,6 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -152,6 +151,8 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
                     )
         else:
             _check_xlsx_archive(content)
+            from openpyxl import load_workbook
+
             workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
             try:
                 sheet = workbook.active

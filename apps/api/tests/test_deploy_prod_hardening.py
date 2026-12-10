@@ -3836,8 +3836,8 @@ def test_deploy_prod_executes_the_complete_two_container_api_contract(tmp_path: 
     ):
         assert replacing_flag not in arguments
     assert (
-        'CMD ["sh", "-c", "exec uvicorn caseops_api.main:app --no-proxy-headers --host 0.0.0.0 '
-        '--port ${PORT} --app-dir src"]'
+        'CMD ["sh", "-c", "exec uvicorn caseops_api.main:create_application --factory '
+        '--no-proxy-headers --host 0.0.0.0 --port ${PORT} --app-dir src"]'
     ) in _read_repo_text("apps/api/Dockerfile")
 
 

@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Path, Query
 
 from caseops_api.api.dependencies import DbSession, require_capability
-from caseops_api.api.routes.ip_patent_proceedings import router as proceedings_router
 from caseops_api.schemas.ip_patent_prosecution import (
     PatentEvidenceCreateRequest,
     PatentEvidencePage,
@@ -73,7 +72,6 @@ from caseops_api.services.ip_patent_prosecution import (
 from caseops_api.services.session_context import SessionContext
 
 router = APIRouter(prefix="/patents", tags=["patents"])
-router.include_router(proceedings_router)
 PatentReader = Annotated[SessionContext, Depends(require_capability("ip:read"))]
 PatentWriter = Annotated[SessionContext, Depends(require_capability("ip:write"))]
 

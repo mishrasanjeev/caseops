@@ -36,9 +36,12 @@ from caseops_api.api.routes import (
     ip_nice_classes,
     ip_official_search,
     ip_operations,
+    ip_patent_proceedings,
+    ip_patents,
     ip_recordals,
     ip_registry,
     ip_specialist,
+    ip_specialist_workflows,
     ip_watch,
     judge_mapping,
     machine_readiness,
@@ -51,6 +54,7 @@ from caseops_api.api.routes import (
     matters,
     me,
     meta,
+    native_auth,
     notices,
     notifications,
     outside_counsel,
@@ -108,6 +112,9 @@ def register_api_routes(application: FastAPI) -> None:
         tags=["machine-readiness"],
     )
     application.include_router(bootstrap.router, prefix="/api/bootstrap", tags=["bootstrap"])
+    application.include_router(
+        native_auth.router, prefix="/api/auth/native", tags=["auth"]
+    )
     application.include_router(auth.router, prefix="/api/auth", tags=["auth"])
     application.include_router(
         platform_console.router, prefix="/api/platform-console", tags=["platform-console"]
@@ -121,10 +128,21 @@ def register_api_routes(application: FastAPI) -> None:
         tags=["ip-foreign-associates"],
     )
     application.include_router(ip_international.router, prefix="/api/ip", tags=["ip-international"])
-    application.include_router(ip_specialist.router, prefix="/api/ip", tags=["ip-specialist"])
+    application.include_router(
+        ip_specialist_workflows.router,
+        prefix="/api/ip/specialist",
+        tags=["ip-specialist"],
+    )
+    application.include_router(ip_specialist.router, prefix="/api/ip")
     application.include_router(
         ip_nice_classes.router, prefix="/api/ip", tags=["ip-nice-classes"]
     )
+    application.include_router(
+        ip_patent_proceedings.router,
+        prefix="/api/ip/patents",
+        tags=["ip-operations", "patents"],
+    )
+    application.include_router(ip_patents.router, prefix="/api/ip", tags=["ip-operations"])
     application.include_router(ip_operations.router, prefix="/api/ip", tags=["ip-operations"])
     application.include_router(ip_recordals.router, prefix="/api/ip", tags=["ip-recordals"])
     application.include_router(ip_registry.router, prefix="/api/ip", tags=["ip-registry"])
