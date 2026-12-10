@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Bell,
@@ -211,25 +211,7 @@ function globalNoticeSearchableText(notice: NoticeRecord): string {
     .toLowerCase();
 }
 
-async function loadAllLinkedGlobalNotices(
-  matterId: string,
-): Promise<NoticeRecord[]> {
-  const notices = new Map<string, NoticeRecord>();
-  const seenCursors = new Set<string>();
-  let cursor: string | null = null;
-
-  while (true) {
-    const page = await listNotices({ matter_id: matterId, limit: 100, cursor });
-    for (const notice of page.notices) notices.set(notice.id, notice);
-
-    const next = page.next_cursor ?? null;
-    if (!next || seenCursors.has(next)) break;
-    seenCursors.add(next);
-    cursor = next;
-  }
-
-  return Array.from(notices.values());
-}
+const LINKED_GLOBAL_NOTICES_PAGE_SIZE = 50;
 
 export default function MatterNoticesPage() {
   const params = useParams<{ id: string }>();
@@ -245,18 +227,60 @@ export default function MatterNoticesPage() {
   const canUpload = useCapability("documents:upload");
   const canManageDocuments = useCapability("documents:manage");
   const { data } = useMatterWorkspace(matterId);
-  const linkedGlobalNoticesQuery = useQuery({
-    queryKey: ["notices", "matter", matterId],
-    queryFn: () => loadAllLinkedGlobalNotices(matterId),
+  const linkedNoticeParams = useMemo(
+    () => ({
+      matter_id: matterId,
+      direction: activeTab,
+      query: filters.query.trim() || undefined,
+      status: filters.status || undefined,
+      due_from: filters.dueFrom || undefined,
+      due_to: filters.dueTo || undefined,
+      limit: LINKED_GLOBAL_NOTICES_PAGE_SIZE,
+    }),
+    [
+      activeTab,
+      filters.dueFrom,
+      filters.dueTo,
+      filters.query,
+      filters.status,
+      matterId,
+    ],
+  );
+  const linkedGlobalNoticesQuery = useInfiniteQuery({
+    queryKey: ["notices", "matter", matterId, linkedNoticeParams],
+    initialPageParam: null as string | null,
+    placeholderData: keepPreviousData,
+    queryFn: ({ pageParam, signal }) =>
+      listNotices(
+        {
+          ...linkedNoticeParams,
+          cursor: pageParam,
+          include_total: pageParam == null,
+        },
+        { signal },
+      ),
+    getNextPageParam: (lastPage, allPages) => {
+      const next = lastPage.next_cursor ?? null;
+      if (!next) return undefined;
+      // Guard against a repeated cursor creating an infinite paging loop.
+      if (allPages.slice(0, -1).some((page) => page.next_cursor === next)) {
+        return undefined;
+      }
+      return next;
+    },
   });
 
-  const linkedGlobalNotices = useMemo(
-    () =>
-      (linkedGlobalNoticesQuery.data ?? []).filter(
-        (notice) => notice.source_kind === "standalone" && !notice.read_only,
-      ),
-    [linkedGlobalNoticesQuery.data],
-  );
+  const linkedGlobalNotices = useMemo(() => {
+    const notices = new Map<string, NoticeRecord>();
+    for (const page of linkedGlobalNoticesQuery.data?.pages ?? []) {
+      for (const notice of page.notices) {
+        if (notice.source_kind === "standalone" && !notice.read_only) {
+          notices.set(notice.id, notice);
+        }
+      }
+    }
+    return Array.from(notices.values());
+  }, [linkedGlobalNoticesQuery.data]);
 
   const allNoticeDocuments = useMemo(
     () => (data?.attachments ?? []).filter((attachment) => attachment.document_type === "notice"),
@@ -763,7 +787,7 @@ export default function MatterNoticesPage() {
             }}
           />
 
-          {visibleGlobalNotices.length > 0 ? (
+          {visibleGlobalNotices.length > 0 || linkedGlobalNoticesQuery.hasNextPage ? (
             <div className="mb-4 space-y-3" data-testid="linked-global-notices">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -840,10 +864,31 @@ export default function MatterNoticesPage() {
                   </div>
                 </article>
               ))}
+              {linkedGlobalNoticesQuery.hasNextPage ? (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void linkedGlobalNoticesQuery.fetchNextPage()}
+                    disabled={linkedGlobalNoticesQuery.isFetchingNextPage}
+                    data-testid="linked-global-notices-load-more"
+                  >
+                    {linkedGlobalNoticesQuery.isFetchingNextPage
+                      ? "Loading..."
+                      : "Load more linked notices"}
+                  </Button>
+                </div>
+              ) : null}
+              {linkedGlobalNoticesQuery.isFetchNextPageError ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-700)]">
+                  Could not load more linked notices. Try again.
+                </p>
+              ) : null}
             </div>
           ) : null}
 
-          {visibleNotices.length === 0 && visibleGlobalNotices.length === 0 ? (
+          {visibleNotices.length === 0 && visibleGlobalNotices.length === 0 && !linkedGlobalNoticesQuery.hasNextPage ? (
             <EmptyState
               icon={activeTab === "received" ? Inbox : Send}
               title={activeTab === "received" ? "No received notices" : "No sent notices"}

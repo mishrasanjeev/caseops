@@ -1,7 +1,21 @@
 import type { IpWatchHit, IpWatchProfile, IpWatchWorkspace } from "@/lib/api/endpoints";
 
 /** The loaded watch pages as one workspace, with each list's server total. */
-export type MergedWatchWorkspace = IpWatchWorkspace & {
+export type MergedWatchWorkspace = Omit<
+  IpWatchWorkspace,
+  | "profile_total"
+  | "paused_profile_total"
+  | "hit_total"
+  | "publication_total"
+  | "ingestion_run_total"
+  | "intake_profile_count"
+> & {
+  profile_total: number;
+  paused_profile_total: number;
+  hit_total: number;
+  publication_total: number;
+  ingestion_run_total: number;
+  intake_profile_count: number;
   /** Another offset still holds rows of at least one list. */
   hasMore: boolean;
 };
@@ -24,6 +38,12 @@ export function mergeWatchPages(pages: IpWatchWorkspace[]): MergedWatchWorkspace
   return {
     ...latest,
     offset: 0,
+    profile_total: latest.profile_total ?? pages[0].profile_total ?? 0,
+    paused_profile_total: latest.paused_profile_total ?? pages[0].paused_profile_total ?? 0,
+    hit_total: latest.hit_total ?? pages[0].hit_total ?? 0,
+    publication_total: latest.publication_total ?? pages[0].publication_total ?? 0,
+    ingestion_run_total: latest.ingestion_run_total ?? pages[0].ingestion_run_total ?? 0,
+    intake_profile_count: latest.intake_profile_count ?? pages[0].intake_profile_count ?? 0,
     profiles,
     hits: unique(pages.flatMap((page) => page.hits)),
     hit_profiles: unique(pages.flatMap((page) => page.hit_profiles)),
@@ -60,7 +80,11 @@ export function nextWatchOffset(pages: IpWatchWorkspace[]): number | undefined {
   if (pages.length === 0) return 0;
   const latest = pages[pages.length - 1];
   const next = pages.length * latest.limit;
-  const largest = Math.max(latest.profile_total, latest.hit_total, latest.publication_total);
+  const largest = Math.max(
+    latest.profile_total ?? pages[0].profile_total ?? 0,
+    latest.hit_total ?? pages[0].hit_total ?? 0,
+    latest.publication_total ?? pages[0].publication_total ?? 0,
+  );
   return next < largest ? next : undefined;
 }
 

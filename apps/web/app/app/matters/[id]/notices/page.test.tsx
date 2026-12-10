@@ -543,7 +543,7 @@ describe("MatterNoticesPage", () => {
       created_at: "2026-07-15T10:00:00Z",
       updated_at: "2026-07-15T10:00:00Z",
     };
-    const firstPageNotices = Array.from({ length: 100 }, (_, index) =>
+    const firstPageNotices = Array.from({ length: 50 }, (_, index) =>
       index === 0
         ? firstNotice
         : {
@@ -560,20 +560,20 @@ describe("MatterNoticesPage", () => {
           notices: [
             {
               ...firstNotice,
-              id: "global-101",
+              id: "global-51",
               subject: "Later linked notice",
               filename: null,
               has_file: false,
             },
           ],
-          total: 101,
+          total: null,
           // A bad/repeated backend cursor must not create an infinite loop.
           next_cursor: "matter-notices-page-2",
         };
       }
       return {
         notices: firstPageNotices,
-        total: 101,
+        total: 51,
         next_cursor: "matter-notices-page-2",
       };
     });
@@ -582,22 +582,52 @@ describe("MatterNoticesPage", () => {
     expect(await screen.findByTestId("linked-global-notices")).toHaveTextContent(
       "Global regulator notice",
     );
-    expect(screen.getByTestId("linked-global-notices")).toHaveTextContent(
-      "Later linked notice",
-    );
-    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(101);
+    // Bounded initial read: page 1 only (limit 50, include_total true), no while(true) drain.
+    expect(screen.queryByText("Later linked notice")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(50);
     expect(screen.queryByTestId("matter-notice-row")).not.toBeInTheDocument();
-    expect(listNoticesMock).toHaveBeenNthCalledWith(1, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: null,
-    });
-    expect(listNoticesMock).toHaveBeenNthCalledWith(2, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: "matter-notices-page-2",
-    });
+    expect(listNoticesMock).toHaveBeenCalledTimes(1);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      1,
+      {
+        matter_id: "m1",
+        direction: "received",
+        query: undefined,
+        status: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: null,
+        include_total: true,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    const loadMoreButton = screen.getByRole("button", { name: "Load more linked notices" });
+    await userEvent.click(loadMoreButton);
+
+    expect(await screen.findByText("Later linked notice")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(51);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      2,
+      {
+        matter_id: "m1",
+        direction: "received",
+        query: undefined,
+        status: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: "matter-notices-page-2",
+        include_total: false,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(listNoticesMock).toHaveBeenCalledTimes(2);
+    // Repeated cursor is ignored so Load more stops instead of looping.
+    expect(
+      screen.queryByRole("button", { name: "Load more linked notices" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Download linked regulator.txt" }),
     );

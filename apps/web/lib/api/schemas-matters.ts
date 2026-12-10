@@ -141,9 +141,10 @@ export const matterPortfolioHealth = z.object({
 export const matterHearingPortfolio = z.object({
   company_id: z.string(),
   matters: z.array(matter),
-  total_count: z.number().int().nonnegative(),
+  total_count: z.number().int().nonnegative().nullable().optional(),
   limit: z.number().int().positive(),
   truncated: z.boolean(),
+  next_cursor: z.string().nullable().optional(),
   date: z.string().nullable().optional(),
   /** The workspace's calendar day the server used; bucket by this, not the browser clock. */
   today: z.string().nullable().optional(),
@@ -154,11 +155,12 @@ export const matterHearingFollowUp = z.object({
   company_id: z.string(),
   overdue_matters: z.array(matter),
   missing_date_matters: z.array(matter),
-  overdue_count: z.number().int().nonnegative(),
-  missing_date_count: z.number().int().nonnegative(),
+  overdue_count: z.number().int().nonnegative().nullable().optional(),
+  missing_date_count: z.number().int().nonnegative().nullable().optional(),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative().default(0),
   truncated: z.boolean(),
+  next_cursor: z.string().nullable().optional(),
   /** The workspace's calendar day that decides "past listing date". */
   today: z.string().nullable().optional(),
 });
@@ -579,9 +581,10 @@ export const matterAuditEvent = z.object({
 export const matterAuditList = z.object({
   matter_id: z.string(),
   events: z.array(matterAuditEvent),
-  total: z.number().int(),
+  total: z.number().int().nullable().optional(),
   limit: z.number().int(),
   offset: z.number().int(),
+  next_cursor: z.string().nullable().optional(),
 });
 
 export type MatterAuditEvent = z.infer<typeof matterAuditEvent>;

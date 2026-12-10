@@ -16883,10 +16883,12 @@ export interface components {
             items: components["schemas"]["AssistantSessionSummary"][];
             /** Limit */
             limit: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
             /** Total */
-            total: number;
+            total?: number | null;
         };
         /** AssistantSessionRecord */
         AssistantSessionRecord: {
@@ -16967,6 +16969,8 @@ export interface components {
             items: components["schemas"]["AssistantTurnRecord"][];
             /** Limit */
             limit: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
         };
@@ -29953,10 +29957,12 @@ export interface components {
             ip_docket_id: string;
             /** Limit */
             limit: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
             /** Total */
-            total: number;
+            total?: number | null;
         };
         /** IpDocketControlReport */
         IpDocketControlReport: {
@@ -30619,8 +30625,10 @@ export interface components {
         IpDocumentListResponse: {
             /** Items */
             items: components["schemas"]["IpDocumentRecord"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Total */
-            total: number;
+            total?: number | null;
         };
         /** IpDocumentNamingPreviewRequest */
         IpDocumentNamingPreviewRequest: {
@@ -32445,6 +32453,8 @@ export interface components {
             items?: components["schemas"]["IpJournalMatchItem"][];
             /** Limit */
             limit: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
             /** Records Truncated */
@@ -32666,6 +32676,8 @@ export interface components {
             items?: components["schemas"]["IpJournalSearchItem"][];
             /** Limit */
             limit: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
         };
@@ -34643,7 +34655,7 @@ export interface components {
         };
         /** IpPortfolioListResponse */
         IpPortfolioListResponse: {
-            counts: components["schemas"]["IpPortfolioCounts"];
+            counts?: components["schemas"]["IpPortfolioCounts"] | null;
             filters: components["schemas"]["IpPortfolioFilters"];
             /** Latest Record Updated At */
             latest_record_updated_at?: string | null;
@@ -37874,11 +37886,8 @@ export interface components {
             handoffs?: components["schemas"]["IpWatchHandoffResponse"][];
             /** Hit Profiles */
             hit_profiles?: components["schemas"]["IpWatchProfileResponse"][];
-            /**
-             * Hit Total
-             * @default 0
-             */
-            hit_total: number;
+            /** Hit Total */
+            hit_total?: number | null;
             /** Hits */
             hits?: components["schemas"]["IpWatchHitResponse"][];
             /**
@@ -37886,45 +37895,36 @@ export interface components {
              * @default 20
              */
             ingestion_run_limit: number;
-            /**
-             * Ingestion Run Total
-             * @default 0
-             */
-            ingestion_run_total: number;
+            /** Ingestion Run Total */
+            ingestion_run_total?: number | null;
             /** Ingestion Runs */
             ingestion_runs?: components["schemas"]["IpJournalIngestionRunResponse"][];
-            /**
-             * Intake Profile Count
-             * @default 0
-             */
-            intake_profile_count: number;
+            /** Intake Profile Count */
+            intake_profile_count?: number | null;
             /**
              * Limit
              * @default 100
              */
             limit: number;
+            /** Next Hits Cursor */
+            next_hits_cursor?: string | null;
+            /** Next Profiles Cursor */
+            next_profiles_cursor?: string | null;
+            /** Next Publications Cursor */
+            next_publications_cursor?: string | null;
             /**
              * Offset
              * @default 0
              */
             offset: number;
-            /**
-             * Paused Profile Total
-             * @default 0
-             */
-            paused_profile_total: number;
-            /**
-             * Profile Total
-             * @default 0
-             */
-            profile_total: number;
+            /** Paused Profile Total */
+            paused_profile_total?: number | null;
+            /** Profile Total */
+            profile_total?: number | null;
             /** Profiles */
             profiles?: components["schemas"]["IpWatchProfileResponse"][];
-            /**
-             * Publication Total
-             * @default 0
-             */
-            publication_total: number;
+            /** Publication Total */
+            publication_total?: number | null;
             /** Publications */
             publications?: components["schemas"]["IpJournalPublicationResponse"][];
         };
@@ -40706,10 +40706,12 @@ export interface components {
             limit: number;
             /** Matter Id */
             matter_id: string;
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Offset */
             offset: number;
             /** Total */
-            total: number;
+            total?: number | null;
         };
         /** MatterBillingProfileCreateRequest */
         MatterBillingProfileCreateRequest: {
@@ -42467,16 +42469,18 @@ export interface components {
             /** Limit */
             limit: number;
             /** Missing Date Count */
-            missing_date_count: number;
+            missing_date_count?: number | null;
             /** Missing Date Matters */
             missing_date_matters: components["schemas"]["MatterRecord"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
             /**
              * Offset
              * @default 0
              */
             offset: number;
             /** Overdue Count */
-            overdue_count: number;
+            overdue_count?: number | null;
             /** Overdue Matters */
             overdue_matters: components["schemas"]["MatterRecord"][];
             /** Today */
@@ -42492,10 +42496,12 @@ export interface components {
             limit: number;
             /** Matters */
             matters: components["schemas"]["MatterRecord"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Today */
             today?: string | null;
             /** Total Count */
-            total_count: number;
+            total_count?: number | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -44629,7 +44635,7 @@ export interface components {
             /** Notices */
             notices: components["schemas"]["NoticeRecord"][];
             /** Total */
-            total: number;
+            total?: number | null;
         };
         /** NoticeMatterLinkSummary */
         NoticeMatterLinkSummary: {
@@ -60609,6 +60615,7 @@ export interface operations {
     get_current_company_clients_api_clients__get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 limit?: number | null;
                 q?: string | null;
             };
@@ -65604,6 +65611,8 @@ export interface operations {
     get_ip_docket_audit_api_ip_dockets__docket_id__audit_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -68516,8 +68525,10 @@ export interface operations {
     get_ip_documents_api_ip_documents_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 docket_id?: string | null;
                 include_history?: boolean;
+                include_total?: boolean;
                 limit?: number | null;
             };
             header?: never;
@@ -69842,6 +69853,7 @@ export interface operations {
     journal_matches_api_ip_journal_matches_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 limit?: number;
                 offset?: number;
                 scope?: "patent" | "design";
@@ -69875,6 +69887,7 @@ export interface operations {
     journal_search_api_ip_journal_search_get: {
         parameters: {
             query: {
+                cursor?: string | null;
                 kind?: ("patent_publication" | "patent_examination_report" | "patent_grant" | "design_registration") | null;
                 limit?: number;
                 offset?: number;
@@ -71511,6 +71524,7 @@ export interface operations {
                 docket_status?: string[] | null;
                 filing_phase?: string[] | null;
                 include_inactive?: boolean;
+                include_total?: boolean;
                 jurisdiction?: string[] | null;
                 limit?: number;
                 matter_id?: string | null;
@@ -73476,8 +73490,12 @@ export interface operations {
         parameters: {
             query?: {
                 docket_id?: string | null;
+                hits_cursor?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 offset?: number;
+                profiles_cursor?: string | null;
+                publications_cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -76289,6 +76307,8 @@ export interface operations {
             query?: {
                 action?: string | null;
                 actor?: string | null;
+                cursor?: string | null;
+                include_total?: boolean;
                 keyword?: string | null;
                 limit?: number;
                 offset?: number;
@@ -79957,9 +79977,11 @@ export interface operations {
     current_company_matter_hearing_follow_up_api_matters_hearing_follow_up_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 offset?: number;
-                /** @description Read the rows of one queue only (the other list comes back empty). Both counts are always returned. */
+                /** @description Read the rows of one queue only (the other list comes back empty). Both counts are returned when include_total is true. */
                 queue?: ("overdue" | "missing_date") | null;
             };
             header?: never;
@@ -79991,7 +80013,9 @@ export interface operations {
     current_company_matter_hearing_portfolio_api_matters_hearing_portfolio_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 date?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 /** @description Only hearings on or after the workspace's calendar day; past listing dates come from /hearing-follow-up. Ignored when `date` is given. */
                 upcoming?: boolean;
@@ -80376,6 +80400,7 @@ export interface operations {
                 direction?: ("received" | "sent") | null;
                 due_from?: string | null;
                 due_to?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 matter_id?: string | null;
                 owner_membership_id?: string | null;
@@ -86356,6 +86381,8 @@ export interface operations {
     get_assistant_sessions_api_workspace_assistant_sessions_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
+                include_total?: boolean;
                 limit?: number;
                 offset?: number;
                 status?: ("active" | "archived") | null;
@@ -86726,6 +86753,7 @@ export interface operations {
     get_assistant_turns_api_workspace_assistant_sessions__session_id__turns_get: {
         parameters: {
             query?: {
+                cursor?: string | null;
                 latest?: boolean;
                 limit?: number;
                 offset?: number;

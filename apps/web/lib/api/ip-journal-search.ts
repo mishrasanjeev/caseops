@@ -41,6 +41,7 @@ export const journalSearchResponseSchema = z.object({
   has_more: z.boolean(),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
+  next_cursor: z.string().nullable().optional(),
   coverage: z.object({
     files_read: z.number().int().nonnegative(),
     earliest_journal_date: isoDate.nullable(),
@@ -59,6 +60,7 @@ export type JournalSearchInput = {
   publishedFrom?: string | null;
   publishedTo?: string | null;
   offset?: number;
+  cursor?: string | null;
 };
 
 export const JOURNAL_SEARCH_PAGE_SIZE = 25;
@@ -68,8 +70,13 @@ export async function searchIpJournals(input: JournalSearchInput, signal?: Abort
     q: input.q,
     source: input.source,
     limit: String(JOURNAL_SEARCH_PAGE_SIZE),
-    offset: String(input.offset ?? 0),
   });
+  if (input.cursor) {
+    query.set("cursor", input.cursor);
+    if (input.offset !== undefined) query.set("offset", String(input.offset));
+  } else {
+    query.set("offset", String(input.offset ?? 0));
+  }
   if (input.source === "patent_design" && input.kind) query.set("kind", input.kind);
   if (input.publishedFrom) query.set("published_from", input.publishedFrom);
   if (input.publishedTo) query.set("published_to", input.publishedTo);
@@ -113,6 +120,7 @@ export const journalMatchResponseSchema = z.object({
   has_more: z.boolean(),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
+  next_cursor: z.string().nullable().optional(),
   tracked_numbers: z.number().int().nonnegative(),
   records_truncated: z.boolean(),
 });
@@ -120,12 +128,31 @@ export const journalMatchResponseSchema = z.object({
 export type JournalMatchResponse = z.infer<typeof journalMatchResponseSchema>;
 export type JournalMatch = JournalMatchResponse["items"][number];
 
-export async function fetchIpJournalMatches(scope: JournalMatchScope, offset = 0, signal?: AbortSignal) {
+export type JournalMatchPageOptions = {
+  offset?: number;
+  cursor?: string | null;
+  limit?: number;
+};
+
+export async function fetchIpJournalMatches(
+  scope: JournalMatchScope,
+  offsetOrOptions: number | JournalMatchPageOptions = 0,
+  signal?: AbortSignal,
+) {
+  const options: JournalMatchPageOptions =
+    typeof offsetOrOptions === "number"
+      ? { offset: offsetOrOptions }
+      : offsetOrOptions;
   const query = new URLSearchParams({
     scope,
-    limit: String(JOURNAL_SEARCH_PAGE_SIZE),
-    offset: String(offset),
+    limit: String(options.limit ?? JOURNAL_SEARCH_PAGE_SIZE),
   });
+  if (options.cursor) {
+    query.set("cursor", options.cursor);
+    if (options.offset !== undefined) query.set("offset", String(options.offset));
+  } else {
+    query.set("offset", String(options.offset ?? 0));
+  }
   return journalMatchResponseSchema.parse(
     await apiRequest<unknown>(`/api/ip/journal-matches?${query}`, { signal }),
   );

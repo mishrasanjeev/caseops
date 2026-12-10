@@ -1,11 +1,17 @@
 import { apiDownloadRequest, apiRequest } from "./client";
 import { apiGetRequest, type EndpointRequestOptions } from "./endpoints-shared";
-import type { BulkImportDomain, BulkImportHistory, BulkImportManifest, IpDocket, IpDocketEvent, IpDocketListPage, IpDocketListParams, IpDocument, IpDocumentAliasImportResult, IpDocumentBulkItem, IpDocumentBulkPreview, IpDocumentNamingPreview, IpDocumentRetirementPreview, IpDocumentState, IpDocumentTaxonomy, IpDocumentUploadResult, IpForeignAssociateCreateOptions, IpForeignAssociateInstruction, IpForeignAssociateReminder, IpForeignAssociateStatus, IpForeignAssociateTransactionKind, IpForeignAssociateWorkspace, IpIdentifier, IpImportJob, IpImportPreview, IpJournalCapturedEvidence, IpJournalFeedStatus, IpJournalIngestResult, IpJournalPublication, IpJournalPublicationScope, IpMatterLink, IpMatterLinkList, IpMatterRelationRole, IpOffsetPage, IpPortalClientInstruction, IpPortfolioDatesResponse, IpPortfolioDatesUpdate, IpPortfolioExportJob, IpPortfolioExportPreview, IpPortfolioFamilyResponse, IpPortfolioFilters, IpPortfolioResponse, IpPortfolioSavedView, IpRecordal, IpRecordalInstrumentOptions, IpRecordalListItem, IpRecordalParty, IpRecordalStatus, IpRecordalTransactionKind, IpRecordalType, IpRecordalWorkspace, IpRegistryDiff, IpRegistryDiffPage, IpRegistryLink, IpRegistrySnapshotResult, IpRegistryWorkspacePage, IpRenewalInstruction, IpRenewalPortfolio, IpRenewalState, IpRenewalTerm, IpRenewalTrackerCategory, IpRenewalTrackerResponse, IpRenewalTransitionReferences, IpTitleInterest, IpTrackedCaseReference, IpWatchDisposition, IpWatchHandoff, IpWatchHit, IpWatchProfile, IpWatchWorkspace, IpWorkspaceConfiguration, IpWorkspaceConfigurationStatus, IpWorkspaceReadiness, IpWorkspaceTestResult, MadridActionKind, MadridRecord, MadridWorkspace } from "./endpoints-ip-types";
+import type { BulkImportDomain, BulkImportHistory, BulkImportManifest, IpDocket, IpDocketAuditFilters, IpDocketAuditList, IpDocketEvent, IpDocketListPage, IpDocketListParams, IpDocument, IpDocumentAliasImportResult, IpDocumentBulkItem, IpDocumentBulkPreview, IpDocumentListParams, IpDocumentListResponse, IpDocumentNamingPreview, IpDocumentRetirementPreview, IpDocumentState, IpDocumentTaxonomy, IpDocumentUploadResult, IpForeignAssociateCreateOptions, IpForeignAssociateInstruction, IpForeignAssociateReminder, IpForeignAssociateStatus, IpForeignAssociateTransactionKind, IpForeignAssociateWorkspace, IpIdentifier, IpImportJob, IpImportPreview, IpJournalCapturedEvidence, IpJournalFeedStatus, IpJournalIngestResult, IpJournalPublication, IpJournalPublicationScope, IpMatterLink, IpMatterLinkList, IpMatterRelationRole, IpOffsetPage, IpPortalClientInstruction, IpPortfolioDatesResponse, IpPortfolioDatesUpdate, IpPortfolioExportJob, IpPortfolioExportPreview, IpPortfolioFamilyResponse, IpPortfolioFilters, IpPortfolioResponse, IpPortfolioSavedView, IpRecordal, IpRecordalInstrumentOptions, IpRecordalListItem, IpRecordalParty, IpRecordalStatus, IpRecordalTransactionKind, IpRecordalType, IpRecordalWorkspace, IpRegistryDiff, IpRegistryDiffPage, IpRegistryLink, IpRegistrySnapshotResult, IpRegistryWorkspacePage, IpRenewalInstruction, IpRenewalPortfolio, IpRenewalState, IpRenewalTerm, IpRenewalTrackerCategory, IpRenewalTrackerResponse, IpRenewalTransitionReferences, IpTitleInterest, IpTrackedCaseReference, IpWatchDisposition, IpWatchHandoff, IpWatchHit, IpWatchProfile, IpWatchWorkspace, IpWatchWorkspacePageParams, IpWorkspaceConfiguration, IpWorkspaceConfigurationStatus, IpWorkspaceReadiness, IpWorkspaceTestResult, MadridActionKind, MadridRecord, MadridWorkspace } from "./endpoints-ip-types";
 
 export async function fetchIpDocuments(
-  options: { includeHistory?: boolean; signal?: AbortSignal } = {},
-): Promise<{ items: IpDocument[]; total: number }> {
-  return apiGetRequest(options.includeHistory ? "/api/ip/documents?include_history=true" : "/api/ip/documents", options);
+  options: IpDocumentListParams = {},
+): Promise<IpDocumentListResponse> {
+  const params = new URLSearchParams();
+  if (options.includeHistory) params.set("include_history", "true");
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.cursor) params.set("cursor", options.cursor);
+  if (options.include_total !== undefined) params.set("include_total", String(options.include_total));
+  const query = params.toString();
+  return apiGetRequest(query ? `/api/ip/documents?${query}` : "/api/ip/documents", options);
 }
 
 export async function fetchIpDocument(documentId: string, options?: EndpointRequestOptions): Promise<IpDocument> {
@@ -19,10 +25,14 @@ export async function fetchIpDocument(documentId: string, options?: EndpointRequ
  */
 export async function fetchIpDocumentsForDocket(
   docketId: string,
-  options: { includeHistory?: boolean; signal?: AbortSignal } = {},
-): Promise<{ items: IpDocument[]; total: number }> {
-  const history = options.includeHistory ? "&include_history=true" : "";
-  return apiGetRequest(`/api/ip/documents?docket_id=${encodeURIComponent(docketId)}${history}`, options);
+  options: IpDocumentListParams = {},
+): Promise<IpDocumentListResponse> {
+  const params = new URLSearchParams({ docket_id: docketId });
+  if (options.includeHistory) params.set("include_history", "true");
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.cursor) params.set("cursor", options.cursor);
+  if (options.include_total !== undefined) params.set("include_total", String(options.include_total));
+  return apiGetRequest(`/api/ip/documents?${params.toString()}`, options);
 }
 
 export async function fetchIpDocumentRetirement(documentId: string, options?: EndpointRequestOptions): Promise<IpDocumentRetirementPreview> {
@@ -312,7 +322,7 @@ export async function enableIpWorkspace(input: {
 
 function ipPortfolioParams(
   filters: IpPortfolioFilters,
-  input?: { limit?: number; cursor?: string | null },
+  input?: { limit?: number; cursor?: string | null; include_total?: boolean },
 ) {
   const params = new URLSearchParams();
   if (filters.query?.trim()) params.set("query", filters.query.trim());
@@ -341,16 +351,36 @@ function ipPortfolioParams(
   if (filters.include_inactive) params.set("include_inactive", "true");
   if (input?.limit) params.set("limit", String(input.limit));
   if (input?.cursor) params.set("cursor", input.cursor);
+  if (input?.include_total !== undefined) params.set("include_total", String(input.include_total));
   return params;
 }
 
 export async function fetchIpPortfolio(
   filters: IpPortfolioFilters,
-  input?: { limit?: number; cursor?: string | null },
+  input?: { limit?: number; cursor?: string | null; include_total?: boolean },
   options?: EndpointRequestOptions,
 ): Promise<IpPortfolioResponse> {
   const params = ipPortfolioParams(filters, input);
   return apiGetRequest(`/api/ip/portfolio?${params.toString()}`, options);
+}
+
+export async function fetchIpDocketAudit(
+  docketId: string,
+  filters?: IpDocketAuditFilters,
+  options?: EndpointRequestOptions,
+): Promise<IpDocketAuditList> {
+  const params = new URLSearchParams();
+  if (filters?.limit !== undefined) params.set("limit", String(filters.limit));
+  if (filters?.offset !== undefined) params.set("offset", String(filters.offset));
+  if (filters?.cursor) params.set("cursor", filters.cursor);
+  if (filters?.include_total !== undefined) {
+    params.set("include_total", String(filters.include_total));
+  }
+  const query = params.toString();
+  return apiGetRequest<IpDocketAuditList>(
+    `/api/ip/dockets/${encodeURIComponent(docketId)}/audit${query ? `?${query}` : ""}`,
+    options,
+  );
 }
 
 export async function fetchIpRenewalTracker(input: {
@@ -1222,13 +1252,26 @@ export const IP_WATCH_PAGE_SIZE = 100;
 
 export async function fetchIpWatchWorkspace(
   docketId?: string | null,
-  page: { offset?: number; limit?: number } = {},
+  page: IpWatchWorkspacePageParams = {},
   options?: EndpointRequestOptions,
 ): Promise<IpWatchWorkspace> {
+  const hasCursor = Boolean(
+    page.profiles_cursor || page.hits_cursor || page.publications_cursor,
+  );
   const params = new URLSearchParams({
     limit: String(page.limit ?? IP_WATCH_PAGE_SIZE),
-    offset: String(page.offset ?? 0),
   });
+  if (page.offset !== undefined) {
+    params.set("offset", String(page.offset));
+  } else if (!hasCursor) {
+    params.set("offset", "0");
+  }
+  if (page.profiles_cursor) params.set("profiles_cursor", page.profiles_cursor);
+  if (page.hits_cursor) params.set("hits_cursor", page.hits_cursor);
+  if (page.publications_cursor) params.set("publications_cursor", page.publications_cursor);
+  if (page.include_total !== undefined) {
+    params.set("include_total", String(page.include_total));
+  }
   if (docketId) params.set("docket_id", docketId);
   return apiGetRequest(`/api/ip/watch?${params.toString()}`, options);
 }

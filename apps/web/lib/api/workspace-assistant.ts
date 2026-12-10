@@ -170,6 +170,7 @@ export type AssistantTurnPage = {
   limit: number;
   offset: number;
   has_more: boolean;
+  next_cursor?: string | null;
 };
 
 // Bug-006: ask for the server's whole page (20) and honour its `truncated`
@@ -191,18 +192,33 @@ export type AssistantSessionPage = {
   limit: number;
   offset: number;
   has_more: boolean;
-  /** Every conversation the filters match (Bug-006: no silent cap). */
-  total: number;
+  /** Every conversation the filters match (Bug-006: no silent cap) when include_total is true. */
+  total?: number | null;
+  next_cursor?: string | null;
 };
 
 export function listAssistantSessions(
-  options: { status?: "active" | "archived"; offset?: number; limit?: number } = {},
+  options: {
+    status?: "active" | "archived";
+    offset?: number;
+    limit?: number;
+    cursor?: string | null;
+    include_total?: boolean;
+  } = {},
 ) {
   const params = new URLSearchParams({
     limit: String(options.limit ?? ASSISTANT_SESSION_PAGE_SIZE),
-    offset: String(options.offset ?? 0),
   });
+  if (options.cursor) {
+    params.set("cursor", options.cursor);
+    if (options.offset !== undefined) params.set("offset", String(options.offset));
+  } else {
+    params.set("offset", String(options.offset ?? 0));
+  }
   if (options.status) params.set("status", options.status);
+  if (options.include_total !== undefined) {
+    params.set("include_total", String(options.include_total));
+  }
   return apiRequest<AssistantSessionPage>(`/api/workspace-assistant/sessions?${params}`);
 }
 
@@ -254,17 +270,30 @@ export function askWorkspaceAssistant(
 
 export function listAssistantTurns(
   sessionId: string,
-  options: { limit?: number; offset?: number; snapshot?: boolean; latest?: boolean } = {},
+  options: {
+    limit?: number;
+    offset?: number;
+    cursor?: string | null;
+    snapshot?: boolean;
+    latest?: boolean;
+  } = {},
 ) {
   const limit = options.limit ?? 50;
   const offset = options.offset ?? 0;
+  const cursor = options.cursor ?? null;
   if (!Number.isInteger(limit) || limit < 1 || limit > 50
     || !Number.isInteger(offset) || offset < 0 || offset > 10000
     || (options.snapshot && offset !== 0)
-    || (options.latest && (options.snapshot || offset !== 0))) {
+    || (options.latest && (options.snapshot || offset !== 0))
+    || (cursor !== null && (options.snapshot || options.latest || offset !== 0))) {
     throw new RangeError("Invalid assistant history page.");
   }
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor !== null) {
+    params.set("cursor", cursor);
+  } else {
+    params.set("offset", String(offset));
+  }
   if (options.snapshot) params.set("snapshot", "true");
   // The newest page, in conversation order; has_more means older turns exist.
   if (options.latest) params.set("latest", "true");

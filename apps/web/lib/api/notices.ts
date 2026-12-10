@@ -58,13 +58,14 @@ export type NoticeRecord = {
 
 export type NoticeListResponse = {
   notices: NoticeRecord[];
-  total: number;
-  next_cursor: string | null;
+  total?: number | null;
+  next_cursor?: string | null;
 };
 
 export type NoticeListParams = {
   limit?: number;
   cursor?: string | null;
+  include_total?: boolean;
   query?: string;
   direction?: NoticeDirection;
   status?: string;
