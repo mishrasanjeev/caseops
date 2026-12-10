@@ -478,21 +478,29 @@ def embed_matter_attachment_chunks(
 
     now = utcnow()
     from caseops_api.services.corpus_ingest import (
+        PGVECTOR_DIMENSIONS,
         _apply_pgvector_batch_for_matter,
         _encode_vector,
         _postgres_backend,
     )
 
+    is_pg = _postgres_backend(session)
+    pgvector_chunks: list[MatterAttachmentChunk] = []
+    pgvector_vectors: list[list[float]] = []
     for chunk, vector in zip(attachment.chunks, result.vectors, strict=False):
+        use_pgvector = is_pg and len(vector) == PGVECTOR_DIMENSIONS
         chunk.embedding_model = result.model
         chunk.embedding_dimensions = result.dimensions
-        chunk.embedding_json = _encode_vector(vector)
+        chunk.embedding_json = None if use_pgvector else _encode_vector(vector)
         chunk.embedded_at = now
+        if use_pgvector:
+            pgvector_chunks.append(chunk)
+            pgvector_vectors.append(vector)
 
-    if _postgres_backend(session):
+    if pgvector_chunks:
         session.flush()
         _apply_pgvector_batch_for_matter(
-            session, chunks=list(attachment.chunks), vectors=result.vectors
+            session, chunks=pgvector_chunks, vectors=pgvector_vectors
         )
     return len(attachment.chunks)
 

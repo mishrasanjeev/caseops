@@ -8,8 +8,10 @@ from typing import Literal
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import Float, String, cast, literal, select, table
+from sqlalchemy import column as core_column
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.types import UserDefinedType
 
 from caseops_api.db.models import (
     Matter,
@@ -62,6 +64,22 @@ MIN_RETRIEVAL_SCORE = 20
 SOURCE_SNIPPET_LIMIT = 700
 STRUCTURED_MODES = {"sections", "allegations", "evidence", "chronology", "gaps"}
 STRUCTURED_ITEM_LIMIT = 12
+_MATTER_PGVECTOR_DIMENSIONS = 1024
+
+
+class _PostgresVector(UserDefinedType):
+    cache_ok = True
+
+    def get_col_spec(self, **_kwargs):
+        return "vector"
+
+
+_PG_MATTER_CHUNKS = table(
+    MatterAttachmentChunk.__tablename__,
+    core_column("id", String),
+    core_column("attachment_id", String),
+    core_column("embedding_vector", _PostgresVector()),
+)
 SUPPORTED_ANALYSIS_LANGUAGES: dict[MatterFileQAAnalysisLanguage, str] = {
     "en": "English",
     "hi": "Hindi",
@@ -145,6 +163,13 @@ class _SourceCandidate:
     attachment: MatterAttachment
     chunk: MatterAttachmentChunk
     content: str
+    attachment_id: str = ""
+    attachment_name: str = ""
+    attachment_document_type: str | None = None
+    chunk_id: str = ""
+    chunk_index: int = 0
+    has_embedding_model: bool = False
+    raw_embedding_json: str | None = None
 
 
 @dataclass(slots=True)
@@ -174,25 +199,33 @@ def ask_matter_file_question(
         session,
         context=context,
         matter_id=matter_id,
-        include_attachment_chunks=True,
+        load_locked_children=False,
     )
     _assert_matter_not_disposed(
         matter,
         operation="ask a Matter File Q&A question",
     )
+    resolved_matter_id = matter.id
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     question = _normalize_text(payload.question)
     document_type_filter = _normalize_document_type_filter(payload.document_type_filter)
     analysis_language = payload.analysis_language
 
-    if not matter.attachments:
+    is_pg = _is_postgresql_session(session)
+    attachments = _load_matter_attachments_for_qa(
+        session,
+        matter_id=resolved_matter_id,
+        defer_embedding_json=is_pg,
+    )
+    if not attachments:
         return _finalize_response(
             session,
             context=context,
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             question=question,
             answer_mode=payload.answer_mode,
             response=_refusal_response(
-                matter_id=matter.id,
+                matter_id=resolved_matter_id,
                 question=question,
                 status="no_documents",
                 analysis_language=analysis_language,
@@ -204,18 +237,19 @@ def ask_matter_file_question(
         )
 
     candidates = _matter_source_candidates(
-        matter.attachments,
+        attachments,
         document_type_filter=document_type_filter,
+        include_embedding_json=not is_pg,
     )
     if not candidates:
         return _finalize_response(
             session,
             context=context,
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             question=question,
             answer_mode=payload.answer_mode,
             response=_refusal_response(
-                matter_id=matter.id,
+                matter_id=resolved_matter_id,
                 question=question,
                 status="processing_required",
                 analysis_language=analysis_language,
@@ -226,16 +260,21 @@ def ask_matter_file_question(
             ),
         )
 
-    retrieved = _rank_sources(question=question, candidates=candidates, limit=payload.limit)
+    retrieved = _rank_sources(
+        question=question,
+        candidates=candidates,
+        limit=payload.limit,
+        session=session,
+    )
     if not retrieved:
         return _finalize_response(
             session,
             context=context,
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             question=question,
             answer_mode=payload.answer_mode,
             response=_refusal_response(
-                matter_id=matter.id,
+                matter_id=resolved_matter_id,
                 question=question,
                 status="insufficient_evidence",
                 analysis_language=analysis_language,
@@ -246,8 +285,6 @@ def ask_matter_file_question(
             ),
         )
 
-    resolved_matter_id = matter.id
-    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     company_id = context.company.id
     actor_membership_id = context.membership.id
     messages = _build_messages(
@@ -506,10 +543,119 @@ def export_matter_file_qa_note(
     )
 
 
+def _is_postgresql_session(session: Session) -> bool:
+    try:
+        bind = (
+            session.get_bind()
+            if hasattr(session, "get_bind")
+            else getattr(session, "bind", None)
+        )
+        return bind is not None and bind.dialect.name == "postgresql"
+    except Exception:
+        return False
+
+
+def _release_read_only_session_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
+def _load_matter_attachments_for_qa(
+    session: Session,
+    *,
+    matter_id: str,
+    defer_embedding_json: bool,
+) -> list[MatterAttachment]:
+    chunk_loader = selectinload(MatterAttachment.chunks)
+    if defer_embedding_json:
+        chunk_loader = chunk_loader.defer(MatterAttachmentChunk.embedding_json)
+    return list(
+        session.scalars(
+            select(MatterAttachment)
+            .options(chunk_loader)
+            .where(MatterAttachment.matter_id == matter_id)
+            .order_by(MatterAttachment.created_at.desc())
+        ).all()
+    )
+
+
+def _pg_has_matter_chunk_vectors(
+    session: Session,
+    *,
+    attachment_ids: list[str],
+) -> bool:
+    if not attachment_ids:
+        return False
+    try:
+        probe = session.execute(
+            select(literal(1))
+            .select_from(_PG_MATTER_CHUNKS)
+            .where(
+                _PG_MATTER_CHUNKS.c.attachment_id.in_(attachment_ids),
+                _PG_MATTER_CHUNKS.c.embedding_vector.is_not(None),
+            )
+            .limit(1)
+        ).first()
+    except Exception:
+        return False
+    return probe is not None
+
+
+def _pg_matter_chunk_similarities(
+    session: Session,
+    *,
+    attachment_ids: list[str],
+    chunk_ids: list[str],
+    query_vector: list[float],
+) -> dict[str, float]:
+    if not attachment_ids or not chunk_ids or not query_vector:
+        return {}
+    vec_literal = "[" + ",".join(f"{value:.6f}" for value in query_vector) + "]"
+    distance = _PG_MATTER_CHUNKS.c.embedding_vector.op("<=>", return_type=Float)(
+        cast(literal(vec_literal), _PostgresVector())
+    )
+    statement = select(
+        _PG_MATTER_CHUNKS.c.id,
+        (literal(1.0) - distance).label("similarity"),
+    ).where(
+        _PG_MATTER_CHUNKS.c.attachment_id.in_(attachment_ids),
+        _PG_MATTER_CHUNKS.c.id.in_(chunk_ids),
+        _PG_MATTER_CHUNKS.c.embedding_vector.is_not(None),
+    )
+    try:
+        rows = session.execute(statement).all()
+    except Exception:
+        return {}
+    return {
+        str(row.id): float(row.similarity)
+        for row in rows
+        if getattr(row, "similarity", None) is not None
+    }
+
+
+def _embed_matter_qa_query(session: Session, question: str) -> list[float] | None:
+    cleaned = question.strip()
+    if not cleaned:
+        return None
+    _release_read_only_session_before_io(session)
+    try:
+        from caseops_api.services.embeddings import build_provider as build_embedding_provider
+
+        provider = build_embedding_provider()
+        result = provider.embed([cleaned], input_type="query")
+    except Exception:
+        return None
+    if not result.vectors:
+        return None
+    return result.vectors[0]
+
+
 def _matter_source_candidates(
     attachments: list[MatterAttachment],
     *,
     document_type_filter: set[str] | None,
+    include_embedding_json: bool = True,
 ) -> list[_SourceCandidate]:
     candidates: list[_SourceCandidate] = []
     for attachment in attachments:
@@ -525,6 +671,15 @@ def _matter_source_candidates(
                     attachment=attachment,
                     chunk=chunk,
                     content=content,
+                    attachment_id=attachment.id,
+                    attachment_name=attachment.original_filename,
+                    attachment_document_type=attachment.document_type,
+                    chunk_id=chunk.id,
+                    chunk_index=chunk.chunk_index,
+                    has_embedding_model=bool(chunk.embedding_model),
+                    raw_embedding_json=(
+                        chunk.embedding_json if include_embedding_json else None
+                    ),
                 )
             )
     return candidates
@@ -535,19 +690,85 @@ def _rank_sources(
     question: str,
     candidates: list[_SourceCandidate],
     limit: int,
+    session: Session | None = None,
 ) -> list[_RetrievedSource]:
+    is_pg = session is not None and _is_postgresql_session(session)
+    pg_similarities: dict[str, float] = {}
+    legacy_embeddings: dict[str, list[float]] = {}
+    query_vector: list[float] | None = None
+
+    if is_pg and session is not None:
+        attachment_ids = sorted(
+            {candidate.attachment_id or candidate.attachment.id for candidate in candidates}
+        )
+        chunk_ids = [candidate.chunk_id or candidate.chunk.id for candidate in candidates]
+        has_pg_vectors = _pg_has_matter_chunk_vectors(
+            session,
+            attachment_ids=attachment_ids,
+        )
+        if has_pg_vectors:
+            query_vector = _embed_matter_qa_query(session, question)
+            if (
+                query_vector is not None
+                and len(query_vector) == _MATTER_PGVECTOR_DIMENSIONS
+            ):
+                pg_similarities = _pg_matter_chunk_similarities(
+                    session,
+                    attachment_ids=attachment_ids,
+                    chunk_ids=chunk_ids,
+                    query_vector=query_vector,
+                )
+        elif any(candidate.has_embedding_model for candidate in candidates):
+            query_vector = _embed_matter_qa_query(session, question)
+            if query_vector is not None:
+                legacy_ids = [
+                    candidate.chunk_id or candidate.chunk.id
+                    for candidate in candidates
+                    if candidate.has_embedding_model
+                ]
+                for chunk_id, raw_json in session.execute(
+                    select(
+                        MatterAttachmentChunk.id,
+                        MatterAttachmentChunk.embedding_json,
+                    ).where(
+                        MatterAttachmentChunk.attachment_id.in_(attachment_ids),
+                        MatterAttachmentChunk.id.in_(legacy_ids),
+                        MatterAttachmentChunk.embedding_json.is_not(None),
+                    )
+                ).all():
+                    decoded = _decode_embedding_json(raw_json)
+                    if decoded is not None:
+                        legacy_embeddings[str(chunk_id)] = decoded
+    elif session is not None and any(candidate.raw_embedding_json for candidate in candidates):
+        query_vector = _embed_matter_qa_query(session, question)
+
+    retrieval_candidates: list[RetrievalCandidate] = []
+    for candidate in candidates:
+        attachment_id = candidate.attachment_id or candidate.attachment.id
+        attachment_name = candidate.attachment_name or candidate.attachment.original_filename
+        chunk_id = candidate.chunk_id or candidate.chunk.id
+        similarity = pg_similarities.get(chunk_id)
+        if is_pg:
+            embedding = None if similarity is not None else legacy_embeddings.get(chunk_id)
+        elif query_vector is not None:
+            embedding = _decode_embedding_json(candidate.raw_embedding_json)
+        else:
+            embedding = None
+        retrieval_candidates.append(
+            RetrievalCandidate(
+                attachment_id=attachment_id,
+                attachment_name=attachment_name,
+                content=candidate.content,
+                embedding=embedding,
+                vector_similarity=similarity,
+            )
+        )
+
     ranked = rank_candidates(
         query=question,
-        candidates=[
-            RetrievalCandidate(
-                attachment_id=candidate.attachment.id,
-                attachment_name=candidate.attachment.original_filename,
-                content=candidate.content,
-                embedding=_embedding(candidate.chunk),
-            )
-            for candidate in candidates
-        ],
+        candidates=retrieval_candidates,
         limit=limit,
+        query_vector=query_vector,
     )
     used: set[tuple[str, str, str]] = set()
     retrieved: list[_RetrievedSource] = []
@@ -557,7 +778,16 @@ def _rank_sources(
         match = _match_candidate(result.attachment_id, result.content, candidates, used)
         if match is None:
             continue
-        used.add((match.attachment.id, match.chunk.id, match.content))
+        match_attachment_id = match.attachment_id or match.attachment.id
+        match_attachment_name = match.attachment_name or match.attachment.original_filename
+        match_document_type = (
+            match.attachment_document_type
+            if match.attachment_id
+            else match.attachment.document_type
+        )
+        match_chunk_id = match.chunk_id or match.chunk.id
+        match_chunk_index = match.chunk_index if match.chunk_id else match.chunk.chunk_index
+        used.add((match_attachment_id, match_chunk_id, match.content))
         retrieved.append(
             _RetrievedSource(
                 source_id=match.source_id,
@@ -567,11 +797,11 @@ def _rank_sources(
                 snippet=_bounded_snippet(result.snippet or match.content),
                 score=result.score,
                 matched_terms=result.matched_terms[:8],
-                attachment_id=match.attachment.id,
-                attachment_name=match.attachment.original_filename,
-                attachment_document_type=match.attachment.document_type,
-                chunk_id=match.chunk.id,
-                chunk_index=match.chunk.chunk_index,
+                attachment_id=match_attachment_id,
+                attachment_name=match_attachment_name,
+                attachment_document_type=match_document_type,
+                chunk_id=match_chunk_id,
+                chunk_index=match_chunk_index,
             )
         )
     return retrieved
@@ -584,21 +814,23 @@ def _match_candidate(
     used: set[tuple[str, str, str]],
 ) -> _SourceCandidate | None:
     for candidate in candidates:
-        key = (candidate.attachment.id, candidate.chunk.id, candidate.content)
+        cand_attachment_id = candidate.attachment_id or candidate.attachment.id
+        cand_chunk_id = candidate.chunk_id or candidate.chunk.id
+        key = (cand_attachment_id, cand_chunk_id, candidate.content)
         if key in used:
             continue
-        if candidate.attachment.id == attachment_id and candidate.content == content:
+        if cand_attachment_id == attachment_id and candidate.content == content:
             return candidate
     return None
 
 
-def _embedding(chunk: MatterAttachmentChunk) -> list[float] | None:
-    if not chunk.embedding_json:
+def _decode_embedding_json(raw: str | None) -> list[float] | None:
+    if not raw:
         return None
     try:
         import json
 
-        data = json.loads(chunk.embedding_json)
+        data = json.loads(raw)
     except (TypeError, ValueError):
         return None
     if not isinstance(data, list):
@@ -610,6 +842,10 @@ def _embedding(chunk: MatterAttachmentChunk) -> list[float] | None:
         except (TypeError, ValueError):
             return None
     return out or None
+
+
+def _embedding(chunk: MatterAttachmentChunk) -> list[float] | None:
+    return _decode_embedding_json(chunk.embedding_json)
 
 
 def _build_messages(

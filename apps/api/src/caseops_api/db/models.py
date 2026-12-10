@@ -13342,7 +13342,7 @@ class StatuteSectionChunk(Base):
     embedded_text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
-    embedding_json: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

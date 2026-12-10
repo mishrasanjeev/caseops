@@ -65,6 +65,9 @@ class RetrievalCandidate:
     # a query vector, the hybrid scorer blends cosine similarity with the
     # existing lexical score.
     embedding: list[float] | None = None
+    # Optional precomputed cosine similarity (e.g. from PostgreSQL pgvector).
+    # When present, preferred over Python cosine computation on ``embedding``.
+    vector_similarity: float | None = None
 
 
 @dataclass(slots=True)
@@ -170,7 +173,9 @@ def rank_candidates(
         # Hybrid blend: cosine similarity is mapped into the same rough scale
         # as the lexical score (max ~250) so the blend is meaningful.
         vector_component = 0.0
-        if query_vector is not None and candidate.candidate.embedding is not None:
+        if candidate.candidate.vector_similarity is not None:
+            vector_component = max(candidate.candidate.vector_similarity, 0.0) * 240
+        elif query_vector is not None and candidate.candidate.embedding is not None:
             vector_component = _cosine(query_vector, candidate.candidate.embedding) * 240
 
         if vector_component > 0:
