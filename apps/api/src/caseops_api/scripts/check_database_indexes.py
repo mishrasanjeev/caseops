@@ -41,17 +41,25 @@ REQUIRED_POSTGRES_SPECIAL_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("authority_documents", "ix_authority_documents_judge_trgm", "gin"),
     ("authority_documents", "ix_authority_documents_name_prefilter_trgm", "gin"),
     ("authority_documents", "ix_authority_documents_party_trgm", "gin"),
+    ("audit_events", "ix_audit_events_search_trgm", "gin"),
     ("clients", "ix_clients_name_trgm", "gin"),
+    ("ip_assets", "ix_ip_assets_title_trgm", "gin"),
+    ("ip_docket_records", "ix_ip_docket_records_identifier_trgm", "gin"),
+    ("ip_docket_records", "ix_ip_docket_records_title_trgm", "gin"),
     ("ip_public_journal_entries", "ix_ip_public_journal_entries_search_trgm", "gin"),
     ("ip_public_journal_notices", "ix_ip_public_journal_notices_search_trgm", "gin"),
     ("matters", "ix_matters_case_number_trgm", "gin"),
     ("matters", "ix_matters_client_name_trgm", "gin"),
     ("matters", "ix_matters_cnr_number_trgm", "gin"),
     ("matters", "ix_matters_filing_number_trgm", "gin"),
+    ("matters", "ix_matters_matter_code_trgm", "gin"),
     ("matters", "ix_matters_opposing_party_trgm", "gin"),
     ("matters", "ix_matters_temporary_e_case_number_trgm", "gin"),
+    ("matters", "ix_matters_title_trgm", "gin"),
     ("private_index_projections", "ix_private_projection_content_trgm", "gin"),
 )
+
+_UNUSED_INDEX_MIN_BYTES = 1024 * 1024
 
 
 def _alembic_config_path() -> Path:
@@ -279,6 +287,203 @@ def _duplicate_indexes(
     return duplicates
 
 
+def _left_prefix_redundant_indexes(
+    connection: Connection,
+    *,
+    inspector: sa.Inspector,
+    table_names: set[str],
+) -> list[dict[str, Any]]:
+    """Report non-unique, non-partial btree indexes strictly covered as a left prefix."""
+    special_names = {spec[1] for spec in REQUIRED_POSTGRES_SPECIAL_INDEXES}
+    if connection.dialect.name == "postgresql":
+        rows = connection.execute(
+            sa.text(
+                """
+                SELECT
+                    t.relname AS table_name,
+                    idx.relname AS index_name,
+                    i.indisprimary,
+                    i.indisunique,
+                    i.indnkeyatts,
+                    ARRAY(
+                        SELECT val
+                        FROM unnest(i.indkey) WITH ORDINALITY AS u(val, pos)
+                        WHERE pos <= i.indnkeyatts
+                        ORDER BY pos
+                    ) AS key_attnums,
+                    ARRAY(
+                        SELECT val
+                        FROM unnest(i.indclass) WITH ORDINALITY AS u(val, pos)
+                        WHERE pos <= i.indnkeyatts
+                        ORDER BY pos
+                    ) AS key_classes,
+                    ARRAY(
+                        SELECT val
+                        FROM unnest(i.indcollation) WITH ORDINALITY AS u(val, pos)
+                        WHERE pos <= i.indnkeyatts
+                        ORDER BY pos
+                    ) AS key_collations,
+                    ARRAY(
+                        SELECT val
+                        FROM unnest(i.indoption) WITH ORDINALITY AS u(val, pos)
+                        WHERE pos <= i.indnkeyatts
+                        ORDER BY pos
+                    ) AS key_options,
+                    ARRAY(
+                        SELECT a.attname
+                        FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, pos)
+                        JOIN pg_attribute AS a
+                          ON a.attrelid = i.indrelid
+                         AND a.attnum = k.attnum
+                        WHERE k.pos <= i.indnkeyatts
+                        ORDER BY k.pos
+                    ) AS column_names
+                FROM pg_index AS i
+                JOIN pg_class AS idx ON idx.oid = i.indexrelid
+                JOIN pg_class AS t ON t.oid = i.indrelid
+                JOIN pg_namespace AS ns ON ns.oid = t.relnamespace
+                JOIN pg_am AS am ON am.oid = idx.relam
+                WHERE ns.nspname = current_schema()
+                  AND am.amname = 'btree'
+                  AND i.indisvalid
+                  AND i.indisready
+                  AND i.indexprs IS NULL
+                  AND i.indpred IS NULL
+                  AND t.relname <> 'alembic_version'
+                ORDER BY t.relname, idx.relname
+                """
+            )
+        ).mappings()
+        by_table: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            by_table.setdefault(row["table_name"], []).append(dict(row))
+        findings: list[dict[str, Any]] = []
+        for table_name, entries in sorted(by_table.items()):
+            for candidate in entries:
+                if (
+                    candidate["indisprimary"]
+                    or candidate["indisunique"]
+                    or candidate["index_name"] in special_names
+                ):
+                    continue
+                width = int(candidate["indnkeyatts"])
+                if width <= 0:
+                    continue
+                cand_sig = (
+                    tuple(candidate["key_attnums"]),
+                    tuple(candidate["key_classes"]),
+                    tuple(candidate["key_collations"]),
+                    tuple(candidate["key_options"]),
+                )
+                covered_by = sorted(
+                    other["index_name"]
+                    for other in entries
+                    if other["index_name"] != candidate["index_name"]
+                    and int(other["indnkeyatts"]) > width
+                    and (
+                        tuple(other["key_attnums"][:width]),
+                        tuple(other["key_classes"][:width]),
+                        tuple(other["key_collations"][:width]),
+                        tuple(other["key_options"][:width]),
+                    )
+                    == cand_sig
+                )
+                if covered_by:
+                    findings.append(
+                        {
+                            "table_name": table_name,
+                            "index_name": candidate["index_name"],
+                            "columns": list(candidate["column_names"]),
+                            "covered_by": covered_by,
+                        }
+                    )
+        return findings
+
+    findings = []
+    for table_name in sorted(table_names):
+        if table_name == "alembic_version":
+            continue
+        coverers: list[tuple[str, tuple[str, ...]]] = []
+        pk_cols = tuple(inspector.get_pk_constraint(table_name).get("constrained_columns") or ())
+        if pk_cols:
+            coverers.append((f"{table_name}_pkey", pk_cols))
+        for unique in inspector.get_unique_constraints(table_name):
+            cols = tuple(unique.get("column_names") or ())
+            if cols:
+                coverers.append((str(unique.get("name") or f"uq_{table_name}"), cols))
+        plain: list[tuple[str, tuple[str, ...]]] = []
+        for index in inspector.get_indexes(table_name):
+            dialect_options = index.get("dialect_options") or {}
+            if dialect_options.get("sqlite_where") is not None:
+                continue
+            cols = tuple(index.get("column_names") or ())
+            if not cols or not all(cols):
+                continue
+            if index.get("expressions") and any(
+                str(expr) != col
+                for expr, col in zip(index["expressions"], cols, strict=False)
+            ):
+                continue
+            index_name = str(index["name"])
+            coverers.append((index_name, cols))
+            if not index.get("unique") and index_name not in special_names:
+                plain.append((index_name, cols))
+        for index_name, cols in sorted(plain):
+            covered_by = sorted(
+                {
+                    cname
+                    for cname, ccols in coverers
+                    if cname != index_name
+                    and len(ccols) > len(cols)
+                    and ccols[: len(cols)] == cols
+                }
+            )
+            if covered_by:
+                findings.append(
+                    {
+                        "table_name": table_name,
+                        "index_name": index_name,
+                        "columns": list(cols),
+                        "covered_by": covered_by,
+                    }
+                )
+    return findings
+
+
+def _unused_index_warnings(
+    connection: Connection,
+    *,
+    min_size_bytes: int = _UNUSED_INDEX_MIN_BYTES,
+) -> list[dict[str, Any]]:
+    """Report non-unique, non-PK PostgreSQL indexes with zero scans at or above 1 MiB."""
+    if connection.dialect.name != "postgresql":
+        return []
+    excluded_names = [spec[1] for spec in REQUIRED_POSTGRES_SPECIAL_INDEXES]
+    rows = connection.execute(
+        sa.text(
+            """
+            SELECT
+                s.relname AS table_name,
+                s.indexrelname AS index_name,
+                s.idx_scan,
+                pg_relation_size(s.indexrelid) AS index_size_bytes
+            FROM pg_stat_user_indexes AS s
+            JOIN pg_index AS i ON i.indexrelid = s.indexrelid
+            WHERE s.schemaname = current_schema()
+              AND s.idx_scan = 0
+              AND NOT i.indisunique
+              AND NOT i.indisprimary
+              AND pg_relation_size(s.indexrelid) >= :min_bytes
+              AND NOT (s.indexrelname = ANY(:excluded_names))
+            ORDER BY pg_relation_size(s.indexrelid) DESC, s.relname, s.indexrelname
+            LIMIT 50
+            """
+        ),
+        {"min_bytes": min_size_bytes, "excluded_names": excluded_names},
+    ).mappings()
+    return [dict(row) for row in rows]
+
+
 def _sequential_scan_warnings(connection: Connection) -> list[dict[str, Any]]:
     if connection.dialect.name != "postgresql":
         return []
@@ -301,6 +506,7 @@ def build_index_health_report(
     connection: Connection,
     *,
     strict_duplicates: bool = False,
+    strict_redundant: bool = False,
 ) -> dict[str, Any]:
     required_schema_revision = _required_schema_revision()
     inspector = sa.inspect(connection)
@@ -352,6 +558,11 @@ def build_index_health_report(
         inspector=inspector,
         table_names=table_names,
     )
+    left_prefix_redundant = _left_prefix_redundant_indexes(
+        connection,
+        inspector=inspector,
+        table_names=table_names,
+    )
     failures = {
         "foreign_key_gaps": [
             {
@@ -370,13 +581,19 @@ def build_index_health_report(
             [] if versions == [required_schema_revision] else versions
         ),
     }
-    has_failure = any(failures.values()) or (strict_duplicates and bool(duplicate_indexes))
+    has_failure = (
+        any(failures.values())
+        or (strict_duplicates and bool(duplicate_indexes))
+        or (strict_redundant and bool(left_prefix_redundant))
+    )
     return {
         "status": "ok" if not has_failure else "failed",
         "required_schema_revision": required_schema_revision,
         "schema_revisions": versions,
         **failures,
         "duplicate_indexes": duplicate_indexes,
+        "left_prefix_redundant_indexes": left_prefix_redundant,
+        "unused_index_warnings": _unused_index_warnings(connection),
         "sequential_scan_warnings": _sequential_scan_warnings(connection),
     }
 
@@ -387,6 +604,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         "--strict-duplicates",
         action="store_true",
         help="Treat exact-duplicate indexes as a fatal health-check failure.",
+    )
+    parser.add_argument(
+        "--strict-redundant",
+        action="store_true",
+        help="Treat left-prefix redundant indexes as a fatal health-check failure.",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
@@ -399,6 +621,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             report = build_index_health_report(
                 connection,
                 strict_duplicates=args.strict_duplicates,
+                strict_redundant=args.strict_redundant,
             )
     except Exception as exc:
         report = {"status": "failed", "error": str(exc)}

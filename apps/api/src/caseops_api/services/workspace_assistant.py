@@ -807,6 +807,7 @@ def search_assistant_scopes(
     per_type_fetch = per_type_limit + 1
     more_matches = False
     pattern = _like_pattern(query.strip())
+    lower_pattern = pattern.lower()
     company_id = context.company.id
     options: dict[tuple[str, str], AssistantScopeOption] = {}
 
@@ -827,7 +828,7 @@ def search_assistant_scopes(
         .where(
             Client.company_id == company_id,
             Client.is_active.is_(True),
-            Client.name.ilike(pattern, escape="\\"),
+            func.lower(Client.name).like(lower_pattern, escape="\\"),
             visible_clients_filter(session, context=context),
         )
         .order_by(Client.name.asc(), Client.id.asc())
@@ -852,9 +853,12 @@ def search_assistant_scopes(
             Matter.is_active.is_(True),
             visible_matters_filter(session, context=context),
             or_(
-                Matter.title.ilike(pattern, escape="\\"),
-                Matter.matter_code.ilike(pattern, escape="\\"),
-                Matter.client_name.ilike(pattern, escape="\\"),
+                func.lower(Matter.title).like(lower_pattern, escape="\\"),
+                func.lower(Matter.matter_code).like(lower_pattern, escape="\\"),
+                and_(
+                    Matter.client_name.is_not(None),
+                    func.lower(Matter.client_name).like(lower_pattern, escape="\\"),
+                ),
             ),
         )
         .order_by(Matter.updated_at.desc(), Matter.id.desc())
@@ -881,8 +885,11 @@ def search_assistant_scopes(
             general_ip_disclosure_filter(),
             visible_ip_dockets_filter(session, context=context),
             or_(
-                IpDocketRecord.title.ilike(pattern, escape="\\"),
-                IpDocketRecord.primary_identifier.ilike(pattern, escape="\\"),
+                func.lower(IpDocketRecord.title).like(lower_pattern, escape="\\"),
+                and_(
+                    IpDocketRecord.primary_identifier.is_not(None),
+                    func.lower(IpDocketRecord.primary_identifier).like(lower_pattern, escape="\\"),
+                ),
             ),
         )
         .order_by(IpDocketRecord.updated_at.desc(), IpDocketRecord.id.desc())
@@ -907,7 +914,7 @@ def search_assistant_scopes(
             IpAsset.company_id == company_id,
             general_ip_disclosure_filter(),
             visible_ip_dockets_filter(session, context=context),
-            IpAsset.title.ilike(pattern, escape="\\"),
+            func.lower(IpAsset.title).like(lower_pattern, escape="\\"),
         )
         .order_by(IpAsset.updated_at.desc(), IpAsset.id.desc())
         .limit(per_type_fetch)

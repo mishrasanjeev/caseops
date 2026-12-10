@@ -2500,6 +2500,10 @@ def _created_boundary(value: date, *, end: bool = False) -> datetime:
     return datetime.combine(value, time.max if end else time.min, tzinfo=UTC)
 
 
+def _escape_like_term(value: str) -> str:
+    return value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _apply_list_filters(stmt, filters: MatterListFilters):
     if (
         filters.min_claim_amount_minor is not None
@@ -2514,26 +2518,46 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
     if filters.id:
         stmt = stmt.where(Matter.id == filters.id.strip())
     if filters.q:
-        needle = f"%{filters.q.strip()}%"
+        escaped_q = _escape_like_term(filters.q)
+        needle = f"%{escaped_q}%"
+        lower_needle = f"%{escaped_q.lower()}%"
         stmt = stmt.where(
             or_(
-                Matter.title.ilike(needle),
-                Matter.matter_code.ilike(needle),
-                Matter.temporary_e_case_number.ilike(needle),
-                Matter.case_number.ilike(needle),
-                Matter.cnr_number.ilike(needle),
-                Matter.filing_number.ilike(needle),
-                Matter.client_name.ilike(needle),
-                Matter.opposing_party.ilike(needle),
-                Matter.court_name.ilike(needle),
-                Matter.court_forum_number.ilike(needle),
-                Matter.practice_area.ilike(needle),
+                func.lower(Matter.title).like(lower_needle, escape="\\"),
+                func.lower(Matter.matter_code).like(lower_needle, escape="\\"),
+                Matter.temporary_e_case_number.ilike(needle, escape="\\"),
+                Matter.case_number.ilike(needle, escape="\\"),
+                Matter.cnr_number.ilike(needle, escape="\\"),
+                Matter.filing_number.ilike(needle, escape="\\"),
+                and_(
+                    Matter.client_name.is_not(None),
+                    func.lower(Matter.client_name).like(lower_needle, escape="\\"),
+                ),
+                and_(
+                    Matter.opposing_party.is_not(None),
+                    func.lower(Matter.opposing_party).like(lower_needle, escape="\\"),
+                ),
+                Matter.court_name.ilike(needle, escape="\\"),
+                Matter.court_forum_number.ilike(needle, escape="\\"),
+                Matter.practice_area.ilike(needle, escape="\\"),
             )
         )
     if filters.client_name:
-        stmt = stmt.where(Matter.client_name.ilike(f"%{filters.client_name.strip()}%"))
+        lower_client = f"%{_escape_like_term(filters.client_name).lower()}%"
+        stmt = stmt.where(
+            and_(
+                Matter.client_name.is_not(None),
+                func.lower(Matter.client_name).like(lower_client, escape="\\"),
+            )
+        )
     if filters.opposing_party:
-        stmt = stmt.where(Matter.opposing_party.ilike(f"%{filters.opposing_party.strip()}%"))
+        lower_opposing = f"%{_escape_like_term(filters.opposing_party).lower()}%"
+        stmt = stmt.where(
+            and_(
+                Matter.opposing_party.is_not(None),
+                func.lower(Matter.opposing_party).like(lower_opposing, escape="\\"),
+            )
+        )
     if filters.forum_level:
         stmt = stmt.where(Matter.forum_level == filters.forum_level)
     if filters.court_id:
