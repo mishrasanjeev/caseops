@@ -839,7 +839,7 @@ def current_billing_state(
     session: Session,
     context: SessionContext,
     *,
-    commit_writes: bool = True,
+    commit_writes: bool = False,
 ) -> dict[str, Any]:
     subscription = ensure_grandfathered_subscription(session, context.company)
     account = ensure_billing_account(session, context.company)
@@ -1982,7 +1982,7 @@ def usage_report(
     context: SessionContext,
     period_start: datetime | None = None,
     period_end: datetime | None = None,
-    commit_writes: bool = True,
+    commit_writes: bool = False,
 ) -> BillingUsageReportResponse:
     subscription = ensure_grandfathered_subscription(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
@@ -2082,7 +2082,7 @@ def credit_ledger(
     session: Session,
     *,
     context: SessionContext,
-    commit_writes: bool = True,
+    commit_writes: bool = False,
 ) -> BillingCreditLedgerResponse:
     ensure_grandfathered_subscription(session, context.company)
     expire_due_ai_credits(session, company_id=context.company.id)
@@ -2559,7 +2559,7 @@ def create_demo_request(
     payload: DemoRequest,
     *,
     automated: bool = False,
-    commit: bool = True,
+    commit: bool = False,
 ) -> DemoRequestResponse:
     response = admit_demo(session, payload, automated=automated)
     # The scheduled worker owns transport; HTTP only acknowledges the durable outbox.

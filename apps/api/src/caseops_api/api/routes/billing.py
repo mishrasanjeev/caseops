@@ -68,7 +68,7 @@ def get_billing_plans(session: DbSession) -> BillingPlansResponse:
 
 @router.get("/current", response_model=BillingCurrentResponse)
 def get_current_billing(context: CurrentContext, session: DbSession) -> BillingCurrentResponse:
-    return BillingCurrentResponse(**current_billing_state(session, context))
+    return BillingCurrentResponse(**current_billing_state(session, context, commit_writes=True))
 
 
 @router.post("/checkout", response_model=BillingCheckoutResponse)
@@ -121,7 +121,7 @@ def get_billing_usage(
     context: CurrentContext,
     session: DbSession,
 ) -> BillingUsageReportResponse:
-    return usage_report(session, context=context)
+    return usage_report(session, context=context, commit_writes=True)
 
 
 @router.get("/credit-ledger", response_model=BillingCreditLedgerResponse)
@@ -129,7 +129,7 @@ def get_credit_ledger(
     context: CurrentContext,
     session: DbSession,
 ) -> BillingCreditLedgerResponse:
-    return credit_ledger(session, context=context)
+    return credit_ledger(session, context=context, commit_writes=True)
 
 
 @router.get("/credit-ledger/export")
@@ -210,7 +210,7 @@ def download_billing_statement(
 
 @router.get("/reports/spend", response_model=BillingUsageReportResponse)
 def get_spend_report(context: CurrentContext, session: DbSession) -> BillingUsageReportResponse:
-    return usage_report(session, context=context)
+    return usage_report(session, context=context, commit_writes=True)
 
 
 @router.get("/reports/spend/export")
@@ -287,5 +287,8 @@ def create_enrollment_demo_request(
     request: Request, payload: DemoRequest, session: DbSession
 ) -> DemoRequestResponse:
     return create_demo_request(
-        session, payload, automated="x-caseops-automated-test" in request.headers
+        session,
+        payload,
+        automated="x-caseops-automated-test" in request.headers,
+        commit=True,
     )

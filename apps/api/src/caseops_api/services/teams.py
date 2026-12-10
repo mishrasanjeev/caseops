@@ -633,7 +633,7 @@ def create_team(
     *,
     context: SessionContext,
     payload: TeamCreateRequest,
-    commit: bool = True,
+    commit: bool = False,
 ) -> TeamRecord:
     _lock_team_company(session, company_id=context.company.id)
     memberships = lock_company_memberships_for_assignment(
@@ -682,7 +682,7 @@ def update_team(
     context: SessionContext,
     team_id: str,
     payload: TeamUpdateRequest,
-    commit: bool = True,
+    commit: bool = False,
 ) -> TeamRecord:
     advisory_team = _load_team(session, context=context, team_id=team_id)
     team_snapshot = _team_mutation_snapshot(advisory_team)
@@ -877,7 +877,7 @@ def delete_team(
     *,
     context: SessionContext,
     team_id: str,
-    commit: bool = True,
+    commit: bool = False,
 ) -> None:
     team, memberships, role_fence, matters, dockets = _lock_whole_team_access_fence(
         session,
@@ -956,7 +956,7 @@ def add_team_member(
     team_id: str,
     membership_id: str,
     is_lead: bool = False,
-    commit: bool = True,
+    commit: bool = False,
 ) -> TeamRecord:
     _lock_team_company(session, company_id=context.company.id)
     memberships = lock_company_memberships_for_assignment(
@@ -1027,7 +1027,7 @@ def update_team_member_lead(
     team_id: str,
     team_membership_id: str,
     is_lead: bool,
-    commit: bool = True,
+    commit: bool = False,
 ) -> TeamRecord:
     company_id = context.company.id
     _lock_team_company(session, company_id=company_id)
@@ -1089,7 +1089,7 @@ def remove_team_member(
     team_id: str,
     membership_id: str,
     expected_team_membership_id: str | None = None,
-    commit: bool = True,
+    commit: bool = False,
 ) -> TeamRecord:
     team, row, memberships, role_fence, _matters, dockets = (
         _lock_single_team_member_access_fence(
@@ -1129,7 +1129,7 @@ def set_team_scoping(
     *,
     context: SessionContext,
     enabled: bool,
-    commit: bool = True,
+    commit: bool = False,
 ) -> bool:
     discovered_enabled = session.scalar(
         select(Company.team_scoping_enabled).where(Company.id == context.company.id)

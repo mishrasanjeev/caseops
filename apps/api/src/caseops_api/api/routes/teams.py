@@ -63,7 +63,7 @@ def post_team(
     context: TeamManager,
     session: DbSession,
 ) -> TeamRecord:
-    return create_team(session, context=context, payload=payload)
+    return create_team(session, context=context, payload=payload, commit=True)
 
 
 @router.patch(
@@ -78,7 +78,7 @@ def patch_team(
     session: DbSession,
 ) -> TeamRecord:
     return update_team(
-        session, context=context, team_id=team_id, payload=payload
+        session, context=context, team_id=team_id, payload=payload, commit=True
     )
 
 
@@ -114,7 +114,7 @@ def delete_team_endpoint(
     context: TeamManager,
     session: DbSession,
 ) -> None:
-    delete_team(session, context=context, team_id=team_id)
+    delete_team(session, context=context, team_id=team_id, commit=True)
 
 
 @router.post(
@@ -134,6 +134,7 @@ def post_team_member(
         team_id=team_id,
         membership_id=payload.membership_id,
         is_lead=payload.is_lead,
+        commit=True,
     )
 
 
@@ -159,6 +160,7 @@ def delete_team_member(
         team_id=team_id,
         membership_id=membership_id,
         expected_team_membership_id=expected_team_membership_id,
+        commit=True,
     )
 
 
@@ -184,6 +186,7 @@ def patch_team_member_lead(
         team_id=team_id,
         team_membership_id=team_membership_id,
         is_lead=payload.is_lead,
+        commit=True,
     )
 
 
@@ -197,5 +200,5 @@ def put_team_scoping(
     context: TeamManager,
     session: DbSession,
 ) -> TeamScopingResponse:
-    enabled = set_team_scoping(session, context=context, enabled=payload.enabled)
+    enabled = set_team_scoping(session, context=context, enabled=payload.enabled, commit=True)
     return TeamScopingResponse(enabled=enabled)
