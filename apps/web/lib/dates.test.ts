@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatLegalDate,
+  formatLegalDateTime,
   hearingTimeLabel,
   isCalendarDate,
   todayLocalDateInput,
@@ -8,20 +9,22 @@ import {
 } from "./dates";
 
 describe("formatLegalDate", () => {
-  it("renders a SQL Date (YYYY-MM-DD) as the same calendar day", () => {
-    // This value used to render as May 01 under any UTC-negative
-    // timezone because new Date("2026-05-02") is parsed as UTC
-    // midnight. Local-component parsing fixes that. We assert the
-    // day-of-month and year — the exact glyph order is locale-specific.
+  it("renders a SQL Date (YYYY-MM-DD) as standardized DD-MM-YYYY", () => {
+    // BUG-044: standardized DD-MM-YYYY display across the application while
+    // preserving exact local calendar day (no UTC midnight off-by-one shift).
     const out = formatLegalDate("2026-05-02");
-    expect(out).toMatch(/02/);
-    expect(out).toMatch(/2026/);
-    expect(out.toLowerCase()).toMatch(/may/);
+    expect(out).toBe("02-05-2026");
   });
 
   it("renders null / undefined as an em-dash placeholder", () => {
     expect(formatLegalDate(null)).toBe("—");
     expect(formatLegalDate(undefined)).toBe("—");
+    expect(formatLegalDateTime(null)).toBe("—");
+  });
+
+  it("formats calendar dates and timestamps consistently via formatLegalDateTime", () => {
+    expect(formatLegalDateTime("2026-12-07")).toBe("07-12-2026");
+    expect(formatLegalDateTime(new Date(2026, 11, 7, 14, 5))).toBe("07-12-2026, 14:05");
   });
 
   it("preserves the calendar day across a timezone hostile to UTC parsing", () => {

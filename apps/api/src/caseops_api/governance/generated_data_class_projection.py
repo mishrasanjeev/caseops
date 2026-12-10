@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "b5ae16f2e46cd35bd5f3cb4c4af8195cf826ba9c0bb1156117f2aef8e9ae7909"
-MAP_SCHEMA_FINGERPRINT = "515e12eaa72acefe0616ff190b03779f2a509fdf5e88697315f74646500cdc84"
+MAP_DOCUMENT_FINGERPRINT = "559060e298d6c4fa59f0a100d2fecb82aa4a35473b37fbf1c6198d4c81be4653"
+MAP_SCHEMA_FINGERPRINT = "fe5c2248330001c9db03dcb2d638f5dc2f99fe85ee760d7d400cc46c15de190d"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "4746d2c55a1fabec67e30f98fedfffbb9db1a6feeb78bc1fc667101483c21d79"
+ORM_SCHEMA_FINGERPRINT = "a21e61ef13272224f9869fa08f324629fc12b94f56514a8ab0e0952be3ac26f7"
 
-PROJECTION_ID = "a4c6916fd8ebc7b52313488e6666d2d0ec3c0d09c0f2b469c3320b0af74c0c77"
+PROJECTION_ID = "a4326b8d0c60cf829d7f64c9be8629e325f0427dc5c86ae144f7731a051e4fd6"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -306,6 +306,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "matter_invoice_exports",
         "matter_invoice_line_items",
         "matter_invoice_payment_attempts",
+        "matter_invoice_payments",
         "matter_invoices",
         "matter_next_hearing_history",
         "matter_next_hearing_suggestions",
@@ -340,6 +341,9 @@ INVENTORIED_SQL_TABLES = frozenset(
         "notification_rules",
         "outside_counsel",
         "outside_counsel_spend_records",
+        "outside_counsel_task_files",
+        "outside_counsel_task_reference_docs",
+        "outside_counsel_tasks",
         "payment_webhook_events",
         "pine_labs_production_activation_decisions",
         "pine_labs_uat_runs",
@@ -418,6 +422,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "voyage_usage",
         "workspace_conduct_acceptances",
         "workspace_conduct_reports",
+        "workspace_registration_otps",
     }
 )
 

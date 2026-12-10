@@ -454,6 +454,7 @@ class InvoiceStatus(StrEnum):
     ISSUED = "issued"
     PARTIALLY_PAID = "partially_paid"
     PAID = "paid"
+    REJECTED = "rejected"
     VOID = "void"
 
 
@@ -693,13 +694,26 @@ class AuthorityCitationTreatment(StrEnum):
     """
 
     FOLLOWED = "followed"
+    AFFIRMED = "affirmed"
+    APPROVED = "approved"
     DISTINGUISHED = "distinguished"
+    LIMITED = "limited"
+    CRITICISED = "criticised"
+    MODIFIED = "modified"
+    CORRECTED = "corrected"
     OVERRULED = "overruled"
-    DOUBTED = "doubted"
     REVERSED = "reversed"
+    SUPERSEDED = "superseded"
+    REVOKED = "revoked"
+    OBSOLETE = "obsolete"
+    RESCINDED = "rescinded"
+    DOUBTED = "doubted"
+    QUESTIONED = "questioned"
     DISSENTED = "dissented"
     CONSIDERED = "considered"
+    EXPLAINED = "explained"
     NEUTRAL = "neutral"
+    CITED_ONLY = "cited_only"
 
 
 class AuthorityDocumentType(StrEnum):
@@ -5992,6 +6006,19 @@ class MatterAttachment(Base):
         index=True,
     )
     removal_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # Outside Counsel Enhancement §7: track task-linked submissions directly on
+    # the promoted MatterAttachment so status updates edit one record in place.
+    outside_counsel_task_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True
+    )
+    outside_counsel_id: Mapped[str | None] = mapped_column(
+        ForeignKey("outside_counsel.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    oc_review_status: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    oc_submission_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    oc_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     matter: Mapped[Matter] = relationship(back_populates="attachments")
     uploaded_by_membership: Mapped[CompanyMembership | None] = relationship(
@@ -7407,6 +7434,21 @@ class MatterInvoice(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     pine_labs_payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     pine_labs_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Outside Counsel Enhancement §10-11: link invoices to counsel/assignment/tasks
+    # and preserve immutable revision chains without double-counting totals.
+    outside_counsel_id: Mapped[str | None] = mapped_column(
+        ForeignKey("outside_counsel.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    outside_counsel_assignment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_outside_counsel_assignments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    supersedes_invoice_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linked_task_ids_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -9695,7 +9737,7 @@ class Client(Base):
     kyc_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
-        default=ClientKycStatus.NOT_REQUIRED,
+        default=ClientKycStatus.REQUIRED,
     )
     # Phase B M11 slice 3 — KYC audit trail. Without these the
     # status badge has no provenance: under a compliance audit the
@@ -10634,6 +10676,11 @@ class AuthorityDocument(Base):
     __tablename__ = "authority_documents"
     __table_args__ = (
         UniqueConstraint("canonical_key", name="uq_authority_document_canonical_key"),
+        Index(
+            "ix_authority_documents_court_name_decision_date",
+            "court_name",
+            "decision_date",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -10880,6 +10927,10 @@ class AuthorityCitation(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    proposition_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    paragraph_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    statute_section_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    statutory_outcome: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -12046,6 +12097,11 @@ class Draft(Base):
     # instead of a free-form focus note. Optional — drafts created
     # without the stepper stay at NULL.
     facts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # BUG-095: persisted pre-filing checklist manual ticks keyed by item id.
+    filing_checklist_state_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # BUG-114: selected court profile and the profile last used to generate body.
+    court_profile_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    generated_court_profile_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -12411,9 +12467,10 @@ class SourceLinkReport(Base):
 
 
 class MatterAccessLevel(StrEnum):
-    # Single-level v1: if the grant exists, the membership gets full
-    # access to the matter. Finer gradation (read-only, billing-only,
-    # etc.) can land behind this enum without a migration.
+    VIEW = "view"
+    EDIT = "edit"
+    MANAGE = "manage"
+    # Legacy v1 value kept for backward compatibility (maps to EDIT).
     MEMBER = "member"
 
 
@@ -14277,6 +14334,8 @@ class Team(Base):
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, default=TeamKind.TEAM)
+    department: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    practice_area: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -23109,6 +23168,20 @@ MatterAttachmentRendition = _rendition_models.MatterAttachmentRendition
 from caseops_api.db import client_kyc_document_models as _client_kyc_models  # noqa: E402
 
 ClientKycDocument = _client_kyc_models.ClientKycDocument
+
+from caseops_api.db import (  # noqa: E402
+    outside_counsel_workflow_models as _oc_workflow_models,
+)
+
+OutsideCounselTaskStatus = _oc_workflow_models.OutsideCounselTaskStatus
+OutsideCounselTaskPriority = _oc_workflow_models.OutsideCounselTaskPriority
+OutsideCounselFileStage = _oc_workflow_models.OutsideCounselFileStage
+OutsideCounselFileReviewStatus = _oc_workflow_models.OutsideCounselFileReviewStatus
+OutsideCounselTask = _oc_workflow_models.OutsideCounselTask
+OutsideCounselTaskReferenceDoc = _oc_workflow_models.OutsideCounselTaskReferenceDoc
+OutsideCounselTaskFile = _oc_workflow_models.OutsideCounselTaskFile
+MatterInvoicePayment = _oc_workflow_models.MatterInvoicePayment
+WorkspaceRegistrationOtp = _oc_workflow_models.WorkspaceRegistrationOtp
 
 ensure_foreign_key_indexes(Base.metadata)
 

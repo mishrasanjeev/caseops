@@ -502,3 +502,13 @@
     @apply surface-ink;
   }
 }
+
+/* Bounded scrollable lists that keep scrollbars visually hidden while remaining
+   scrollable via wheel, touchpad, touch, and keyboard focus. */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
