@@ -284,6 +284,7 @@ def _seed_authority(
             extracted_char_count=len(doc_text),
             bench_name=bench_name,
             judges_json=json.dumps(judges_json) if judges_json else None,
+            sections_cited_json=sections,
             structured_version=1,
             ingested_at=datetime.now(UTC),
         )

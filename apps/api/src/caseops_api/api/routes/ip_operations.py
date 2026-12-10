@@ -1013,9 +1013,14 @@ def get_ip_documents(
     session: DbSession,
     docket_id: Annotated[str | None, Query(max_length=36)] = None,
     include_history: Annotated[bool, Query()] = False,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
 ) -> IpDocumentListResponse:
     return list_ip_documents(
-        session, context=context, docket_id=docket_id, include_history=include_history
+        session,
+        context=context,
+        docket_id=docket_id,
+        include_history=include_history,
+        limit=limit,
     )
 
 

@@ -351,6 +351,7 @@ MatterArchiver = Annotated[SessionContext, Depends(require_capability("matters:a
 DraftCreator = Annotated[SessionContext, Depends(require_capability("drafts:create"))]
 DraftEditor = Annotated[SessionContext, Depends(require_capability("drafts:edit"))]
 DraftGenerator = Annotated[SessionContext, Depends(require_capability("drafts:generate"))]
+AIGenerator = Annotated[SessionContext, Depends(require_capability("ai:generate"))]
 DraftReviewer = Annotated[SessionContext, Depends(require_capability("drafts:review"))]
 DraftFinalizer = Annotated[SessionContext, Depends(require_capability("drafts:finalize"))]
 HearingPackGenerator = Annotated[
@@ -692,7 +693,8 @@ async def dry_run_current_company_matter_import(
             MATTER_IMPORT_DOCUMENT_MANIFEST_MAX_BYTES + 1
         )
         document_filenames.extend(
-            parse_matter_import_document_manifest(
+            await run_in_threadpool(
+                parse_matter_import_document_manifest,
                 filename=document_manifest.filename or "documents.txt",
                 content=manifest_content,
             )
@@ -700,7 +702,8 @@ async def dry_run_current_company_matter_import(
     if document_archive is not None:
         archive_content = await document_archive.read(MATTER_IMPORT_DOCUMENT_ARCHIVE_MAX_BYTES + 1)
         document_filenames.extend(
-            parse_matter_import_document_archive(
+            await run_in_threadpool(
+                parse_matter_import_document_archive,
                 filename=document_archive.filename or "documents.zip",
                 content_type=document_archive.content_type,
                 content=archive_content,
@@ -1544,7 +1547,7 @@ def get_current_company_matter_summary(
 def post_current_company_matter_summary_regenerate(
     request: Request,
     matter_id: str,
-    context: CurrentContext,
+    context: AIGenerator,
     session: DbSession,
 ) -> MatterExecutiveSummary:
     # EG-005 (2026-04-23): the service caches on the matter row.

@@ -12,7 +12,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from caseops_api.api.dependencies import DbSession, get_current_context
+from caseops_api.api.dependencies import (
+    DbSession,
+    get_current_context,
+    require_capability,
+)
 from caseops_api.core.rate_limit import (
     ai_route_rate_limit,
     limiter,
@@ -40,6 +44,7 @@ from caseops_api.services.template_recommender import recommend_templates
 
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
+DraftGenerator = Annotated[SessionContext, Depends(require_capability("drafts:generate"))]
 
 
 class DraftTemplateSummary(BaseModel):
@@ -326,7 +331,7 @@ class DraftPreviewResponse(BaseModel):
 def post_drafting_preview(
     request: Request,
     payload: DraftPreviewRequest,
-    context: CurrentContext,
+    context: DraftGenerator,
     session: DbSession,
 ) -> DraftPreviewResponse:
     try:
