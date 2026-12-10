@@ -11,14 +11,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { cn } from "@/lib/cn";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
+import { forumLevelLabel } from "@/lib/display-labels";
 import { formatClaimAmount } from "@/lib/matter-claim";
-
-const FORUM_LABEL: Record<string, string> = {
-  lower_court: "Lower court",
-  high_court: "High Court",
-  supreme_court: "Supreme Court",
-  tribunal: "Tribunal",
-};
 
 function formatDate(value: string | null | undefined): string {
   // next_hearing_on is a SQL Date — parse local to avoid the off-by-
@@ -31,10 +25,10 @@ function formatDate(value: string | null | undefined): string {
 }
 
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
-  const forumLabel = matter.forum_level ? FORUM_LABEL[matter.forum_level] ?? matter.forum_level : null;
+  const forumLabel = forumLevelLabel(matter.forum_level);
   const facts: { icon: typeof Briefcase; label: string; value: string }[] = [
     { icon: Briefcase, label: "Code", value: matter.matter_code },
-    { icon: Scale, label: "Forum", value: forumLabel ?? "—" },
+    { icon: Scale, label: "Forum", value: forumLabel || "—" },
     { icon: Gavel, label: "Next hearing", value: formatDate(matter.next_hearing_on) },
     { icon: User, label: "Client", value: matter.client_name ?? "—" },
     {

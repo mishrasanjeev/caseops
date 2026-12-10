@@ -8,7 +8,8 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/Input";
-import { listClients, listMatters } from "@/lib/api/endpoints";
+import { listClients } from "@/lib/api/endpoints-clients";
+import { listMatters } from "@/lib/api/endpoints-matters";
 import { listNotices } from "@/lib/api/notices";
 import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";

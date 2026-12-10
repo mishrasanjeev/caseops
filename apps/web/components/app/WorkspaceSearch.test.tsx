@@ -19,8 +19,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
 }));
 
-vi.mock("@/lib/api/endpoints", () => ({
+vi.mock("@/lib/api/endpoints-clients", () => ({
   listClients: listClientsMock,
+}));
+
+vi.mock("@/lib/api/endpoints-matters", () => ({
   listMatters: listMattersMock,
 }));
 

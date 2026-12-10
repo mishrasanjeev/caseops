@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchCourtProfile } from "@/lib/api/endpoints";
+import { forumLevelLabel } from "@/lib/display-labels";
 import { useCapability } from "@/lib/capabilities";
 
 export default function CourtProfilePage() {
@@ -75,7 +76,7 @@ export default function CourtProfilePage() {
       </Link>
 
       <PageHeader
-        eyebrow={profile.court.forum_level.replace(/_/g, " ")}
+        eyebrow={forumLevelLabel(profile.court.forum_level)}
         title={profile.court.name}
         description={
           profile.court.jurisdiction

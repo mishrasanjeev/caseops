@@ -1,5 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +17,13 @@ vi.mock("@/lib/api/ai-feedback", () => ({
 vi.mock("@/lib/capabilities", () => ({ useCapability: mocks.useCapability }));
 
 import AIFeedbackPage from "@/app/app/admin/ai-feedback/page";
+
+function withClient(children: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
 
 const ITEM = {
   id: "feedback-1",
@@ -57,7 +66,7 @@ describe("AIFeedbackPage", () => {
 
   it("loads a bounded filtered queue and applies an optimistic review", async () => {
     const user = userEvent.setup();
-    render(<AIFeedbackPage />);
+    render(withClient(<AIFeedbackPage />));
 
     expect(await screen.findByText("The source did not support this sentence.")).toBeVisible();
     expect(mocks.listAIFeedback).toHaveBeenCalledWith({ status: "open", limit: 50 });
@@ -76,7 +85,7 @@ describe("AIFeedbackPage", () => {
 
   it("does not call the queue when workspace admin capability is absent", () => {
     mocks.useCapability.mockReturnValue(false);
-    render(<AIFeedbackPage />);
+    render(withClient(<AIFeedbackPage />));
     expect(screen.getByText("Workspace administrator access is required.")).toBeVisible();
     expect(mocks.listAIFeedback).not.toHaveBeenCalled();
   });

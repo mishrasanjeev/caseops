@@ -1,7 +1,8 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, LoaderCircle, MessageSquareWarning, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -13,7 +14,9 @@ import {
 } from "@/lib/api/ai-feedback";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
+
+type AIFeedbackListResponse = Awaited<ReturnType<typeof listAIFeedback>>;
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -26,41 +29,33 @@ function formatDate(value: string) {
 }
 
 function label(value: string | null) {
-  if (!value) return "Uncategorised";
-  return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return enumLabel(value) || "Uncategorised";
 }
 
 export default function AIFeedbackPage() {
   const canAdmin = useCapability("workspace:admin");
-  const [items, setItems] = useState<AIFeedbackRecord[]>([]);
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<AIFeedbackStatus | "">("open");
   const [surface, setSurface] = useState<"product_guide" | "workspace_assistant" | "">("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!canAdmin) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await listAIFeedback({
+  const queryKey = ["admin", "ai-feedback", { status, surface }] as const;
+  const feedbackQuery = useQuery({
+    queryKey,
+    queryFn: () =>
+      listAIFeedback({
         ...(status ? { status } : {}),
         ...(surface ? { surface } : {}),
         limit: 50,
-      });
-      setItems(response.items);
-      setHasMore(response.has_more);
-    } catch (caught) {
-      setError(apiErrorMessage(caught, "The feedback queue could not be loaded."));
-    } finally {
-      setBusy(false);
-    }
-  }, [canAdmin, status, surface]);
+      }),
+    enabled: canAdmin,
+  });
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const items = feedbackQuery.data?.items ?? [];
+  const hasMore = feedbackQuery.data?.has_more ?? false;
+  const busy = feedbackQuery.isFetching;
+  const error = feedbackQuery.isError
+    ? apiErrorMessage(feedbackQuery.error, "The feedback queue could not be loaded.")
+    : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -73,7 +68,7 @@ export default function AIFeedbackPage() {
             <button
               type="button"
               disabled={!canAdmin || busy}
-              onClick={() => void load()}
+              onClick={() => void feedbackQuery.refetch()}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] bg-white text-[var(--color-ink-2)] disabled:opacity-60"
             >
               <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} aria-hidden />
@@ -133,9 +128,20 @@ export default function AIFeedbackPage() {
                 <FeedbackRow
                   key={item.id}
                   item={item}
-                  onUpdated={(updated) =>
-                    setItems((current) => current.map((row) => (row.id === updated.id ? updated : row)))
-                  }
+                  onUpdated={(updated) => {
+                    queryClient.setQueryData<AIFeedbackListResponse>(queryKey, (current) =>
+                      current
+                        ? {
+                            ...current,
+                            items: current.items.map((row) => (row.id === updated.id ? updated : row)),
+                          }
+                        : current,
+                    );
+                    void queryClient.invalidateQueries({
+                      queryKey: ["admin", "ai-feedback"],
+                      refetchType: "inactive",
+                    });
+                  }}
                 />
               ))}
             </div>
@@ -160,26 +166,24 @@ function FeedbackRow({
     item.status === "open" ? "in_review" : item.status === "in_review" ? "resolved" : item.status,
   );
   const [notes, setNotes] = useState(item.review_notes ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const terminal = item.status === "resolved" || item.status === "dismissed";
 
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await reviewAIFeedback(item.id, {
+  const reviewMutation = useMutation({
+    mutationFn: () =>
+      reviewAIFeedback(item.id, {
         expected_updated_at: item.updated_at,
         status: nextStatus,
         ...(notes.trim() ? { review_notes: notes.trim() } : {}),
-      });
+      }),
+    onSuccess: (updated) => {
       onUpdated(updated);
-    } catch (caught) {
-      setError(apiErrorMessage(caught, "Feedback could not be updated."));
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  });
+
+  const busy = reviewMutation.isPending;
+  const error = reviewMutation.isError
+    ? apiErrorMessage(reviewMutation.error, "Feedback could not be updated.")
+    : null;
 
   return (
     <article className="min-w-0 py-5" data-feedback-id={item.id}>
@@ -226,7 +230,7 @@ function FeedbackRow({
             <button
               type="button"
               disabled={terminal || busy}
-              onClick={() => void save()}
+              onClick={() => reviewMutation.mutate()}
               className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-sm font-semibold text-white disabled:opacity-60"
             >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}

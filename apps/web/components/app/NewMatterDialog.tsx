@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Loader2, Plus } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -30,15 +31,11 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
-import {
-  EMPTY_FORUM_SELECTION,
-  ForumSelector,
-  forumSelectionFromEntry,
-  isConsumerDistrictFallbackForumSelection,
-  isDistrictFallbackForumSelection,
-  isLegacyForumSelection,
-  type ForumSelection,
+import type {
+  ForumCategory,
+  ForumSelection,
 } from "@/components/matters/ForumSelector";
+import type { ForumCatalogEntry } from "@/lib/api/schemas";
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatter, fetchForumCatalog } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
@@ -48,6 +45,84 @@ import {
   MATTER_CODE_MESSAGE,
   normalizeMatterCodeInput,
 } from "@/lib/matter-code";
+
+const ForumSelector = dynamic(
+  () => import("@/components/matters/ForumSelector").then((m) => m.ForumSelector),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-24 animate-pulse rounded-md bg-[var(--color-bg-2)]" />
+    ),
+  },
+);
+
+const EMPTY_FORUM_SELECTION: ForumSelection = {
+  forum_category: "high_court",
+  forum_level: "high_court",
+  court_id: null,
+  court_name: null,
+  forum_catalog_entry_id: null,
+  forum_state: null,
+  forum_district: null,
+  forum_city: null,
+  forum_consumer_level: null,
+};
+
+function isLegacyForumSelection(value: ForumSelection): boolean {
+  return (
+    value.forum_category === "legacy" ||
+    (value.forum_category === undefined &&
+      !value.forum_catalog_entry_id &&
+      !value.court_id &&
+      Boolean(value.court_name?.trim()))
+  );
+}
+
+function isDistrictFallbackForumSelection(value: ForumSelection): boolean {
+  return (
+    value.forum_category === "district_court" &&
+    value.forum_level === "lower_court" &&
+    !value.forum_catalog_entry_id &&
+    !value.court_id
+  );
+}
+
+function isConsumerDistrictFallbackForumSelection(
+  value: ForumSelection,
+): boolean {
+  return (
+    ["consumer_forum", "district_commission"].includes(
+      value.forum_category ?? "",
+    ) &&
+    value.forum_level === "tribunal" &&
+    value.forum_consumer_level === "district" &&
+    !value.forum_catalog_entry_id &&
+    !value.court_id
+  );
+}
+
+function categoryFromEntry(entry: ForumCatalogEntry): ForumCategory {
+  if (entry.forum_type !== "consumer_forum") {
+    return entry.forum_type as ForumCategory;
+  }
+  if (entry.consumer_level === "national") return "ncdrc";
+  if (entry.consumer_level === "state") return "state_commission";
+  return "district_commission";
+}
+
+function forumSelectionFromEntry(entry: ForumCatalogEntry): ForumSelection {
+  return {
+    forum_category: categoryFromEntry(entry),
+    forum_level: entry.forum_level,
+    court_id: entry.court_id ?? null,
+    court_name: entry.name,
+    forum_catalog_entry_id: entry.id,
+    forum_state: entry.state ?? null,
+    forum_district: entry.district ?? null,
+    forum_city: entry.city ?? null,
+    forum_consumer_level: entry.consumer_level ?? null,
+  };
+}
 
 const schema = z.object({
   title: z.string().min(3, "At least 3 characters."),
