@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Download,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -38,6 +39,11 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import {
+  fetchDraftCourtProfileState,
+  listCourtFormatProfilesByCategory,
+  updateDraftCourtProfile,
+} from "@/lib/api/drafting-enhancements";
+import {
   approveDraft,
   draftDocxUrl,
   draftFilingBundleUrl,
@@ -53,7 +59,9 @@ import {
 } from "@/lib/api/endpoints";
 import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
+import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 const ACTION_LABEL: Record<string, string> = {
   edit: "Edited",
@@ -62,6 +70,38 @@ const ACTION_LABEL: Record<string, string> = {
   approve: "Approved",
   finalize: "Finalized",
 };
+
+const VALID_FORUM_CATEGORIES = new Set([
+  "high_court",
+  "supreme_court",
+  "district_court",
+  "tribunal",
+]);
+
+function resolveMatterCourtCategory(
+  forumLevel?: string | null,
+  courtName?: string | null,
+): string | undefined {
+  const normForum = (forumLevel ?? "").trim().toLowerCase();
+  if (VALID_FORUM_CATEGORIES.has(normForum)) {
+    return normForum;
+  }
+  const normCourt = (courtName ?? "").trim().toLowerCase();
+  if (!normCourt) return undefined;
+  if (normCourt.includes("supreme court")) return "supreme_court";
+  if (normCourt.includes("high court")) return "high_court";
+  if (normCourt.includes("tribunal") || normCourt.includes("nclt") || normCourt.includes("drt")) {
+    return "tribunal";
+  }
+  if (
+    normCourt.includes("district court") ||
+    normCourt.includes("sessions court") ||
+    normCourt.includes("magistrate")
+  ) {
+    return "district_court";
+  }
+  return undefined;
+}
 
 export default function MatterDraftDetailPage() {
   const params = useParams<{ id: string; draftId: string }>();
@@ -74,10 +114,25 @@ export default function MatterDraftDetailPage() {
     queryFn: () => fetchDraft({ matterId, draftId }),
   });
 
+  const workspace = useMatterWorkspace(matterId);
+  const matter = workspace?.data?.matter;
+  const matterCourtCategory = resolveMatterCourtCategory(
+    matter?.forum_level,
+    matter?.court_name,
+  );
+
   const refreshCaches = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: ["matters", matterId, "drafts"],
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "drafts"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "drafts", draftId, "court-profile"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["filing-checklist", matterId, draftId],
+      }),
+    ]);
     await query.refetch();
   };
 
@@ -109,8 +164,6 @@ export default function MatterDraftDetailPage() {
     mutationFn: () => approveDraft(matterId, draftId),
     onSuccess: makeSuccess("Draft approved"),
     onError: async (err) => {
-      // RFC 7807 `type` lets us render a precise recovery message for
-      // the fail-closed approve gate.
       if (isApiErrorShape(err) && err.problemType === "verified_citations_required") {
         toast.error(
           "Approval requires a verified citation in the current revision. Review the matter context and regenerate before submitting the new revision.",
@@ -118,7 +171,6 @@ export default function MatterDraftDetailPage() {
       } else {
         makeError("Could not approve the draft.")(err);
       }
-      // Another reviewer may have replaced the displayed revision.
       await query.refetch();
     },
   });
@@ -158,6 +210,8 @@ export default function MatterDraftDetailPage() {
         <DraftBody
           draft={query.data}
           matterId={matterId}
+          matterCourtCategory={matterCourtCategory}
+          onRefreshAll={refreshCaches}
           onGenerate={(focusNote) => generate.mutate(focusNote)}
           onSubmit={() => submit.mutate()}
           onRequestChanges={() => requestChanges.mutate()}
@@ -185,27 +239,32 @@ function CourtProfileSelector({
   selectedProfile,
   value,
   loading,
+  disabled,
+  categoryHint,
   onChange,
 }: {
   profiles: CourtFormatProfile[];
   selectedProfile: CourtFormatProfile | undefined;
   value: string;
   loading: boolean;
+  disabled?: boolean;
+  categoryHint?: string;
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-1 sm:w-56">
+    <div className="flex w-full min-w-0 flex-col gap-1 sm:w-64">
       <label
         htmlFor="court-profile-select"
         className="text-xs font-medium text-[var(--color-mute)]"
       >
         Court profile
+        {categoryHint ? ` (${CATEGORY_LABEL[categoryHint] ?? codeLabel(categoryHint)})` : ""}
       </label>
       <select
         id="court-profile-select"
         className="w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-2 py-1.5 text-sm text-[var(--color-ink)]"
         value={value}
-        disabled={loading}
+        disabled={loading || disabled}
         onChange={(event) => onChange(event.target.value)}
         data-testid="court-profile-select"
       >
@@ -221,7 +280,7 @@ function CourtProfileSelector({
           className="text-xs text-[var(--color-mute)]"
           data-testid="court-profile-details"
         >
-          {CATEGORY_LABEL[selectedProfile.category] ?? selectedProfile.category}
+          {CATEGORY_LABEL[selectedProfile.category] ?? codeLabel(selectedProfile.category)}
           {" · "}
           {selectedProfile.body_font_size_pt}pt
           {" · "}
@@ -243,6 +302,8 @@ const CATEGORY_LABEL: Record<string, string> = {
 function DraftBody({
   draft,
   matterId,
+  matterCourtCategory,
+  onRefreshAll,
   onGenerate,
   onSubmit,
   onRequestChanges,
@@ -255,6 +316,8 @@ function DraftBody({
 }: {
   draft: Draft;
   matterId: string;
+  matterCourtCategory?: string;
+  onRefreshAll: () => Promise<void>;
   onGenerate: (focusNote?: string) => void;
   onSubmit: () => void;
   onRequestChanges: () => void;
@@ -317,14 +380,106 @@ function DraftBody({
     || draft.template_type === "government_suit_notice"
     || draft.template_type === "legal_notice_reply";
   const isNonCourtDocument = hasNonCourtReference || (!currentVersion && isNewNonCourtType);
+
+  // BUG-112 & BUG-114: fetch persisted court profile state & missing-facts advisory.
+  const profileStateQuery = useQuery({
+    queryKey: ["matters", matterId, "drafts", draft.id, "court-profile"],
+    queryFn: () => fetchDraftCourtProfileState({ matterId, draftId: draft.id }),
+    enabled: !isNonCourtDocument,
+    retry: false,
+  });
+
   const [courtProfileKey, setCourtProfileKey] = useState("");
+  const [needsRegenRetry, setNeedsRegenRetry] = useState(false);
+  const hydratedProfileRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const serverKey = profileStateQuery.data?.court_profile_key ?? null;
+    if (serverKey && hydratedProfileRef.current !== serverKey) {
+      hydratedProfileRef.current = serverKey;
+      setCourtProfileKey(serverKey);
+    }
+  }, [profileStateQuery.data?.court_profile_key]);
+
+  // BUG-115: load profiles filtered to the matter's court category when known
+  // (High Court -> all 25 Indian High Courts only; Supreme Court -> SC only).
   const profilesQuery = useQuery({
-    queryKey: ["drafting", "court-profiles"],
-    queryFn: listCourtFormatProfiles,
+    queryKey: ["drafting", "court-profiles", matterCourtCategory ?? "all"],
+    queryFn: () =>
+      matterCourtCategory
+        ? listCourtFormatProfilesByCategory(matterCourtCategory)
+        : listCourtFormatProfiles(),
     enabled: canExport && !isNonCourtDocument,
   });
+
+  const visibleProfiles = useMemo(() => {
+    const all = profilesQuery.data ?? [];
+    if (!matterCourtCategory) return all;
+    return all.filter((profile) => profile.category === matterCourtCategory);
+  }, [profilesQuery.data, matterCourtCategory]);
+
+  // BUG-114: update court profile & auto-regenerate draft body preserving matter facts.
+  const profileRegenMutation = useMutation({
+    mutationFn: (input: { courtProfile: string | null; regenerate: boolean }) =>
+      updateDraftCourtProfile({
+        matterId,
+        draftId: draft.id,
+        courtProfile: input.courtProfile,
+        regenerate: input.regenerate,
+        focusNote: focusNote.trim() || undefined,
+      }),
+    onSuccess: async (_updated, variables) => {
+      setNeedsRegenRetry(false);
+      await onRefreshAll();
+      if (variables.regenerate) {
+        toast.success("Draft regenerated for the updated court profile.");
+      } else {
+        toast.success("Court profile updated.");
+      }
+    },
+    onError: (err, variables) => {
+      if (variables.regenerate) {
+        setNeedsRegenRetry(true);
+      }
+      toast.error(
+        apiErrorMessage(
+          err,
+          variables.regenerate
+            ? "Could not regenerate draft for the updated court profile."
+            : "Could not update court profile.",
+        ),
+      );
+    },
+  });
+
+  const handleCourtProfileChange = (nextKey: string) => {
+    pdfCompletionEpoch.current++;
+    setCourtProfileKey(nextKey);
+    hydratedProfileRef.current = nextKey || null;
+
+    if (currentVersion && canRegenerate && !editing) {
+      profileRegenMutation.mutate({
+        courtProfile: nextKey || null,
+        regenerate: true,
+      });
+    }
+  };
+
+  const generatedProfileKey = profileStateQuery.data?.generated_court_profile_key ?? null;
+  const needsProfileRegeneration =
+    !isNonCourtDocument &&
+    Boolean(currentVersion) &&
+    (needsRegenRetry ||
+      Boolean(profileStateQuery.data?.needs_profile_regeneration) ||
+      Boolean(
+        courtProfileKey &&
+          generatedProfileKey &&
+          courtProfileKey !== generatedProfileKey,
+      ));
+  const missingFacts = profileStateQuery.data?.missing_facts ?? [];
+
   const exportCourtProfile = isNonCourtDocument ? "generic" : courtProfileKey || undefined;
-  const selectedProfile = profilesQuery.data?.find(
+  const selectedProfile = visibleProfiles.find(
     (profile) => profile.key === courtProfileKey,
   );
   const pdfSource = currentVersion && !editing && bodyView === "pdf" && pdfRequestedIdentity === pdfIdentity
@@ -339,6 +494,8 @@ function DraftBody({
   currentPdfSource.current = pdfSource;
 
   const verifiedCount = currentVersion?.verified_citation_count ?? 0;
+  const busyGenerating = generating || profileRegenMutation.isPending;
+  const busyTransitioning = transitioning || profileRegenMutation.isPending;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -368,10 +525,10 @@ function DraftBody({
           <Button
             variant="outline"
             onClick={() => onGenerate(focusNote.trim() || undefined)}
-            disabled={!canRegenerate || generating || transitioning || editing}
+            disabled={!canRegenerate || busyGenerating || busyTransitioning || editing}
             data-testid="draft-generate"
           >
-            {generating ? (
+            {busyGenerating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Generating…
               </>
@@ -385,7 +542,7 @@ function DraftBody({
           {canSubmit ? (
             <Button
               onClick={onSubmit}
-              disabled={transitioning || !currentVersion || editing}
+              disabled={busyTransitioning || !currentVersion || editing}
               data-testid="draft-submit"
             >
               <Send className="h-4 w-4" aria-hidden /> Submit for review
@@ -395,7 +552,7 @@ function DraftBody({
             <Button
               variant="outline"
               onClick={onRequestChanges}
-              disabled={transitioning || editing}
+              disabled={busyTransitioning || editing}
               data-testid="draft-request-changes"
             >
               <Undo2 className="h-4 w-4" aria-hidden /> Request changes
@@ -404,7 +561,7 @@ function DraftBody({
           {canApprove ? (
             <Button
               onClick={onApprove}
-              disabled={transitioning || !currentVersion || verifiedCount <= 0 || generating || editing}
+              disabled={busyTransitioning || !currentVersion || verifiedCount <= 0 || busyGenerating || editing}
               aria-describedby={verifiedCount <= 0 ? "draft-citation-status" : undefined}
               data-testid="draft-approve"
             >
@@ -414,7 +571,7 @@ function DraftBody({
           {canFinalize ? (
             <Button
               onClick={onFinalize}
-              disabled={transitioning || editing}
+              disabled={busyTransitioning || editing}
               data-testid="draft-finalize"
             >
               <Lock className="h-4 w-4" aria-hidden /> Finalize
@@ -427,7 +584,7 @@ function DraftBody({
                 selectBodyView("text");
                 setEditing((value) => !value);
               }}
-              disabled={transitioning}
+              disabled={busyTransitioning}
               data-testid="draft-edit-toggle"
             >
               {editing ? (
@@ -444,11 +601,13 @@ function DraftBody({
           {canExport ? (
             <>
               {!isNonCourtDocument ? <CourtProfileSelector
-                profiles={profilesQuery.data ?? []}
+                profiles={visibleProfiles}
                 selectedProfile={selectedProfile}
                 value={courtProfileKey}
                 loading={profilesQuery.isLoading}
-                onChange={(value) => { pdfCompletionEpoch.current++; setCourtProfileKey(value); }}
+                disabled={busyTransitioning || editing}
+                categoryHint={matterCourtCategory}
+                onChange={handleCourtProfileChange}
               /> : null}
               <Button
                 variant="outline"
@@ -486,6 +645,70 @@ function DraftBody({
         </div>
       </header>
 
+      {profileRegenMutation.isPending ? (
+        <div
+          className="flex items-center gap-2 rounded-md border border-[var(--color-brand-500)]/40 bg-[var(--color-brand-50)] px-4 py-3 text-sm text-[var(--color-brand-700)]"
+          role="status"
+          data-testid="court-profile-regenerating"
+        >
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+          <span>
+            Court profile changed — regenerating draft body to match{" "}
+            <strong>{selectedProfile?.display_name ?? "the selected court profile"}</strong>{" "}
+            while preserving all matter facts and inputs…
+          </span>
+        </div>
+      ) : needsProfileRegeneration && canRegenerate ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          role="status"
+          data-testid="court-profile-regen-banner"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              Court profile changed — regenerate the draft body so headers, cause title, and
+              court formatting match{" "}
+              <strong>{selectedProfile?.display_name ?? "the selected court profile"}</strong>.
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busyTransitioning || editing}
+            onClick={() =>
+              profileRegenMutation.mutate({
+                courtProfile: courtProfileKey || null,
+                regenerate: true,
+              })
+            }
+            data-testid="court-profile-regenerate-btn"
+          >
+            <RefreshCcw className="h-3.5 w-3.5" aria-hidden /> Regenerate draft
+          </Button>
+        </div>
+      ) : null}
+
+      {missingFacts.length > 0 ? (
+        <Card data-testid="draft-missing-facts">
+          <CardHeader>
+            <CardTitle as="h2">Missing facts needing clarification</CardTitle>
+            <CardDescription>
+              These required particulars were not present in the matter record or stepper facts.
+              Supply them in Matter context or Regeneration focus before finalising.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-[var(--color-ink-2)]">
+              {missingFacts.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {(() => {
         const parsed = parseDraftSummary(currentVersion?.summary);
         if (!parsed.findings.length && !parsed.prose) return null;
@@ -519,7 +742,7 @@ function DraftBody({
             <CardTitle as="h2">Draft body</CardTitle>
             <CardDescription>
               {currentVersion
-                ? `Generated ${new Date(currentVersion.created_at).toLocaleString()}`
+                ? `Generated ${formatLegalDateTime(currentVersion.created_at)}`
                 : "No version yet — generate one to populate the editor."}
             </CardDescription>
             {currentVersion && !editing ? <div role="tablist" aria-label="Draft view" className="flex flex-wrap gap-2"
@@ -676,7 +899,7 @@ function DraftBody({
                     value={focusNote}
                     onChange={(event) => setFocusNote(event.target.value)}
                     maxLength={4000}
-                    disabled={generating || transitioning}
+                    disabled={busyGenerating || busyTransitioning}
                     rows={3}
                     className="w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
@@ -721,12 +944,7 @@ function DraftBody({
                           {ACTION_LABEL[r.action] ?? codeLabel(r.action)}
                         </span>
                         <span className="tabular text-[var(--color-mute)]">
-                          {new Date(r.created_at).toLocaleString(undefined, {
-                            day: "2-digit",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatLegalDateTime(r.created_at)}
                         </span>
                       </div>
                       {r.notes ? (

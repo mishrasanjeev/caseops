@@ -2,9 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import type { FieldValues, Resolver } from "react-hook-form";
 import { toast } from "sonner";
@@ -30,6 +30,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
+  fetchDraftingPrefill,
+  type TemplatePrefillResponse,
+} from "@/lib/api/drafting-enhancements";
+import {
   createDraft,
   fetchDraftingSuggestions,
   fetchDraftingTemplate,
@@ -40,39 +44,247 @@ import {
   type TemplateSuggestions,
 } from "@/lib/api/endpoints";
 import { cn } from "@/lib/cn";
+import { todayLocalDateInput } from "@/lib/dates";
+import {
+  addressTextError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 
 const PREVIEW_STEP = "preview";
 const PREVIEW_DEBOUNCE_MS = 800;
 
+const NAME_VALIDATION_EXCLUDE = new Set([
+  "address",
+  "age",
+  "occupation",
+  "designation",
+  "enrollment",
+  "relationship",
+  "role",
+  "count",
+  "consent",
+  "date",
+  "place",
+  "religion",
+  "residence",
+  "summary",
+  "details",
+  "number",
+  "kind",
+  "type",
+  "status",
+  "court",
+  "forum",
+  "citation",
+  "format",
+  "title",
+  "basis",
+  "law",
+  "terms",
+  "facts",
+  "grounds",
+  "relief",
+  "reply",
+  "response",
+  "objections",
+  "documents",
+  "schedule",
+  "chronology",
+  "paragraphs",
+  "notes",
+  "explanation",
+  "narrative",
+  "undertaking",
+  "particulars",
+  "witnesses",
+]);
+
+const NAME_VALIDATION_HINTS = [
+  "name",
+  "deponent",
+  "petitioner",
+  "respondent",
+  "plaintiff",
+  "defendant",
+  "applicant",
+  "appellant",
+  "counsel",
+  "advocate",
+  "complainant",
+  "accused",
+  "client",
+  "sender",
+  "recipient",
+  "drawer",
+  "drawee",
+  "caveator",
+  "contemnor",
+  "deceased",
+  "aggrieved_person",
+];
+
+const HISTORICAL_DATE_FIELDS = new Set([
+  "incident_date",
+  "custody_since",
+  "marriage_date",
+  "separation_date",
+  "cause_of_action_date",
+  "impugned_order_date",
+  "impugned_action_date",
+  "impugned_judgment_date",
+  "review_dismissed_date",
+  "underlying_order_date",
+  "deceased_date_of_death",
+  "will_date",
+  "cheque_date",
+  "bank_memo_date",
+]);
+
+type SemanticFieldRole =
+  | "age"
+  | "name"
+  | "occupation"
+  | "address"
+  | "place"
+  | "date"
+  | "statement_paragraphs"
+  | "meaningful_text"
+  | null;
+
+function tokenize(text: string): Set<string> {
+  return new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+}
+
+export function classifyDraftingFieldRole(field: DraftingFieldSpec): SemanticFieldRole {
+  const lower = field.name.toLowerCase();
+  const labelLower = (field.label || "").toLowerCase().trim();
+  const tokens = tokenize(lower);
+
+  if (field.kind === "boolean" || field.kind === "enum") return null;
+  if (field.kind === "date" || lower.endsWith("_date") || lower === "custody_since") return "date";
+  if (tokens.has("age") || labelLower === "age") return "age";
+  if (tokens.has("occupation")) return "occupation";
+  if (tokens.has("address") || tokens.has("residence")) return "address";
+  if ((tokens.has("place") || tokens.has("city") || tokens.has("jurisdiction")) && !tokens.has("date")) {
+    return "place";
+  }
+  if (lower === "statement_paragraphs") return "statement_paragraphs";
+  if (field.kind === "number") return null;
+  const hasExcluded = Array.from(tokens).some((t) => NAME_VALIDATION_EXCLUDE.has(t));
+  if (
+    (lower.endsWith("_name") || NAME_VALIDATION_HINTS.some((hint) => lower.includes(hint))) &&
+    !hasExcluded
+  ) {
+    return "name";
+  }
+  if ((tokens.has("court") || tokens.has("forum")) && tokens.has("name")) {
+    return "meaningful_text";
+  }
+  return null;
+}
+
+function validateAgeValue(raw: unknown, label: string, required: boolean): string | null {
+  const str = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  if (!str) return required ? `${label} is required.` : null;
+  if (!/^[+-]?\d+$/.test(str)) {
+    return `${label} must be a whole number between 1 and 120.`;
+  }
+  const parsed = Number.parseInt(str, 10);
+  if (Number.isNaN(parsed) || parsed < 1 || parsed > 120) {
+    return `${label} must be a positive whole number between 1 and 120.`;
+  }
+  return null;
+}
+
+function validateDraftDateValue(
+  raw: string | null | undefined,
+  field: DraftingFieldSpec,
+): string | null {
+  const baseErr = validCalendarDateError(raw, field.label, { required: field.required });
+  if (baseErr) return baseErr;
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  const year = Number(trimmed.slice(0, 4));
+  if (year < 1900 || year > 2100) {
+    return `${field.label} must have a realistic year between 1900 and 2100.`;
+  }
+  const todayIso = todayLocalDateInput();
+  if (HISTORICAL_DATE_FIELDS.has(field.name.toLowerCase()) && trimmed > todayIso) {
+    return `${field.label} cannot be a future date.`;
+  }
+  if (field.name.toLowerCase() === "sworn_date" || field.name.toLowerCase() === "execution_date") {
+    if (trimmed < "1950-01-01") {
+      return `${field.label} is too far in the past.`;
+    }
+    const [ty, tm, td] = todayIso.split("-").map(Number);
+    const maxDate = new Date(ty, tm - 1, td + 30);
+    const maxIso = `${maxDate.getFullYear()}-${String(maxDate.getMonth() + 1).padStart(2, "0")}-${String(maxDate.getDate()).padStart(2, "0")}`;
+    if (trimmed > maxIso) {
+      return `${field.label} cannot be more than 30 days in the future.`;
+    }
+  }
+  return null;
+}
+
+function validateStatementParagraphsValue(
+  raw: string | null | undefined,
+  field: DraftingFieldSpec,
+): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) {
+    return field.required ? `${field.label} is required.` : null;
+  }
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((ln) => ln.replace(/^\d+\.\s*/, "").trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return `${field.label} must contain at least one statement paragraph.`;
+  }
+  for (const line of lines) {
+    const err = meaningfulTextError(line, field.label, {
+      required: true,
+      minLength: 2,
+      maxLength: 4000,
+    });
+    if (err) return err;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------
-// Runtime Zod schema builder.
-//
-// Algorithm: for every DraftingFieldSpec we produce a Zod schema
-// keyed by `field.name` using `field.kind`. Strings with required=true
-// get .min(1); required numbers are coerced (<input type="number"> yields
-// a string); booleans default to false; enums use z.enum over the
-// declared enum_options; non-required fields are .optional().
-// The whole record is assembled into z.object({...}).
+// Runtime Zod schema builder with field-wise semantic validation
+// across all 46 drafting templates (BUG-078 & BUG-113).
 // ---------------------------------------------------------------
 function buildFormSchema(fields: DraftingFieldSpec[]) {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const f of fields) {
+    const role = classifyDraftingFieldRole(f);
     let leaf: z.ZodTypeAny;
+    if (role === "age") {
+      leaf = z.any().superRefine((val, ctx) => {
+        const err = validateAgeValue(val, f.label, f.required);
+        if (err) {
+          ctx.addIssue({ code: "custom", message: err });
+        }
+      });
+      shape[f.name] = leaf;
+      continue;
+    }
+
     switch (f.kind) {
       case "number":
-        // <input type="number"> emits a string; coerce via preprocess so
-        // this stays compatible with zod 4's stricter pipe typing.
         if (f.required) {
           leaf = z.preprocess(
-            (v) => (typeof v === "string" ? Number(v) : v),
-            z.number().finite({ message: `${f.label} is required.` }),
+            (v) => (typeof v === "string" ? (v.trim() === "" ? Number.NaN : Number(v)) : v),
+            z.number().finite({ message: `${f.label} must be a valid number.` }),
           );
         } else {
-          leaf = z
-            .preprocess(
-              (v) => (v === "" || v == null ? undefined : Number(v)),
-              z.number().finite().optional(),
-            );
+          leaf = z.preprocess(
+            (v) => (v === "" || v == null ? undefined : Number(v)),
+            z.number().finite({ message: `${f.label} must be a valid number.` }).optional(),
+          );
         }
         break;
       case "boolean":
@@ -87,17 +299,39 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
         }
         break;
       case "date":
+        leaf = z.string().optional().superRefine((val, ctx) => {
+          const err = validateDraftDateValue(val, f);
+          if (err) ctx.addIssue({ code: "custom", message: err });
+        });
+        break;
       case "text":
       case "string":
-      default:
-        leaf = z.string();
+      default: {
+        const base = f.required
+          ? z.string().min(1, `${f.label} is required.`)
+          : z.string().optional();
+        leaf = base.superRefine((val, ctx) => {
+          const textVal = val ?? "";
+          if (!textVal.trim()) return;
+          let err: string | null = null;
+          if (role === "name" || role === "occupation" || role === "place" || role === "meaningful_text") {
+            err = meaningfulTextError(textVal, f.label, {
+              required: f.required,
+              minLength: 2,
+              maxLength: 1000,
+            });
+          } else if (role === "address") {
+            err = addressTextError(textVal, f.label, {
+              required: f.required,
+              maxLength: 1000,
+            });
+          } else if (role === "statement_paragraphs") {
+            err = validateStatementParagraphsValue(textVal, f);
+          }
+          if (err) ctx.addIssue({ code: "custom", message: err });
+        });
         break;
-    }
-    if (f.required && (f.kind === "string" || f.kind === "text" || f.kind === "date")) {
-      leaf = (leaf as z.ZodString).min(1, `${f.label} is required.`);
-    } else if (!f.required && (f.kind === "string" || f.kind === "text" || f.kind === "date")) {
-      // An optional string already accepts "" and undefined.
-      leaf = (leaf as z.ZodString).optional();
+      }
     }
     shape[f.name] = leaf;
   }
@@ -126,13 +360,20 @@ function buildDefaults(fields: DraftingFieldSpec[]): Record<string, unknown> {
   return out;
 }
 
-// Strip empty strings so the preview endpoint sees a clean partial
-// facts object; the backend surfaces "[not yet specified]" on the
-// missing keys.
-function pruneFacts(raw: Record<string, unknown>): Record<string, unknown> {
+// Strip empty strings and coerce numeric fields cleanly for preview/create payloads.
+function pruneFacts(
+  raw: Record<string, unknown>,
+  fields?: DraftingFieldSpec[],
+): Record<string, unknown> {
+  const kindByName = new Map((fields ?? []).map((f) => [f.name, f.kind]));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (v === "" || v === undefined || v === null) continue;
+    if (kindByName.get(k) === "number" && typeof v === "string") {
+      const parsed = Number(v.trim());
+      out[k] = Number.isFinite(parsed) ? parsed : v;
+      continue;
+    }
     out[k] = v;
   }
   return out;
@@ -144,10 +385,7 @@ type Props = {
   /**
    * PG-005 Sprint 10 (2026-05-01) — solo-mode toggle. When `true`,
    * the stepper renders all step groups as a single scrollable form
-   * with one "Generate draft" CTA at the bottom. Targets solo
-   * practitioners who don't need the partner-review ceremony of the
-   * full multi-step flow. Triggered by the `?solo=1` query param on
-   * `/app/matters/{id}/drafts/new?type=...&solo=1`.
+   * with one "Generate draft" CTA at the bottom.
    */
   solo?: boolean;
 };
@@ -164,6 +402,14 @@ export function DraftingStepper({ matterId, templateType, solo = false }: Props)
     queryKey: ["drafting", "templates", templateType, "suggestions"],
     queryFn: () => fetchDraftingSuggestions(templateType),
     // Suggestions are nice-to-have; a failure here must not block the form.
+    retry: false,
+  });
+
+  const prefillQuery = useQuery({
+    queryKey: ["drafting", "prefill", matterId, templateType],
+    queryFn: () => fetchDraftingPrefill({ matterId, templateType }),
+    enabled: Boolean(matterId),
+    // Prefill is additive; never block the stepper if unavailable.
     retry: false,
   });
 
@@ -190,6 +436,7 @@ export function DraftingStepper({ matterId, templateType, solo = false }: Props)
       matterId={matterId}
       template={templateQuery.data}
       suggestions={suggestionsQuery.data ?? null}
+      prefill={prefillQuery.data ?? null}
       solo={solo}
       onSubmitted={(draftId) =>
         router.push(`/app/matters/${matterId}/drafts/${draftId}`)
@@ -202,6 +449,7 @@ type InnerProps = {
   matterId: string;
   template: DraftTemplateSchema;
   suggestions: TemplateSuggestions | null;
+  prefill: TemplatePrefillResponse | null;
   solo?: boolean;
   onSubmitted: (draftId: string) => void;
 };
@@ -210,6 +458,7 @@ function StepperInner({
   matterId,
   template,
   suggestions,
+  prefill,
   solo = false,
   onSubmitted,
 }: InnerProps) {
@@ -225,6 +474,53 @@ function StepperInner({
     defaultValues: defaults,
     mode: "onChange",
   });
+
+  // BUG-078 & BUG-113: dynamically merge Matter & Workspace prefill into form
+  // without ever overwriting values the user has already edited (dirtyFields).
+  const appliedPrefillKey = useRef<string | null>(null);
+  const [autoPopulatedFields, setAutoPopulatedFields] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!prefill || !prefill.values) return;
+    const key = `${prefill.matter_id}:${prefill.template_type}:${prefill.populated_count}`;
+    if (appliedPrefillKey.current === key) return;
+    const fieldByName = new Map(template.fields.map((f) => [f.name, f]));
+    const dirty = form.formState.dirtyFields as Record<string, boolean | undefined>;
+    const filled = new Set<string>();
+
+    for (const [fieldName, rawVal] of Object.entries(prefill.values)) {
+      const spec = fieldByName.get(fieldName);
+      if (!spec) continue;
+      if (dirty[fieldName]) continue;
+      if (rawVal === undefined || rawVal === null || rawVal === "") continue;
+      const currentVal = form.getValues(fieldName);
+      const isUnfilled =
+        currentVal === "" ||
+        currentVal === undefined ||
+        currentVal === null ||
+        (spec.kind === "enum" && currentVal === (spec.enum_options?.[0] ?? "")) ||
+        (spec.kind === "boolean" && currentVal === false);
+      if (!isUnfilled) continue;
+
+      const normalized =
+        spec.kind === "number"
+          ? String(rawVal)
+          : spec.kind === "boolean"
+            ? Boolean(rawVal)
+            : String(rawVal);
+      form.setValue(fieldName, normalized, {
+        shouldDirty: false,
+        shouldTouch: false,
+        shouldValidate: false,
+      });
+      filled.add(fieldName);
+    }
+
+    appliedPrefillKey.current = key;
+    if (filled.size > 0) {
+      setAutoPopulatedFields(filled);
+    }
+  }, [prefill, template.fields, form]);
 
   const [stepIndex, setStepIndex] = useState(0);
   const currentStep = steps[stepIndex];
@@ -250,8 +546,6 @@ function StepperInner({
 
   const goNext = async () => {
     if (isPreviewStep) return;
-    // Validate only the current step's fields so the user isn't blocked
-    // on fields in a later group. RHF's trigger accepts a field list.
     const ok = await form.trigger(stepFields.map((f) => f.name));
     if (!ok) return;
     setStepIndex((i) => Math.min(i + 1, steps.length - 1));
@@ -271,7 +565,7 @@ function StepperInner({
           : template.template_type === "government_suit_notice" ? "notice"
           : template.template_type === "legal_notice_reply" ? "reply" : "brief",
         templateType: template.template_type,
-        facts: pruneFacts(values),
+        facts: pruneFacts(values, template.fields),
       });
     },
     onSuccess: (draft) => {
@@ -297,6 +591,17 @@ function StepperInner({
           ))}
         </div>
         <p className="text-sm text-[var(--color-mute)]">{template.summary}</p>
+        {autoPopulatedFields.size > 0 ? (
+          <p
+            className="inline-flex w-fit items-center gap-1.5 rounded-md border border-[var(--color-brand-500)]/30 bg-[var(--color-brand-50)] px-3 py-1.5 text-xs text-[var(--color-brand-700)]"
+            data-testid="drafting-prefill-banner"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            Auto-populated {autoPopulatedFields.size} field
+            {autoPopulatedFields.size === 1 ? "" : "s"} from Matter &amp; Workspace details — all
+            values remain editable.
+          </p>
+        ) : null}
       </header>
 
       {template.template_type === "appeal_memorandum" && matterId ? (
@@ -311,8 +616,6 @@ function StepperInner({
           steps={steps}
           stepIndex={stepIndex}
           onSelect={(i) => {
-            // Only allow jumping to a previous step; forward nav must go
-            // through validation.
             if (i <= stepIndex) setStepIndex(i);
           }}
         />
@@ -324,11 +627,6 @@ function StepperInner({
         noValidate
         data-testid={solo ? "drafting-stepper-solo-form" : "drafting-stepper-form"}
       >
-        {/* Sprint 10 (2026-05-01) — solo mode: one-page guided form.
-            Renders every step group as a single Card with all fields
-            inline. The lawyer scrolls top-to-bottom; the bottom CTA
-            says "Generate draft" instead of the Preview-step
-            "Submit for full draft" so there's no review-stage copy. */}
         {solo ? (
           template.step_groups.map((group) => {
             const groupFields = template.fields.filter((f) => f.step_group === group);
@@ -349,6 +647,7 @@ function StepperInner({
                         field={f}
                         form={form}
                         suggestions={suggestionLookup.get(f.name) ?? null}
+                        autoFilled={autoPopulatedFields.has(f.name)}
                       />
                     ))
                   )}
@@ -359,7 +658,7 @@ function StepperInner({
         ) : isPreviewStep ? (
           <PreviewPane
             templateType={template.template_type}
-            facts={pruneFacts(allValues)}
+            facts={pruneFacts(allValues, template.fields)}
           />
         ) : (
           <Card>
@@ -375,6 +674,7 @@ function StepperInner({
                     field={f}
                     form={form}
                     suggestions={suggestionLookup.get(f.name) ?? null}
+                    autoFilled={autoPopulatedFields.has(f.name)}
                   />
                 ))
               )}
@@ -382,12 +682,6 @@ function StepperInner({
           </Card>
         )}
 
-        {/* Sprint 9 (2026-05-01) — mobile-responsive bottom nav. On
-            360px viewports the "Submit for full draft" + "Previous"
-            row overflowed the form; stack vertically below sm.
-            Sprint 10 (2026-05-01) — solo mode collapses to a single
-            CTA ("Generate draft") since there are no steps to
-            navigate. */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           {solo ? null : (
             <Button
@@ -445,17 +739,19 @@ function StepperInner({
 }
 
 function deriveTitle(displayName: string, values: FieldValues): string {
-  // Pick the first human-name-ish field for a useful title; fall back
-  // to the template display name alone.
   const candidateKeys = [
     "accused_name",
     "applicant_name",
     "petitioner_name",
     "plaintiff_name",
+    "defendant_name",
     "complainant_name",
     "deponent_name",
+    "drawee_name",
     "drawer_name",
     "sender_name",
+    "client_name",
+    "case_title",
   ];
   for (const k of candidateKeys) {
     const v = values[k];
@@ -512,33 +808,190 @@ function StepperBreadcrumbs({
   );
 }
 
+/**
+ * BUG-113: Structured auto-numbered paragraph list editor for Affidavit
+ * `statement_paragraphs`. Displays each statement on its own numbered row
+ * (`1.`, `2.`, `3.`, ...) with Add/Edit/Remove controls and serializes into
+ * cleanly numbered newline-separated lines.
+ */
+function parseStatementParagraphs(value: unknown): string[] {
+  if (typeof value !== "string" || !value.trim()) return [""];
+  const lines = value.split(/\r?\n/).map((line) => line.replace(/^\d+\.\s*/, ""));
+  return lines.length > 0 ? lines : [""];
+}
+
+function serializeStatementParagraphs(paragraphs: string[]): string {
+  const cleaned = paragraphs.map((p) => p.replace(/^\d+\.\s*/, "").trim()).filter(Boolean);
+  return cleaned.map((text, idx) => `${idx + 1}. ${text}`).join("\n");
+}
+
+function StatementParagraphsEditor({
+  fieldId,
+  value,
+  placeholder,
+  describedBy,
+  invalid,
+  onChange,
+}: {
+  fieldId: string;
+  value: unknown;
+  placeholder?: string | null;
+  describedBy?: string;
+  invalid?: boolean;
+  onChange: (serialized: string) => void;
+}) {
+  const [rows, setRows] = useState<string[]>(() => parseStatementParagraphs(value));
+  const lastEmittedRef = useRef<string>(
+    typeof value === "string" ? value : "",
+  );
+
+  // Sync only genuine external updates (e.g. prefill hydration), never local edits.
+  useEffect(() => {
+    const incoming = typeof value === "string" ? value : "";
+    if (incoming !== lastEmittedRef.current) {
+      lastEmittedRef.current = incoming;
+      setRows(parseStatementParagraphs(incoming));
+    }
+  }, [value]);
+
+  const updateRows = (next: string[]) => {
+    const safeNext = next.length > 0 ? next : [""];
+    const serialized = serializeStatementParagraphs(safeNext);
+    lastEmittedRef.current = serialized;
+    setRows(safeNext);
+    onChange(serialized);
+  };
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="statement-paragraphs-editor">
+      {rows.map((text, idx) => (
+        <div
+          key={idx}
+          className="flex items-start gap-2"
+          data-testid={`statement-paragraph-row-${idx}`}
+        >
+          <span
+            className="mt-2.5 w-7 shrink-0 text-right text-sm font-semibold tabular text-[var(--color-mute)]"
+            data-testid={`statement-paragraph-number-${idx}`}
+          >
+            {idx + 1}.
+          </span>
+          <Textarea
+            id={idx === 0 ? fieldId : `${fieldId}-${idx}`}
+            rows={2}
+            value={text}
+            placeholder={
+              idx === 0
+                ? placeholder ?? "Enter sworn statement paragraph…"
+                : `Enter paragraph ${idx + 1}…`
+            }
+            aria-label={`Sworn statement paragraph ${idx + 1}`}
+            aria-invalid={invalid ? true : undefined}
+            aria-describedby={describedBy}
+            data-testid={`statement-paragraph-input-${idx}`}
+            onChange={(e) => {
+              const next = [...rows];
+              next[idx] = e.target.value;
+              updateRows(next);
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (rows.length === 1) {
+                updateRows([""]);
+              } else {
+                updateRows(rows.filter((_, i) => i !== idx));
+              }
+            }}
+            aria-label={`Remove paragraph ${idx + 1}`}
+            data-testid={`statement-paragraph-remove-${idx}`}
+            className="mt-1 shrink-0"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => updateRows([...rows, ""])}
+          data-testid="statement-paragraph-add"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden /> Add paragraph
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function FieldRow({
   field,
   form,
   suggestions,
+  autoFilled = false,
 }: {
   field: DraftingFieldSpec;
   form: ReturnType<typeof useForm<FieldValues>>;
   suggestions: string[] | null;
+  autoFilled?: boolean;
 }) {
   const errMessage = form.formState.errors[field.name]?.message as string | undefined;
   const describedBy = errMessage ? `${field.name}-error` : undefined;
+  const semanticRole = classifyDraftingFieldRole(field);
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={field.name}>
-        {field.label}
-        {field.required ? (
-          <span className="ml-1 text-[var(--color-mute)]" aria-hidden>
-            *
-          </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={field.name}>
+          {field.label}
+          {field.required ? (
+            <span className="ml-1 text-[var(--color-mute)]" aria-hidden>
+              *
+            </span>
+          ) : null}
+        </Label>
+        {autoFilled ? (
+          <Badge tone="neutral" data-testid={`autofilled-badge-${field.name}`}>
+            Auto-filled
+          </Badge>
         ) : null}
-      </Label>
+      </div>
       {field.help_text ? (
         <p className="text-xs text-[var(--color-mute)]">{field.help_text}</p>
       ) : null}
 
-      {field.kind === "text" ? (
+      {field.name === "statement_paragraphs" ? (
+        <Controller
+          control={form.control}
+          name={field.name}
+          render={({ field: rf }) => (
+            <StatementParagraphsEditor
+              fieldId={field.name}
+              value={rf.value}
+              placeholder={field.placeholder}
+              describedBy={describedBy}
+              invalid={Boolean(errMessage)}
+              onChange={(serialized) => rf.onChange(serialized)}
+            />
+          )}
+        />
+      ) : semanticRole === "age" ? (
+        <Input
+          id={field.name}
+          type="text"
+          inputMode="numeric"
+          className="min-h-11"
+          placeholder={field.placeholder ?? "Enter age (1-120)"}
+          aria-invalid={errMessage ? true : undefined}
+          aria-describedby={describedBy}
+          {...form.register(field.name)}
+        />
+      ) : field.kind === "text" ? (
         <Textarea
           id={field.name}
           placeholder={field.placeholder ?? undefined}
@@ -573,8 +1026,12 @@ function FieldRow({
               value={(rf.value as string) || undefined}
               onValueChange={rf.onChange}
             >
-              <SelectTrigger id={field.name} className="min-h-11"
-                aria-invalid={errMessage ? true : undefined} aria-describedby={describedBy}>
+              <SelectTrigger
+                id={field.name}
+                className="min-h-11"
+                aria-invalid={errMessage ? true : undefined}
+                aria-describedby={describedBy}
+              >
                 <SelectValue placeholder="Select…" />
               </SelectTrigger>
               <SelectContent>
@@ -683,9 +1140,6 @@ function PreviewPane({
   templateType: DraftTemplateType;
   facts: Record<string, unknown>;
 }) {
-  // 800ms debounce on the facts blob to avoid flooding the provider on every
-  // keystroke. The stepper pane already shows a spinner while the
-  // mutation is in flight.
   const [debouncedFacts, setDebouncedFacts] = useState(facts);
   useEffect(() => {
     const handle = setTimeout(() => setDebouncedFacts(facts), PREVIEW_DEBOUNCE_MS);
@@ -696,7 +1150,6 @@ function PreviewPane({
     queryKey: ["drafting", "preview", templateType, debouncedFacts],
     queryFn: () =>
       previewDraft({ template_type: templateType, facts: debouncedFacts }),
-    // Preview is advisory; don't thrash on transient failures.
     retry: 0,
     staleTime: 30_000,
   });

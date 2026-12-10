@@ -378,9 +378,6 @@ export default function TenantBillingPage() {
             <Button href="/app/admin/billing/usage" variant="outline">
               Usage report
             </Button>
-            <Button href="/pricing" variant="outline">
-              Public pricing
-            </Button>
           </div>
         }
       />

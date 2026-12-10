@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,11 +18,13 @@ vi.mock("next/navigation", () => ({
 
 import CourtProfilePage from "@/app/app/courts/[id]/page";
 
-function withClient(children: ReactNode) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+function withClient(children: ReactNode, client?: QueryClient) {
+  const qc =
+    client ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 }
 
 const PROFILE_FIXTURE = {
@@ -34,8 +37,24 @@ const PROFILE_FIXTURE = {
     seat_city: "New Delhi",
   },
   judges: [
-    { id: "j-1", name: "Hon'ble Justice A", role: "sitting" },
-    { id: "j-2", name: "Hon'ble Justice B", role: "sitting" },
+    {
+      id: "j-1",
+      court_id: "court-1",
+      full_name: "Amit Mahajan",
+      honorific: "Hon'ble Mr. Justice",
+      current_position: "Puisne Judge",
+      is_active: true,
+      mapped_authority_count: 14,
+    },
+    {
+      id: "j-2",
+      court_id: "court-1",
+      full_name: "Prathiba M. Singh",
+      honorific: "Hon'ble Ms. Justice",
+      current_position: "Senior Judge",
+      is_active: true,
+      mapped_authority_count: 32,
+    },
   ],
   portfolio_matter_count: 7,
   authority_document_count: 412,
@@ -91,8 +110,6 @@ describe("CourtProfilePage", () => {
   it("renders skeleton while profile is loading", () => {
     fetchCourtProfileMock.mockImplementation(() => new Promise(() => {}));
     const { container } = render(withClient(<CourtProfilePage />));
-    // Skeletons render as div with the .h-10/.h-64 utility classes,
-    // visible immediately even with no data.
     expect(container.firstChild).not.toBeNull();
   });
 
@@ -103,11 +120,70 @@ describe("CourtProfilePage", () => {
     expect(screen.getByText(/Delhi · New Delhi/)).toBeInTheDocument();
     expect(screen.getByText("Judges on record")).toBeInTheDocument();
     expect(screen.getByText("Your matters here")).toBeInTheDocument();
-    expect(screen.getByText("2")).toBeInTheDocument(); // judges count
-    expect(screen.getByText("7")).toBeInTheDocument(); // matters count
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
     expect(screen.getByTestId("court-context-explorer")).toBeInTheDocument();
     expect(screen.getByText("Court Context Explorer")).toBeInTheDocument();
     expect(screen.getByText("Acme v Zenith")).toBeInTheDocument();
+    expect(screen.getByText("01-01-2026")).toBeInTheDocument();
+  });
+
+  it("always renders Court Context Explorer with an explicit empty state when 0 source records exist (BUG-075)", async () => {
+    fetchCourtProfileMock.mockResolvedValue({
+      ...PROFILE_FIXTURE,
+      authority_document_count: 0,
+      analytics: {
+        ...PROFILE_FIXTURE.analytics,
+        sample_size: 0,
+        analyzed_document_count: 0,
+        sample_size_label: "insufficient",
+        case_list: [],
+        practice_area_counts: [],
+        statute_counts: [],
+      },
+    });
+    render(withClient(<CourtProfilePage />));
+    expect(await screen.findByTestId("court-context-explorer")).toBeInTheDocument();
+    expect(screen.getByText("No indexed court context yet")).toBeInTheDocument();
+  });
+
+  it("filters Judges by name/honorific/position and displays empty state when nothing matches (BUG-093)", async () => {
+    const user = userEvent.setup();
+    fetchCourtProfileMock.mockResolvedValue(PROFILE_FIXTURE);
+    render(withClient(<CourtProfilePage />));
+
+    const searchInput = await screen.findByPlaceholderText("Search judges by name...");
+    expect(screen.getByText(/Amit Mahajan/)).toBeInTheDocument();
+    expect(screen.getByText(/Prathiba M\. Singh/)).toBeInTheDocument();
+
+    await user.type(searchInput, "Prathiba");
+    expect(screen.getByText(/Prathiba M\. Singh/)).toBeInTheDocument();
+    expect(screen.queryByText(/Amit Mahajan/)).not.toBeInTheDocument();
+
+    await user.clear(searchInput);
+    await user.type(searchInput, "Senior Judge");
+    expect(screen.getByText(/Prathiba M\. Singh/)).toBeInTheDocument();
+
+    await user.clear(searchInput);
+    await user.type(searchInput, "NoSuchJudge");
+    expect(screen.getByTestId("court-judges-empty")).toHaveTextContent(
+      "No matching judges found",
+    );
+  });
+
+  it("reuses cached court profile within staleTime when reopening a court (BUG-074)", async () => {
+    fetchCourtProfileMock.mockResolvedValue(PROFILE_FIXTURE);
+    const sharedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const first = render(withClient(<CourtProfilePage />, sharedClient));
+    expect(await screen.findByText("Delhi High Court")).toBeInTheDocument();
+    expect(fetchCourtProfileMock).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    render(withClient(<CourtProfilePage />, sharedClient));
+    expect(await screen.findByText("Delhi High Court")).toBeInTheDocument();
+    expect(fetchCourtProfileMock).toHaveBeenCalledTimes(1);
   });
 
   it("renders error state with retry when query fails", async () => {

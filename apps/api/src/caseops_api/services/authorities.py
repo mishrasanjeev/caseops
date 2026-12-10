@@ -54,7 +54,10 @@ from caseops_api.schemas.authorities import (
     AuthoritySourceRecord,
 )
 from caseops_api.services.audit import record_from_context
-from caseops_api.services.authority_search_defaults import default_search_clauses
+from caseops_api.services.authority_search_defaults import (
+    LANGUAGE_LABELS,
+    default_search_clauses,
+)
 from caseops_api.services.authority_sources import (
     AuthoritySourceDocument,
     get_authority_source_adapter,
@@ -313,6 +316,19 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
         lower,
         ("bounce", "bounced", "dishonour", "dishonored", "dishonoured"),
     )
+    ni_act_context = cheque_context or dishonour_context or _contains_any(
+        lower,
+        (
+            "section 138",
+            "sec 138",
+            "sec. 138",
+            "s. 138",
+            "s.138",
+            "ni act",
+            "negotiable instruments",
+            "demand notice",
+        ),
+    )
     if cheque_context and dishonour_context:
         _append_unique(key_facts, "cheque dishonour", limit=6)
         _append_unique(
@@ -327,9 +343,9 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
         )
     if "insufficient funds" in lower:
         _append_unique(key_facts, "dishonour for insufficient funds", limit=6)
-    if "notice" in lower:
+    if "notice" in lower and ni_act_context:
         _append_unique(key_facts, "statutory demand notice", limit=6)
-        if cheque_context:
+        if cheque_context or dishonour_context:
             _append_unique(
                 likely_issues,
                 "demand notice timing for cheque dishonour",
@@ -340,6 +356,90 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
                 "Section 142 Negotiable Instruments Act",
                 limit=6,
             )
+
+    labour_context = _contains_any(
+        lower,
+        (
+            "employee",
+            "employer",
+            "workman",
+            "workmen",
+            "labour",
+            "labor",
+            "industrial dispute",
+            "industrial disputes",
+            "retrenchment",
+            "retrench",
+            "notice pay",
+            "notice period",
+            "wrongful termination",
+            "illegal termination",
+            "termination of service",
+            "termination of employment",
+            "domestic enquiry",
+            "domestic inquiry",
+            "shops and establishments",
+            "reinstatement",
+            "back wages",
+        ),
+    )
+    termination_context = _contains_any(
+        lower,
+        (
+            "terminat",
+            "dismiss",
+            "discharg",
+            "retrench",
+            "removal from service",
+            "sacked",
+            "fired",
+        ),
+    )
+    if labour_context and (termination_context or "notice" in lower or "remed" in lower):
+        if termination_context:
+            _append_unique(key_facts, "termination or retrenchment of employee", limit=6)
+        if _contains_any(lower, ("notice", "notice period", "notice pay")):
+            _append_unique(key_facts, "termination without prior notice or notice pay", limit=6)
+            _append_unique(
+                likely_issues,
+                "retrenchment notice and compensation under Section 25F",
+                limit=6,
+            )
+        _append_unique(
+            likely_issues,
+            "wrongful termination remedies reinstatement and back wages",
+            limit=6,
+        )
+        _append_unique(
+            likely_issues,
+            "natural justice and domestic enquiry for misconduct",
+            limit=6,
+        )
+        _append_unique(
+            likely_issues,
+            "Shops and Establishments Act notice requirements",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 25F Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 2A Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 11A Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 2(oo) Industrial Disputes Act, 1947",
+            limit=6,
+        )
 
     for match in _TIMING_PATTERN.finditer(normalized_query):
         _append_unique(timing_signals, match.group(0), limit=4)
@@ -1165,6 +1265,7 @@ def search_authority_catalog(
     name_query: str | None = None,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[AuthoritySearchResult]:
     # Owner decision D3 (2026-12-08): short judgments and copies in another
     # language are kept and are left out here unless the caller asks. The
@@ -1172,9 +1273,10 @@ def search_authority_catalog(
     # model on this function's results follows the rule without saying so;
     # only the Research search passes what the lawyer chose. The same
     # conditions go into each of the three reads below.
-    scope = {
+    scope: dict[str, object] = {
         "include_short": include_short,
         "include_other_languages": include_other_languages,
+        "language_filter": language_filter,
     }
     # Parties / title exact-match boost: case-name queries ("Wahid State
     # Govt of NCT of Delhi") carry a distinctive proper noun that
@@ -1670,7 +1772,8 @@ def search_authorities(
             # are read from what the person typed.
             name_query=payload.query,
             include_short=payload.include_short,
-            include_other_languages=payload.language == "any",
+            include_other_languages=payload.language != "en",
+            language_filter=payload.language,
         )
     except EmbeddingProviderError:
         raw = []
@@ -1684,14 +1787,12 @@ def search_authorities(
     total = len(filtered)
     page = filtered[payload.offset : payload.offset + payload.limit]
 
-    # PG-006 Phase 1B (2026-05-01) — enrich the page with the good-law
-    # signal in a single bulk query. Authorities with no adverse cite
-    # leave the defaults (worst_treatment=None, adverse_count=0) so the
-    # frontend can render the badge only when something is wrong.
+    # PG-006 Phase 1B + Shepard's Colour Coding Rules — enrich the page
+    # with full treatment signals in a single bulk query.
     from caseops_api.services.authority_treatments import (
-        compute_search_result_treatments,
+        compute_search_result_treatment_signals,
     )
-    treatment_lookup = compute_search_result_treatments(
+    signal_lookup = compute_search_result_treatment_signals(
         session, [r.authority_document_id for r in page],
     )
     from caseops_api.services.source_actions import (
@@ -1699,27 +1800,31 @@ def search_authorities(
         inspect_source_target_action,
     )
 
-    enriched_page = [
-        r.model_copy(
-            update={
-                "worst_treatment": treatment_lookup.get(
-                    r.authority_document_id, (None, 0),
-                )[0],
-                "adverse_count": treatment_lookup.get(
-                    r.authority_document_id, (None, 0),
-                )[1],
-                "source_action": inspect_source_target_action(
-                    r.source_reference,
-                    target_type="authority_document",
-                    target_id=r.authority_document_id,
-                    # FMB-01: was r.source == "official", a value no ingest
-                    # path writes, so this was statically dead.
-                    verified=authority_source_verified(r.source, r.source_reference),
-                ),
-            },
+    enriched_page = []
+    for r in page:
+        sig = signal_lookup.get(r.authority_document_id)
+        enriched_page.append(
+            r.model_copy(
+                update={
+                    "worst_treatment": sig.worst_treatment if sig else None,
+                    "adverse_count": sig.adverse_count if sig else 0,
+                    "signal_color": sig.signal_color if sig else "grey",
+                    "signal_label": sig.signal_label if sig else "Not checked",
+                    "is_mixed_treatment": sig.is_mixed if sig else False,
+                    "present_signal_colors": list(sig.present_colors) if sig else [],
+                    "treatment_counts": dict(sig.counts_by_treatment) if sig else {},
+                    "total_incoming_citations": sig.total_incoming if sig else 0,
+                    "source_action": inspect_source_target_action(
+                        r.source_reference,
+                        target_type="authority_document",
+                        target_id=r.authority_document_id,
+                        # FMB-01: was r.source == "official", a value no ingest
+                        # path writes, so this was statically dead.
+                        verified=authority_source_verified(r.source, r.source_reference),
+                    ),
+                },
+            )
         )
-        for r in page
-    ]
     enriched_page = [
         r.model_copy(
             update={
@@ -1809,11 +1914,22 @@ def search_authorities(
             _search_coverage_notice(
                 coverage=coverage,
                 outcome=outcome,
-                contextual_notice=_contextual_coverage_notice(
-                total_after_filter=total,
-                raw_count=len(raw),
-                unreadable_omitted_count=unreadable_omitted_count,
-                ) if contextual_plan is not None else None,
+                contextual_notice=(
+                    _contextual_coverage_notice(
+                        total_after_filter=total,
+                        raw_count=len(raw),
+                        unreadable_omitted_count=unreadable_omitted_count,
+                    )
+                    if contextual_plan is not None
+                    else (
+                        f"No indexed documents matched this query in "
+                        f"{LANGUAGE_LABELS.get(payload.language, payload.language)}. "
+                        "Select All languages or refine your query."
+                        if outcome == "no_matching_documents"
+                        and payload.language not in {"en", "any"}
+                        else None
+                    )
+                ),
             )
         ),
         total_after_filter=total,
@@ -1910,13 +2026,21 @@ def _explain_authority_match(
         signals.append(
             f"precedent hierarchy considered for {payload.forum_level.replace('_', ' ')}"
         )
-    if result.worst_treatment:
+    if result.is_mixed_treatment:
+        signals.append(
+            f"mixed citation treatment ({result.total_incoming_citations} citing decisions)"
+        )
+    elif result.worst_treatment:
         signals.append(
             f"known {result.worst_treatment} treatment "
             f"({result.adverse_count} adverse citations)"
         )
+    elif result.signal_color != "grey":
+        signals.append(
+            f"{result.signal_label.lower()} ({result.total_incoming_citations} citing decisions)"
+        )
     else:
-        signals.append("no adverse treatment found in the indexed citation graph")
+        signals.append("citation treatment not checked in the indexed citation graph")
     return (
         "Why this result: "
         + "; ".join(signals)
@@ -2080,6 +2204,7 @@ def _exact_name_match_document_ids(
     limit: int,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[str]:
     """Return doc ids whose parties_json OR title contains every proper-
     noun token from the query. Empty list if the query is topical or
@@ -2127,6 +2252,7 @@ def _exact_name_match_document_ids(
             AuthorityDocument,
             include_short=include_short,
             include_other_languages=include_other_languages,
+            language_filter=language_filter,
         )
     )
 
@@ -2258,6 +2384,7 @@ def _pg_prefilter_document_hits(
     limit: int,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[_VectorDocumentHit] | None:
     """Return the best HNSW chunk for each candidate document.
 
@@ -2326,6 +2453,7 @@ def _pg_prefilter_document_hits(
                 documents.c,
                 include_short=include_short,
                 include_other_languages=include_other_languages,
+                language_filter=language_filter,
             ),
         )
         .cte("filtered")

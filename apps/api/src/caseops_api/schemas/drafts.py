@@ -39,13 +39,11 @@ class DraftCreateRequest(BaseModel):
 
 
 class DraftGenerateRequest(BaseModel):
-    """Body is empty today; kept to give room for future options —
-    e.g. template selection, tone steering, focus issues. Having the
-    POST body already in place means adding the knob later doesn't
-    force a breaking API bump."""
+    """Options passed when generating or regenerating a draft version."""
 
     template_key: str | None = Field(default=None, max_length=120)
     focus_note: str | None = Field(default=None, max_length=4000)
+    court_profile: str | None = Field(default=None, max_length=64)
 
     model_config = {
         "json_schema_extra": {
@@ -59,11 +57,30 @@ class DraftGenerateRequest(BaseModel):
                         "repetition); parity with co-accused already on "
                         "bail; period of custody; applicant's undertakings; "
                         "prayer; verification."
-                    )
+                    ),
+                    "court_profile": "delhi_hc",
                 }
             ]
         }
     }
+
+
+class DraftCourtProfileUpdateRequest(BaseModel):
+    """BUG-114: update selected court profile and optionally regenerate the draft body."""
+
+    court_profile: str | None = Field(default=None, max_length=64)
+    regenerate: bool = False
+    focus_note: str | None = Field(default=None, max_length=4000)
+
+
+class DraftCourtProfileStateResponse(BaseModel):
+    """BUG-112/114: persisted court profile state and missing-facts advisory."""
+
+    draft_id: str
+    court_profile_key: str | None = None
+    generated_court_profile_key: str | None = None
+    needs_profile_regeneration: bool = False
+    missing_facts: list[str] = Field(default_factory=list)
 
 
 class DraftReviewRequest(BaseModel):
@@ -137,6 +154,10 @@ class DraftRecord(_PersistedDraftRecord):
     status: DraftStatusLiteral
     review_required: bool
     current_version_id: str | None
+    court_profile_key: str | None = None
+    generated_court_profile_key: str | None = None
+    needs_profile_regeneration: bool = False
+    missing_facts: list[str] = Field(default_factory=list)
     versions: list[DraftVersionRecord]
     reviews: list[DraftReviewRecord]
     created_at: datetime

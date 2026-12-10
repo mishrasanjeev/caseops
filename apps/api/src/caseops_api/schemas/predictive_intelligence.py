@@ -82,6 +82,7 @@ class BenchContextScope(BaseModel):
     bench_name: str | None = None
     judge_ids: list[str] = Field(default_factory=list)
     judge_names: list[str] = Field(default_factory=list)
+    unresolved_judge_names: list[str] = Field(default_factory=list)
     matter_type: str | None = None
     year_start: int | None = None
     year_end: int | None = None

@@ -60,6 +60,16 @@ export function ContractCommercialEditor({
   const [base, setBase] = useState(contract);
   const initial = draftOf(base);
   const parsedValue = draft ? parseContractValueInput(draft.value) : ({ ok: true, minor: null } as const);
+  const validStatuses = new Set<string>(CONTRACT_STATUS_OPTIONS.map((o) => o.value));
+  const statusError = draft && !validStatuses.has(draft.status) ? "Select a valid contract status." : null;
+  const currencyOptions = contractCurrencyOptions(base.currency);
+  const legacyCurrency = !currencyOptions.includes(base.currency);
+  const currencyError =
+    draft && draft.currency !== initial.currency && !/^[A-Z]{3}$/.test(draft.currency.trim().toUpperCase())
+      ? "Select a valid 3-letter currency code."
+      : null;
+  const hasFieldError = !parsedValue.ok || Boolean(statusError) || Boolean(currencyError);
+
   const fields: Partial<Omit<EditableContractCommercial, "updated_at">> = {};
   if (draft) {
     if (draft.status !== initial.status) fields.status = draft.status;
@@ -79,8 +89,6 @@ export function ContractCommercialEditor({
   if (owner && !ownerOptions.some((o) => o.membership_id === owner.membership_id)) {
     ownerOptions.unshift({ ...owner, is_active: false });
   }
-  const currencyOptions = contractCurrencyOptions(base.currency);
-  const legacyCurrency = !currencyOptions.includes(base.currency);
 
   return <section className="min-w-0" aria-labelledby={`${id}-heading`}>
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -102,23 +110,29 @@ export function ContractCommercialEditor({
           : "Not linked"}</dd></div>
     </dl> : <form className="mt-4 flex min-w-0 flex-col gap-3" noValidate onSubmit={(event) => {
       event.preventDefault();
-      if (parsedValue.ok && Object.keys(fields).length) mutation.mutate();
+      if (!hasFieldError && Object.keys(fields).length) mutation.mutate();
     }}>
       <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div className="min-w-0"><Label htmlFor={`${id}-status`}>Status</Label>
-          <select id={`${id}-status`} className={SELECT_CLASS} value={draft.status} onChange={(e) => set("status", e.target.value)}>
+          <select id={`${id}-status`} className={SELECT_CLASS} value={draft.status}
+            aria-invalid={Boolean(statusError)} onChange={(e) => set("status", e.target.value)}>
             {CONTRACT_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select></div>
+          </select>
+          {statusError ? <p role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">{statusError}</p> : null}
+        </div>
         <div className="min-w-0"><Label htmlFor={`${id}-currency`}>Currency</Label>
-          <select id={`${id}-currency`} className={SELECT_CLASS} value={draft.currency} onChange={(e) => set("currency", e.target.value)}>
+          <select id={`${id}-currency`} className={SELECT_CLASS} value={draft.currency}
+            aria-invalid={Boolean(currencyError)} onChange={(e) => set("currency", e.target.value)}>
             {legacyCurrency ? <option value={base.currency} disabled>{base.currency} (stored; pick a 3-letter code)</option> : null}
             {currencyOptions.map((code) => <option key={code} value={code}>{code}</option>)}
-          </select></div>
+          </select>
+          {currencyError ? <p role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">{currencyError}</p> : null}
+        </div>
         <div className="min-w-0 sm:col-span-2"><Label htmlFor={`${id}-value`}>Contract value</Label>
           <Input id={`${id}-value`} className="mt-1 min-w-0 tabular" inputMode="decimal" autoComplete="off"
             value={draft.value} onChange={(e) => set("value", e.target.value)}
             aria-invalid={!parsedValue.ok} aria-describedby={`${id}-value-hint`} />
-          <p id={`${id}-value-hint`} className={`mt-1 text-xs ${parsedValue.ok ? "text-[var(--color-mute)]" : "text-[var(--color-danger-500)]"}`}>
+          <p id={`${id}-value-hint`} role={parsedValue.ok ? undefined : "alert"} className={`mt-1 text-xs ${parsedValue.ok ? "text-[var(--color-mute)]" : "text-[var(--color-danger-500)]"}`}>
             {parsedValue.ok ? "In major units, for example 2,50,000.50. Leave blank when no value is recorded." : parsedValue.error}
           </p></div>
         <div className="min-w-0"><Label htmlFor={`${id}-owner`}>Owner</Label>
@@ -146,7 +160,7 @@ export function ContractCommercialEditor({
         }}>Reload contract</Button> : null}
       </div> : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" type="submit" disabled={mutation.isPending || stale || !parsedValue.ok || !Object.keys(fields).length}>
+        <Button size="sm" type="submit" disabled={mutation.isPending || stale || hasFieldError || !Object.keys(fields).length}>
           <Save className="h-4 w-4" aria-hidden />{mutation.isPending ? "Saving..." : "Save commercial terms"}</Button>
         <Button size="sm" type="button" variant="ghost" disabled={mutation.isPending} onClick={() => setDraft(null)}>
           <X className="h-4 w-4" aria-hidden />Cancel</Button>

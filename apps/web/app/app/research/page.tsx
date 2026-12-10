@@ -2,8 +2,10 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Bookmark,
   FileCheck2,
+  FileText,
   LibraryBig,
   Loader2,
   Scale,
@@ -28,6 +30,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SourceAction } from "@/components/app/SourceAction";
+import { CitationTreatmentBadge } from "@/components/research/CitationTreatmentBadge";
 import { ResearchAnswerPanel } from "@/components/research/ResearchAnswerPanel";
 import {
   Select,
@@ -37,6 +40,11 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { ApiError, apiErrorMessage } from "@/lib/api/config";
+import {
+  type AuthoritySearchResultWithSignal,
+  CORPUS_LANGUAGE_OPTIONS,
+  corpusLanguageLabel,
+} from "@/lib/api/citation-treatments";
 import {
   type AuthorityDocumentType,
   type AuthorityForumLevel,
@@ -53,7 +61,8 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
+import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
+import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
 type ForumFilter = "any" | AuthorityForumLevel;
 type DocTypeFilter = "any" | AuthorityDocumentType;
@@ -63,7 +72,7 @@ type SearchCriteria = {
   forumLevel: ForumFilter;
   courtName: string;
   documentType: DocTypeFilter;
-  language: "en" | "any";
+  language: string;
   includeShort: boolean;
   searchMode: AuthoritySearchMode;
 };
@@ -76,6 +85,13 @@ export default function ResearchPage() {
     (searchParams?.get("q") ?? searchParams?.get("query") ?? "").trim();
   const initialMode = parseAuthoritySearchMode(searchParams?.get("mode"));
   const contextMatterId = searchParams?.get("matter")?.trim() || null;
+  const fromParam = searchParams?.get("from")?.trim() || null;
+  const safeFromHref = internalAppHref(fromParam);
+  const backToMatterHref = contextMatterId
+    ? safeFromHref && /^\/app\/matters\/[^/]+/.test(safeFromHref)
+      ? safeFromHref
+      : `/app/matters/${encodeURIComponent(contextMatterId)}`
+    : null;
   // Authority search stays the default so existing links and controls keep
   // their place; ?tab=answer or a matter launch opens the research answer.
   const [tool, setTool] = useState<"answer" | "search">(
@@ -90,13 +106,10 @@ export default function ResearchPage() {
     useState<AuthoritySearchMode>(initialMode);
   const [researchSource, setResearchSource] =
     useState<ResearchSource>("caseops_corpus");
-  // PG-110 (2026-05-01): language filter + pagination. Default "en"
-  // because the 2026-04-28 ingest sweep dropped the EN-only filter,
-  // so without a default users were seeing Garo / Hindi / Tamil
-  // titles dominate top results. PAGE_SIZE matches the new server-side
-  // limit ceiling step.
+  // PG-110 + BUG-087: language filter supporting English, All languages,
+  // and all individual Indian languages in the CaseOps corpus.
   const PAGE_SIZE = 10;
-  const [language, setLanguage] = useState<"en" | "any">("en");
+  const [language, setLanguage] = useState<string>("en");
   // Judgments and orders under 3,000 characters are kept but left out of a
   // search unless the lawyer asks for them (owner decision D3, 8 Dec 2026).
   const [includeShort, setIncludeShort] = useState(false);
@@ -173,7 +186,9 @@ export default function ResearchPage() {
         mode: searchCriteria.searchMode,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
-        language: searchCriteria.language,
+        // endpoints.ts passes language straight through to POST /api/authorities/search
+        // (coordinator note: widen endpoints.ts language union to include all KNOWN_LANGUAGE_TAGS).
+        language: searchCriteria.language as "en" | "any",
         includeShort: searchCriteria.includeShort,
         forumLevel:
           searchCriteria.forumLevel === "any"
@@ -331,16 +346,30 @@ export default function ResearchPage() {
             : "Hybrid retrieval across statutes, judgments, and your own precedents — every answer cited and traceable."
         }
         actions={
-          <Link href="/app/research/saved">
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="research-open-saved"
-            >
-              <Bookmark className="mr-1 h-3.5 w-3.5" />
-              Saved research
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {backToMatterHref ? (
+              <Link href={backToMatterHref}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="research-back-to-matter"
+                >
+                  <ArrowLeft className="mr-1 h-3.5 w-3.5" aria-hidden />
+                  Back to matter
+                </Button>
+              </Link>
+            ) : null}
+            <Link href="/app/research/saved">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="research-open-saved"
+              >
+                <Bookmark className="mr-1 h-3.5 w-3.5" />
+                Saved research
+              </Button>
+            </Link>
+          </div>
         }
       />
 
@@ -357,7 +386,25 @@ export default function ResearchPage() {
           <button
             key={value}
             type="button"
-            onClick={() => setTool(value)}
+            onClick={() => {
+              setTool(value);
+              if (typeof window !== "undefined") {
+                const next = new URLSearchParams(window.location.search);
+                if (value === "answer") {
+                  next.set("tab", "answer");
+                } else {
+                  next.delete("tab");
+                }
+                if (contextMatterId) next.set("matter", contextMatterId);
+                if (fromParam) next.set("from", fromParam);
+                const qs = next.toString();
+                window.history.replaceState(
+                  null,
+                  "",
+                  qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+                );
+              }
+            }}
             data-testid={`research-tool-${value}`}
             aria-pressed={tool === value}
             className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium sm:flex-none ${
@@ -374,6 +421,7 @@ export default function ResearchPage() {
           key={contextMatterId ?? "workspace"}
           initialQuestion={initialQuery}
           contextMatterId={contextMatterId}
+          backToMatterHref={backToMatterHref}
         />
       ) : (
         <>
@@ -588,44 +636,38 @@ export default function ResearchPage() {
                 </div>
               </div>
             ) : null}
-            {/* PG-110 (2026-05-01): language filter. Default English so
-                Garo / Hindi / Tamil judgments pulled by the 2026-04-28
-                ingest sweep don't dominate top results. */}
+            {/* PG-110 + BUG-087: language dropdown supporting English, All
+                languages, and every individual Indian language in the corpus. */}
             {researchSource === "caseops_corpus" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Label className="text-xs text-[var(--color-mute-2)]">
-                  Language
-                </Label>
-                <div
-                  className="inline-flex rounded-md border border-[var(--color-line)] bg-white"
-                  data-testid="research-language-toggle"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setLanguage("en")}
-                    data-testid="research-language-en"
-                    className={`px-3 py-1 text-xs font-medium ${
-                      language === "en"
-                        ? "bg-[var(--color-ink)] text-white"
-                        : "text-[var(--color-ink-2)]"
-                    }`}
-                    aria-pressed={language === "en"}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <Label
+                    htmlFor="research-language-select"
+                    className="text-xs text-[var(--color-mute-2)]"
                   >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLanguage("any")}
-                    data-testid="research-language-any"
-                    className={`px-3 py-1 text-xs font-medium ${
-                      language === "any"
-                        ? "bg-[var(--color-ink)] text-white"
-                        : "text-[var(--color-ink-2)]"
-                    }`}
-                    aria-pressed={language === "any"}
-                  >
-                    All languages
-                  </button>
+                    Language
+                  </Label>
+                  <Select value={language} onValueChange={setLanguage}>
+                    <SelectTrigger
+                      id="research-language-select"
+                      data-testid="research-language-select"
+                      aria-label="Language"
+                      className="h-8 w-44 text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CORPUS_LANGUAGE_OPTIONS.map((opt) => (
+                        <SelectItem
+                          key={opt.code}
+                          value={opt.code}
+                          data-testid={`research-language-option-${opt.code}`}
+                        >
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 {/* Owner decision D3 (8 Dec 2026): judgments and orders
                     under 3,000 characters are kept and are left out of a
@@ -633,7 +675,7 @@ export default function ResearchPage() {
                     filters: it applies on the next search. */}
                 <Label
                   id="research-short-label"
-                  className="ml-2 text-xs text-[var(--color-mute-2)]"
+                  className="text-xs text-[var(--color-mute-2)]"
                 >
                   Judgments and orders under 3,000 characters
                 </Label>
@@ -873,7 +915,9 @@ export default function ResearchPage() {
                 {totalAfterFilter}
                 {searchCriteria?.language === "en"
                   ? " English-language matches"
-                  : " matches across all languages"}
+                  : searchCriteria?.language === "any"
+                    ? " matches across all languages"
+                    : ` ${corpusLanguageLabel(searchCriteria?.language ?? "")} matches`}
               </span>
               <div className="flex gap-2">
                 <Button
@@ -1145,6 +1189,13 @@ function leftOutNote(criteria: SearchCriteria | null): string | null {
   if (!criteria) return null;
   const short = !criteria.includeShort;
   const otherLanguages = criteria.language === "en";
+  const specificLanguage = criteria.language !== "en" && criteria.language !== "any";
+  if (specificLanguage) {
+    const langLabel = corpusLanguageLabel(criteria.language);
+    return short
+      ? `Results were filtered to ${langLabel} and left out judgments under 3,000 characters. Choose All languages or include short judgments above and search again.`
+      : `Results were filtered to ${langLabel}. Choose All languages above and search again to search across every supported language.`;
+  }
   if (short && otherLanguages) {
     return "Judgments and orders under 3,000 characters, and copies in other languages, were left out of this search. Include them above and search again.";
   }
@@ -1238,10 +1289,10 @@ export function isGarbledSnippet(text: string | null | undefined): boolean {
     const singletons = tokens.filter((t) => t.length === 1).length;
     if (singletons / tokens.length > 0.4) return true;
   }
-  // v2 (BUG-026 reopen): ASCII-mojibake heuristics.
-  // The letter-to-punctuation ratio. Real legal text is letter-heavy
-  // (>0.7 letters/total). Mojibake is punctuation-heavy.
-  const letters = (text.match(/[A-Za-z]/g) ?? []).length;
+  // v2 (BUG-026 reopen + BUG-087 Unicode-safe): count all Unicode letters and
+  // Indic combining marks so clean Hindi, Tamil, Marathi, Bengali, Gujarati,
+  // Kannada, Telugu, Malayalam, Punjabi, and Urdu judgments are never dropped.
+  const letters = (text.match(/[\p{L}\p{M}]/gu) ?? []).length;
   const letterRatio = letters / text.length;
   if (letterRatio < 0.45 && text.length >= 60) return true;
   // Tokens containing non-alphanumeric mid-token chars (e.g. `?J`,
@@ -1249,7 +1300,7 @@ export function isGarbledSnippet(text: string | null | undefined): boolean {
   if (tokens.length >= 8) {
     const dirtyTokens = tokens.filter(
       (t) =>
-        /[^A-Za-z0-9.,;:()\-'/&]/.test(t) ||
+        /[^\p{L}\p{M}\p{N}.,;:()\-'/&[\]"%—–₹।॥،؛؟’‘“”]/u.test(t) ||
         // Mid-token punctuation that isn't a comma/period at the end.
         /[A-Za-z]\?[A-Za-z]/.test(t) ||
         /[A-Za-z]\$[A-Za-z]/.test(t) ||
@@ -1257,10 +1308,13 @@ export function isGarbledSnippet(text: string | null | undefined): boolean {
     ).length;
     if (dirtyTokens / tokens.length > 0.3) return true;
   }
-  const alphaTokens = tokens.filter((t) => /[A-Za-z]/.test(t));
-  if (alphaTokens.length >= 12) {
-    const suspiciousTokens = alphaTokens.filter(looksLikeOcrFragment).length;
-    if (suspiciousTokens / alphaTokens.length > 0.35) return true;
+  // ASCII-Latin OCR fragment check applies strictly to ASCII tokens.
+  const asciiAlphaTokens = tokens.filter(
+    (t) => /[A-Za-z]/.test(t) && /^[\x20-\x7E]+$/.test(t),
+  );
+  if (asciiAlphaTokens.length >= 12) {
+    const suspiciousTokens = asciiAlphaTokens.filter(looksLikeOcrFragment).length;
+    if (suspiciousTokens / asciiAlphaTokens.length > 0.35) return true;
   }
   return false;
 }
@@ -1324,50 +1378,58 @@ function AuthorityCard({
   onSave,
   saving,
 }: {
-  result: AuthoritySearchResult;
+  result: AuthoritySearchResultWithSignal;
   saved: boolean;
   canAnnotate: boolean;
   onSave: () => void;
   saving: boolean;
 }) {
-  const dateLabel = formatLegalDate(result.decision_date, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const viewerHref = authorityViewerHref(result.authority_document_id, "/app/research");
+  const treatmentHref = `${viewerHref}#citation-treatment`;
+  const hasExternalSource = result.source_action?.state === "available";
   return (
     <li className="rounded-xl border border-[var(--color-line)] bg-white p-4">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
+          {/* BUG-083: show clean legal metadata only — omit raw Publisher,
+              internal score, and noisy header date clutter. */}
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
             <span className="inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-0.5 font-medium text-[var(--color-ink-2)]">
-              {result.forum_level.replace(/_/g, " ")}
+              {codeLabel(result.forum_level, FORUM_LEVEL_LABELS)}
             </span>
-            <span>{result.court_name}</span>
+            <span className="font-medium text-[var(--color-ink-2)]">{result.court_name}</span>
             {result.bench_name ? <span>· {result.bench_name}</span> : null}
-            <span>· {dateLabel}</span>
             {result.case_reference ? (
               <span className="font-mono">· {result.case_reference}</span>
             ) : null}
             {result.neutral_citation ? (
               <span className="font-mono">· {result.neutral_citation}</span>
             ) : null}
-            <span>· Publisher: {codeLabel(result.source, RESEARCH_SOURCE_LABELS)}</span>
-            <span>· score {result.score}</span>
           </div>
-          {/* PG-006 Phase 1B (2026-05-01) — good-law badge. Renders only
-              when an authority has at least one adverse incoming
-              citation in the corpus. Tone matches severity (overruled =
-              red-strong, reversed = red-soft, doubted = amber). The
-              count tells lawyers how widely the criticism has spread. */}
-          {result.worst_treatment ? (
-            <TreatmentBadge
+          {/* CaseOps Shepard's-style citation treatment badge (colour + text label). */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <CitationTreatmentBadge
+              signalColor={result.signal_color}
+              label={result.signal_label}
               treatment={result.worst_treatment}
-              count={result.adverse_count}
+              countsByTreatment={result.treatment_counts}
+              presentColors={result.present_signal_colors}
+              isMixed={result.is_mixed_treatment}
+              count={
+                result.total_incoming_citations ||
+                (result.adverse_count > 0 ? result.adverse_count : null)
+              }
+              compact
+              href={treatmentHref}
             />
-          ) : null}
-          <h3 className="mt-1 text-base font-semibold text-[var(--color-ink)]">
-            {result.title}
+          </div>
+          <h3 className="mt-1.5 text-base font-semibold text-[var(--color-ink)]">
+            <Link
+              href={viewerHref}
+              className="underline-offset-2 hover:text-[var(--color-brand-700)] hover:underline"
+            >
+              {result.title}
+            </Link>
           </h3>
           {result.summary ? (
             <p className="mt-1 text-xs italic text-[var(--color-mute)]">
@@ -1382,20 +1444,13 @@ function AuthorityCard({
               {result.relevance_reason}
             </p>
           ) : null}
-          {/* BUG-021 (Ram 2026-04-26): older HC PDFs in our corpus
-              have low-quality OCR producing mojibake (replacement
-              chars, control bytes, mixed-script garbage). Rendering
-              raw makes the result look broken. Detect garbled
-              snippets and render an actionable placeholder instead.
-              The corpus-side fix (rapidocr re-ingest) is queued
-              separately. */}
           {isGarbledSnippet(result.snippet) ? (
             <p
               className="mt-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
               data-testid="research-result-garbled"
             >
               The source PDF text isn&apos;t legible enough to preview here
-              (low-quality OCR on the original). Open the source link below to
+              (low-quality OCR on the original). Open the source judgment to
               read the authoritative text.
             </p>
           ) : (
@@ -1403,25 +1458,46 @@ function AuthorityCard({
               {result.snippet}
             </p>
           )}
-          {result.matched_terms.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {result.matched_terms.map((term) => (
-                <span
-                  key={term}
-                  className="inline-flex items-center rounded-full bg-[var(--color-brand-50)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)]"
-                >
-                  {term}
-                </span>
-              ))}
-            </div>
-          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <Link
+              href={viewerHref}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+              data-testid={`research-read-more-${result.authority_document_id}`}
+            >
+              View full judgment
+            </Link>
+            {result.matched_terms.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {result.matched_terms.map((term) => (
+                  <span
+                    key={term}
+                    className="inline-flex items-center rounded-full bg-[var(--color-brand-50)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)]"
+                  >
+                    {term}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
-        <div className="flex flex-col gap-2">
-          <SourceAction
-            action={result.source_action}
-            compact
-            originSurface="research"
-          />
+        <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:flex-col">
+          {hasExternalSource ? (
+            <SourceAction
+              action={result.source_action}
+              compact
+              originSurface="research"
+            />
+          ) : (
+            <Link
+              href={viewerHref}
+              data-testid={`research-source-btn-${result.authority_document_id}`}
+            >
+              <Button size="sm" variant="outline" type="button">
+                <FileText className="h-4 w-4" aria-hidden />
+                Source
+              </Button>
+            </Link>
+          )}
           {canAnnotate ? (
             <Button
               size="sm"
@@ -1441,40 +1517,5 @@ function AuthorityCard({
         </div>
       </div>
     </li>
-  );
-}
-
-function TreatmentBadge({
-  treatment,
-  count,
-}: {
-  treatment: NonNullable<AuthoritySearchResult["worst_treatment"]>;
-  count: number;
-}) {
-  const tone =
-    treatment === "overruled"
-      ? "border-red-300 bg-red-50 text-red-800"
-      : treatment === "reversed"
-        ? "border-red-300 bg-red-50 text-red-800"
-        : "border-amber-300 bg-amber-50 text-amber-900";
-
-  const label =
-    treatment === "overruled"
-      ? "Overruled"
-      : treatment === "reversed"
-        ? "Reversed"
-        : "Doubted";
-
-  return (
-    <span
-      data-testid={`research-treatment-${treatment}`}
-      className={`mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${tone}`}
-      title={`${label} by ${count} later case${count === 1 ? "" : "s"} in the indexed corpus. Verify before relying on the holding.`}
-    >
-      {label}
-      <span className="rounded-full bg-white/70 px-1.5 py-0 text-[10px] font-medium">
-        {count}
-      </span>
-    </span>
   );
 }

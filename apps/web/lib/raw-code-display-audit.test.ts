@@ -290,7 +290,7 @@ const PENDING_REPLACEMENTS: Record<string, number> = {
   "app/app/platform-admin/paid-production/page.tsx": 1,
   "app/app/portfolio/page.tsx": 1,
   "app/app/research/authorities/[authority_id]/page.tsx": 1,
-  "app/app/research/page.tsx": 4,
+  "app/app/research/page.tsx": 3,
   "app/app/research/reviews/page.tsx": 1,
   "app/app/research/saved/page.tsx": 1,
   "app/portal/ip/[id]/page.tsx": 2,

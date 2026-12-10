@@ -102,6 +102,7 @@ def get_assistant_sessions(
     session: DbSession,
     session_status: Annotated[Literal["active", "archived"] | None, Query(alias="status")] = None,
     session_title: Annotated[str | None, Query(alias="title", min_length=1, max_length=160)] = None,
+    query: Annotated[str | None, Query(alias="q", min_length=1, max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> AssistantSessionListResponse:
@@ -110,6 +111,7 @@ def get_assistant_sessions(
         context=context,
         session_status=session_status,
         session_title=session_title,
+        query=query,
         limit=limit,
         offset=offset,
     )

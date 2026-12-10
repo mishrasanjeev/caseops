@@ -196,13 +196,14 @@ export type AssistantSessionPage = {
 };
 
 export function listAssistantSessions(
-  options: { status?: "active" | "archived"; offset?: number; limit?: number } = {},
+  options: { status?: "active" | "archived"; offset?: number; limit?: number; q?: string } = {},
 ) {
   const params = new URLSearchParams({
     limit: String(options.limit ?? ASSISTANT_SESSION_PAGE_SIZE),
     offset: String(options.offset ?? 0),
   });
   if (options.status) params.set("status", options.status);
+  if (options.q?.trim()) params.set("q", options.q.trim());
   return apiRequest<AssistantSessionPage>(`/api/workspace-assistant/sessions?${params}`);
 }
 

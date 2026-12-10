@@ -29,6 +29,7 @@ from caseops_api.schemas.inbound_email import (
     InboundEmailWebhookResponse,
 )
 from caseops_api.schemas.mailbox import (
+    InboundEmailAliasDeleteResponse,
     MailboxAttachmentCandidateListResponse,
     MailboxAttachmentCandidateReviewRequest,
     MailboxAttachmentCandidateReviewResponse,
@@ -38,6 +39,7 @@ from caseops_api.schemas.mailbox import (
     MailboxImportRequest,
     MailboxImportResponse,
     MailboxMessageImportRecord,
+    MailboxMessagePreviewResponse,
     MailboxMessageReviewRequest,
     MailboxMessageReviewResponse,
     MailboxStatusResponse,
@@ -54,6 +56,7 @@ from caseops_api.services.gmail_sync import (
     list_attachment_candidates,
     list_gmail_status,
     list_message_imports,
+    preview_message_import,
     review_attachment_candidate,
     review_message_import,
     revoke_gmail_connection,
@@ -62,6 +65,7 @@ from caseops_api.services.gmail_sync import (
 )
 from caseops_api.services.inbound_email import (
     create_inbound_email_alias,
+    delete_inbound_email_alias,
     ingest_inbound_email_webhook,
     list_inbound_email_aliases,
     list_inbound_email_events,
@@ -273,6 +277,24 @@ def patch_message_import(
     )
 
 
+@router.get(
+    "/messages/{message_id}/preview",
+    response_model=MailboxMessagePreviewResponse,
+    summary="Preview complete email content and attachments without persisting raw bodies.",
+    tags=["mailbox"],
+)
+def get_mailbox_message_preview(
+    message_id: str,
+    context: MailboxViewer,
+    session: DbSession,
+) -> MailboxMessagePreviewResponse:
+    return preview_message_import(
+        session,
+        context=context,
+        message_id=message_id,
+    )
+
+
 @router.post(
     "/outlook/candidates",
     response_model=MailboxMessageImportRecord,
@@ -359,6 +381,24 @@ def patch_inbound_email_alias(
         context=context,
         alias_id=alias_id,
         payload=payload,
+    )
+
+
+@router.delete(
+    "/inbound-aliases/{alias_id}",
+    response_model=InboundEmailAliasDeleteResponse,
+    summary="Delete an inbound email alias.",
+    tags=["mailbox"],
+)
+def remove_inbound_email_alias(
+    alias_id: str,
+    context: WorkspaceAdmin,
+    session: DbSession,
+) -> InboundEmailAliasDeleteResponse:
+    return delete_inbound_email_alias(
+        session,
+        context=context,
+        alias_id=alias_id,
     )
 
 

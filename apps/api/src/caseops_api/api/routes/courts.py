@@ -35,10 +35,12 @@ from caseops_api.db.models import (
     Matter,
 )
 from caseops_api.schemas.source_actions import SourceActionRecord
+from caseops_api.services.corpus_ingest import HC_COURT_CATALOG
 from caseops_api.services.forum_catalog import (
     active_verified_aliases,
     normalize_forum_catalog_value,
 )
+from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.source_actions import (
     authority_source_verified,
@@ -1388,6 +1390,88 @@ def get_judge_profile(
     )
 
 
+def _expand_high_court_name_variants(name: str) -> set[str]:
+    """Generate canonical High Court name forms used across corpus & matters.
+
+    Keeps the candidate set finite and exact so AuthorityDocument queries use
+    the B-tree composite index ``(court_name, decision_date)``.
+    """
+
+    cleaned = _collapse_space(name)
+    if not cleaned:
+        return set()
+    variants: set[str] = {cleaned}
+    stems: set[str] = set()
+    lower = cleaned.casefold()
+    if lower.endswith(" high court"):
+        stems.add(cleaned[: -len(" High Court")].strip())
+    for prefix in (
+        "high court of judicature at ",
+        "high court of judicature for ",
+        "high court of ",
+    ):
+        if lower.startswith(prefix):
+            stems.add(cleaned[len(prefix) :].strip())
+
+    expanded_stems: set[str] = set()
+    for stem in stems:
+        if not stem:
+            continue
+        expanded_stems.add(stem)
+        if " & " in stem:
+            expanded_stems.add(stem.replace(" & ", " and "))
+        if " and " in stem:
+            expanded_stems.add(stem.replace(" and ", " & "))
+        if stem.casefold().endswith(" and ladakh"):
+            short = stem[: -len(" and ladakh")].strip()
+            if short:
+                expanded_stems.add(short)
+                if " & " in short:
+                    expanded_stems.add(short.replace(" & ", " and "))
+                if " and " in short:
+                    expanded_stems.add(short.replace(" and ", " & "))
+
+    for stem in expanded_stems:
+        variants.add(f"{stem} High Court")
+        variants.add(f"High Court of {stem}")
+        variants.add(f"High Court of Judicature at {stem}")
+        variants.add(f"High Court of Judicature for {stem}")
+    return variants
+
+
+def _court_name_variants(session: Any, court: Court) -> tuple[list[str], list[str]]:
+    """Return concrete exact court name strings and linked ForumCatalogEntry IDs."""
+
+    names: set[str] = set()
+    names.update(_expand_high_court_name_variants(court.name))
+    if court.hc_catalog_key:
+        catalog_meta = HC_COURT_CATALOG.get(court.hc_catalog_key.strip().lower())
+        if catalog_meta and catalog_meta.get("display"):
+            names.update(_expand_high_court_name_variants(catalog_meta["display"]))
+
+    catalog_entries = list(
+        session.scalars(
+            select(ForumCatalogEntry)
+            .options(selectinload(ForumCatalogEntry.aliases))
+            .where(
+                ForumCatalogEntry.court_id == court.id,
+                ForumCatalogEntry.is_active.is_(True),
+            )
+        )
+    )
+    catalog_entry_ids: list[str] = []
+    for entry in catalog_entries:
+        catalog_entry_ids.append(entry.id)
+        names.update(_expand_high_court_name_variants(entry.name))
+        for alias in active_verified_aliases(entry):
+            cleaned_alias = _collapse_space(alias)
+            if cleaned_alias:
+                names.add(cleaned_alias)
+                names.update(_expand_high_court_name_variants(cleaned_alias))
+
+    return sorted(names), catalog_entry_ids
+
+
 @router.get(
     "/{court_id}",
     response_model=CourtProfileResponse,
@@ -1402,46 +1486,54 @@ def get_court_profile(
     if court is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Court not found.")
     judges = _court_judge_records(session, court_id=court_id)
-    # Matters from this tenant's portfolio that reference the court —
-    # either via the structured FK or the freeform court_name fallback.
+    court_names, catalog_entry_ids = _court_name_variants(session, court)
+    lowered_names = sorted({name.casefold() for name in court_names})
+
+    # Matters visible to this actor that reference the court via structured FK,
+    # forum catalog entry, or canonical/alias court_name (BUG-075).
+    matter_court_predicates = [
+        Matter.court_id == court.id,
+        func.lower(Matter.court_name).in_(lowered_names),
+    ]
+    if catalog_entry_ids:
+        matter_court_predicates.append(Matter.forum_catalog_entry_id.in_(catalog_entry_ids))
     portfolio_count = (
         session.scalar(
             select(func.count())
             .select_from(Matter)
-            .where(Matter.company_id == context.company.id)
-            .where((Matter.court_id == court.id) | (Matter.court_name == court.name))
+            .where(
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+                or_(*matter_court_predicates),
+            )
         )
         or 0
+    )
+
+    # Exact equality / IN list preserves B-tree index usage on
+    # ix_authority_documents_court_name_decision_date (BUG-074, BUG-075).
+    court_authority_filter = (
+        AuthorityDocument.court_name == court_names[0]
+        if len(court_names) == 1
+        else AuthorityDocument.court_name.in_(court_names)
     )
     authority_count = (
         session.scalar(
             select(func.count())
             .select_from(AuthorityDocument)
-            .where(AuthorityDocument.court_name == court.name)
+            .where(court_authority_filter)
         )
         or 0
     )
-    court_authority_filter = AuthorityDocument.court_name == court.name
     analytics_rows = _authority_rows_for_filter(session, court_authority_filter)
     analytics = _build_descriptive_analytics(
         rows=analytics_rows,
         sample_size=int(authority_count),
         include_court_counts=False,
     )
-    recent_authorities = list(
-        session.execute(
-            select(
-                AuthorityDocument.id,
-                AuthorityDocument.title,
-                AuthorityDocument.decision_date,
-                AuthorityDocument.case_reference,
-                AuthorityDocument.neutral_citation,
-            )
-            .where(AuthorityDocument.court_name == court.name)
-            .order_by(AuthorityDocument.decision_date.desc().nulls_last())
-            .limit(10)
-        ).all()
-    )
+    # BUG-074: reuse the already-sorted latest working set instead of executing
+    # a duplicate ORDER BY decision_date DESC LIMIT 10 query.
+    recent_authorities = analytics_rows[:10]
     return CourtProfileResponse(
         court=CourtRecord.model_validate(court),
         judges=judges,

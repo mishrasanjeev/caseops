@@ -26,6 +26,7 @@ from caseops_api.schemas.contracts import (
     ContractMetadataUpdateRequest,
     ContractObligationCreateRequest,
     ContractObligationRecord,
+    ContractObligationUpdateRequest,
     ContractPlaybookRuleCreateRequest,
     ContractPlaybookRuleRecord,
     ContractRecord,
@@ -63,12 +64,14 @@ from caseops_api.services.contracts import (
     get_contract_workspace,
     list_contract_legal_references,
     list_contracts,
+    replace_contract_attachment,
     request_contract_attachment_processing,
     review_contract_term_suggestion,
     update_contract,
     update_contract_attachment_metadata,
     update_contract_legal_reference,
     update_contract_metadata,
+    update_contract_obligation,
     update_contract_term_suggestion,
 )
 from caseops_api.services.document_dispatch import dispatch_document_processing_job
@@ -482,6 +485,28 @@ def post_current_company_contract_obligation(
     )
 
 
+@router.patch(
+    "/{contract_id}/obligations/{obligation_id}",
+    response_model=ContractObligationRecord,
+    summary="Update an obligation on a contract",
+    tags=["contracts"],
+)
+def patch_current_company_contract_obligation(
+    contract_id: str,
+    obligation_id: str,
+    payload: ContractObligationUpdateRequest,
+    context: ContractEditor,
+    session: DbSession,
+) -> ContractObligationRecord:
+    return update_contract_obligation(
+        session,
+        context=context,
+        contract_id=contract_id,
+        obligation_id=obligation_id,
+        payload=payload,
+    )
+
+
 @router.get(
     "/{contract_id}/obligations",
     response_model=ContractObligationContextPage,
@@ -546,6 +571,37 @@ def post_current_company_contract_attachment(
         parent_attachment_id=parent_attachment_id,
         document_date=document_date,
         notes=notes,
+    )
+    dispatch_document_processing_job(
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job_id,
+    )
+    return attachment
+
+
+@router.post(
+    "/{contract_id}/attachments/{attachment_id}/replace",
+    response_model=ContractAttachmentRecord,
+    summary="Replace an existing contract attachment file in place",
+    tags=["contracts"],
+)
+def replace_current_company_contract_attachment(
+    contract_id: str,
+    attachment_id: str,
+    file: Annotated[UploadFile, File(...)],
+    background_tasks: BackgroundTasks,
+    context: DocumentUploader,
+    session: DbSession,
+) -> ContractAttachmentRecord:
+    attachment, job_id = replace_contract_attachment(
+        session,
+        context=context,
+        contract_id=contract_id,
+        attachment_id=attachment_id,
+        filename=file.filename or "document",
+        content_type=file.content_type,
+        stream=file.file,
     )
     dispatch_document_processing_job(
         session=session,

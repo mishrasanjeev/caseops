@@ -32,7 +32,7 @@ from typing import Literal
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
@@ -712,8 +712,16 @@ def extract_obligations(
         ContractObligation.contract_id == contract.id,
         ContractObligation.extracted_by_ai.is_(True),
     )
+    owner_replaceable = (
+        or_(
+            ContractObligation.owner_membership_id.is_(None),
+            ContractObligation.owner_membership_id == contract.owner_membership_id,
+        )
+        if contract.owner_membership_id is not None
+        else ContractObligation.owner_membership_id.is_(None)
+    )
     replaceable = and_(
-        ContractObligation.owner_membership_id.is_(None),
+        owner_replaceable,
         ContractObligation.status == ContractObligationStatus.PENDING,
         ContractObligation.completed_at.is_(None),
     )
@@ -751,6 +759,7 @@ def extract_obligations(
         seen.add(identity)
         row = ContractObligation(
             contract_id=contract.id,
+            owner_membership_id=contract.owner_membership_id,
             title=title,
             description=description,
             extracted_by_ai=True,
@@ -842,12 +851,14 @@ def compare_playbook(
     different language is still identified as ``matched`` or ``deviation``.
     """
     contract = _load_contract(session, context=context, contract_id=contract_id)
-    rules = list(
+    severity_order = {"high": 0, "medium": 1, "low": 2}
+    rules = sorted(
         session.scalars(
-            select(ContractPlaybookRule)
-            .where(ContractPlaybookRule.contract_id == contract.id)
-            .order_by(ContractPlaybookRule.severity.desc())
-        )
+            select(ContractPlaybookRule).where(
+                ContractPlaybookRule.contract_id == contract.id
+            )
+        ),
+        key=lambda r: (severity_order.get(r.severity, 1), r.created_at, r.id),
     )
     clauses = list(
         session.scalars(

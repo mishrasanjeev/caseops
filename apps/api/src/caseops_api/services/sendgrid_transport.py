@@ -12,6 +12,7 @@ def _send_via_sendgrid(
     subject: str,
     body_text: str,
     custom_args: dict[str, str] | None = None,
+    attachments: list[dict[str, str]] | None = None,
 ) -> tuple[bool, str | None, str | None]:
     """Direct SendGrid Web API call. Mirrors the helper in
     services.hearing_reminders so we don't pull in the full SDK
@@ -27,28 +28,31 @@ def _send_via_sendgrid(
     to_block: dict = {"email": to_email}
     if recipient_name:
         to_block["name"] = recipient_name
+    payload: dict = {
+        "personalizations": [
+            {
+                "to": [to_block],
+                **({"custom_args": custom_args} if custom_args else {}),
+            }
+        ],
+        "from": {
+            "email": settings.sendgrid_sender_email,
+            "name": settings.sendgrid_sender_name,
+        },
+        "subject": subject,
+        "content": [
+            {"type": "text/plain", "value": body_text},
+        ],
+    }
+    if attachments:
+        payload["attachments"] = attachments
     response = httpx.post(
         "https://api.sendgrid.com/v3/mail/send",
         headers={
             "Authorization": f"Bearer {settings.sendgrid_api_key}",
             "Content-Type": "application/json",
         },
-        json={
-            "personalizations": [
-                {
-                    "to": [to_block],
-                    **({"custom_args": custom_args} if custom_args else {}),
-                }
-            ],
-            "from": {
-                "email": settings.sendgrid_sender_email,
-                "name": settings.sendgrid_sender_name,
-            },
-            "subject": subject,
-            "content": [
-                {"type": "text/plain", "value": body_text},
-            ],
-        },
+        json=payload,
         timeout=20,
     )
     if response.status_code in (200, 202):

@@ -29,47 +29,156 @@ import {
   SelectValue,
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
-import { apiErrorMessage } from "@/lib/api/config";
+import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import {
   CONTRACT_TYPE_OPTIONS,
   createContract,
   type ContractTypeKey,
 } from "@/lib/api/endpoints";
 import { CONTRACT_CURRENCIES, parseContractValueInput } from "@/lib/contract-commercial";
+import {
+  hasLetter,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 
-const schema = z.object({
-  title: z.string().min(3, "At least 3 characters."),
-  contract_code: z
-    .string()
-    .min(2, "At least 2 characters.")
-    .max(40, "Keep it short and unique.")
-    .regex(/^[A-Za-z0-9\-_/]+$/, "Letters, digits, hyphen, underscore, slash only."),
-  contract_type_key: z.enum([
-    "agreement",
-    "nda",
-    "addendum",
-    "purchase_order",
-    "master_services_agreement",
-    "statement_of_work",
-    "lease",
-    "employment",
-    "settlement",
-    "amendment",
-    "other",
-  ]),
-  contract_type_notes: z.string().max(1000).optional().or(z.literal("")),
-  counterparty_name: z.string().min(2).max(255).optional().or(z.literal("")),
-  status: z.enum(["draft", "under_review", "negotiation", "executed", "expired", "terminated"]),
-  effective_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
-  expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
-  jurisdiction: z.string().max(120).optional().or(z.literal("")),
-  summary: z.string().max(2000).optional().or(z.literal("")),
-  currency: z.enum(CONTRACT_CURRENCIES),
-  total_value: z.string().superRefine((value, ctx) => {
-    const parsed = parseContractValueInput(value);
-    if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
-  }),
-});
+const CONTRACT_CODE_RE = /^[A-Za-z0-9\-_/]+$/;
+
+const schema = z
+  .object({
+    title: z.string().superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Title", {
+        required: true,
+        minLength: 3,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+    contract_code: z.string().superRefine((value, ctx) => {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        ctx.addIssue({ code: "custom", message: "Contract code is required." });
+        return;
+      }
+      if (trimmed.length < 2) {
+        ctx.addIssue({ code: "custom", message: "At least 2 characters." });
+        return;
+      }
+      if (trimmed.length > 80) {
+        ctx.addIssue({ code: "custom", message: "Keep it short and unique (max 80 characters)." });
+        return;
+      }
+      if (!CONTRACT_CODE_RE.test(trimmed)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Letters, digits, hyphen, underscore, slash only.",
+        });
+        return;
+      }
+      if (!hasLetter(trimmed)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Contract code must include at least one letter (cannot be only numbers or symbols).",
+        });
+      }
+    }),
+    contract_type_key: z.enum([
+      "agreement",
+      "nda",
+      "addendum",
+      "purchase_order",
+      "master_services_agreement",
+      "statement_of_work",
+      "lease",
+      "employment",
+      "settlement",
+      "amendment",
+      "other",
+    ]),
+    contract_type_notes: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = meaningfulTextError(value, "Other type label", {
+          minLength: 2,
+          maxLength: 1000,
+        });
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    counterparty_name: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = meaningfulTextError(value, "Counterparty", {
+          minLength: 2,
+          maxLength: 255,
+        });
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    status: z.enum(["draft", "under_review", "negotiation", "executed", "expired", "terminated"]),
+    effective_on: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = validCalendarDateError(value, "Effective date");
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    expires_on: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = validCalendarDateError(value, "Expiry date");
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    jurisdiction: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = meaningfulTextError(value, "Jurisdiction", {
+          minLength: 2,
+          maxLength: 255,
+        });
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    summary: z
+      .string()
+      .optional()
+      .or(z.literal(""))
+      .superRefine((value, ctx) => {
+        const err = meaningfulTextError(value, "Summary", {
+          minLength: 2,
+          maxLength: 4000,
+        });
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      }),
+    currency: z.enum(CONTRACT_CURRENCIES),
+    total_value: z.string().superRefine((value, ctx) => {
+      const parsed = parseContractValueInput(value);
+      if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+    }),
+  })
+  .superRefine((values, ctx) => {
+    const eff = values.effective_on?.trim();
+    const exp = values.expires_on?.trim();
+    if (
+      eff &&
+      exp &&
+      !validCalendarDateError(eff, "Effective date") &&
+      !validCalendarDateError(exp, "Expiry date") &&
+      exp < eff
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["expires_on"],
+        message: "Expiry date cannot be before the effective date.",
+      });
+    }
+  });
 
 type FormValues = z.infer<typeof schema>;
 
@@ -79,6 +188,8 @@ export function NewContractDialog() {
   const queryClient = useQueryClient();
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: "onSubmit",
+    reValidateMode: "onChange",
     defaultValues: {
       title: "",
       contract_code: "",
@@ -112,8 +223,8 @@ export function NewContractDialog() {
         contractTypeNotes: typeNotes,
         counterpartyName: values.counterparty_name?.trim() || null,
         status: values.status,
-        effectiveOn: values.effective_on || null,
-        expiresOn: values.expires_on || null,
+        effectiveOn: values.effective_on?.trim() || null,
+        expiresOn: values.expires_on?.trim() || null,
         jurisdiction: values.jurisdiction?.trim() || null,
         summary: values.summary?.trim() || null,
         currency: values.currency,
@@ -132,7 +243,11 @@ export function NewContractDialog() {
       if (id) router.push(`/app/contracts/${id}`);
     },
     onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not create contract."));
+      const message = apiErrorMessage(err, "Could not create contract.");
+      if (err instanceof ApiError && err.status === 409 && /code/i.test(message)) {
+        form.setError("contract_code", { message });
+      }
+      toast.error(message);
     },
   });
 
@@ -174,6 +289,7 @@ export function NewContractDialog() {
             <Input
               id="contract-title"
               placeholder="MSA with Acme India"
+              aria-invalid={Boolean(form.formState.errors.title)}
               {...form.register("title")}
             />
           </Field>
@@ -187,14 +303,21 @@ export function NewContractDialog() {
               <Input
                 id="contract-code"
                 placeholder="C-ACME-001"
+                aria-invalid={Boolean(form.formState.errors.contract_code)}
                 {...form.register("contract_code")}
               />
             </Field>
-            <Field id="contract-type" label="Type">
+            <Field
+              id="contract-type"
+              label="Type"
+              error={form.formState.errors.contract_type_key?.message}
+            >
               <Select
                 value={form.watch("contract_type_key")}
                 onValueChange={(value) =>
-                  form.setValue("contract_type_key", value as ContractTypeKey)
+                  form.setValue("contract_type_key", value as ContractTypeKey, {
+                    shouldValidate: true,
+                  })
                 }
               >
                 <SelectTrigger id="contract-type">
@@ -212,45 +335,71 @@ export function NewContractDialog() {
           </div>
 
           {form.watch("contract_type_key") === "other" ? (
-            <Field id="contract-type-notes" label="Other type label">
+            <Field
+              id="contract-type-notes"
+              label="Other type label"
+              error={form.formState.errors.contract_type_notes?.message}
+            >
               <Input
                 id="contract-type-notes"
                 placeholder="Distribution agreement"
+                aria-invalid={Boolean(form.formState.errors.contract_type_notes)}
                 {...form.register("contract_type_notes")}
               />
             </Field>
           ) : null}
 
-          <Field id="counterparty" label="Counterparty (optional)">
+          <Field
+            id="counterparty"
+            label="Counterparty (optional)"
+            error={form.formState.errors.counterparty_name?.message}
+          >
             <Input
               id="counterparty"
               placeholder="Acme India Pvt Ltd"
+              aria-invalid={Boolean(form.formState.errors.counterparty_name)}
               {...form.register("counterparty_name")}
             />
           </Field>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field id="effective-on" label="Effective on">
+            <Field
+              id="effective-on"
+              label="Effective on"
+              error={form.formState.errors.effective_on?.message}
+            >
               <Input
                 id="effective-on"
                 type="date"
+                aria-invalid={Boolean(form.formState.errors.effective_on)}
                 {...form.register("effective_on")}
               />
             </Field>
-            <Field id="expires-on" label="Expires on">
+            <Field
+              id="expires-on"
+              label="Expires on"
+              error={form.formState.errors.expires_on?.message}
+            >
               <Input
                 id="expires-on"
                 type="date"
+                aria-invalid={Boolean(form.formState.errors.expires_on)}
                 {...form.register("expires_on")}
               />
             </Field>
           </div>
 
-          <Field id="contract-status" label="Status">
+          <Field
+            id="contract-status"
+            label="Status"
+            error={form.formState.errors.status?.message}
+          >
             <Select
               value={form.watch("status")}
               onValueChange={(value) =>
-                form.setValue("status", value as FormValues["status"])
+                form.setValue("status", value as FormValues["status"], {
+                  shouldValidate: true,
+                })
               }
             >
               <SelectTrigger id="contract-status">
@@ -283,11 +432,17 @@ export function NewContractDialog() {
                 {...form.register("total_value")}
               />
             </Field>
-            <Field id="contract-currency" label="Currency">
+            <Field
+              id="contract-currency"
+              label="Currency"
+              error={form.formState.errors.currency?.message}
+            >
               <Select
                 value={form.watch("currency")}
                 onValueChange={(value) =>
-                  form.setValue("currency", value as FormValues["currency"])
+                  form.setValue("currency", value as FormValues["currency"], {
+                    shouldValidate: true,
+                  })
                 }
               >
                 <SelectTrigger id="contract-currency">
@@ -304,12 +459,29 @@ export function NewContractDialog() {
             </Field>
           </div>
 
-          <Field id="jurisdiction" label="Jurisdiction">
-            <Input id="jurisdiction" {...form.register("jurisdiction")} />
+          <Field
+            id="jurisdiction"
+            label="Jurisdiction"
+            error={form.formState.errors.jurisdiction?.message}
+          >
+            <Input
+              id="jurisdiction"
+              aria-invalid={Boolean(form.formState.errors.jurisdiction)}
+              {...form.register("jurisdiction")}
+            />
           </Field>
 
-          <Field id="contract-summary" label="Summary (optional)">
-            <Textarea id="contract-summary" rows={3} {...form.register("summary")} />
+          <Field
+            id="contract-summary"
+            label="Summary (optional)"
+            error={form.formState.errors.summary?.message}
+          >
+            <Textarea
+              id="contract-summary"
+              rows={3}
+              aria-invalid={Boolean(form.formState.errors.summary)}
+              {...form.register("summary")}
+            />
           </Field>
 
           <DialogFooter>

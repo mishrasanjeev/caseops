@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from io import BytesIO
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -67,6 +71,8 @@ from caseops_api.schemas.mailbox import (
     MailboxImportResponse,
     MailboxImportSummary,
     MailboxMessageImportRecord,
+    MailboxMessagePreviewAttachment,
+    MailboxMessagePreviewResponse,
     MailboxMessageReviewRequest,
     MailboxMessageReviewResponse,
     MailboxStatusResponse,
@@ -414,8 +420,7 @@ class GoogleGmailProvider:
                     f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
                     headers=headers,
                     params={
-                        "format": "metadata",
-                        "metadataHeaders": ["Subject", "From", "Date"],
+                        "format": "full",
                     },
                     timeout=15,
                 )
@@ -430,6 +435,41 @@ class GoogleGmailProvider:
                 "Gmail message metadata import failed.", status_code=status_code
             ) from exc
         return messages
+
+    def fetch_message_full(
+        self,
+        *,
+        token_payload: dict[str, Any],
+        message_id: str,
+    ) -> dict[str, Any]:
+        try:
+            import httpx
+        except ImportError as exc:  # pragma: no cover
+            raise GmailProviderError("Gmail HTTP client is unavailable.") from exc
+        access_token = str(token_payload.get("access_token") or "")
+        if not access_token:
+            raise GmailProviderError("Stored Gmail token is unavailable.")
+        try:
+            response = request_with_retries(
+                "GET",
+                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"format": "full"},
+                timeout=15,
+            )
+        except httpx.HTTPError as exc:
+            status_code = (
+                exc.response.status_code
+                if isinstance(exc, httpx.HTTPStatusError)
+                else None
+            )
+            raise GmailProviderError(
+                "Gmail message preview fetch failed.", status_code=status_code
+            ) from exc
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise GmailProviderError("Google returned an invalid Gmail message payload.")
+        return payload
 
     def start_watch(self, *, token_payload: dict[str, Any]) -> dict[str, Any]:
         config = self._runtime_config()
@@ -1229,6 +1269,9 @@ def _upsert_message_import(
     )
     if existing is not None:
         existing.status = MailboxImportStatus.DUPLICATE
+        existing.attachment_count = len(message.attachments)
+        if existing.occurred_at is None and message.received_at is not None:
+            existing.occurred_at = message.received_at
         existing.updated_at = datetime.now(UTC)
         session.add(existing)
         return existing
@@ -1464,6 +1507,349 @@ def _load_message_import_for_review(
         raise HTTPException(status_code=404, detail="Matter not found.")
     assert_access(session, context=context, matter=matter)
     return row
+
+
+_MAX_PREVIEW_BODY_CHARS = 200_000
+_SAFE_HTML_TAGS = frozenset({
+    "p",
+    "br",
+    "div",
+    "span",
+    "b",
+    "strong",
+    "i",
+    "em",
+    "u",
+    "s",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "pre",
+    "code",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "hr",
+    "a",
+})
+_VOID_HTML_TAGS = frozenset({"br", "hr"})
+_DROP_HTML_CONTENT_TAGS = frozenset({
+    "script",
+    "style",
+    "iframe",
+    "object",
+    "embed",
+    "form",
+    "input",
+    "button",
+    "textarea",
+    "select",
+    "svg",
+    "meta",
+    "link",
+    "base",
+    "noscript",
+    "head",
+})
+
+
+class _SafeEmailHtmlSanitizer(HTMLParser):
+    """Strip unsafe tags, scripts, styles, and attributes from ephemeral email HTML."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._skip_depth = 0
+        self._total_len = 0
+
+    def _append(self, text: str) -> None:
+        if not text or self._total_len >= _MAX_PREVIEW_BODY_CHARS:
+            return
+        remaining = _MAX_PREVIEW_BODY_CHARS - self._total_len
+        chunk = text[:remaining]
+        self._parts.append(chunk)
+        self._total_len += len(chunk)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in _DROP_HTML_CONTENT_TAGS:
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0 or lower not in _SAFE_HTML_TAGS:
+            return
+        if lower == "a":
+            href = ""
+            for attr_name, attr_val in attrs:
+                if attr_name.lower() == "href" and attr_val:
+                    cleaned = attr_val.strip()
+                    if re.match(r"^(?:https?://|mailto:)", cleaned, re.IGNORECASE):
+                        href = html.escape(cleaned, quote=True)
+                    break
+            if href:
+                self._append(f'<a href="{href}" target="_blank" rel="noopener noreferrer">')
+            else:
+                self._append("<span>")
+            return
+        self._append(f"<{lower}>")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if self._skip_depth > 0:
+            return
+        if lower in _VOID_HTML_TAGS:
+            self._append(f"<{lower}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in _DROP_HTML_CONTENT_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth > 0 or lower not in _SAFE_HTML_TAGS or lower in _VOID_HTML_TAGS:
+            return
+        self._append(f"</{lower}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0:
+            return
+        self._append(html.escape(data, quote=False))
+
+    def sanitized(self) -> str:
+        return "".join(self._parts).strip()
+
+
+def _sanitize_email_html(raw_html: str | None) -> str | None:
+    if not raw_html or not raw_html.strip():
+        return None
+    parser = _SafeEmailHtmlSanitizer()
+    parser.feed(raw_html[: _MAX_PREVIEW_BODY_CHARS * 2])
+    parser.close()
+    cleaned = parser.sanitized()
+    return cleaned or None
+
+
+def _html_to_plain_text(raw_html: str | None) -> str | None:
+    if not raw_html or not raw_html.strip():
+        return None
+    cleaned = re.sub(r"(?is)<(?:script|style|head)[^>]*>.*?</(?:script|style|head)>", "", raw_html)
+    cleaned = re.sub(r"(?i)<\s*br\s*/?\s*>", "\n", cleaned)
+    cleaned = re.sub(r"(?i)</\s*(?:p|div|li|tr|h[1-6]|blockquote)\s*>", "\n\n", cleaned)
+    cleaned = re.sub(r"(?s)<[^>]+>", "", cleaned)
+    cleaned = html.unescape(cleaned)
+    cleaned = re.sub(r"\r\n?", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned[:_MAX_PREVIEW_BODY_CHARS] or None
+
+
+def _decode_gmail_body_data(encoded: str | None) -> str | None:
+    if not encoded:
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        return raw.decode("utf-8", errors="replace")[:_MAX_PREVIEW_BODY_CHARS]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _extract_gmail_bodies(part: dict[str, Any]) -> tuple[str | None, str | None]:
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
+
+    def walk(node: dict[str, Any]) -> None:
+        mime = str(node.get("mimeType") or "").lower()
+        body = node.get("body") if isinstance(node.get("body"), dict) else {}
+        headers = _part_headers_lower(node)
+        disposition = headers.get("content-disposition", "").lower()
+        filename = str(node.get("filename") or "").strip()
+        is_attachment = disposition.startswith("attachment") or bool(filename)
+        if not is_attachment and body.get("data"):
+            decoded = _decode_gmail_body_data(str(body.get("data") or ""))
+            if decoded:
+                if mime == "text/plain":
+                    plain_parts.append(decoded)
+                elif mime == "text/html":
+                    html_parts.append(decoded)
+        for child in node.get("parts") or []:
+            if isinstance(child, dict):
+                walk(child)
+
+    walk(part)
+    plain_text = "\n\n".join(p.strip() for p in plain_parts if p.strip()).strip() or None
+    raw_html = "\n".join(h.strip() for h in html_parts if h.strip()).strip() or None
+    sanitized_html = _sanitize_email_html(raw_html)
+    if plain_text is None and raw_html is not None:
+        plain_text = _html_to_plain_text(raw_html)
+    return plain_text, sanitized_html
+
+
+def preview_message_import(
+    session: Session,
+    *,
+    context: SessionContext,
+    message_id: str,
+) -> MailboxMessagePreviewResponse:
+    """Ephemeral read-only preview of a mailbox message candidate (BUG-048).
+
+    Never persists raw email bodies to the database and never mutates the
+    candidate's status or matter linkage.
+    """
+
+    row = _load_message_import_for_review(session, context=context, import_id=message_id)
+    connection = row.connection
+    stored_candidates = list(
+        session.scalars(
+            select(MailboxAttachmentCandidate)
+            .where(
+                MailboxAttachmentCandidate.company_id == context.company.id,
+                MailboxAttachmentCandidate.message_import_id == row.id,
+            )
+            .order_by(MailboxAttachmentCandidate.created_at.asc())
+        )
+    )
+    attachments: list[MailboxMessagePreviewAttachment] = [
+        MailboxMessagePreviewAttachment(
+            id=candidate.id,
+            filename=candidate.filename or "attachment",
+            content_type=candidate.content_type,
+            size_bytes=candidate.size_bytes,
+            status=candidate.status,  # type: ignore[arg-type]
+        )
+        for candidate in stored_candidates
+        if (candidate.filename or "").strip()
+    ]
+    subject = row.subject
+    sender_name = row.sender_name
+    sender_email: str | None = None
+    recipient = connection.display_email
+    received_at = row.occurred_at
+    snippet = _snippet_text(row)
+    body_text = snippet
+    body_html: str | None = None
+    live_content_loaded = False
+    fallback_reason: str | None = None
+
+    provider = _gmail_provider(session, context=context)
+    can_fetch_live = (
+        connection.provider == MailboxProvider.GMAIL
+        and connection.status == MailboxConnectionStatus.CONNECTED
+        and bool(connection.encrypted_token_ref)
+        and hasattr(provider, "fetch_message_full")
+        and (_gmail_provider_override is not None or provider.configured)
+    )
+    if can_fetch_live:
+        try:
+            _, full_payload = _gmail_call_with_refresh(
+                session,
+                context=context,
+                connection=connection,
+                operation=lambda prov, tok: prov.fetch_message_full(  # type: ignore[attr-defined]
+                    token_payload=tok,
+                    message_id=row.provider_message_id,
+                ),
+            )
+            if isinstance(full_payload, dict):
+                payload_root = full_payload.get("payload") or {}
+                headers = _part_headers_lower(payload_root)
+                live_sender_name, live_sender_email = _parse_from_header(headers.get("from"))
+                subject = headers.get("subject") or subject
+                sender_name = live_sender_name or sender_name
+                sender_email = live_sender_email
+                recipient = headers.get("to") or recipient
+                live_date = _parse_gmail_date(headers.get("date"), full_payload.get("internalDate"))
+                if live_date is not None:
+                    received_at = live_date
+                live_plain, live_html = _extract_gmail_bodies(payload_root)
+                if live_plain or live_html:
+                    body_text = live_plain or snippet
+                    body_html = live_html
+                    live_content_loaded = True
+                live_attachments = _iter_attachment_metadata(payload_root)
+                candidate_by_provider_id = {
+                    c.provider_attachment_id: c for c in stored_candidates
+                }
+                attachments = [
+                    MailboxMessagePreviewAttachment(
+                        id=(
+                            candidate_by_provider_id[item.attachment_id].id
+                            if item.attachment_id in candidate_by_provider_id
+                            else None
+                        ),
+                        filename=item.filename or "attachment",
+                        content_type=item.content_type,
+                        size_bytes=item.size_bytes,
+                        status=(
+                            candidate_by_provider_id[item.attachment_id].status  # type: ignore[arg-type]
+                            if item.attachment_id in candidate_by_provider_id
+                            else None
+                        ),
+                    )
+                    for item in live_attachments
+                ]
+        except (GmailProviderError, GoogleWorkspaceTokenRefreshError, Exception) as exc:
+            logger.info(
+                "mailbox.preview.live_fallback message_id=%s err=%s",
+                row.id,
+                _safe_error(exc),
+            )
+            fallback_reason = (
+                "Full email body could not be fetched live from Gmail; displaying synced metadata."
+            )
+    elif connection.provider != MailboxProvider.GMAIL:
+        fallback_reason = (
+            "Live body preview is unavailable for this provider; displaying synced metadata."
+        )
+    else:
+        fallback_reason = (
+            "Reconnect Gmail to load the full email body; displaying synced metadata."
+        )
+
+    effective_attachment_count = (
+        len(attachments)
+        if (live_content_loaded or len(attachments) > 0)
+        else row.attachment_count
+    )
+    record_from_context(
+        session,
+        context,
+        action="mailbox.message_previewed",
+        target_type="mailbox_message_import",
+        target_id=row.id,
+        matter_id=row.matter_id,
+        metadata={
+            "provider": str(connection.provider),
+            "live_content_loaded": live_content_loaded,
+            "attachment_count": effective_attachment_count,
+        },
+    )
+    session.commit()
+    return MailboxMessagePreviewResponse(
+        id=row.id,
+        provider=connection.provider,  # type: ignore[arg-type]
+        matter_id=row.matter_id,
+        status=row.status,  # type: ignore[arg-type]
+        subject=subject,
+        sender_name=sender_name,
+        sender_email=sender_email,
+        recipient=recipient,
+        received_at=received_at,
+        snippet=snippet,
+        body_text=body_text,
+        body_html=body_html,
+        attachment_count=effective_attachment_count,
+        attachments=attachments,
+        live_content_loaded=live_content_loaded,
+        fallback_reason=fallback_reason,
+    )
 
 
 def _matter_for_review(
@@ -2454,14 +2840,40 @@ def _decrypt_secret_safe(value: str | None) -> str | None:
     return _decrypt_secret(value)
 
 
+def _part_headers_lower(part: dict[str, Any]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for item in part.get("headers") or []:
+        if isinstance(item, dict):
+            key = str(item.get("name") or "").strip().lower()
+            if key:
+                headers[key] = str(item.get("value") or "")
+    return headers
+
+
+def _parse_gmail_date(date_header: str | None, internal_date: Any = None) -> datetime | None:
+    if date_header:
+        try:
+            parsed = parsedate_to_datetime(date_header.strip())
+            if parsed.tzinfo is None:
+                return parsed.replace(tzinfo=UTC)
+            return parsed.astimezone(UTC)
+        except (TypeError, ValueError, IndexError):
+            pass
+    if internal_date is not None:
+        try:
+            millis = int(str(internal_date).strip())
+            if millis > 0:
+                return datetime.fromtimestamp(millis / 1000.0, tz=UTC)
+        except (TypeError, ValueError, OSError):
+            pass
+    return None
+
+
 def _parse_gmail_message_metadata(payload: dict[str, Any]) -> GmailMessageMetadata:
-    headers = {
-        str(item.get("name") or "").lower(): str(item.get("value") or "")
-        for item in (payload.get("payload") or {}).get("headers", [])
-        if isinstance(item, dict)
-    }
+    root = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
+    headers = _part_headers_lower(root)
     sender_name, sender_email = _parse_from_header(headers.get("from"))
-    attachments = tuple(_iter_attachment_metadata(payload.get("payload") or {}))
+    attachments = tuple(_iter_attachment_metadata(root))
     return GmailMessageMetadata(
         provider_message_id=str(payload.get("id") or ""),
         provider_thread_id=str(payload.get("threadId") or "") or None,
@@ -2469,19 +2881,32 @@ def _parse_gmail_message_metadata(payload: dict[str, Any]) -> GmailMessageMetada
         subject=headers.get("subject") or None,
         sender_email=sender_email,
         sender_name=sender_name,
-        received_at=None,
+        received_at=_parse_gmail_date(headers.get("date"), payload.get("internalDate")),
         snippet=str(payload.get("snippet") or "")[:_MAX_SNIPPET_CHARS] or None,
         labels=tuple(str(label) for label in payload.get("labelIds", []) if str(label)),
         attachments=attachments,
     )
 
 
+def _is_inline_or_signature_part(part: dict[str, Any]) -> bool:
+    """Exclude inline images and email-signature CID assets from regular attachment counts."""
+
+    headers = _part_headers_lower(part)
+    disposition = headers.get("content-disposition", "").strip().lower()
+    if disposition.startswith("inline"):
+        return True
+    has_content_id = bool(headers.get("content-id", "").strip())
+    if has_content_id and not disposition.startswith("attachment"):
+        return True
+    return False
+
+
 def _iter_attachment_metadata(part: dict[str, Any]) -> list[GmailAttachmentMetadata]:
     found: list[GmailAttachmentMetadata] = []
     body = part.get("body") if isinstance(part.get("body"), dict) else {}
-    attachment_id = str(body.get("attachmentId") or "")
-    filename = str(part.get("filename") or "") or None
-    if attachment_id:
+    attachment_id = str(body.get("attachmentId") or "").strip()
+    filename = str(part.get("filename") or "").strip() or None
+    if attachment_id and filename and not _is_inline_or_signature_part(part):
         found.append(
             GmailAttachmentMetadata(
                 attachment_id=attachment_id,
@@ -2517,6 +2942,7 @@ __all__ = [
     "list_attachment_candidates",
     "list_gmail_status",
     "list_message_imports",
+    "preview_message_import",
     "review_attachment_candidate",
     "revoke_gmail_connection",
     "set_gmail_provider_for_tests",

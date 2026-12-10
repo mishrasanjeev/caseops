@@ -6065,9 +6065,9 @@ export async function searchAuthorities(input: {
   query: string;
   mode?: AuthoritySearchMode;
   limit?: number;
-  // PG-110 (2026-05-01): pagination + language filter.
+  // PG-110 (2026-05-01) & BUG-087: pagination + full language filter.
   offset?: number;
-  language?: "en" | "any";
+  language?: string;
   // Judgments and orders under 3,000 characters are left out of a search
   // unless this is true (the server's default is false).
   includeShort?: boolean;
@@ -7440,6 +7440,10 @@ export type CauseListPreviewInput = {
   date_from?: string | null;
   date_to?: string | null;
   court?: string | null;
+  forum_category?: string | null;
+  forum_state?: string | null;
+  forum_catalog_entry_id?: string | null;
+  court_id?: string | null;
   lawyer_membership_id?: string | null;
   practice_area?: string | null;
   matter_status?: string | null;
@@ -7449,10 +7453,11 @@ export type CauseListPreviewInput = {
   overrides?: CauseListRowOverride[];
 };
 
-/** BUG-004: an edit that applies to one generated cause list, never the Matter. */
+/** BUG-004 / BUG-002: an edit that applies to one generated cause list, never the Matter. */
 export type CauseListRowOverride = {
   source: "hearings" | "cause_list_entries";
   source_ref: string;
+  court_item?: string | null;
   court_number?: string | null;
   item_number?: string | null;
   lawyers_appearing?: string | null;

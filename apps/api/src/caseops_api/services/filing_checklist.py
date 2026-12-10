@@ -31,19 +31,24 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Literal
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from caseops_api.db.models import Draft, MatterAttachment
+from caseops_api.db.models import Draft, Matter, MatterAttachment
 from caseops_api.schemas.drafting_templates import DraftTemplateType
+from caseops_api.services.audit import record_from_context
 from caseops_api.services.court_format_profiles import (
     CourtFormatProfile,
     CourtRequiredFieldFinding,
     resolve_profile,
     validate_required_fields,
 )
+from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.session_context import SessionContext
 
 ChecklistCategory = Literal["document", "fee", "procedure", "service"]
 
@@ -57,6 +62,7 @@ class ChecklistItem:
     required: bool = True
     auto_satisfied: bool = False
     auto_satisfied_reason: str | None = None
+    checked: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,7 @@ class FilingChecklist:
     copies_required: int = 1
     required_field_findings: list[CourtRequiredFieldFinding] = field(default_factory=list)
     missing_required_field_count: int = 0
+    checked_items: dict[str, bool] = field(default_factory=dict)
 
 
 # Base items every contested-matter filing needs. Court / template
@@ -461,8 +468,8 @@ def _template_overrides(template_type: str) -> list[ChecklistItem]:
 # ---------------------------------------------------------------
 
 
-def _copies_required(profile_key: str) -> int:
-    return {
+def _copies_required(profile_key: str, *, category: str | None = None) -> int:
+    explicit = {
         "supreme_court": 6,  # 1 + 5
         "high_court": 3,
         "delhi_hc": 3,
@@ -475,7 +482,16 @@ def _copies_required(profile_key: str) -> int:
         "nclt": 5,
         "nclat": 5,
         "drt": 3,
-    }.get(profile_key, 2)
+    }
+    if profile_key in explicit:
+        return explicit[profile_key]
+    if category == "high_court":
+        return 3
+    if category == "supreme_court":
+        return 6
+    if category == "tribunal":
+        return 5
+    return 2
 
 
 def _court_fee_note(profile_key: str, template_type: str) -> str:
@@ -624,6 +640,30 @@ def _auto_satisfy(
 # ---------------------------------------------------------------
 
 
+def _draft_checklist_state(draft: Draft) -> dict[str, bool]:
+    raw = getattr(draft, "filing_checklist_state_json", None)
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): bool(v) for k, v in raw.items() if isinstance(k, str)}
+
+
+def _apply_checked_state(
+    item: ChecklistItem,
+    saved_state: dict[str, bool],
+) -> ChecklistItem:
+    checked = True if item.auto_satisfied else bool(saved_state.get(item.id, False))
+    return ChecklistItem(
+        id=item.id,
+        label=item.label,
+        description=item.description,
+        category=item.category,
+        required=item.required,
+        auto_satisfied=item.auto_satisfied,
+        auto_satisfied_reason=item.auto_satisfied_reason,
+        checked=checked,
+    )
+
+
 def build_filing_checklist(
     session: Session,
     *,
@@ -634,8 +674,13 @@ def build_filing_checklist(
 ) -> FilingChecklist:
     """Build the filing checklist for the given draft. Pure-read; no
     DB writes."""
+    effective_profile_key = (
+        court_profile_key
+        if court_profile_key is not None
+        else getattr(draft, "court_profile_key", None)
+    )
     profile = resolve_profile(
-        explicit_key=court_profile_key, court_name=court_name,
+        explicit_key=effective_profile_key, court_name=court_name,
     )
 
     template_type = draft.template_type or ""
@@ -694,11 +739,15 @@ def build_filing_checklist(
             )
         )
 
+    saved_state = _draft_checklist_state(draft)
     enriched = [
-        _auto_satisfy(
-            it,
-            has_vakalat_draft=has_vakalat_draft,
-            attachment_count=attachment_count,
+        _apply_checked_state(
+            _auto_satisfy(
+                it,
+                has_vakalat_draft=has_vakalat_draft,
+                attachment_count=attachment_count,
+            ),
+            saved_state,
         )
         for it in deduped
     ]
@@ -712,9 +761,74 @@ def build_filing_checklist(
         items=enriched,
         court_fee_note=_court_fee_note(profile.key, template_type),
         limitation_note=_limitation_note(template_type),
-        copies_required=_copies_required(profile.key),
+        copies_required=_copies_required(profile.key, category=profile.category),
         required_field_findings=required_field_findings,
         missing_required_field_count=missing_required_field_count,
+        checked_items={it.id: it.checked for it in enriched},
+    )
+
+
+def save_filing_checklist_state(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    draft: Draft,
+    items: dict[str, bool],
+    court_profile_key: str | None = None,
+) -> FilingChecklist:
+    """Validate and persist manual pre-filing checklist selections (BUG-095)."""
+    require_operational_matter(
+        session,
+        matter=matter,
+        operation="save filing checklist",
+    )
+    current = build_filing_checklist(
+        session,
+        matter_id=matter.id,
+        draft=draft,
+        court_profile_key=court_profile_key,
+        court_name=matter.court_name,
+    )
+    valid_ids = {item.id for item in current.items}
+    unknown = sorted(item_id for item_id in items if item_id not in valid_ids)
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unknown pre-filing checklist item(s): {', '.join(unknown)}.",
+        )
+
+    merged = dict(_draft_checklist_state(draft))
+    for item_id, is_checked in items.items():
+        merged[str(item_id)] = bool(is_checked)
+
+    draft.filing_checklist_state_json = merged
+    draft.updated_at = datetime.now(UTC)
+    session.flush()
+
+    checked_count = sum(1 for item in current.items if item.auto_satisfied or merged.get(item.id))
+    record_from_context(
+        session,
+        context,
+        action="draft.filing_checklist_saved",
+        target_type="draft",
+        target_id=draft.id,
+        matter_id=matter.id,
+        metadata={
+            "court_profile_key": current.court_profile_key,
+            "checked_count": checked_count,
+            "total_items": len(current.items),
+            "saved_item_ids": sorted(items.keys()),
+        },
+    )
+    session.commit()
+    session.refresh(draft)
+    return build_filing_checklist(
+        session,
+        matter_id=matter.id,
+        draft=draft,
+        court_profile_key=court_profile_key,
+        court_name=matter.court_name,
     )
 
 
@@ -732,4 +846,5 @@ __all__ = [
     "ChecklistItem",
     "FilingChecklist",
     "build_filing_checklist",
+    "save_filing_checklist_state",
 ]

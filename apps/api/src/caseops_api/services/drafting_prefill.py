@@ -1,0 +1,1279 @@
+"""Dynamic context-aware template prefill and field-wise semantic validation (BUG-078, BUG-113).
+
+Inspects any ``DraftTemplateSchema`` dynamically via field metadata
+(``name``, ``label``, ``kind``, ``help_text``, ``step_group``, ``enum_options``)
+rather than hardcoding per-template switch tables, so all 46 existing templates
+and any newly added template receive maximum accurate auto-population from
+verified Matter and Workspace records while leaving unavailable fields blank.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from caseops_api.db.models import (
+    Client,
+    CompanyMembership,
+    Matter,
+    MatterAttachment,
+    MatterBillingProfile,
+    MatterClientAssignment,
+    MatterCourtOrder,
+    MatterHearing,
+)
+from caseops_api.schemas.drafting_templates import (
+    DraftingFieldSpec,
+    DraftTemplateSchema,
+    DraftTemplateType,
+    get_template_schema,
+)
+from caseops_api.services.display_dates import format_display_date
+from caseops_api.services.drafting_data_extraction import reviewed_fields_for_prompt
+from caseops_api.services.field_validation import (
+    validate_address_text,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
+from caseops_api.services.matter_access import assert_access
+from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_DMY_DATE_RE = re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$")
+_WHOLE_INT_RE = re.compile(r"^[+-]?\d+$")
+
+# Semantic keyword sets used for dynamic field-role inference.
+_DEFENSIVE_TEMPLATE_HINTS = (
+    "written_statement",
+    "reply_counter_affidavit",
+    "legal_notice_reply",
+    "bail",
+    "anticipatory_bail",
+    "caveat",
+)
+_INITIATOR_TOKENS = frozenset(
+    {
+        "petitioner",
+        "appellant",
+        "applicant",
+        "plaintiff",
+        "complainant",
+        "sender",
+        "caveator",
+        "party_a",
+        "drawee",
+        "payee",
+    }
+)
+_OPPOSING_TOKENS = frozenset(
+    {
+        "respondent",
+        "defendant",
+        "accused",
+        "recipient",
+        "addressee",
+        "contemnor",
+        "aggrieved_person",
+        "apprehended_applicant",
+        "party_b",
+        "drawer",
+    }
+)
+_NON_PARTY_SUFFIXES = frozenset(
+    {
+        "address",
+        "age",
+        "occupation",
+        "designation",
+        "enrollment",
+        "relationship",
+        "role",
+        "count",
+        "consent",
+        "date",
+        "place",
+        "religion",
+        "residence",
+        "summary",
+        "details",
+        "number",
+        "kind",
+        "type",
+        "status",
+    }
+)
+_HISTORICAL_DATE_HINTS = (
+    "incident_date",
+    "custody_since",
+    "marriage_date",
+    "separation_date",
+    "cause_of_action_date",
+    "impugned_order_date",
+    "impugned_action_date",
+    "impugned_judgment_date",
+    "review_dismissed_date",
+    "underlying_order_date",
+    "deceased_date_of_death",
+    "will_date",
+    "cheque_date",
+    "bank_memo_date",
+)
+_NAME_VALIDATION_EXCLUDE = frozenset(
+    {
+        "address",
+        "age",
+        "occupation",
+        "designation",
+        "enrollment",
+        "relationship",
+        "role",
+        "count",
+        "consent",
+        "date",
+        "place",
+        "religion",
+        "residence",
+        "summary",
+        "details",
+        "number",
+        "kind",
+        "type",
+        "status",
+        "court",
+        "forum",
+        "citation",
+        "format",
+        "title",
+        "basis",
+        "law",
+        "terms",
+        "facts",
+        "grounds",
+        "relief",
+        "reply",
+        "response",
+        "objections",
+        "documents",
+        "schedule",
+        "chronology",
+        "paragraphs",
+        "notes",
+        "explanation",
+        "narrative",
+        "undertaking",
+        "particulars",
+        "witnesses",
+    }
+)
+_NAME_VALIDATION_HINTS = (
+    "name",
+    "deponent",
+    "petitioner",
+    "respondent",
+    "plaintiff",
+    "defendant",
+    "applicant",
+    "appellant",
+    "counsel",
+    "advocate",
+    "complainant",
+    "accused",
+    "client",
+    "sender",
+    "recipient",
+    "drawer",
+    "drawee",
+    "caveator",
+    "contemnor",
+    "deceased",
+    "aggrieved_person",
+)
+
+
+@dataclass(frozen=True)
+class MatterPrefillContext:
+    """Verified facts collected from Matter, Client, Workspace, Orders, Hearings & Extractions."""
+
+    matter: Matter
+    client_name: str | None = None
+    client_contact_name: str | None = None
+    client_email: str | None = None
+    client_phone: str | None = None
+    client_address: str | None = None
+    client_city: str | None = None
+    client_state: str | None = None
+    client_role: str | None = None
+    client_is_org: bool = False
+    opposing_party: str | None = None
+    opposing_counsel: str | None = None
+    court_name: str | None = None
+    forum_level: str | None = None
+    forum_city: str | None = None
+    forum_district: str | None = None
+    forum_state: str | None = None
+    judge_name: str | None = None
+    case_number: str | None = None
+    cnr_number: str | None = None
+    filing_number: str | None = None
+    filing_date: date | None = None
+    practice_area: str | None = None
+    description: str | None = None
+    claim_amount_inr: float | None = None
+    counsel_name: str | None = None
+    counsel_email: str | None = None
+    firm_name: str | None = None
+    firm_address: str | None = None
+    latest_order_date: date | None = None
+    latest_order_title: str | None = None
+    latest_order_summary: str | None = None
+    latest_hearing_on: date | None = None
+    latest_hearing_forum: str | None = None
+    latest_hearing_purpose: str | None = None
+    extracted: dict[str, str] = field(default_factory=dict)
+    attachment_names: tuple[str, ...] = ()
+    tenant_today: date | None = None
+
+
+@dataclass(frozen=True)
+class TemplatePrefillResult:
+    matter_id: str
+    template_type: str
+    values: dict[str, Any]
+    sources: dict[str, str]
+    populated_count: int
+    total_fields: int
+
+
+def _clean(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _compose_client_address(client: Client) -> str | None:
+    parts = [
+        _clean(client.address_line_1),
+        _clean(client.address_line_2),
+        _clean(client.city),
+        _clean(client.state),
+        _clean(client.postal_code),
+        _clean(client.country),
+    ]
+    non_empty = [p for p in parts if p]
+    if not non_empty:
+        return None
+    # Avoid returning bare default "India" when no actual street/city/state exists.
+    if len(non_empty) == 1 and non_empty[0].lower() == "india":
+        return None
+    return ", ".join(non_empty)
+
+
+def _normalise_to_iso_date(raw: str | None) -> str | None:
+    text = _clean(raw)
+    if not text:
+        return None
+    if _ISO_DATE_RE.match(text):
+        try:
+            date.fromisoformat(text)
+            return text
+        except ValueError:
+            return None
+    dmy = _DMY_DATE_RE.match(text)
+    if dmy:
+        day, month, year = int(dmy.group(1)), int(dmy.group(2)), int(dmy.group(3))
+        try:
+            return date(year, month, day).isoformat()
+        except ValueError:
+            return None
+    for fmt in ("%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y"):
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def _load_matter_for_prefill(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+) -> Matter:
+    matter = session.scalar(
+        select(Matter)
+        .options(
+            joinedload(Matter.responsible_lawyer_membership).joinedload(CompanyMembership.user),
+            joinedload(Matter.assignee_membership).joinedload(CompanyMembership.user),
+        )
+        .where(Matter.id == matter_id, Matter.company_id == context.company.id)
+    )
+    if matter is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
+    assert_access(session, context=context, matter=matter)
+    return matter
+
+
+def collect_matter_prefill_context(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+) -> MatterPrefillContext:
+    """Gather all verified Matter + Client + Workspace + Order + Hearing + Extraction facts."""
+    # 1. Linked Client (primary assignment preferred; fallback name match in same tenant).
+    assignment_row = session.execute(
+        select(MatterClientAssignment, Client)
+        .join(Client, Client.id == MatterClientAssignment.client_id)
+        .where(
+            MatterClientAssignment.matter_id == matter.id,
+            Client.company_id == context.company.id,
+        )
+        .order_by(
+            MatterClientAssignment.is_primary.desc(),
+            MatterClientAssignment.created_at.asc(),
+        )
+        .limit(1)
+    ).first()
+    linked_client: Client | None = None
+    client_role: str | None = None
+    if assignment_row is not None:
+        assignment, linked_client = assignment_row
+        client_role = _clean(assignment.role)
+    elif _clean(matter.client_name):
+        linked_client = session.scalar(
+            select(Client)
+            .where(
+                Client.company_id == context.company.id,
+                Client.name == matter.client_name.strip(),
+            )
+            .limit(1)
+        )
+
+    client_name = _clean(linked_client.name if linked_client else None) or _clean(
+        matter.client_name
+    )
+    client_contact_name = _clean(linked_client.primary_contact_name if linked_client else None)
+    client_email = _clean(
+        linked_client.primary_contact_email if linked_client else None
+    ) or _clean(matter.client_email)
+    client_phone = _clean(
+        linked_client.primary_contact_phone if linked_client else None
+    ) or _clean(matter.client_contact_number)
+    client_address = _compose_client_address(linked_client) if linked_client else None
+    client_city = _clean(linked_client.city if linked_client else None)
+    client_state = _clean(linked_client.state if linked_client else None)
+    client_is_org = bool(
+        linked_client and str(linked_client.client_type).lower() != "individual"
+    )
+
+    # 2. Advocate & Workspace / Billing profile.
+    lawyer_membership = matter.responsible_lawyer_membership or matter.assignee_membership
+    counsel_name: str | None = None
+    counsel_email: str | None = None
+    if lawyer_membership is not None and lawyer_membership.company_id == matter.company_id:
+        counsel_name = _clean(lawyer_membership.user.full_name)
+        counsel_email = _clean(lawyer_membership.user.email)
+    if not counsel_name:
+        counsel_name = _clean(getattr(context.user, "full_name", None))
+    if not counsel_email:
+        counsel_email = _clean(getattr(context.user, "email", None))
+
+    billing_profile: MatterBillingProfile | None = None
+    if matter.billing_profile_id:
+        billing_profile = session.scalar(
+            select(MatterBillingProfile).where(
+                MatterBillingProfile.id == matter.billing_profile_id,
+                MatterBillingProfile.company_id == context.company.id,
+            )
+        )
+    if billing_profile is None:
+        billing_profile = session.scalar(
+            select(MatterBillingProfile)
+            .where(MatterBillingProfile.company_id == context.company.id)
+            .order_by(
+                MatterBillingProfile.is_default.desc(),
+                MatterBillingProfile.created_at.desc(),
+            )
+            .limit(1)
+        )
+    firm_name = (
+        _clean(billing_profile.firm_legal_name if billing_profile else None)
+        or _clean(getattr(context.company, "name", None))
+    )
+    firm_address = _clean(billing_profile.firm_address if billing_profile else None)
+
+    # 3. Latest Court Order & Latest Hearing.
+    latest_order = session.scalar(
+        select(MatterCourtOrder)
+        .where(MatterCourtOrder.matter_id == matter.id)
+        .order_by(MatterCourtOrder.order_date.desc(), MatterCourtOrder.created_at.desc())
+        .limit(1)
+    )
+    latest_hearing = session.scalar(
+        select(MatterHearing)
+        .where(MatterHearing.matter_id == matter.id)
+        .order_by(MatterHearing.hearing_on.desc(), MatterHearing.created_at.desc())
+        .limit(1)
+    )
+
+    # 4. Confirmed / overridden DraftingDataExtractionField entries.
+    extracted: dict[str, str] = {}
+    for row in reviewed_fields_for_prompt(
+        session,
+        company_id=context.company.id,
+        matter_id=matter.id,
+    ):
+        key = str(getattr(row, "field_key", "") or "").strip()
+        if not key or key in extracted:
+            continue
+        status_val = str(getattr(row, "status", "") or "")
+        if status_val not in {"confirmed", "overridden"}:
+            continue
+        val = getattr(row, "reviewed_value", None)
+        if val is None and status_val == "confirmed":
+            val = getattr(row, "proposed_value", None)
+        cleaned = _clean(str(val)) if val is not None else None
+        if cleaned:
+            extracted[key] = cleaned
+
+    # 5. Non-removed attachments (for supporting documents / index templates).
+    attachments = list(
+        session.scalars(
+            select(MatterAttachment.original_filename)
+            .where(
+                MatterAttachment.matter_id == matter.id,
+                MatterAttachment.removed_at.is_(None),
+            )
+            .order_by(MatterAttachment.created_at.asc())
+            .limit(20)
+        ).all()
+    )
+
+    claim_amount_inr: float | None = None
+    if matter.claim_amount_minor is not None and matter.claim_amount_minor > 0:
+        claim_amount_inr = round(matter.claim_amount_minor / 100.0, 2)
+
+    return MatterPrefillContext(
+        matter=matter,
+        client_name=client_name,
+        client_contact_name=client_contact_name,
+        client_email=client_email,
+        client_phone=client_phone,
+        client_address=client_address,
+        client_city=client_city,
+        client_state=client_state,
+        client_role=client_role,
+        client_is_org=client_is_org,
+        opposing_party=_clean(matter.opposing_party),
+        opposing_counsel=_clean(matter.opposing_counsel),
+        court_name=_clean(matter.court_name) or _clean(
+            latest_hearing.forum_name if latest_hearing else None
+        ),
+        forum_level=_clean(matter.forum_level),
+        forum_city=_clean(matter.forum_city),
+        forum_district=_clean(matter.forum_district),
+        forum_state=_clean(matter.forum_state),
+        judge_name=_clean(matter.judge_name) or _clean(
+            latest_hearing.judge_name if latest_hearing else None
+        ),
+        case_number=_clean(matter.case_number)
+        or _clean(matter.filing_number)
+        or _clean(matter.temporary_e_case_number)
+        or extracted.get("case_number"),
+        cnr_number=_clean(matter.cnr_number),
+        filing_number=_clean(matter.filing_number),
+        filing_date=matter.filing_date,
+        practice_area=_clean(matter.practice_area),
+        description=_clean(matter.description),
+        claim_amount_inr=claim_amount_inr,
+        counsel_name=counsel_name,
+        counsel_email=counsel_email,
+        firm_name=firm_name,
+        firm_address=firm_address,
+        latest_order_date=latest_order.order_date if latest_order else None,
+        latest_order_title=_clean(latest_order.title if latest_order else None),
+        latest_order_summary=_clean(latest_order.summary if latest_order else None),
+        latest_hearing_on=latest_hearing.hearing_on if latest_hearing else None,
+        latest_hearing_forum=_clean(latest_hearing.forum_name if latest_hearing else None),
+        latest_hearing_purpose=_clean(latest_hearing.purpose if latest_hearing else None),
+        extracted=extracted,
+        attachment_names=tuple(name for name in attachments if name and name.strip()),
+        tenant_today=company_today(context.company),
+    )
+
+
+def _tokenize(*parts: str | None) -> set[str]:
+    tokens: set[str] = set()
+    for part in parts:
+        if not part:
+            continue
+        for tok in _TOKEN_RE.findall(part.lower()):
+            tokens.add(tok)
+    return tokens
+
+
+def _is_defensive_template(schema: DraftTemplateSchema) -> bool:
+    slug = schema.template_type.lower()
+    if any(hint in slug for hint in _DEFENSIVE_TEMPLATE_HINTS):
+        return True
+    summary_blob = f"{schema.display_name} {schema.summary}".lower()
+    return any(
+        phrase in summary_blob
+        for phrase in (
+            "defendant-side",
+            "written statement",
+            "reply to legal notice",
+            "counter-affidavit",
+        )
+    )
+
+
+def _client_plays_respondent_side(ctx: MatterPrefillContext, schema: DraftTemplateSchema) -> bool:
+    """True when our client is the defendant/respondent/accused side for this template."""
+    slug = schema.template_type.lower()
+    if slug in {"written_statement", "bail", "anticipatory_bail"}:
+        return True
+    if ctx.client_role:
+        role_lower = ctx.client_role.lower()
+        if any(r in role_lower for r in ("defendant", "respondent", "accused")):
+            return True
+        if any(r in role_lower for r in ("plaintiff", "petitioner", "complainant", "appellant")):
+            return False
+    return False
+
+
+def _match_enum_option(candidate: str | None, options: list[str] | None) -> str | None:
+    if not candidate or not options:
+        return None
+    norm = candidate.strip().lower().replace(" ", "_")
+    for opt in options:
+        opt_norm = opt.strip().lower().replace(" ", "_")
+        if norm == opt_norm or norm in opt_norm or opt_norm in norm:
+            return opt
+    return None
+
+
+def _compose_parties_block(ctx: MatterPrefillContext, *, defensive: bool) -> str | None:
+    lines: list[str] = []
+    if ctx.client_name:
+        role_label = ctx.client_role.title() if ctx.client_role else (
+            "Defendant / Respondent" if defensive else "Petitioner / Complainant / Plaintiff"
+        )
+        client_bits = [f"{role_label}: {ctx.client_name}"]
+        if ctx.client_address:
+            client_bits.append(f"Address: {ctx.client_address}")
+        contact_bits = [b for b in (ctx.client_phone, ctx.client_email) if b]
+        if contact_bits:
+            client_bits.append(f"Contact: {', '.join(contact_bits)}")
+        lines.append(" | ".join(client_bits))
+    if ctx.opposing_party:
+        opp_label = (
+            "Plaintiff / Petitioner"
+            if defensive
+            else "Respondent / Defendant / Opposite Party"
+        )
+        opp_line = f"{opp_label}: {ctx.opposing_party}"
+        if ctx.opposing_counsel:
+            opp_line += f" (Counsel: {ctx.opposing_counsel})"
+        lines.append(opp_line)
+    return "\n".join(lines) if lines else None
+
+
+def _compose_sender_details(ctx: MatterPrefillContext) -> str | None:
+    lines: list[str] = []
+    if ctx.client_name:
+        lines.append(f"Client: {ctx.client_name}")
+    if ctx.client_address:
+        lines.append(f"Client Address: {ctx.client_address}")
+    if ctx.counsel_name:
+        adv_line = f"Advocate: {ctx.counsel_name}"
+        if ctx.counsel_email:
+            adv_line += f" ({ctx.counsel_email})"
+        lines.append(adv_line)
+    if ctx.firm_name:
+        lines.append(f"Law Firm: {ctx.firm_name}")
+    if ctx.firm_address:
+        lines.append(f"Office Address: {ctx.firm_address}")
+    return "\n".join(lines) if lines else None
+
+
+def _compose_case_particulars(ctx: MatterPrefillContext) -> str | None:
+    lines: list[str] = []
+    if ctx.case_number:
+        lines.append(f"Case Number: {ctx.case_number}")
+    if ctx.cnr_number:
+        lines.append(f"CNR: {ctx.cnr_number}")
+    if ctx.filing_number and ctx.filing_number != ctx.case_number:
+        lines.append(f"Filing Number: {ctx.filing_number}")
+    if ctx.filing_date:
+        lines.append(f"Filing Date: {format_display_date(ctx.filing_date)}")
+    if ctx.judge_name:
+        lines.append(f"Presiding Judge: {ctx.judge_name}")
+    if ctx.latest_order_date and ctx.latest_order_summary:
+        lines.append(
+            f"Latest Order ({format_display_date(ctx.latest_order_date)}): "
+            f"{ctx.latest_order_summary[:240]}"
+        )
+    return "\n".join(lines) if lines else None
+
+
+def _compose_chronology(ctx: MatterPrefillContext) -> str | None:
+    entries: list[tuple[date, str]] = []
+    if ctx.filing_date:
+        ref_code = ctx.case_number or ctx.matter.matter_code
+        entries.append((ctx.filing_date, f"Matter filed ({ref_code})"))
+    if ctx.latest_order_date:
+        label = ctx.latest_order_title or "Court order passed"
+        if ctx.latest_order_summary:
+            label = f"{label} — {ctx.latest_order_summary[:140]}"
+        entries.append((ctx.latest_order_date, label))
+    if ctx.latest_hearing_on:
+        purpose = ctx.latest_hearing_purpose or "Hearing listed"
+        entries.append((ctx.latest_hearing_on, f"Hearing: {purpose}"))
+    if not entries:
+        return None
+    entries.sort(key=lambda item: item[0])
+    return "\n".join(f"{format_display_date(dt)}: {desc}" for dt, desc in entries)
+
+
+def _infer_field_value(
+    field_spec: DraftingFieldSpec,
+    *,
+    schema: DraftTemplateSchema,
+    ctx: MatterPrefillContext,
+) -> tuple[Any, str] | None:
+    """Dynamically map a single DraftingFieldSpec to verified Matter/Workspace context."""
+    name = field_spec.name.lower()
+    label = (field_spec.label or "").lower()
+    help_text = (field_spec.help_text or "").lower()
+    kind = field_spec.kind
+    name_tokens = _tokenize(name)
+    all_tokens = _tokenize(name, label, help_text)
+    defensive = _is_defensive_template(schema)
+    client_on_defense = _client_plays_respondent_side(ctx, schema)
+    template_slug = schema.template_type.lower()
+
+    # Never prefill explicit transaction selector or unrecorded personal attributes.
+    if name in {
+        "instrument_type",
+        "deponent_age",
+        "deponent_occupation",
+        "counsel_enrollment_number",
+        "senior_advocate_name",
+    }:
+        return None
+
+    # 1. Exact confirmed extraction match (highest precision for FIR / PS / extracted parties).
+    if name in ctx.extracted:
+        raw_val = ctx.extracted[name]
+        if kind == "date":
+            iso = _normalise_to_iso_date(raw_val)
+            if iso:
+                return iso, f"extraction.{name}"
+        elif kind in {"string", "text"}:
+            return raw_val, f"extraction.{name}"
+
+    # 2. Boolean inference from verified matter metadata.
+    if kind == "boolean":
+        if "commercial" in name_tokens and ctx.practice_area:
+            if "commercial" in ctx.practice_area.lower():
+                return True, "matter.practice_area"
+        return None
+
+    # 3. Enum inference from verified matter metadata (only when clear match exists).
+    if kind == "enum":
+        if "court" in name_tokens and ctx.forum_level:
+            matched = _match_enum_option(ctx.forum_level, field_spec.enum_options)
+            if matched:
+                return matched, "matter.forum_level"
+        if "role" in name_tokens and ctx.client_role:
+            matched = _match_enum_option(ctx.client_role, field_spec.enum_options)
+            if matched:
+                return matched, "client.role"
+        if name == "matter_type" and ctx.practice_area:
+            pa = ctx.practice_area.lower()
+            for candidate in ("criminal", "matrimonial", "family", "civil"):
+                if candidate in pa:
+                    target = "matrimonial" if candidate == "family" else candidate
+                    matched = _match_enum_option(target, field_spec.enum_options)
+                    if matched:
+                        return matched, "matter.practice_area"
+        if name in {"writ_kind", "contempt_kind"} and ctx.practice_area:
+            pa = ctx.practice_area.lower()
+            if "criminal" in pa:
+                matched = _match_enum_option("criminal", field_spec.enum_options)
+                if matched:
+                    return matched, "matter.practice_area"
+            elif "civil" in pa or "commercial" in pa:
+                matched = _match_enum_option("civil", field_spec.enum_options)
+                if matched:
+                    return matched, "matter.practice_area"
+        return None
+
+    # 4. Number inference (only for monetary valuation/claim fields — NEVER counts/ages/days).
+    if kind == "number":
+        monetary_hints = {"valuation", "amount", "value", "claim", "consideration", "inr"}
+        non_monetary_hints = {
+            "age",
+            "days",
+            "count",
+            "applications",
+            "pages",
+            "witness",
+            "children",
+            "deadline",
+        }
+        if (name_tokens & monetary_hints) and not (name_tokens & non_monetary_hints):
+            if ctx.claim_amount_inr is not None:
+                return ctx.claim_amount_inr, "matter.claim_amount_minor"
+        return None
+
+    # 5. Date fields.
+    if kind == "date":
+        if name in {"sworn_date", "execution_date"} or (
+            "swearing" in all_tokens and "date" in all_tokens
+        ):
+            if ctx.tenant_today is not None:
+                return ctx.tenant_today.isoformat(), "tenant.today"
+        if (
+            "impugned" in name_tokens
+            or "underlying" in name_tokens
+            or ("order" in name_tokens and "date" in name_tokens)
+            or ("judgment" in name_tokens and "date" in name_tokens)
+        ):
+            if ctx.latest_order_date is not None:
+                return ctx.latest_order_date.isoformat(), "court_order.latest.order_date"
+        if "incident" in name_tokens and "incident_date" in ctx.extracted:
+            iso = _normalise_to_iso_date(ctx.extracted["incident_date"])
+            if iso:
+                return iso, "extraction.incident_date"
+        if "filing" in name_tokens and ctx.filing_date is not None:
+            return ctx.filing_date.isoformat(), "matter.filing_date"
+        return None
+
+    # 6. Counsel / Advocate fields.
+    if ("counsel" in name_tokens or "advocate" in name_tokens) and "opposing" not in name_tokens:
+        if "address" in name_tokens:
+            if ctx.firm_address:
+                return ctx.firm_address, "billing_profile.firm_address"
+            return None
+        if "name" in name_tokens or name in {"counsel", "advocate"}:
+            if ctx.counsel_name:
+                return ctx.counsel_name, "matter.responsible_lawyer"
+            return None
+
+    # 7. Structured multi-party / sender / addressee blocks.
+    if name == "parties" or (
+        "parties" in name_tokens and kind == "text" and "opposite" not in name_tokens
+    ):
+        composed = _compose_parties_block(ctx, defensive=defensive or client_on_defense)
+        if composed:
+            return composed, "matter.parties"
+        return None
+
+    if name == "sender_details":
+        sender = _compose_sender_details(ctx)
+        if sender:
+            return sender, "matter.client_and_counsel"
+        return None
+
+    if name == "addressee_details":
+        if ctx.opposing_party:
+            text = ctx.opposing_party
+            if ctx.opposing_counsel:
+                text = f"{text}\nThrough Counsel: {ctx.opposing_counsel}"
+            return text, "matter.opposing_party"
+        return None
+
+    # 8. Address fields.
+    if "address" in name_tokens:
+        # Property / deceased / incident addresses are distinct from client residential address.
+        excluded_addr_tokens = {
+            "property",
+            "deceased",
+            "incident",
+            "opposing",
+            "respondent",
+            "defendant",
+        }
+        if name_tokens & excluded_addr_tokens:
+            return None
+        if ctx.client_address:
+            return ctx.client_address, "client.address"
+        return None
+
+    # 9. Court / Forum / Bench fields.
+    if "court" in name_tokens or "forum" in name_tokens:
+        if "high" in name_tokens:
+            if ctx.court_name and (
+                ctx.forum_level == "high_court" or "high court" in ctx.court_name.lower()
+            ):
+                return ctx.court_name, "matter.court_name"
+            return None
+        if name_tokens & {"lower", "magistrate", "transferor", "transferee"}:
+            if "transferee" in name_tokens:
+                return None
+            if ctx.court_name and (
+                ctx.forum_level == "district_court"
+                or any(w in ctx.court_name.lower() for w in ("magistrate", "district", "sessions"))
+            ):
+                return ctx.court_name, "matter.court_name"
+            return None
+        if ctx.court_name:
+            return ctx.court_name, "matter.court_name"
+        return None
+
+    # 10. FIR & Police station (confirmed extraction).
+    if "fir" in name_tokens and "number" in name_tokens:
+        if "fir_number" in ctx.extracted:
+            return ctx.extracted["fir_number"], "extraction.fir_number"
+        return None
+    if "police" in name_tokens and "station" in name_tokens:
+        if "police_station" in ctx.extracted:
+            return ctx.extracted["police_station"], "extraction.police_station"
+        return None
+
+    # 11. Deponent name (Affidavit / Counter-affidavit).
+    if "deponent" in name_tokens and "name" in name_tokens:
+        if ctx.client_is_org and ctx.client_contact_name:
+            return ctx.client_contact_name, "client.primary_contact_name"
+        if ctx.client_name:
+            return ctx.client_name, "matter.client_name"
+        return None
+
+    # 12. Direct client name field.
+    if name == "client_name":
+        if ctx.client_name:
+            return ctx.client_name, "matter.client_name"
+        return None
+
+    # 13. Party names — dynamically respect defensive vs initiating orientation!
+    if not (name_tokens & _NON_PARTY_SUFFIXES) and (
+        "name" in name_tokens or name in {"party_a", "party_b"}
+    ):
+        if "deceased" in name_tokens or "witness" in name_tokens or "bank" in name_tokens:
+            return None
+        # Check opposing-side party fields first when compound name like apprehended_applicant_name.
+        if (
+            name == "apprehended_applicant_name"
+            or name == "aggrieved_person_name"
+            or name == "party_b_name"
+            or (name_tokens & _OPPOSING_TOKENS)
+        ):
+            # Special defensive templates where our client IS the defendant/accused!
+            if template_slug in {"bail", "anticipatory_bail"} and "accused" in name_tokens:
+                if ctx.client_name:
+                    return ctx.client_name, "matter.client_name"
+                return None
+            if template_slug == "written_statement" and "defendant" in name_tokens:
+                if ctx.client_name:
+                    return ctx.client_name, "matter.client_name"
+                return None
+            if name == "drawer_name":
+                # Cheque bounce notice: drawer wrote the dishonoured cheque (opposing party).
+                if ctx.opposing_party:
+                    return ctx.opposing_party, "matter.opposing_party"
+                return None
+            if ctx.opposing_party:
+                return ctx.opposing_party, "matter.opposing_party"
+            return None
+
+        if name == "party_a_name" or (name_tokens & _INITIATOR_TOKENS):
+            if template_slug == "written_statement" and "plaintiff" in name_tokens:
+                # Written statement: plaintiff is the opposing party!
+                if ctx.opposing_party:
+                    return ctx.opposing_party, "matter.opposing_party"
+                return None
+            if ctx.client_name:
+                return ctx.client_name, "matter.client_name"
+            return None
+
+    # 14. Case title / subject.
+    if name == "case_title":
+        if ctx.client_name and ctx.opposing_party:
+            return f"{ctx.client_name} v. {ctx.opposing_party}", "matter.parties"
+        if _clean(ctx.matter.title):
+            return ctx.matter.title.strip(), "matter.title"
+        return None
+    if name == "subject":
+        if _clean(ctx.matter.title):
+            return ctx.matter.title.strip(), "matter.title"
+        return None
+
+    # 15. Case / suit / petition / proceeding number & particulars.
+    if name == "case_particulars":
+        particulars = _compose_case_particulars(ctx)
+        if particulars:
+            return particulars, "matter.case_particulars"
+        return None
+    case_id_tokens = {
+        "case",
+        "suit",
+        "petition",
+        "proceeding",
+        "filing",
+        "matter",
+        "pwdva",
+        "application",
+    }
+    if (name_tokens & {"number", "reference"}) and (name_tokens & case_id_tokens):
+        if "high" in name_tokens:
+            if ctx.case_number and (
+                ctx.forum_level == "high_court"
+                or "high court" in (ctx.court_name or "").lower()
+            ):
+                return ctx.case_number, "matter.case_number"
+            return None
+        if ctx.case_number:
+            return ctx.case_number, "matter.case_number"
+        return None
+
+    # 16. Place / city of swearing or execution.
+    if name in {"sworn_place", "execution_place"} or (
+        ("place" in name_tokens or "city" in name_tokens)
+        and not (name_tokens & {"marriage", "incident", "cause"})
+    ):
+        place = ctx.forum_city or ctx.client_city or ctx.forum_district or ctx.forum_state
+        if place:
+            return place, "matter.forum_city" if ctx.forum_city else (
+                "client.city" if ctx.client_city else "matter.forum_location"
+            )
+        return None
+
+    # 17. Impugned order / proceedings summary.
+    if (
+        ("impugned" in name_tokens or "underlying" in name_tokens)
+        and (name_tokens & {"order", "proceedings", "action", "summary"})
+        and "reliefs" not in name_tokens
+    ):
+        if ctx.latest_order_summary:
+            summary = (
+                f"{ctx.latest_order_title}: {ctx.latest_order_summary}"
+                if ctx.latest_order_title
+                else ctx.latest_order_summary
+            )
+            return summary, "court_order.latest.summary"
+        return None
+
+    # 18. Facts / background / case summary / material facts.
+    if name in {
+        "facts_brief",
+        "material_facts",
+        "case_summary",
+        "transaction_facts",
+        "main_petition_summary",
+        "main_proceeding_summary",
+        "underlying_cause_of_action",
+    } or (
+        "facts" in name_tokens
+        and kind == "text"
+        and "additional" not in name_tokens
+        and "breach" not in name_tokens
+    ):
+        if ctx.description:
+            return ctx.description, "matter.description"
+        return None
+
+    # 19. Statute sections from confirmed extractions.
+    if (
+        name in {
+            "sections_charged",
+            "alleged_sections",
+            "apprehended_sections",
+            "statutory_offences",
+            "statutory_offences_compounded",
+        }
+        and "statute_sections" in ctx.extracted
+    ):
+        return ctx.extracted["statute_sections"], "extraction.statute_sections"
+
+    # 20. Chronology & Supporting documents.
+    if name == "chronology":
+        chron = _compose_chronology(ctx)
+        if chron:
+            return chron, "matter.chronology"
+        return None
+
+    if name in {"supporting_documents", "documents_to_index", "documents_relied"}:
+        if ctx.attachment_names:
+            return "\n".join(ctx.attachment_names), "matter.attachments"
+        return None
+
+    # 21. Consideration / valuation text field.
+    if name == "consideration" and ctx.claim_amount_inr is not None:
+        return f"INR {ctx.claim_amount_inr:,.2f}", "matter.claim_amount_minor"
+
+    return None
+
+
+def build_template_prefill(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    template_type: str,
+) -> TemplatePrefillResult:
+    """Dynamically populate the maximum reliable fields for any drafting template."""
+    try:
+        template_enum = DraftTemplateType(template_type)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown drafting template '{template_type}'.",
+        ) from exc
+
+    matter = _load_matter_for_prefill(session, context=context, matter_id=matter_id)
+    schema = get_template_schema(template_enum)
+    prefill_ctx = collect_matter_prefill_context(session, context=context, matter=matter)
+
+    values: dict[str, Any] = {}
+    sources: dict[str, str] = {}
+    for field_spec in schema.fields:
+        inferred = _infer_field_value(field_spec, schema=schema, ctx=prefill_ctx)
+        if inferred is None:
+            continue
+        val, source = inferred
+        if val is None or val == "":
+            continue
+        values[field_spec.name] = val
+        sources[field_spec.name] = source
+
+    return TemplatePrefillResult(
+        matter_id=matter.id,
+        template_type=schema.template_type,
+        values=values,
+        sources=sources,
+        populated_count=len(values),
+        total_fields=len(schema.fields),
+    )
+
+
+# ---------------------------------------------------------------
+# Centralized semantic field-wise validation across ALL templates
+# (BUG-078 & BUG-113).
+# ---------------------------------------------------------------
+
+
+def classify_field_semantic_role(
+    name: str,
+    *,
+    label: str = "",
+    kind: str = "string",
+) -> str | None:
+    """Return semantic validation category for a drafting field, or None if free-form."""
+    lower = name.lower()
+    label_lower = label.lower()
+    tokens = _tokenize(lower)
+
+    if kind == "boolean" or kind == "enum":
+        return None
+    if kind == "date" or lower.endswith("_date") or lower == "custody_since":
+        return "date"
+    if "age" in tokens or label_lower.strip() == "age":
+        return "age"
+    if "occupation" in tokens:
+        return "occupation"
+    if "address" in tokens or "residence" in tokens:
+        return "address"
+    if (tokens & {"place", "city", "jurisdiction"}) and not (tokens & {"date"}):
+        return "place"
+    if lower == "statement_paragraphs":
+        return "statement_paragraphs"
+    if kind == "number":
+        return None
+    if (
+        (lower.endswith("_name") or any(hint in lower for hint in _NAME_VALIDATION_HINTS))
+        and not (tokens & _NAME_VALIDATION_EXCLUDE)
+    ):
+        return "name"
+    if tokens & {"court", "forum"} and "name" in tokens:
+        return "meaningful_text"
+    return None
+
+
+def _validate_age(value: object, *, field_label: str) -> str | None:
+    if isinstance(value, bool):
+        return f"{field_label} must be a whole number between 1 and 120."
+    if isinstance(value, int):
+        age = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return f"{field_label} must be a whole number between 1 and 120."
+        age = int(value)
+    elif isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not _WHOLE_INT_RE.match(cleaned):
+            return f"{field_label} must be a whole number between 1 and 120."
+        age = int(cleaned)
+    else:
+        return f"{field_label} must be a whole number between 1 and 120."
+    if age < 1 or age > 120:
+        return f"{field_label} must be between 1 and 120."
+    return None
+
+
+def _validate_calendar_date(
+    value: object,
+    *,
+    field_name: str,
+    field_label: str,
+    today: date | None,
+) -> str | None:
+    if not isinstance(value, str):
+        return f"{field_label} must be a valid calendar date (YYYY-MM-DD)."
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    match = _ISO_DATE_RE.match(cleaned)
+    if not match:
+        return f"{field_label} must be a valid calendar date (YYYY-MM-DD)."
+    year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    if year < 1900 or year > 2100:
+        return f"{field_label} must have a realistic year between 1900 and 2100."
+    try:
+        parsed = date(year, month, day)
+    except ValueError:
+        return f"{field_label} is not a valid calendar date."
+    if today is not None:
+        if field_name in _HISTORICAL_DATE_HINTS and parsed > today:
+            return f"{field_label} cannot be a future date."
+        if field_name in {"sworn_date", "execution_date"}:
+            if parsed < date(1950, 1, 1):
+                return f"{field_label} is too far in the past."
+            if parsed > today + timedelta(days=30):
+                return f"{field_label} cannot be more than 30 days in the future."
+    return None
+
+
+def validate_draft_facts_semantics(
+    template_type: str | None,
+    facts: dict[str, object] | None,
+    *,
+    today: date | None = None,
+) -> list[dict[str, object]]:
+    """Validate supplied fact values across all 46 drafting templates (BUG-078, BUG-113).
+
+    Only validates fields that were actually supplied (non-empty) so legacy
+    partial-fact callers stay compatible while invalid values (numeric-only
+    names, impossible dates, bad ages, symbol-only addresses/occupations/places)
+    are consistently rejected with field-specific errors.
+    """
+    if not facts or not isinstance(facts, dict):
+        return []
+
+    spec_by_name: dict[str, DraftingFieldSpec] = {}
+    if template_type:
+        try:
+            schema = get_template_schema(DraftTemplateType(template_type))
+            spec_by_name = {f.name: f for f in schema.fields}
+        except ValueError:
+            spec_by_name = {}
+
+    errors: list[dict[str, object]] = []
+    for raw_key, raw_value in facts.items():
+        field_name = str(raw_key)
+        if raw_value is None or raw_value == "":
+            continue
+        spec = spec_by_name.get(field_name)
+        label = spec.label if spec else field_name.replace("_", " ").capitalize()
+        kind = spec.kind if spec else "string"
+        role = classify_field_semantic_role(field_name, label=label, kind=kind)
+        if role is None:
+            continue
+
+        message: str | None = None
+        if role == "age":
+            message = _validate_age(raw_value, field_label=label)
+        elif role == "date":
+            message = _validate_calendar_date(
+                raw_value, field_name=field_name, field_label=label, today=today,
+            )
+        elif role == "name":
+            if isinstance(raw_value, str):
+                try:
+                    validate_person_or_org_name(
+                        raw_value, field_label=label, required=False, min_length=2, max_length=500,
+                    )
+                except ValueError as exc:
+                    message = str(exc)
+            else:
+                message = f"{label} must be valid text."
+        elif role in {"occupation", "place", "meaningful_text"}:
+            if isinstance(raw_value, str):
+                try:
+                    validate_meaningful_text(
+                        raw_value,
+                        field_label=label,
+                        required=False,
+                        min_length=2,
+                        max_length=1000,
+                        allow_multiline=(kind == "text"),
+                    )
+                except ValueError as exc:
+                    message = str(exc)
+            else:
+                message = f"{label} must be valid text."
+        elif role == "address":
+            if isinstance(raw_value, str):
+                try:
+                    validate_address_text(
+                        raw_value, field_label=label, required=False, max_length=1000,
+                    )
+                except ValueError as exc:
+                    message = str(exc)
+            else:
+                message = f"{label} must be valid address text."
+        elif role == "statement_paragraphs":
+            text_val = (
+                "\n".join(str(x) for x in raw_value)
+                if isinstance(raw_value, list)
+                else str(raw_value)
+            )
+            lines = [ln.strip() for ln in text_val.splitlines() if ln.strip()]
+            if not lines:
+                message = f"{label} must contain at least one statement paragraph."
+            else:
+                for line in lines:
+                    stripped = re.sub(r"^\d+\.\s*", "", line).strip()
+                    try:
+                        validate_meaningful_text(
+                            stripped,
+                            field_label=label,
+                            required=True,
+                            min_length=2,
+                            max_length=4000,
+                            allow_multiline=True,
+                        )
+                    except ValueError as exc:
+                        message = str(exc)
+                        break
+
+        if message:
+            errors.append(
+                {
+                    "loc": ["body", "facts", field_name],
+                    "msg": message,
+                    "type": "value_error",
+                }
+            )
+    return errors
+
+
+__all__ = [
+    "MatterPrefillContext",
+    "TemplatePrefillResult",
+    "build_template_prefill",
+    "classify_field_semantic_role",
+    "collect_matter_prefill_context",
+    "validate_draft_facts_semantics",
+]

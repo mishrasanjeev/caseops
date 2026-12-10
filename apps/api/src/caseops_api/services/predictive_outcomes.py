@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     AuthorityDocument,
+    Court,
     JudgeDecisionIndex,
     Matter,
     MatterCourtOrder,
@@ -30,7 +32,11 @@ from caseops_api.db.models import (
     PredictiveOutcomeClassification,
 )
 from caseops_api.services.ai_money_budget import AiMoneyBudgetError
-from caseops_api.services.authority_sources import list_predictive_aggregate_authority_source_keys
+from caseops_api.services.authority_sources import (
+    BULK_INDEXED_CORPUS_PREDICTIVE_SOURCE_KEYS,
+    list_predictive_aggregate_authority_source_keys,
+)
+from caseops_api.services.judge_aliases import normalise as normalise_name
 from caseops_api.services.llm import (
     LLMCallContext,
     LLMCompletion,
@@ -40,6 +46,8 @@ from caseops_api.services.llm import (
     build_provider,
     generate_structured,
 )
+
+logger = logging.getLogger(__name__)
 
 CONTROLLED_OUTCOME_LABELS = {
     "interim_relief_granted",
@@ -51,16 +59,23 @@ CONTROLLED_OUTCOME_LABELS = {
     "bail_granted",
     "bail_denied",
     "adjourned",
+    "adjournment_refused",
+    "hearing_proceeded",
     "dismissed",
     "allowed",
     "partly_allowed",
     "remanded",
     "settlement_recorded",
+    "settlement_failed",
+    "contested_on_merits",
     "procedural_default",
+    "protracted_pendency",
+    "timely_disposal",
     "insufficient_signal",
 }
 
 PREDICTIVE_SIGNAL_TYPES = {
+    "bench_outcome_tendency",
     "interim_relief_likelihood",
     "stay_likelihood",
     "notice_issuance_likelihood",
@@ -74,14 +89,16 @@ PREDICTIVE_SIGNAL_TYPES = {
 
 MIN_AGGREGATE_SAMPLE_SIZE = 5
 MAX_AGGREGATE_EVIDENCE = 10
+DEFAULT_ON_DEMAND_SYNC_LIMIT = 200
 PURPOSE = "predictive_outcome_classification"
 
 _POSITIVE_BY_SIGNAL = {
+    "bench_outcome_tendency": {"allowed", "partly_allowed", "bail_granted"},
     "interim_relief_likelihood": {"interim_relief_granted"},
     "stay_likelihood": {"stay_granted"},
     "notice_issuance_likelihood": {"notice_issued"},
     "adjournment_likelihood": {"adjourned"},
-    "disposal_delay_risk": {"adjourned", "procedural_default"},
+    "disposal_delay_risk": {"adjourned", "procedural_default", "protracted_pendency"},
     "adverse_order_risk": {
         "interim_relief_denied",
         "stay_denied",
@@ -100,34 +117,97 @@ _POSITIVE_BY_SIGNAL = {
     },
 }
 _NEGATIVE_BY_SIGNAL = {
+    "bench_outcome_tendency": {"dismissed", "bail_denied"},
     "interim_relief_likelihood": {"interim_relief_denied"},
     "stay_likelihood": {"stay_denied"},
     "notice_issuance_likelihood": {"notice_refused"},
-    "adjournment_likelihood": set(),
-    "disposal_delay_risk": {"allowed", "partly_allowed"},
-    "adverse_order_risk": {"allowed", "partly_allowed", "bail_granted"},
-    "settlement_inclination_signal": set(),
+    "adjournment_likelihood": {"adjournment_refused", "hearing_proceeded"},
+    "disposal_delay_risk": {
+        "timely_disposal",
+        "hearing_proceeded",
+        "allowed",
+        "partly_allowed",
+        "dismissed",
+        "settlement_recorded",
+    },
+    "adverse_order_risk": {
+        "interim_relief_granted",
+        "stay_granted",
+        "bail_granted",
+        "allowed",
+        "partly_allowed",
+    },
+    "settlement_inclination_signal": {"settlement_failed", "contested_on_merits"},
     "bench_party_side_tendency": {"dismissed", "bail_denied"},
-    "forum_practice_pattern": set(),
+    "forum_practice_pattern": {
+        "notice_refused",
+        "adjournment_refused",
+        "hearing_proceeded",
+        "settlement_failed",
+    },
 }
 _SIGNALS_FOR_LABEL = {
-    "interim_relief_granted": ("interim_relief_likelihood",),
+    "interim_relief_granted": ("interim_relief_likelihood", "adverse_order_risk"),
     "interim_relief_denied": ("interim_relief_likelihood", "adverse_order_risk"),
-    "stay_granted": ("stay_likelihood",),
+    "stay_granted": ("stay_likelihood", "adverse_order_risk"),
     "stay_denied": ("stay_likelihood", "adverse_order_risk"),
     "notice_issued": ("notice_issuance_likelihood", "forum_practice_pattern"),
-    "notice_refused": ("notice_issuance_likelihood", "adverse_order_risk"),
-    "bail_granted": ("bench_party_side_tendency",),
-    "bail_denied": ("bench_party_side_tendency", "adverse_order_risk"),
+    "notice_refused": (
+        "notice_issuance_likelihood",
+        "adverse_order_risk",
+        "forum_practice_pattern",
+    ),
+    "bail_granted": (
+        "bench_outcome_tendency",
+        "bench_party_side_tendency",
+        "adverse_order_risk",
+    ),
+    "bail_denied": (
+        "bench_outcome_tendency",
+        "bench_party_side_tendency",
+        "adverse_order_risk",
+    ),
     "adjourned": ("adjournment_likelihood", "disposal_delay_risk", "forum_practice_pattern"),
-    "dismissed": ("bench_party_side_tendency", "adverse_order_risk"),
-    "allowed": ("bench_party_side_tendency",),
-    "partly_allowed": ("bench_party_side_tendency",),
-    "remanded": ("bench_party_side_tendency",),
-    "settlement_recorded": ("settlement_inclination_signal", "forum_practice_pattern"),
+    "adjournment_refused": ("adjournment_likelihood", "forum_practice_pattern"),
+    "hearing_proceeded": (
+        "adjournment_likelihood",
+        "disposal_delay_risk",
+        "forum_practice_pattern",
+    ),
+    "dismissed": (
+        "bench_outcome_tendency",
+        "bench_party_side_tendency",
+        "adverse_order_risk",
+        "disposal_delay_risk",
+    ),
+    "allowed": (
+        "bench_outcome_tendency",
+        "bench_party_side_tendency",
+        "adverse_order_risk",
+        "disposal_delay_risk",
+    ),
+    "partly_allowed": (
+        "bench_outcome_tendency",
+        "bench_party_side_tendency",
+        "adverse_order_risk",
+        "disposal_delay_risk",
+    ),
+    "remanded": ("bench_outcome_tendency", "bench_party_side_tendency"),
+    "settlement_recorded": (
+        "settlement_inclination_signal",
+        "forum_practice_pattern",
+        "disposal_delay_risk",
+    ),
+    "settlement_failed": ("settlement_inclination_signal", "forum_practice_pattern"),
+    "contested_on_merits": ("settlement_inclination_signal",),
     "procedural_default": ("disposal_delay_risk", "adverse_order_risk", "forum_practice_pattern"),
+    "protracted_pendency": ("disposal_delay_risk",),
+    "timely_disposal": ("disposal_delay_risk",),
     "insufficient_signal": ("insufficient_signal",),
 }
+
+_DISPOSITIVE_LABELS = frozenset({"allowed", "partly_allowed", "dismissed", "settlement_recorded"})
+_DELAY_POSITIVE_LABELS = frozenset({"adjourned", "procedural_default", "protracted_pendency"})
 
 _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     (
@@ -140,9 +220,9 @@ _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
         ("interim relief", "interim application", "injunction", "ad-interim"),
         ("granted", "allowed", "status quo", "restrained"),
     ),
-    ("stay_denied", ("stay",), ("denied", "refused", "vacated", "no stay")),
+    ("stay_denied", ("stay",), ("denied", "refused", "vacated", "no stay", "rejected")),
     ("stay_granted", ("stay", "status quo"), ("granted", "continued", "ordered")),
-    ("notice_refused", ("notice",), ("refused", "not issued", "no notice")),
+    ("notice_refused", ("notice",), ("refused", "not issued", "no notice", "declined")),
     ("notice_issued", ("notice",), ("issued", "issue notice", "returnable")),
     ("bail_denied", ("bail",), ("denied", "rejected", "refused", "dismissed")),
     ("bail_granted", ("bail",), ("granted", "released", "enlarged")),
@@ -150,19 +230,133 @@ _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("allowed", ("allowed", "petition succeeds", "appeal succeeds"), ()),
     ("dismissed", ("dismissed", "petition fails", "appeal fails"), ()),
     ("remanded", ("remanded", "remit", "remitted"), ()),
-    ("settlement_recorded", ("settlement", "settled", "compromise", "consent terms"), ()),
-    ("procedural_default", ("non-prosecution", "default", "non appearance"), ()),
-    ("adjourned", ("adjourned", "renotify", "re-notify", "list on"), ()),
+    (
+        "settlement_failed",
+        ("settlement", "mediation", "compromise", "conciliation"),
+        (
+            "failed",
+            "not possible",
+            "unsuccessful",
+            "declined",
+            "refused",
+            "no settlement",
+            "non-starter",
+            "breakdown",
+        ),
+    ),
+    (
+        "settlement_recorded",
+        (
+            "settlement",
+            "settled",
+            "compromise",
+            "consent terms",
+            "mediated settlement",
+            "referred to mediation",
+            "lok adalat",
+        ),
+        (),
+    ),
+    (
+        "contested_on_merits",
+        (
+            "contested on merits",
+            "no amicable settlement",
+            "parties unable to settle",
+            "vehemently opposed",
+        ),
+        (),
+    ),
+    ("procedural_default", ("non-prosecution", "default", "non appearance", "non-appearance"), ()),
+    (
+        "protracted_pendency",
+        (
+            "protracted delay",
+            "inordinate delay",
+            "repeated adjournments",
+            "long pendency",
+            "pending for over",
+        ),
+        (),
+    ),
+    (
+        "adjournment_refused",
+        ("adjournment",),
+        ("refused", "declined", "denied", "rejected", "disallowed", "no further adjournment"),
+    ),
+    ("adjourned", ("adjourned", "renotify", "re-notify", "list on", "put up on"), ()),
+    (
+        "hearing_proceeded",
+        (
+            "arguments heard",
+            "heard at length",
+            "matter heard",
+            "order reserved",
+            "judgment reserved",
+            "finally heard",
+            "proceeded to hear",
+        ),
+        (),
+    ),
 )
+
 _PROBABILITY_RE = re.compile(
     r"(\b\d{1,3}\s*%|\bprobab(?:ility|le)\b|\bchance\b|\bodds\b)",
     re.IGNORECASE,
+)
+_CASE_YEAR_RE = re.compile(r"(?:/|\bof\s+|\-)((?:19|20)\d{2})\b", re.IGNORECASE)
+
+_CANONICAL_HIGH_COURT_NAMES: dict[str, str] = {
+    "delhi": "High Court of Delhi",
+    "bombay": "High Court of Bombay",
+    "mumbai": "High Court of Bombay",
+    "karnataka": "High Court of Karnataka",
+    "telangana": "High Court for the State of Telangana",
+    "madras": "High Court of Judicature at Madras",
+    "chennai": "High Court of Judicature at Madras",
+    "calcutta": "High Court at Calcutta",
+    "kolkata": "High Court at Calcutta",
+    "allahabad": "High Court of Judicature at Allahabad",
+    "gujarat": "High Court of Gujarat",
+    "kerala": "High Court of Kerala",
+    "punjab and haryana": "High Court of Punjab and Haryana",
+    "rajasthan": "High Court of Judicature for Rajasthan",
+    "madhya pradesh": "High Court of Madhya Pradesh",
+    "patna": "High Court of Judicature at Patna",
+    "orissa": "High Court of Orissa",
+    "odisha": "High Court of Orissa",
+    "andhra pradesh": "High Court of Andhra Pradesh",
+    "gauhati": "Gauhati High Court",
+    "guwahati": "Gauhati High Court",
+    "jharkhand": "High Court of Jharkhand",
+    "chhattisgarh": "High Court of Chhattisgarh",
+    "uttarakhand": "High Court of Uttarakhand",
+    "himachal pradesh": "High Court of Himachal Pradesh",
+    "jammu and kashmir": "High Court of Jammu and Kashmir and Ladakh",
+    "sikkim": "High Court of Sikkim",
+    "tripura": "High Court of Tripura",
+    "manipur": "High Court of Manipur",
+    "meghalaya": "High Court of Meghalaya",
+}
+
+_COURT_STOP_TOKENS = frozenset(
+    {"high", "court", "hc", "of", "judicature", "at", "for", "the", "state"}
 )
 
 
 def official_predictive_authority_sources() -> tuple[str, ...]:
     """Authority source IDs permitted for public predictive aggregate jobs."""
     return list_predictive_aggregate_authority_source_keys()
+
+
+def _empty_excluded_reasons() -> dict[str, int]:
+    return {
+        "disallowed_source": 0,
+        "short_text": 0,
+        "unmapped_court": 0,
+        "duplicate_skipped": 0,
+        "failed_records": 0,
+    }
 
 
 @dataclass(frozen=True)
@@ -174,6 +368,7 @@ class ClassificationStats:
     dry_run: bool = False
     aggregate_snapshots: int = 0
     estimated_llm_cost_usd: float = 0.0
+    excluded_reasons: dict[str, int] = field(default_factory=_empty_excluded_reasons)
 
 
 @dataclass(frozen=True)
@@ -187,6 +382,7 @@ class _SourceContext:
     matter_type: str | None
     party_side: str | None
     decision_year: int | None
+    filing_year: int | None = None
     company_id: str | None = None
     matter_id: str | None = None
 
@@ -242,6 +438,143 @@ class _LLMOutcomeResponse(BaseModel):
     outcomes: list[_LLMOutcomeItem] = Field(default_factory=list, max_length=8)
 
 
+def _court_canonical_key(name: str | None) -> str | None:
+    """Normalise Indian court name variants so Delhi High Court == High Court of Delhi."""
+    norm = normalise_name(name or "")
+    if not norm:
+        return None
+    tokens = norm.split()
+    if "supreme" in tokens and "court" in tokens:
+        return "sc:supreme_court_of_india"
+    if norm == "sci":
+        return "sc:supreme_court_of_india"
+    is_hc = ("high" in tokens and "court" in tokens) or "hc" in tokens
+    if is_hc:
+        core_tokens = [token for token in tokens if token not in _COURT_STOP_TOKENS]
+        core = " ".join(core_tokens).strip()
+        if core:
+            canonical_label = _CANONICAL_HIGH_COURT_NAMES.get(core)
+            if canonical_label:
+                return f"hc:{normalise_name(canonical_label)}"
+            return f"hc:{core}"
+    return f"other:{norm}"
+
+
+def resolve_canonical_court(
+    session: Session,
+    *,
+    court_id: str | None = None,
+    court_name: str | None = None,
+) -> Court | None:
+    """Resolve a court ID or free-text court name to an active canonical Court row."""
+    if court_id:
+        court = session.get(Court, court_id)
+        if court is not None and court.is_active:
+            return court
+    needle = normalise_name(court_name or "")
+    if not needle:
+        return None
+    courts = list(session.scalars(select(Court).where(Court.is_active.is_(True))))
+    if not courts:
+        return None
+
+    exact = [
+        court
+        for court in courts
+        if needle in {normalise_name(court.name), normalise_name(court.short_name)}
+    ]
+    if len(exact) == 1:
+        return exact[0]
+
+    needle_key = _court_canonical_key(court_name)
+    if needle_key:
+        by_key = [
+            court
+            for court in courts
+            if _court_canonical_key(court.name) == needle_key
+            or _court_canonical_key(court.short_name) == needle_key
+        ]
+        if len(by_key) == 1:
+            return by_key[0]
+
+    contained = [
+        court
+        for court in courts
+        if normalise_name(court.name) in needle or needle in normalise_name(court.name)
+    ]
+    return contained[0] if len(contained) == 1 else None
+
+
+def canonical_court_name(
+    session: Session,
+    *,
+    court_id: str | None = None,
+    court_name: str | None = None,
+) -> str | None:
+    """Return a single canonical display name for court aggregation & retrieval."""
+    court = resolve_canonical_court(session, court_id=court_id, court_name=court_name)
+    if court is not None:
+        return court.name
+    cleaned = (court_name or "").strip()
+    if not cleaned:
+        return None
+    norm = normalise_name(cleaned)
+    tokens = norm.split()
+    if ("supreme" in tokens and "court" in tokens) or norm == "sci":
+        return "Supreme Court of India"
+    if ("high" in tokens and "court" in tokens) or "hc" in tokens:
+        core = " ".join(token for token in tokens if token not in _COURT_STOP_TOKENS).strip()
+        if core in _CANONICAL_HIGH_COURT_NAMES:
+            return _CANONICAL_HIGH_COURT_NAMES[core]
+    return cleaned
+
+
+def court_name_aliases(
+    session: Session,
+    *,
+    court_id: str | None = None,
+    court_name: str | None = None,
+) -> tuple[str, ...]:
+    """Return all known equivalent court_name spellings for querying stored rows."""
+    variants: list[str] = []
+
+    def _add(value: str | None) -> None:
+        cleaned = (value or "").strip()
+        if cleaned and cleaned not in variants:
+            variants.append(cleaned)
+
+    _add(court_name)
+    court = resolve_canonical_court(session, court_id=court_id, court_name=court_name)
+    if court is not None:
+        _add(court.name)
+        _add(court.short_name)
+    canonical = canonical_court_name(session, court_id=court_id, court_name=court_name)
+    _add(canonical)
+
+    # Include common Indian High Court / Supreme Court phrasing variants so rows
+    # written as "Delhi High Court" match "High Court of Delhi" and vice versa.
+    for seed in list(variants):
+        norm = normalise_name(seed)
+        tokens = norm.split()
+        if ("supreme" in tokens and "court" in tokens) or norm == "sci":
+            _add("Supreme Court of India")
+            _add("Supreme Court")
+            continue
+        if ("high" in tokens and "court" in tokens) or "hc" in tokens:
+            core = " ".join(
+                token for token in tokens if token not in _COURT_STOP_TOKENS
+            ).strip()
+            if core in _CANONICAL_HIGH_COURT_NAMES:
+                _add(_CANONICAL_HIGH_COURT_NAMES[core])
+                title_core = " ".join(part.capitalize() for part in core.split())
+                _add(f"{title_core} High Court")
+                _add(f"High Court of {title_core}")
+                _add(f"High Court of Judicature at {title_core}")
+                _add(f"High Court for the State of {title_core}")
+                _add(f"High Court at {title_core}")
+    return tuple(variants)
+
+
 def classify_authority_document(
     session: Session,
     document: AuthorityDocument,
@@ -267,18 +600,30 @@ def classify_authority_document(
             )
         )
     )
+    resolved_court = canonical_court_name(session, court_name=document.court_name)
+    decision_year = document.decision_date.year if document.decision_date else None
+    filing_year = _extract_filing_year(
+        document.case_reference,
+        document.case_number,
+        document.title,
+    )
     source = _SourceContext(
         source_type="authority_document",
         source_id=document.id,
         text=text,
-        court_name=document.court_name,
+        court_name=resolved_court,
         forum_level=document.forum_level,
         judge_ids=judge_ids,
         matter_type=_derive_matter_type(document.title, document.summary, text),
         party_side=_infer_party_side(text),
-        decision_year=document.decision_date.year if document.decision_date else None,
+        decision_year=decision_year,
+        filing_year=filing_year,
     )
-    candidates = _deterministic_candidates(text)
+    candidates = _deterministic_candidates(
+        text,
+        filing_year=filing_year,
+        decision_year=decision_year,
+    )
     if not candidates and use_llm:
         candidates, model_run_id, error = _llm_candidates(
             session,
@@ -306,6 +651,7 @@ def classify_matter_court_order(
     order: MatterCourtOrder,
     *,
     matter: Matter,
+    judge_ids: tuple[str, ...] = (),
     use_llm: bool = False,
     force: bool = False,
     only_unclassified: bool = True,
@@ -319,20 +665,32 @@ def classify_matter_court_order(
     ):
         return []
 
+    resolved_court = canonical_court_name(
+        session,
+        court_id=matter.court_id,
+        court_name=matter.court_name,
+    )
+    decision_year = order.order_date.year
+    filing_year = _extract_filing_year(matter.case_number, order.title)
     source = _SourceContext(
         source_type="matter_court_order",
         source_id=order.id,
         text=text,
-        court_name=matter.court_name,
+        court_name=resolved_court,
         forum_level=matter.forum_level,
-        judge_ids=(),
+        judge_ids=tuple(dict.fromkeys(judge_ids)),
         matter_type=_normalise_matter_type(matter.practice_area),
         party_side=_infer_party_side(text),
-        decision_year=order.order_date.year,
+        decision_year=decision_year,
+        filing_year=filing_year,
         company_id=matter.company_id,
         matter_id=matter.id,
     )
-    candidates = _deterministic_candidates(text)
+    candidates = _deterministic_candidates(
+        text,
+        filing_year=filing_year,
+        decision_year=decision_year,
+    )
     if not candidates and use_llm:
         candidates, model_run_id, error = _llm_candidates(
             session,
@@ -363,6 +721,9 @@ def backfill_predictive_outcomes(
     year_range: tuple[int, int] | None = None,
     judge_id: str | None = None,
     matter_type: str | None = None,
+    matter_id: str | None = None,
+    include_matter_orders: bool = False,
+    judge_ids: tuple[str, ...] = (),
     limit: int | None = None,
     batch_size: int = 100,
     dry_run: bool = False,
@@ -371,7 +732,8 @@ def backfill_predictive_outcomes(
     force: bool = False,
     only_unclassified: bool = True,
 ) -> ClassificationStats:
-    documents = _select_authority_documents(
+    excluded_reasons = _empty_excluded_reasons()
+    documents, doc_exclusions = _select_authority_documents_with_diagnostics(
         session,
         forum_level=forum_level,
         court_name=court_name,
@@ -381,11 +743,40 @@ def backfill_predictive_outcomes(
         limit=limit,
         only_unclassified=only_unclassified and not force,
     )
+    for reason, count in doc_exclusions.items():
+        excluded_reasons[reason] = excluded_reasons.get(reason, 0) + count
+
+    matter_orders: list[tuple[MatterCourtOrder, Matter]] = []
+    if include_matter_orders and matter_id:
+        matter = session.get(Matter, matter_id)
+        if matter is not None:
+            orders = list(
+                session.scalars(
+                    select(MatterCourtOrder)
+                    .where(MatterCourtOrder.matter_id == matter.id)
+                    .order_by(MatterCourtOrder.order_date.desc())
+                )
+            )
+            for order in orders:
+                if _usable_order_text(order) is None:
+                    excluded_reasons["short_text"] += 1
+                    continue
+                if (
+                    only_unclassified
+                    and not force
+                    and _source_already_classified(session, "matter_court_order", order.id)
+                ):
+                    excluded_reasons["duplicate_skipped"] += 1
+                    continue
+                matter_orders.append((order, matter))
+
     if dry_run:
+        total_candidates = len(documents) + len(matter_orders)
         return ClassificationStats(
-            processed=len(documents),
-            skipped=len(documents),
+            processed=total_candidates,
+            skipped=total_candidates,
             dry_run=True,
+            excluded_reasons=excluded_reasons,
         )
 
     processed = classified = skipped = quarantined = 0
@@ -395,13 +786,25 @@ def backfill_predictive_outcomes(
             if use_llm and budget_usd is not None and estimated_cost + 0.002 > budget_usd:
                 skipped += 1
                 continue
-            rows = classify_authority_document(
-                session,
-                document,
-                use_llm=use_llm,
-                force=force,
-                only_unclassified=only_unclassified and not force,
-            )
+            try:
+                rows = classify_authority_document(
+                    session,
+                    document,
+                    use_llm=use_llm,
+                    force=force,
+                    only_unclassified=only_unclassified and not force,
+                )
+            except AiMoneyBudgetError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — isolate bad record from batch
+                logger.warning(
+                    "Predictive outcome classification failed for authority_document=%s: %s",
+                    document.id,
+                    type(exc).__name__,
+                )
+                excluded_reasons["failed_records"] += 1
+                skipped += 1
+                continue
             processed += 1
             if rows:
                 classified += sum(1 for row in rows if row.status == "classified")
@@ -412,15 +815,61 @@ def backfill_predictive_outcomes(
                 estimated_cost += 0.002
         session.commit()
 
+    private_classified_matter: Matter | None = None
+    for order, order_matter in matter_orders:
+        if use_llm and budget_usd is not None and estimated_cost + 0.002 > budget_usd:
+            skipped += 1
+            continue
+        try:
+            rows = classify_matter_court_order(
+                session,
+                order,
+                matter=order_matter,
+                judge_ids=judge_ids,
+                use_llm=use_llm,
+                force=force,
+                only_unclassified=only_unclassified and not force,
+            )
+        except AiMoneyBudgetError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — isolate bad record from batch
+            logger.warning(
+                "Predictive outcome classification failed for matter_court_order=%s: %s",
+                order.id,
+                type(exc).__name__,
+            )
+            excluded_reasons["failed_records"] += 1
+            skipped += 1
+            continue
+        processed += 1
+        if rows:
+            private_classified_matter = order_matter
+            classified += sum(1 for row in rows if row.status == "classified")
+            quarantined += sum(1 for row in rows if row.status == "quarantined")
+        else:
+            skipped += 1
+        if use_llm:
+            estimated_cost += 0.002
+    if matter_orders:
+        session.commit()
+
+    resolved_court = (
+        canonical_court_name(session, court_name=court_name) if court_name else None
+    )
     snapshots = refresh_predictive_aggregate_snapshots(
         session,
-        court_name=court_name,
+        court_name=resolved_court,
         forum_level=forum_level,
         judge_id=judge_id,
         matter_type=_normalise_matter_type(matter_type) if matter_type else None,
         year_range=year_range,
         include_private=False,
     )
+    if private_classified_matter is not None:
+        snapshots += refresh_private_matter_aggregate_snapshots(
+            session,
+            matter=private_classified_matter,
+        )
     session.commit()
     return ClassificationStats(
         processed=processed,
@@ -430,7 +879,294 @@ def backfill_predictive_outcomes(
         dry_run=False,
         aggregate_snapshots=snapshots,
         estimated_llm_cost_usd=round(estimated_cost, 6),
+        excluded_reasons=excluded_reasons,
     )
+
+
+def sync_predictive_outcomes_for_matter(
+    session: Session,
+    *,
+    matter: Matter,
+    judge_ids: tuple[str, ...],
+    allowed_sources: tuple[str, ...] | None = None,
+    max_documents: int = DEFAULT_ON_DEMAND_SYNC_LIMIT,
+    include_matter_orders: bool = True,
+    commit: bool = False,
+) -> ClassificationStats:
+    """Bounded on-demand deterministic classification + snapshot refresh for a matter.
+
+    Discovers existing indexed public AuthorityDocuments (e.g. ecourts-hc / ecourts-sc)
+    for the matter's resolved court/judge without manual re-upload, and classifies
+    private MatterCourtOrders strictly into private matter-scoped snapshots.
+    """
+    excluded_reasons = _empty_excluded_reasons()
+    sources = (
+        allowed_sources
+        if allowed_sources is not None
+        else BULK_INDEXED_CORPUS_PREDICTIVE_SOURCE_KEYS
+    )
+    resolved_court = canonical_court_name(
+        session,
+        court_id=matter.court_id,
+        court_name=matter.court_name,
+    )
+    aliases = court_name_aliases(
+        session,
+        court_id=matter.court_id,
+        court_name=matter.court_name,
+    )
+
+    candidate_docs: list[AuthorityDocument] = []
+    if sources and (judge_ids or aliases or matter.forum_level):
+        classified_ids = select(PredictiveOutcomeClassification.source_id).where(
+            PredictiveOutcomeClassification.source_type == "authority_document"
+        )
+        stmt = select(AuthorityDocument).where(
+            AuthorityDocument.source.in_(sources),
+            AuthorityDocument.source_access_state == "available",
+            AuthorityDocument.legal_review_status != "rejected",
+            AuthorityDocument.document_text.is_not(None),
+            AuthorityDocument.id.not_in(classified_ids),
+        )
+        scope_filters = []
+        if judge_ids:
+            scope_filters.append(
+                exists(
+                    select(JudgeDecisionIndex.id).where(
+                        JudgeDecisionIndex.authority_document_id == AuthorityDocument.id,
+                        JudgeDecisionIndex.judge_id.in_(judge_ids),
+                        JudgeDecisionIndex.is_analytics_eligible.is_(True),
+                    )
+                )
+            )
+        if aliases:
+            scope_filters.append(AuthorityDocument.court_name.in_(aliases))
+        elif matter.forum_level:
+            scope_filters.append(AuthorityDocument.forum_level == matter.forum_level)
+        if scope_filters:
+            stmt = stmt.where(or_(*scope_filters))
+        stmt = stmt.order_by(
+            AuthorityDocument.decision_date.desc().nullslast(),
+            AuthorityDocument.created_at.desc(),
+        ).limit(max(1, max_documents))
+        candidate_docs = list(session.scalars(stmt))
+
+    processed = classified = skipped = 0
+    public_classified = False
+    for document in candidate_docs:
+        if _usable_authority_text(document) is None:
+            excluded_reasons["short_text"] += 1
+            skipped += 1
+            continue
+        if not (document.court_name or "").strip():
+            excluded_reasons["unmapped_court"] += 1
+            skipped += 1
+            continue
+        try:
+            rows = classify_authority_document(
+                session,
+                document,
+                use_llm=False,
+                force=False,
+                only_unclassified=True,
+            )
+        except Exception as exc:  # noqa: BLE001 — isolate bad record
+            logger.warning(
+                "On-demand classification failed for authority_document=%s: %s",
+                document.id,
+                type(exc).__name__,
+            )
+            excluded_reasons["failed_records"] += 1
+            skipped += 1
+            continue
+        processed += 1
+        if rows:
+            public_classified = True
+            classified += sum(1 for row in rows if row.status == "classified")
+        else:
+            skipped += 1
+
+    private_classified = False
+    if include_matter_orders:
+        orders = list(
+            session.scalars(
+                select(MatterCourtOrder)
+                .where(MatterCourtOrder.matter_id == matter.id)
+                .order_by(MatterCourtOrder.order_date.desc())
+                .limit(max(1, max_documents))
+            )
+        )
+        for order in orders:
+            if _usable_order_text(order) is None:
+                excluded_reasons["short_text"] += 1
+                continue
+            if _source_already_classified(session, "matter_court_order", order.id):
+                excluded_reasons["duplicate_skipped"] += 1
+                continue
+            try:
+                rows = classify_matter_court_order(
+                    session,
+                    order,
+                    matter=matter,
+                    judge_ids=judge_ids,
+                    use_llm=False,
+                    force=False,
+                    only_unclassified=True,
+                )
+            except Exception as exc:  # noqa: BLE001 — isolate bad record
+                logger.warning(
+                    "On-demand classification failed for matter_court_order=%s: %s",
+                    order.id,
+                    type(exc).__name__,
+                )
+                excluded_reasons["failed_records"] += 1
+                skipped += 1
+                continue
+            processed += 1
+            if rows:
+                private_classified = True
+                classified += sum(1 for row in rows if row.status == "classified")
+            else:
+                skipped += 1
+
+    snapshots = 0
+    if public_classified or _has_unaggregated_public_classifications(
+        session,
+        court_aliases=aliases,
+        judge_ids=judge_ids,
+        sources=sources,
+    ):
+        if resolved_court:
+            snapshots += refresh_predictive_aggregate_snapshots(
+                session,
+                court_name=resolved_court,
+                forum_level=matter.forum_level,
+                include_private=False,
+            )
+        for judge_id in judge_ids:
+            snapshots += refresh_predictive_aggregate_snapshots(
+                session,
+                judge_id=judge_id,
+                include_private=False,
+            )
+        if not resolved_court and not judge_ids and matter.forum_level:
+            snapshots += refresh_predictive_aggregate_snapshots(
+                session,
+                forum_level=matter.forum_level,
+                include_private=False,
+            )
+
+    if private_classified:
+        snapshots += refresh_private_matter_aggregate_snapshots(session, matter=matter)
+
+    if commit:
+        session.commit()
+    else:
+        session.flush()
+
+    return ClassificationStats(
+        processed=processed,
+        classified=classified,
+        skipped=skipped,
+        quarantined=0,
+        dry_run=False,
+        aggregate_snapshots=snapshots,
+        estimated_llm_cost_usd=0.0,
+        excluded_reasons=excluded_reasons,
+    )
+
+
+def _has_unaggregated_public_classifications(
+    session: Session,
+    *,
+    court_aliases: tuple[str, ...],
+    judge_ids: tuple[str, ...],
+    sources: tuple[str, ...],
+) -> bool:
+    if not sources or (not court_aliases and not judge_ids):
+        return False
+    stmt = (
+        select(PredictiveOutcomeClassification.id)
+        .join(
+            AuthorityDocument,
+            and_(
+                PredictiveOutcomeClassification.source_type == "authority_document",
+                PredictiveOutcomeClassification.source_id == AuthorityDocument.id,
+            ),
+        )
+        .where(
+            PredictiveOutcomeClassification.company_id.is_(None),
+            PredictiveOutcomeClassification.matter_id.is_(None),
+            PredictiveOutcomeClassification.status == "classified",
+            AuthorityDocument.source.in_(sources),
+            AuthorityDocument.source_access_state == "available",
+            AuthorityDocument.legal_review_status != "rejected",
+        )
+    )
+    filters = []
+    if court_aliases:
+        filters.append(PredictiveOutcomeClassification.court_name.in_(court_aliases))
+    if judge_ids:
+        filters.append(
+            exists(
+                select(JudgeDecisionIndex.id).where(
+                    JudgeDecisionIndex.authority_document_id == AuthorityDocument.id,
+                    JudgeDecisionIndex.judge_id.in_(judge_ids),
+                    JudgeDecisionIndex.is_analytics_eligible.is_(True),
+                )
+            )
+        )
+    if filters:
+        stmt = stmt.where(or_(*filters))
+    return session.scalar(stmt.limit(1)) is not None
+
+
+def refresh_private_matter_aggregate_snapshots(
+    session: Session,
+    *,
+    matter: Matter,
+) -> int:
+    """Refresh private matter-scoped snapshots strictly for one matter (no public leakage)."""
+    rows = list(
+        session.scalars(
+            select(PredictiveOutcomeClassification).where(
+                PredictiveOutcomeClassification.company_id == matter.company_id,
+                PredictiveOutcomeClassification.matter_id == matter.id,
+                PredictiveOutcomeClassification.status == "classified",
+                PredictiveOutcomeClassification.signal_type.in_(PREDICTIVE_SIGNAL_TYPES),
+            )
+        )
+    )
+    groups = _aggregation_groups(rows, year_range=None)
+    regenerated_scope_keys = set(groups.keys())
+    existing_private = list(
+        session.scalars(
+            select(PredictiveOutcomeAggregateSnapshot).where(
+                PredictiveOutcomeAggregateSnapshot.company_id == matter.company_id,
+                PredictiveOutcomeAggregateSnapshot.matter_id == matter.id,
+            )
+        )
+    )
+    for snapshot in existing_private:
+        if snapshot.scope_key not in regenerated_scope_keys:
+            session.delete(snapshot)
+    session.flush()
+
+    refreshed = 0
+    for group in groups.values():
+        snapshot = _build_snapshot(group)
+        existing = session.scalar(
+            select(PredictiveOutcomeAggregateSnapshot).where(
+                PredictiveOutcomeAggregateSnapshot.scope_key == snapshot.scope_key
+            )
+        )
+        if existing is None:
+            session.add(snapshot)
+        else:
+            _copy_snapshot(existing, snapshot)
+        refreshed += 1
+    session.flush()
+    return refreshed
 
 
 def refresh_predictive_aggregate_snapshots(
@@ -444,9 +1180,16 @@ def refresh_predictive_aggregate_snapshots(
     year_range: tuple[int, int] | None = None,
     include_private: bool = False,
 ) -> int:
+    court_aliases = (
+        court_name_aliases(session, court_name=court_name) if court_name else ()
+    )
+    resolved_court = (
+        canonical_court_name(session, court_name=court_name) if court_name else None
+    )
     rows = _select_classifications_for_aggregation(
         session,
-        court_name=court_name,
+        court_name=resolved_court,
+        court_aliases=court_aliases,
         forum_level=forum_level,
         judge_id=judge_id,
         matter_type=matter_type,
@@ -454,8 +1197,18 @@ def refresh_predictive_aggregate_snapshots(
         year_range=year_range,
         include_private=include_private,
     )
-    groups = _aggregation_groups(rows, year_range=year_range)
-    scoped_refresh = bool(court_name or forum_level or judge_id)
+    canonical_map: dict[str, str] = {}
+    for row in rows:
+        if row.court_name and row.court_name not in canonical_map:
+            canonical_map[row.court_name] = (
+                canonical_court_name(session, court_name=row.court_name) or row.court_name
+            )
+    groups = _aggregation_groups(
+        rows,
+        year_range=year_range,
+        canonical_court_map=canonical_map,
+    )
+    scoped_refresh = bool(resolved_court or forum_level or judge_id)
     regenerated_scope_keys = {
         key
         for key, group in groups.items()
@@ -464,7 +1217,8 @@ def refresh_predictive_aggregate_snapshots(
     _delete_stale_aggregate_snapshots(
         session,
         regenerated_scope_keys=regenerated_scope_keys,
-        court_name=court_name,
+        court_name=resolved_court,
+        court_aliases=court_aliases,
         forum_level=forum_level,
         judge_id=judge_id,
         matter_type=matter_type,
@@ -498,6 +1252,21 @@ def load_predictive_aggregate_snapshots_for_matter(
     judge_ids: tuple[str, ...],
 ) -> list[PredictiveOutcomeAggregateSnapshot]:
     candidates: list[PredictiveOutcomeAggregateSnapshot] = []
+    norm_matter_type = _normalise_matter_type(matter.practice_area)
+    aliases = court_name_aliases(
+        session,
+        court_id=matter.court_id,
+        court_name=matter.court_name,
+    )
+
+    def _matter_type_filter():
+        if norm_matter_type:
+            return or_(
+                PredictiveOutcomeAggregateSnapshot.matter_type.is_(None),
+                PredictiveOutcomeAggregateSnapshot.matter_type == norm_matter_type,
+            )
+        return PredictiveOutcomeAggregateSnapshot.matter_type.is_(None)
+
     if judge_ids:
         candidates.extend(
             session.scalars(
@@ -507,22 +1276,45 @@ def load_predictive_aggregate_snapshots_for_matter(
                     PredictiveOutcomeAggregateSnapshot.matter_id.is_(None),
                     PredictiveOutcomeAggregateSnapshot.scope_type == "judge",
                     PredictiveOutcomeAggregateSnapshot.judge_id.in_(judge_ids),
+                    PredictiveOutcomeAggregateSnapshot.party_side.is_(None),
+                    _matter_type_filter(),
                 )
                 .order_by(PredictiveOutcomeAggregateSnapshot.sample_size.desc())
             )
         )
-    if matter.court_name or matter.forum_level:
+    if aliases or matter.forum_level:
         stmt = select(PredictiveOutcomeAggregateSnapshot).where(
             PredictiveOutcomeAggregateSnapshot.company_id.is_(None),
             PredictiveOutcomeAggregateSnapshot.matter_id.is_(None),
             PredictiveOutcomeAggregateSnapshot.scope_type == "court_forum",
+            PredictiveOutcomeAggregateSnapshot.party_side.is_(None),
+            _matter_type_filter(),
         )
-        if matter.court_name:
-            stmt = stmt.where(PredictiveOutcomeAggregateSnapshot.court_name == matter.court_name)
+        if aliases:
+            stmt = stmt.where(PredictiveOutcomeAggregateSnapshot.court_name.in_(aliases))
         if matter.forum_level:
-            stmt = stmt.where(PredictiveOutcomeAggregateSnapshot.forum_level == matter.forum_level)
+            stmt = stmt.where(
+                or_(
+                    PredictiveOutcomeAggregateSnapshot.forum_level == matter.forum_level,
+                    PredictiveOutcomeAggregateSnapshot.forum_level.is_(None),
+                )
+            )
         candidates.extend(
             session.scalars(stmt.order_by(PredictiveOutcomeAggregateSnapshot.sample_size.desc()))
+        )
+    if norm_matter_type:
+        candidates.extend(
+            session.scalars(
+                select(PredictiveOutcomeAggregateSnapshot)
+                .where(
+                    PredictiveOutcomeAggregateSnapshot.company_id.is_(None),
+                    PredictiveOutcomeAggregateSnapshot.matter_id.is_(None),
+                    PredictiveOutcomeAggregateSnapshot.scope_type == "matter_type",
+                    PredictiveOutcomeAggregateSnapshot.matter_type == norm_matter_type,
+                    PredictiveOutcomeAggregateSnapshot.party_side.is_(None),
+                )
+                .order_by(PredictiveOutcomeAggregateSnapshot.sample_size.desc())
+            )
         )
     candidates.extend(
         session.scalars(
@@ -534,10 +1326,10 @@ def load_predictive_aggregate_snapshots_for_matter(
             .order_by(PredictiveOutcomeAggregateSnapshot.sample_size.desc())
         )
     )
-    return _dedupe_snapshots(candidates)
+    return _dedupe_snapshots(candidates, preferred_matter_type=norm_matter_type)
 
 
-def _select_authority_documents(
+def _select_authority_documents_with_diagnostics(
     session: Session,
     *,
     forum_level: str | None,
@@ -547,18 +1339,16 @@ def _select_authority_documents(
     matter_type: str | None,
     limit: int | None,
     only_unclassified: bool,
-) -> list[AuthorityDocument]:
-    allowed_sources = official_predictive_authority_sources()
-    if not allowed_sources:
-        return []
-    stmt = select(AuthorityDocument).where(
-        AuthorityDocument.document_text.is_not(None),
-        AuthorityDocument.source.in_(allowed_sources),
-    )
+) -> tuple[list[AuthorityDocument], dict[str, int]]:
+    excluded = _empty_excluded_reasons()
+    allowed_sources = set(official_predictive_authority_sources())
+    aliases = court_name_aliases(session, court_name=court_name) if court_name else ()
+
+    stmt = select(AuthorityDocument)
     if forum_level:
         stmt = stmt.where(AuthorityDocument.forum_level == forum_level)
-    if court_name:
-        stmt = stmt.where(AuthorityDocument.court_name == court_name)
+    if aliases:
+        stmt = stmt.where(AuthorityDocument.court_name.in_(aliases))
     if year_range:
         start, end = year_range
         stmt = stmt.where(
@@ -580,24 +1370,74 @@ def _select_authority_documents(
             | AuthorityDocument.summary.ilike(token)
             | AuthorityDocument.document_text.ilike(token)
         )
-    if only_unclassified:
-        classified_ids = select(PredictiveOutcomeClassification.source_id).where(
-            PredictiveOutcomeClassification.source_type == "authority_document"
-        )
-        stmt = stmt.where(AuthorityDocument.id.not_in(classified_ids))
     stmt = stmt.order_by(
         AuthorityDocument.decision_date.desc().nullslast(),
         AuthorityDocument.created_at.desc(),
     )
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    return list(session.scalars(stmt))
+
+    classified_ids: set[str] = set()
+    if only_unclassified:
+        classified_ids = set(
+            session.scalars(
+                select(PredictiveOutcomeClassification.source_id).where(
+                    PredictiveOutcomeClassification.source_type == "authority_document"
+                )
+            )
+        )
+
+    eligible: list[AuthorityDocument] = []
+    for doc in session.scalars(stmt):
+        if (
+            doc.source not in allowed_sources
+            or doc.source_access_state != "available"
+            or doc.legal_review_status == "rejected"
+        ):
+            excluded["disallowed_source"] += 1
+            continue
+        if _usable_authority_text(doc) is None:
+            excluded["short_text"] += 1
+            continue
+        if not (doc.court_name or "").strip():
+            excluded["unmapped_court"] += 1
+            continue
+        if only_unclassified and doc.id in classified_ids:
+            excluded["duplicate_skipped"] += 1
+            continue
+        eligible.append(doc)
+        if limit is not None and len(eligible) >= limit:
+            break
+    return eligible, excluded
+
+
+def _select_authority_documents(
+    session: Session,
+    *,
+    forum_level: str | None,
+    court_name: str | None,
+    year_range: tuple[int, int] | None,
+    judge_id: str | None,
+    matter_type: str | None,
+    limit: int | None,
+    only_unclassified: bool,
+) -> list[AuthorityDocument]:
+    docs, _ = _select_authority_documents_with_diagnostics(
+        session,
+        forum_level=forum_level,
+        court_name=court_name,
+        year_range=year_range,
+        judge_id=judge_id,
+        matter_type=matter_type,
+        limit=limit,
+        only_unclassified=only_unclassified,
+    )
+    return docs
 
 
 def _select_classifications_for_aggregation(
     session: Session,
     *,
     court_name: str | None,
+    court_aliases: tuple[str, ...] = (),
     forum_level: str | None,
     judge_id: str | None,
     matter_type: str | None,
@@ -624,9 +1464,13 @@ def _select_classifications_for_aggregation(
             PredictiveOutcomeClassification.company_id.is_(None),
             PredictiveOutcomeClassification.matter_id.is_(None),
             AuthorityDocument.source.in_(allowed_sources),
+            AuthorityDocument.source_access_state == "available",
+            AuthorityDocument.legal_review_status != "rejected",
             AuthorityDocument.document_text.is_not(None),
         )
-    if court_name:
+    if court_aliases:
+        stmt = stmt.where(PredictiveOutcomeClassification.court_name.in_(court_aliases))
+    elif court_name:
         stmt = stmt.where(PredictiveOutcomeClassification.court_name == court_name)
     if forum_level:
         stmt = stmt.where(PredictiveOutcomeClassification.forum_level == forum_level)
@@ -666,6 +1510,7 @@ def _delete_stale_aggregate_snapshots(
     *,
     regenerated_scope_keys: set[str],
     court_name: str | None,
+    court_aliases: tuple[str, ...] = (),
     forum_level: str | None,
     judge_id: str | None,
     matter_type: str | None,
@@ -698,11 +1543,16 @@ def _delete_stale_aggregate_snapshots(
                 PredictiveOutcomeAggregateSnapshot.judge_id == judge_id,
             )
         )
-    if court_name or forum_level:
+    if court_name or court_aliases or forum_level:
         court_clause = PredictiveOutcomeAggregateSnapshot.scope_type.in_(
             ("court_forum", "judge")
         )
-        if court_name:
+        if court_aliases:
+            court_clause = and_(
+                court_clause,
+                PredictiveOutcomeAggregateSnapshot.court_name.in_(court_aliases),
+            )
+        elif court_name:
             court_clause = and_(
                 court_clause,
                 PredictiveOutcomeAggregateSnapshot.court_name == court_name,
@@ -713,17 +1563,18 @@ def _delete_stale_aggregate_snapshots(
                 PredictiveOutcomeAggregateSnapshot.forum_level == forum_level,
             )
         scope_clauses.append(court_clause)
-    if court_name or forum_level or judge_id:
+    if court_name or court_aliases or forum_level or judge_id:
         scope_clauses.append(
             PredictiveOutcomeAggregateSnapshot.scope_type == "matter_type"
         )
     if scope_clauses:
         stmt = stmt.where(or_(*scope_clauses))
 
+    alias_set = set(court_aliases) | ({court_name} if court_name else set())
     for snapshot in session.scalars(stmt):
         if not _snapshot_matches_refresh_scope(
             snapshot,
-            court_name=court_name,
+            court_aliases=alias_set,
             forum_level=forum_level,
             judge_id=judge_id,
         ):
@@ -736,21 +1587,20 @@ def _delete_stale_aggregate_snapshots(
 def _snapshot_matches_refresh_scope(
     snapshot: PredictiveOutcomeAggregateSnapshot,
     *,
-    court_name: str | None,
+    court_aliases: set[str],
     forum_level: str | None,
     judge_id: str | None,
 ) -> bool:
     if snapshot.scope_type != "matter_type":
         return True
-    if not (court_name or forum_level or judge_id):
+    if not (court_aliases or forum_level or judge_id):
         return True
 
     feature_summary = _json_object(snapshot.feature_summary_json)
-    if court_name and court_name not in _feature_string_set(
-        feature_summary,
-        "source_court_names",
-    ):
-        return False
+    if court_aliases:
+        source_courts = _feature_string_set(feature_summary, "source_court_names")
+        if not (source_courts & court_aliases):
+            return False
     if forum_level and forum_level not in _feature_string_set(
         feature_summary,
         "source_forum_levels",
@@ -764,7 +1614,12 @@ def _snapshot_matches_refresh_scope(
     return True
 
 
-def _deterministic_candidates(text: str) -> list[_Candidate]:
+def _deterministic_candidates(
+    text: str,
+    *,
+    filing_year: int | None = None,
+    decision_year: int | None = None,
+) -> list[_Candidate]:
     haystack = _normalise_text(text)
     candidates: list[_Candidate] = []
     seen: set[str] = set()
@@ -775,9 +1630,28 @@ def _deterministic_candidates(text: str) -> list[_Candidate]:
             "partly allowed" in haystack or "partially allowed" in haystack
         ):
             continue
+        if label == "interim_relief_granted" and "interim_relief_denied" in seen:
+            continue
+        if label == "stay_granted" and "stay_denied" in seen:
+            continue
+        if label == "notice_issued" and "notice_refused" in seen:
+            continue
+        if label == "bail_granted" and "bail_denied" in seen:
+            continue
+        if label == "settlement_recorded" and "settlement_failed" in seen:
+            continue
+        if label == "adjourned" and "adjournment_refused" in seen:
+            if not any(
+                token in haystack for token in ("adjourned to", "renotify", "re-notify")
+            ):
+                continue
+        if label == "hearing_proceeded" and "adjourned" in seen:
+            continue
         if not any(_token_present(haystack, token) for token in include_tokens):
             continue
-        if context_tokens and not any(_token_present(haystack, token) for token in context_tokens):
+        if context_tokens and not any(
+            _token_present(haystack, token) for token in context_tokens
+        ):
             continue
         seen.add(label)
         candidates.append(
@@ -787,6 +1661,44 @@ def _deterministic_candidates(text: str) -> list[_Candidate]:
                 confidence=0.88,
             )
         )
+
+    # Incorporate actual proceeding duration (filing year -> decision year) into
+    # disposal_delay_risk without fabricating dates or contradicting explicit text.
+    if (
+        filing_year is not None
+        and decision_year is not None
+        and 1950 <= filing_year <= decision_year <= 2100
+    ):
+        duration_years = decision_year - filing_year
+        if duration_years >= 3 and "protracted_pendency" not in seen:
+            seen.add("protracted_pendency")
+            candidates.append(
+                _Candidate(
+                    label="protracted_pendency",
+                    rationale_snippet=(
+                        f"Proceeding spanned {duration_years} years "
+                        f"({filing_year} to {decision_year})."
+                    ),
+                    confidence=0.9,
+                )
+            )
+        elif (
+            duration_years <= 1
+            and bool(seen & _DISPOSITIVE_LABELS)
+            and not bool(seen & _DELAY_POSITIVE_LABELS)
+            and "timely_disposal" not in seen
+        ):
+            seen.add("timely_disposal")
+            candidates.append(
+                _Candidate(
+                    label="timely_disposal",
+                    rationale_snippet=(
+                        f"Disposed within {duration_years} year(s) "
+                        f"({filing_year} to {decision_year})."
+                    ),
+                    confidence=0.88,
+                )
+            )
     return candidates
 
 
@@ -895,9 +1807,29 @@ def _store_candidates(
                 confidence=0.0,
             )
         ]
+    candidate_labels = {candidate.label for candidate in candidates}
+    has_delay_positive = bool(candidate_labels & _DELAY_POSITIVE_LABELS)
+    has_timely_disposal = "timely_disposal" in candidate_labels
+
     rows: list[PredictiveOutcomeClassification] = []
+    emitted_disposal_delay = False
     for candidate in candidates:
         for signal_type in _SIGNALS_FOR_LABEL[candidate.label]:
+            # bench_party_side_tendency requires an explicit party side in the source;
+            # overall bench_outcome_tendency evaluates dispositive outcomes independently.
+            if signal_type == "bench_party_side_tendency" and source.party_side is None:
+                continue
+            # Avoid conflicting or duplicate disposal_delay_risk rows for one source doc:
+            # explicit delay markers (adjourned/default/protracted_pendency) take precedence,
+            # and timely_disposal takes precedence over generic dispositive labels.
+            if signal_type == "disposal_delay_risk":
+                if has_delay_positive and candidate.label not in _DELAY_POSITIVE_LABELS:
+                    continue
+                if has_timely_disposal and candidate.label != "timely_disposal":
+                    continue
+                if emitted_disposal_delay:
+                    continue
+                emitted_disposal_delay = True
             row = _classification_row(
                 source,
                 label=candidate.label,
@@ -986,19 +1918,25 @@ def _aggregation_groups(
     rows: list[PredictiveOutcomeClassification],
     *,
     year_range: tuple[int, int] | None,
+    canonical_court_map: dict[str, str] | None = None,
 ) -> dict[str, _AggregationGroup]:
     groups: dict[str, _AggregationGroup] = {}
+    year_start, year_end = year_range if year_range is not None else (None, None)
     for row in rows:
-        year_start, year_end = year_range or _year_window(row.decision_year)
+        court_name = (
+            canonical_court_map.get(row.court_name, row.court_name)
+            if canonical_court_map and row.court_name
+            else row.court_name
+        )
         keys: list[_AggregationGroup] = []
         context_pairs = _context_pairs(row.matter_type, row.party_side)
-        if row.court_name or row.forum_level:
+        if court_name or row.forum_level:
             for matter_type, party_side in context_pairs:
                 keys.append(
                     _make_group(
                         "court_forum",
                         row.signal_type,
-                        court_name=row.court_name,
+                        court_name=court_name,
                         forum_level=row.forum_level,
                         matter_type=matter_type,
                         party_side=party_side,
@@ -1014,7 +1952,7 @@ def _aggregation_groups(
                     _make_group(
                         "judge",
                         row.signal_type,
-                        court_name=row.court_name,
+                        court_name=court_name,
                         forum_level=row.forum_level,
                         judge_id=judge_id,
                         matter_type=matter_type,
@@ -1106,7 +2044,17 @@ def _make_group(
 def _build_snapshot(group: _AggregationGroup) -> PredictiveOutcomeAggregateSnapshot:
     positive = negative = neutral = 0
     evidence: list[dict[str, str]] = []
+    seen_evidence_sources: set[tuple[str, str]] = set()
+    unique_rows: list[PredictiveOutcomeClassification] = []
+    seen_row_keys: set[tuple[str, str, str]] = set()
     for row in group.rows:
+        row_key = (row.source_type, row.source_id, row.classification_label)
+        if row_key in seen_row_keys:
+            continue
+        seen_row_keys.add(row_key)
+        unique_rows.append(row)
+
+    for row in unique_rows:
         polarity = _polarity(row.signal_type, row.classification_label)
         if polarity == "positive":
             positive += 1
@@ -1114,7 +2062,9 @@ def _build_snapshot(group: _AggregationGroup) -> PredictiveOutcomeAggregateSnaps
             negative += 1
         else:
             neutral += 1
-        if len(evidence) < MAX_AGGREGATE_EVIDENCE:
+        source_key = (row.source_type, row.source_id)
+        if len(evidence) < MAX_AGGREGATE_EVIDENCE and source_key not in seen_evidence_sources:
+            seen_evidence_sources.add(source_key)
             evidence.append(
                 {
                     "classification_id": row.id,
@@ -1122,11 +2072,45 @@ def _build_snapshot(group: _AggregationGroup) -> PredictiveOutcomeAggregateSnaps
                     "source_id": row.source_id,
                 }
             )
-    sample_size = len(group.rows)
+    sample_size = len(unique_rows)
     consistency = max(positive, negative, neutral) / sample_size if sample_size else 0.0
     low, high = _wilson_band(positive, sample_size)
     status = "supported" if sample_size >= MIN_AGGREGATE_SAMPLE_SIZE else "insufficient_evidence"
     confidence_label = _aggregate_confidence_label(sample_size, consistency)
+    observed_rate = round(positive / sample_size, 4) if sample_size else None
+
+    row_years = [row.decision_year for row in unique_rows if row.decision_year is not None]
+    resolved_year_start = (
+        group.year_start
+        if group.year_start is not None
+        else (min(row_years) if row_years else None)
+    )
+    resolved_year_end = (
+        group.year_end
+        if group.year_end is not None
+        else (max(row_years) if row_years else None)
+    )
+    source_authority_document_ids = sorted(
+        {
+            row.source_id
+            for row in unique_rows
+            if row.source_type == "authority_document" and row.source_id
+        }
+    )
+    source_matter_order_ids = sorted(
+        {
+            row.source_id
+            for row in unique_rows
+            if row.source_type == "matter_court_order" and row.source_id
+        }
+    )
+    party_side_breakdown: dict[str, int] = {}
+    for row in unique_rows:
+        if row.party_side:
+            party_side_breakdown[row.party_side] = (
+                party_side_breakdown.get(row.party_side, 0) + 1
+            )
+
     return PredictiveOutcomeAggregateSnapshot(
         scope_type=group.scope_type,
         scope_key=group.scope_key,
@@ -1137,8 +2121,8 @@ def _build_snapshot(group: _AggregationGroup) -> PredictiveOutcomeAggregateSnaps
         judge_id=group.judge_id,
         matter_type=group.matter_type,
         party_side=group.party_side,
-        year_start=group.year_start,
-        year_end=group.year_end,
+        year_start=resolved_year_start,
+        year_end=resolved_year_end,
         signal_type=group.signal_type,
         sample_size=sample_size,
         positive_count=positive,
@@ -1152,20 +2136,27 @@ def _build_snapshot(group: _AggregationGroup) -> PredictiveOutcomeAggregateSnaps
         feature_summary_json=json.dumps(
             {
                 "method": "source_outcome_label_frequency",
+                "wilson_z": 1.96,
+                "observed_rate": observed_rate,
                 "positive_count": positive,
                 "negative_count": negative,
                 "neutral_count": neutral,
                 "consistency": round(consistency, 4),
+                "confidence_band_low": round(low, 4) if status == "supported" else None,
+                "confidence_band_high": round(high, 4) if status == "supported" else None,
+                "source_authority_document_ids": source_authority_document_ids,
+                "source_matter_order_ids": source_matter_order_ids,
+                "party_side_breakdown": party_side_breakdown,
                 "source_court_names": sorted(
-                    {row.court_name for row in group.rows if row.court_name}
+                    {row.court_name for row in unique_rows if row.court_name}
                 ),
                 "source_forum_levels": sorted(
-                    {row.forum_level for row in group.rows if row.forum_level}
+                    {row.forum_level for row in unique_rows if row.forum_level}
                 ),
                 "source_judge_ids": sorted(
                     {
                         judge_id
-                        for row in group.rows
+                        for row in unique_rows
                         for judge_id in _json_list(row.judge_ids_json)
                     }
                 ),
@@ -1303,6 +2294,18 @@ def _usable_order_text(order: MatterCourtOrder) -> str | None:
     return text
 
 
+def _extract_filing_year(*parts: str | None) -> int | None:
+    for part in parts:
+        if not part:
+            continue
+        match = _CASE_YEAR_RE.search(part)
+        if match:
+            year = int(match.group(1))
+            if 1950 <= year <= 2100:
+                return year
+    return None
+
+
 def _delete_source_classifications(session: Session, source_type: str, source_id: str) -> None:
     session.execute(
         delete(PredictiveOutcomeClassification).where(
@@ -1314,14 +2317,17 @@ def _delete_source_classifications(session: Session, source_type: str, source_id
 
 
 def _source_already_classified(session: Session, source_type: str, source_id: str) -> bool:
-    return session.scalar(
-        select(PredictiveOutcomeClassification.id)
-        .where(
-            PredictiveOutcomeClassification.source_type == source_type,
-            PredictiveOutcomeClassification.source_id == source_id,
+    return (
+        session.scalar(
+            select(PredictiveOutcomeClassification.id)
+            .where(
+                PredictiveOutcomeClassification.source_type == source_type,
+                PredictiveOutcomeClassification.source_id == source_id,
+            )
+            .limit(1)
         )
-        .limit(1)
-    ) is not None
+        is not None
+    )
 
 
 def _existing_classification(
@@ -1383,7 +2389,14 @@ def _normalise_matter_type(value: str | None) -> str | None:
 
 def _infer_party_side(text: str) -> str | None:
     lowered = _normalise_text(text)
-    for side in ("petitioner", "appellant", "applicant", "respondent"):
+    for side in (
+        "petitioner",
+        "appellant",
+        "applicant",
+        "plaintiff",
+        "respondent",
+        "defendant",
+    ):
         if side in lowered:
             return side
     return None
@@ -1478,6 +2491,8 @@ def _wilson_band(successes: int, sample_size: int) -> tuple[float, float]:
 
 def _dedupe_snapshots(
     snapshots: list[PredictiveOutcomeAggregateSnapshot],
+    *,
+    preferred_matter_type: str | None = None,
 ) -> list[PredictiveOutcomeAggregateSnapshot]:
     by_key: dict[str, PredictiveOutcomeAggregateSnapshot] = {}
     for snapshot in snapshots:
@@ -1487,17 +2502,29 @@ def _dedupe_snapshots(
     by_signal: dict[str, PredictiveOutcomeAggregateSnapshot] = {}
     for snapshot in by_key.values():
         existing = by_signal.get(snapshot.signal_type)
-        if existing is None or _snapshot_rank(snapshot) > _snapshot_rank(existing):
+        if existing is None or _snapshot_rank(
+            snapshot, preferred_matter_type=preferred_matter_type
+        ) > _snapshot_rank(existing, preferred_matter_type=preferred_matter_type):
             by_signal[snapshot.signal_type] = snapshot
     return list(by_signal.values())
 
 
-def _snapshot_rank(snapshot: PredictiveOutcomeAggregateSnapshot) -> tuple[int, int]:
+def _snapshot_rank(
+    snapshot: PredictiveOutcomeAggregateSnapshot,
+    *,
+    preferred_matter_type: str | None = None,
+) -> tuple[int, int, int, int]:
+    supported_score = 1 if snapshot.status == "supported" else 0
     scope_score = {"judge": 3, "court_forum": 2, "matter_type": 1}.get(
         snapshot.scope_type,
         0,
     )
-    return (scope_score, snapshot.sample_size)
+    matter_type_match = (
+        1
+        if preferred_matter_type and snapshot.matter_type == preferred_matter_type
+        else 0
+    )
+    return (supported_score, scope_score, matter_type_match, snapshot.sample_size)
 
 
 def stats_to_dict(stats: ClassificationStats) -> dict[str, Any]:
@@ -1509,6 +2536,7 @@ def stats_to_dict(stats: ClassificationStats) -> dict[str, Any]:
         "dry_run": stats.dry_run,
         "aggregate_snapshots": stats.aggregate_snapshots,
         "estimated_llm_cost_usd": stats.estimated_llm_cost_usd,
+        "excluded_reasons": dict(stats.excluded_reasons),
     }
 
 
@@ -1516,10 +2544,15 @@ __all__ = [
     "CONTROLLED_OUTCOME_LABELS",
     "PREDICTIVE_SIGNAL_TYPES",
     "backfill_predictive_outcomes",
+    "canonical_court_name",
     "classify_authority_document",
     "classify_matter_court_order",
+    "court_name_aliases",
     "load_predictive_aggregate_snapshots_for_matter",
     "official_predictive_authority_sources",
     "refresh_predictive_aggregate_snapshots",
+    "refresh_private_matter_aggregate_snapshots",
+    "resolve_canonical_court",
     "stats_to_dict",
+    "sync_predictive_outcomes_for_matter",
 ]

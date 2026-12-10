@@ -6,7 +6,7 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload, raiseload, selectinload
 
 from caseops_api.db.models import (
@@ -14,6 +14,7 @@ from caseops_api.db.models import (
     Contract,
     ContractActivity,
     ContractAttachment,
+    ContractAttachmentChunk,
     ContractAttachmentRole,
     ContractClause,
     ContractLegalReference,
@@ -24,6 +25,7 @@ from caseops_api.db.models import (
     ContractTermSuggestion,
     ContractTypeKey,
     DocumentProcessingAction,
+    DocumentProcessingStatus,
     DocumentProcessingTargetType,
     Matter,
     MembershipRole,
@@ -44,6 +46,7 @@ from caseops_api.schemas.contracts import (
     ContractMetadataUpdateRequest,
     ContractObligationCreateRequest,
     ContractObligationRecord,
+    ContractObligationUpdateRequest,
     ContractPlaybookHitRecord,
     ContractPlaybookRuleCreateRequest,
     ContractPlaybookRuleRecord,
@@ -82,6 +85,33 @@ from caseops_api.services.session_context import SessionContext
 from caseops_api.services.upload_session import require_read_only_upload_session
 
 logger = logging.getLogger(__name__)
+
+_PRIORITY_SORT_ORDER = {"high": 0, "medium": 1, "low": 2}
+_SEVERITY_SORT_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def _sort_obligations(obligations: list[ContractObligation]) -> list[ContractObligation]:
+    return sorted(
+        obligations,
+        key=lambda obligation: (
+            _PRIORITY_SORT_ORDER.get(obligation.priority, 1),
+            obligation.due_on is None,
+            obligation.due_on or date.max,
+            _contract_timestamp_utc(obligation.created_at),
+            obligation.id,
+        ),
+    )
+
+
+def _sort_playbook_rules(rules: list[ContractPlaybookRule]) -> list[ContractPlaybookRule]:
+    return sorted(
+        rules,
+        key=lambda rule: (
+            _SEVERITY_SORT_ORDER.get(rule.severity, 1),
+            _contract_timestamp_utc(rule.created_at),
+            rule.id,
+        ),
+    )
 
 
 def _release_read_only_tx_before_io(session: Session) -> None:
@@ -756,6 +786,7 @@ def _contract_metadata_snapshot(contract: Contract) -> dict[str, object]:
     return {
         "title": contract.title,
         "counterparty_name": contract.counterparty_name,
+        "jurisdiction": contract.jurisdiction,
         "summary": contract.summary,
         "contract_type": contract.contract_type,
         "contract_type_key": contract.contract_type_key,
@@ -870,7 +901,7 @@ def _build_playbook_hits(contract: Contract) -> list[ContractPlaybookHitRecord]:
         clauses_by_type.setdefault(clause.clause_type.strip().lower(), []).append(clause)
 
     hits: list[ContractPlaybookHitRecord] = []
-    for rule in contract.playbook_rules:
+    for rule in _sort_playbook_rules(list(contract.playbook_rules)):
         relevant_clauses = clauses_by_type.get(rule.clause_type.strip().lower(), [])
         matched_clause: ContractClause | None = None
         normalized_keyword = rule.keyword_pattern.strip().lower() if rule.keyword_pattern else None
@@ -969,7 +1000,7 @@ def create_contract(
     existing_contract = session.scalar(
         select(Contract).where(
             Contract.company_id == context.company.id,
-            Contract.contract_code == payload.contract_code.strip(),
+            func.lower(Contract.contract_code) == payload.contract_code.strip().lower(),
         )
     )
     if existing_contract:
@@ -1311,9 +1342,12 @@ def get_contract_workspace(
         clauses=[_clause_record(clause) for clause in contract.clauses],
         obligations=[
             _obligation_record(obligation, company_id=context.company.id)
-            for obligation in contract.obligations
+            for obligation in _sort_obligations(list(contract.obligations))
         ],
-        playbook_rules=[_playbook_rule_record(rule) for rule in contract.playbook_rules],
+        playbook_rules=[
+            _playbook_rule_record(rule)
+            for rule in _sort_playbook_rules(list(contract.playbook_rules))
+        ],
         playbook_hits=_build_playbook_hits(contract),
         legal_references=[
             _legal_reference_record(reference) for reference in contract.legal_references
@@ -1606,18 +1640,46 @@ def update_contract_term_suggestion(
 
     before = _term_suggestion_snapshot(suggestion)
     requested = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+    if "source_attachment_id" in requested:
+        requested["source_attachment_id"] = _validated_contract_attachment_id(
+            session,
+            context=context,
+            contract_id=contract.id,
+            attachment_id=requested["source_attachment_id"],
+        )
+    if "evidence_json" in requested and requested["evidence_json"] is None:
+        requested["evidence_json"] = {}
     fields = (
         "suggested_effective_on",
         "suggested_expires_on",
         "suggested_renewal_on",
         "suggested_duration_months",
+        "source_attachment_id",
+        "evidence_json",
     )
-    terms = {field: requested.get(field, before[field]) for field in fields}
-    if all(value is None for value in terms.values()):
+    merged = {field: requested.get(field, before[field]) for field in fields}
+    if not any(
+        merged[field] is not None
+        for field in ("suggested_effective_on", "suggested_expires_on", "suggested_renewal_on")
+    ):
         raise HTTPException(
-            status_code=422, detail="At least one suggested contract term is required."
+            status_code=422,
+            detail="Enter at least one suggested date (effective, expiry, or renewal).",
         )
-    changes = {field: value for field, value in terms.items() if value != before[field]}
+    effective_on = merged["suggested_effective_on"]
+    expires_on = merged["suggested_expires_on"]
+    renewal_on = merged["suggested_renewal_on"]
+    if effective_on and expires_on and expires_on < effective_on:
+        raise HTTPException(
+            status_code=422,
+            detail="Suggested expiry date cannot be before the suggested effective date.",
+        )
+    if effective_on and renewal_on and renewal_on < effective_on:
+        raise HTTPException(
+            status_code=422,
+            detail="Suggested renewal date cannot be before the suggested effective date.",
+        )
+    changes = {field: value for field, value in merged.items() if value != before[field]}
     if not changes:
         return _term_suggestion_record(suggestion)
 
@@ -1919,6 +1981,126 @@ def create_contract_obligation(
     return _obligation_record(refreshed_obligation, company_id=context.company.id)
 
 
+def update_contract_obligation(
+    session: Session,
+    *,
+    context: SessionContext,
+    contract_id: str,
+    obligation_id: str,
+    payload: ContractObligationUpdateRequest,
+) -> ContractObligationRecord:
+    raw_updates = payload.model_dump(exclude_unset=True)
+    contract = _get_locked_contract(
+        session,
+        context=context,
+        contract_id=contract_id,
+        owner_membership_id=raw_updates.get("owner_membership_id"),
+    )
+    obligation = session.scalar(
+        select(ContractObligation)
+        .where(
+            ContractObligation.id == obligation_id,
+            ContractObligation.contract_id == contract.id,
+        )
+        .with_for_update(of=ContractObligation)
+    )
+    if obligation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contract obligation not found.",
+        )
+
+    before = {
+        "owner_membership_id": obligation.owner_membership_id,
+        "title": obligation.title,
+        "description": obligation.description,
+        "due_on": obligation.due_on,
+        "status": obligation.status,
+        "priority": obligation.priority,
+    }
+    if "owner_membership_id" in raw_updates:
+        owner_id = raw_updates["owner_membership_id"]
+        if owner_id:
+            obligation.owner_membership_id = _get_company_membership(
+                session,
+                company_id=context.company.id,
+                membership_id=owner_id,
+                not_found_detail="Contract obligation owner was not found in the current company.",
+            ).id
+        else:
+            obligation.owner_membership_id = None
+    if "title" in raw_updates:
+        obligation.title = str(raw_updates["title"]).strip()
+    if "description" in raw_updates:
+        description = raw_updates["description"]
+        obligation.description = description.strip() if isinstance(description, str) else None
+    if "due_on" in raw_updates:
+        obligation.due_on = raw_updates["due_on"]
+    if "priority" in raw_updates:
+        obligation.priority = raw_updates["priority"]
+    if "status" in raw_updates:
+        next_status = raw_updates["status"]
+        obligation.status = next_status
+        if next_status == "completed":
+            if obligation.completed_at is None:
+                obligation.completed_at = utcnow()
+        else:
+            obligation.completed_at = None
+
+    after = {
+        "owner_membership_id": obligation.owner_membership_id,
+        "title": obligation.title,
+        "description": obligation.description,
+        "due_on": obligation.due_on,
+        "status": obligation.status,
+        "priority": obligation.priority,
+    }
+    changed_fields = sorted(key for key in before if before[key] != after[key])
+    if changed_fields:
+        session.add(obligation)
+        _append_activity(
+            session,
+            contract_id=contract.id,
+            actor_membership_id=context.membership.id,
+            event_type="contract_obligation_updated",
+            title="Contract obligation updated",
+            detail=(
+                f"{obligation.title} updated (status: {obligation.status}, "
+                f"priority: {obligation.priority})."
+            ),
+        )
+        record_from_context(
+            session,
+            context,
+            action="contract.obligation.updated",
+            target_type="contract_obligation",
+            target_id=obligation.id,
+            metadata={
+                "contract_id": contract.id,
+                "changed_fields": changed_fields,
+                "status": obligation.status,
+                "priority": obligation.priority,
+            },
+        )
+        session.commit()
+    else:
+        session.commit()
+
+    refreshed_obligation = session.scalar(
+        select(ContractObligation)
+        .options(
+            joinedload(
+                ContractObligation.owner_membership.and_(
+                    CompanyMembership.company_id == context.company.id,
+                )
+            ).joinedload(CompanyMembership.user)
+        )
+        .where(ContractObligation.id == obligation.id)
+    )
+    assert refreshed_obligation is not None
+    return _obligation_record(refreshed_obligation, company_id=context.company.id)
+
+
 def create_contract_playbook_rule(
     session: Session,
     *,
@@ -2154,6 +2336,243 @@ def create_contract_attachment(
                 attachment_id,
             )
         raise
+
+    refreshed_attachment = session.scalar(
+        select(ContractAttachment)
+        .options(
+            joinedload(ContractAttachment.uploaded_by_membership).joinedload(
+                CompanyMembership.user
+            )
+        )
+        .where(ContractAttachment.id == attachment_id)
+    )
+    assert refreshed_attachment is not None
+    latest_jobs = load_latest_processing_jobs(
+        session,
+        company_id=company_id,
+        target_type=DocumentProcessingTargetType.CONTRACT_ATTACHMENT,
+        attachment_ids=[refreshed_attachment.id],
+    )
+    return (
+        _attachment_record_with_job(
+            refreshed_attachment,
+            latest_job=latest_jobs.get(refreshed_attachment.id),
+        ),
+        job_id,
+    )
+
+
+def replace_contract_attachment(
+    session: Session,
+    *,
+    context: SessionContext,
+    contract_id: str,
+    attachment_id: str,
+    filename: str,
+    content_type: str | None,
+    stream: BinaryIO,
+) -> tuple[ContractAttachmentRecord, str]:
+    require_read_only_upload_session(
+        session,
+        detail=(
+            "Contract attachment replacement requires a read-only session "
+            "before its I/O boundary."
+        ),
+    )
+    company_id = context.company.id
+    actor_id = context.membership.id
+    user_id = context.user.id
+    token_issued_at = context.token_issued_at
+
+    existing_pair = session.execute(
+        select(Contract.id, ContractAttachment.id)
+        .join(ContractAttachment, ContractAttachment.contract_id == Contract.id)
+        .where(
+            Contract.id == contract_id,
+            Contract.company_id == company_id,
+            ContractAttachment.id == attachment_id,
+        )
+    ).one_or_none()
+    if existing_pair is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contract attachment not found.",
+        )
+
+    from caseops_api.services.file_security import verify_upload
+
+    verify_upload(filename=filename, content_type=content_type, stream=stream)
+    sanitized_name = sanitize_filename(filename)
+
+    # Release the read-only transaction before ClamAV scanning and object storage I/O.
+    session.rollback()
+    stored_key: str | None = None
+    previous_storage_key: str | None = None
+    commit_attempted = False
+
+    def discard_unpublished_object() -> None:
+        if stored_key is not None:
+            try:
+                delete_stored_document(stored_key)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Could not remove unpublished replacement contract attachment %s",
+                    attachment_id,
+                )
+
+    try:
+        from caseops_api.services.virus_scan import reject_if_infected
+
+        # Allocate a fresh unique storage object identifier so the previous blob
+        # stays completely intact until the replacement transaction commits.
+        storage_object_id = f"{attachment_id}-{uuid4().hex[:12]}"
+        stored = persist_contract_attachment(
+            company_id=company_id,
+            contract_id=contract_id,
+            attachment_id=storage_object_id,
+            filename=filename,
+            stream=stream,
+            validate_temp_file=lambda path: reject_if_infected(
+                path,
+                filename=filename,
+            ),
+        )
+        stored_key = stored.storage_key
+
+        # Phase 2: re-lock actor, contract, and attachment in a fresh write transaction.
+        actors = lock_company_memberships_for_assignment(
+            session,
+            company_id=company_id,
+            membership_ids=(actor_id,),
+            no_key_update=True,
+        )
+        actor = actors.get(actor_id)
+        if actor is None or actor.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Contract access is no longer available.",
+            )
+        require_locked_membership_capability(session, actor, "documents:upload")
+        current = get_session_context(session, actor_id, token_issued_at=token_issued_at)
+        if current.company.id != company_id or current.user.id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Contract access is no longer available.",
+            )
+        context.company, context.membership, context.user = (
+            current.company,
+            current.membership,
+            current.user,
+        )
+        contract = session.scalar(
+            select(Contract)
+            .where(Contract.id == contract_id, Contract.company_id == company_id)
+            .options(raiseload("*"))
+            .with_for_update(of=Contract, key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        if contract is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Contract not found.",
+            )
+        attachment = session.scalar(
+            select(ContractAttachment)
+            .where(
+                ContractAttachment.id == attachment_id,
+                ContractAttachment.contract_id == contract.id,
+            )
+            .options(raiseload("*"))
+            .with_for_update(of=ContractAttachment)
+            .execution_options(populate_existing=True)
+        )
+        if attachment is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Contract attachment not found.",
+            )
+
+        previous_storage_key = attachment.storage_key
+        previous_filename = attachment.original_filename
+        previous_sha256 = attachment.sha256_hex
+
+        # Preserve id, attachment_role, parent_attachment_id, document_date, notes.
+        attachment.uploaded_by_membership_id = actor_id
+        attachment.original_filename = sanitized_name
+        attachment.storage_key = stored.storage_key
+        attachment.content_type = content_type
+        attachment.size_bytes = stored.size_bytes
+        attachment.sha256_hex = stored.sha256_hex
+        attachment.processing_status = DocumentProcessingStatus.PENDING
+        attachment.extracted_char_count = 0
+        attachment.extraction_error = None
+        attachment.extracted_text = None
+        attachment.processed_at = None
+
+        session.execute(
+            delete(ContractAttachmentChunk).where(
+                ContractAttachmentChunk.attachment_id == attachment.id
+            )
+        )
+        session.add(attachment)
+        session.flush()
+
+        job = enqueue_processing_job(
+            session,
+            company_id=company_id,
+            requested_by_membership_id=actor_id,
+            target_type=DocumentProcessingTargetType.CONTRACT_ATTACHMENT,
+            attachment_id=attachment.id,
+            action=DocumentProcessingAction.REINDEX,
+        )
+        job_id = job.id
+        _append_activity(
+            session,
+            contract_id=contract.id,
+            actor_membership_id=actor_id,
+            event_type="contract_attachment_replaced",
+            title="Contract document replaced",
+            detail=(
+                f"{attachment.original_filename} replaced {previous_filename} "
+                "and queued for processing."
+            ),
+        )
+        record_from_context(
+            session,
+            context,
+            action="contract_attachment.replaced",
+            target_type="contract_attachment",
+            target_id=attachment.id,
+            metadata={
+                "contract_id": contract.id,
+                "previous_sha256_hex": previous_sha256,
+                "new_sha256_hex": attachment.sha256_hex,
+                "size_bytes": attachment.size_bytes,
+                "content_type": attachment.content_type,
+                "attachment_role": attachment.attachment_role,
+            },
+        )
+        commit_attempted = True
+        session.commit()
+    except Exception:
+        session.rollback()
+        if not commit_attempted:
+            discard_unpublished_object()
+        else:
+            logger.warning(
+                "Contract attachment replacement commit outcome is uncertain: %s",
+                attachment_id,
+            )
+        raise
+
+    if previous_storage_key and previous_storage_key != stored_key:
+        try:
+            delete_stored_document(previous_storage_key)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "Could not remove superseded contract attachment blob %s",
+                attachment_id,
+            )
 
     refreshed_attachment = session.scalar(
         select(ContractAttachment)
