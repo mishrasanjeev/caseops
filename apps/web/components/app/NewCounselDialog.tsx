@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -29,7 +29,18 @@ import {
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
-import { createOutsideCounselProfile } from "@/lib/api/endpoints";
+import {
+  createOutsideCounselProfile,
+  updateOutsideCounselProfile,
+} from "@/lib/api/endpoints";
+import type { OutsideCounsel } from "@/lib/api/schemas";
+import {
+  csvJurisdictionsError,
+  csvPracticeAreasError,
+  emailError,
+  meaningfulTextError,
+  phoneError,
+} from "@/lib/field-validation";
 
 // The API accepts at most 12 of each; extra entries are refused, never dropped.
 const MAX_LIST_ENTRIES = 12;
@@ -46,33 +57,275 @@ function splitCsv(value: string | undefined | null): string[] {
     .filter((v) => v.length > 0);
 }
 
-function listWithinCap(value: string | undefined, ctx: z.RefinementCtx) {
+function validateJurisdictionsCsv(value: string | undefined, ctx: z.RefinementCtx) {
   const count = splitCsv(value).length;
-  if (count > MAX_LIST_ENTRIES) ctx.addIssue({ code: "custom", message: tooManyEntries(count) });
+  if (count > MAX_LIST_ENTRIES) {
+    ctx.addIssue({ code: "custom", message: tooManyEntries(count) });
+    return;
+  }
+  const err = csvJurisdictionsError(value);
+  if (err) ctx.addIssue({ code: "custom", message: err });
+}
+
+function validatePracticeAreasCsv(value: string | undefined, ctx: z.RefinementCtx) {
+  const count = splitCsv(value).length;
+  if (count > MAX_LIST_ENTRIES) {
+    ctx.addIssue({ code: "custom", message: tooManyEntries(count) });
+    return;
+  }
+  const err = csvPracticeAreasError(value);
+  if (err) ctx.addIssue({ code: "custom", message: err });
 }
 
 const schema = z.object({
-  name: z.string().min(2, "At least 2 characters.").max(255),
-  primary_contact_name: z.string().max(255).optional(),
+  name: z
+    .string()
+    .max(255)
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Firm or individual name", {
+        required: true,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  primary_contact_name: z
+    .string()
+    .max(255)
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Primary contact", {
+        required: false,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
   primary_contact_email: z
     .string()
-    .email("Enter a valid email.")
+    .max(320)
     .optional()
-    .or(z.literal("")),
-  primary_contact_phone: z.string().max(40).optional(),
-  firm_city: z.string().max(255).optional(),
-  jurisdictions: z.string().max(400).optional().superRefine(listWithinCap),
-  practice_areas: z.string().max(400).optional().superRefine(listWithinCap),
-  // Hari-BUG-018/023 (2026-04-22): values MUST match
-  // db.models.OutsideCounselPanelStatus. Prior set
-  // (active | on_hold | preferred | archived) was the original
-  // drift source — submitting on_hold or archived would 422 at
-  // the API and confuse the user with no path forward.
+    .superRefine((value, ctx) => {
+      const err = emailError(value, "Email", false);
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  primary_contact_phone: z
+    .string()
+    .max(40)
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = phoneError(value, "Phone", false);
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  firm_city: z
+    .string()
+    .max(255)
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "City", {
+        required: false,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  jurisdictions: z.string().max(400).optional().superRefine(validateJurisdictionsCsv),
+  practice_areas: z.string().max(400).optional().superRefine(validatePracticeAreasCsv),
+  // Hari-BUG-018/023 (2026-04-22): values MUST match db.models.OutsideCounselPanelStatus.
   panel_status: z.enum(["active", "preferred", "inactive"]),
   internal_notes: z.string().max(4000).optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
+
+function CounselFormBody({
+  form,
+  isPending,
+  onSubmit,
+  onCancel,
+  submitLabel,
+  pendingLabel,
+  submitTestId,
+  ariaLabel,
+  idPrefix,
+}: {
+  form: ReturnType<typeof useForm<FormValues>>;
+  isPending: boolean;
+  onSubmit: (values: FormValues) => void;
+  onCancel: () => void;
+  submitLabel: string;
+  pendingLabel: string;
+  submitTestId: string;
+  ariaLabel: string;
+  idPrefix: string;
+}) {
+  const err = form.formState.errors;
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={form.handleSubmit(onSubmit)}
+      noValidate
+      aria-label={ariaLabel}
+    >
+      <FormField
+        id={`${idPrefix}-name`}
+        label="Firm or individual name"
+        error={err.name?.message}
+      >
+        <Input
+          id={`${idPrefix}-name`}
+          placeholder="Khaitan & Co."
+          aria-invalid={err.name ? true : undefined}
+          {...form.register("name")}
+        />
+      </FormField>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField
+          id={`${idPrefix}-contact-name`}
+          label="Primary contact"
+          error={err.primary_contact_name?.message}
+        >
+          <Input
+            id={`${idPrefix}-contact-name`}
+            placeholder="Neha Bhatia"
+            aria-invalid={err.primary_contact_name ? true : undefined}
+            {...form.register("primary_contact_name")}
+          />
+        </FormField>
+        <FormField
+          id={`${idPrefix}-contact-email`}
+          label="Email"
+          error={err.primary_contact_email?.message}
+        >
+          <Input
+            id={`${idPrefix}-contact-email`}
+            type="email"
+            placeholder="neha@firm.in"
+            aria-invalid={err.primary_contact_email ? true : undefined}
+            {...form.register("primary_contact_email")}
+          />
+        </FormField>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField
+          id={`${idPrefix}-contact-phone`}
+          label="Phone"
+          error={err.primary_contact_phone?.message}
+        >
+          <Input
+            id={`${idPrefix}-contact-phone`}
+            placeholder="+91 98765 43210"
+            aria-invalid={err.primary_contact_phone ? true : undefined}
+            {...form.register("primary_contact_phone")}
+          />
+        </FormField>
+        <FormField
+          id={`${idPrefix}-firm-city`}
+          label="City"
+          error={err.firm_city?.message}
+        >
+          <Input
+            id={`${idPrefix}-firm-city`}
+            placeholder="Mumbai"
+            aria-invalid={err.firm_city ? true : undefined}
+            {...form.register("firm_city")}
+          />
+        </FormField>
+      </div>
+
+      <FormField
+        id={`${idPrefix}-jurisdictions`}
+        label="Jurisdictions (comma-separated)"
+        error={err.jurisdictions?.message}
+      >
+        <Input
+          id={`${idPrefix}-jurisdictions`}
+          placeholder="Delhi High Court, Bombay High Court, United Kingdom"
+          aria-invalid={err.jurisdictions ? true : undefined}
+          aria-describedby={
+            err.jurisdictions
+              ? `${idPrefix}-jurisdictions-error ${idPrefix}-jurisdictions-hint`
+              : `${idPrefix}-jurisdictions-hint`
+          }
+          {...form.register("jurisdictions")}
+        />
+        <p id={`${idPrefix}-jurisdictions-hint`} className="text-xs text-[var(--color-mute)]">
+          For a foreign filing associate, list the countries or offices it
+          files in, by name or code: for example United Kingdom or GB, US,
+          EM (EUIPO), WO (WIPO), EP (EPO). Codes that are also Indian state
+          or court abbreviations (such as SC, MH, TN, CH) count only as the
+          country name written out: Switzerland, not CH.
+        </p>
+      </FormField>
+
+      <FormField
+        id={`${idPrefix}-practice-areas`}
+        label="Practice areas (comma-separated)"
+        error={err.practice_areas?.message}
+      >
+        <Input
+          id={`${idPrefix}-practice-areas`}
+          placeholder="Arbitration, IP, White-collar"
+          aria-invalid={err.practice_areas ? true : undefined}
+          aria-describedby={err.practice_areas ? `${idPrefix}-practice-areas-error` : undefined}
+          {...form.register("practice_areas")}
+        />
+      </FormField>
+
+      <FormField id={`${idPrefix}-panel-status`} label="Panel status">
+        <Select
+          value={form.watch("panel_status")}
+          onValueChange={(value) =>
+            form.setValue("panel_status", value as FormValues["panel_status"])
+          }
+        >
+          <SelectTrigger id={`${idPrefix}-panel-status`}>
+            <SelectValue placeholder="Pick panel status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="preferred">Preferred</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="inactive">Inactive</SelectItem>
+          </SelectContent>
+        </Select>
+      </FormField>
+
+      <FormField id={`${idPrefix}-internal-notes`} label="Internal notes (optional)">
+        <Textarea
+          id={`${idPrefix}-internal-notes`}
+          rows={3}
+          {...form.register("internal_notes")}
+        />
+      </FormField>
+
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onCancel}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isPending}
+          data-testid={submitTestId}
+        >
+          {isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {pendingLabel}
+            </>
+          ) : (
+            submitLabel
+          )}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
 
 export function NewCounselDialog() {
   const [open, setOpen] = useState(false);
@@ -136,148 +389,118 @@ export function NewCounselDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
-          noValidate
-          aria-label="Add outside counsel"
-        >
-          <FormField
-            id="counsel-name"
-            label="Firm or individual name"
-            error={form.formState.errors.name?.message}
-          >
-            <Input
-              id="counsel-name"
-              placeholder="Khaitan & Co."
-              {...form.register("name")}
-            />
-          </FormField>
+        <CounselFormBody
+          form={form}
+          isPending={mutation.isPending}
+          onSubmit={(values) => mutation.mutate(values)}
+          onCancel={() => setOpen(false)}
+          submitLabel="Add to panel"
+          pendingLabel="Adding…"
+          submitTestId="new-counsel-submit"
+          ariaLabel="Add outside counsel"
+          idPrefix="counsel"
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField id="contact-name" label="Primary contact">
-              <Input
-                id="contact-name"
-                placeholder="Neha Bhatia"
-                {...form.register("primary_contact_name")}
-              />
-            </FormField>
-            <FormField
-              id="contact-email"
-              label="Email"
-              error={form.formState.errors.primary_contact_email?.message}
-            >
-              <Input
-                id="contact-email"
-                type="email"
-                placeholder="neha@firm.in"
-                {...form.register("primary_contact_email")}
-              />
-            </FormField>
-          </div>
+export function EditCounselDialog({
+  counsel,
+  open,
+  onOpenChange,
+}: {
+  counsel: OutsideCounsel | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      name: "",
+      primary_contact_name: "",
+      primary_contact_email: "",
+      primary_contact_phone: "",
+      firm_city: "",
+      jurisdictions: "",
+      practice_areas: "",
+      panel_status: "active",
+      internal_notes: "",
+    },
+  });
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField id="contact-phone" label="Phone">
-              <Input
-                id="contact-phone"
-                placeholder="+91 98765 43210"
-                {...form.register("primary_contact_phone")}
-              />
-            </FormField>
-            <FormField id="firm-city" label="City">
-              <Input
-                id="firm-city"
-                placeholder="Mumbai"
-                {...form.register("firm_city")}
-              />
-            </FormField>
-          </div>
+  useEffect(() => {
+    if (counsel && open) {
+      form.reset({
+        name: counsel.name,
+        primary_contact_name: counsel.primary_contact_name ?? "",
+        primary_contact_email: counsel.primary_contact_email ?? "",
+        primary_contact_phone: counsel.primary_contact_phone ?? "",
+        firm_city: counsel.firm_city ?? "",
+        jurisdictions: counsel.jurisdictions.join(", "),
+        practice_areas: counsel.practice_areas.join(", "),
+        panel_status: counsel.panel_status,
+        internal_notes: counsel.internal_notes ?? "",
+      });
+    }
+  }, [counsel, open, form]);
 
-          <FormField
-            id="jurisdictions"
-            label="Jurisdictions (comma-separated)"
-            error={form.formState.errors.jurisdictions?.message}
-          >
-            <Input
-              id="jurisdictions"
-              placeholder="Delhi High Court, Bombay High Court, United Kingdom"
-              aria-invalid={form.formState.errors.jurisdictions ? true : undefined}
-              aria-describedby={form.formState.errors.jurisdictions ? "jurisdictions-error jurisdictions-hint" : "jurisdictions-hint"}
-              {...form.register("jurisdictions")}
-            />
-            <p id="jurisdictions-hint" className="text-xs text-[var(--color-mute)]">
-              For a foreign filing associate, list the countries or offices it
-              files in, by name or code: for example United Kingdom or GB, US,
-              EM (EUIPO), WO (WIPO), EP (EPO). Codes that are also Indian state
-              or court abbreviations (such as SC, MH, TN, CH) count only as the
-              country name written out: Switzerland, not CH.
-            </p>
-          </FormField>
+  const mutation = useMutation({
+    mutationFn: (values: FormValues) => {
+      if (!counsel) throw new Error("No counsel selected.");
+      return updateOutsideCounselProfile({
+        counselId: counsel.id,
+        patch: {
+          name: values.name.trim(),
+          primaryContactName: values.primary_contact_name?.trim() || null,
+          primaryContactEmail: values.primary_contact_email?.trim() || null,
+          primaryContactPhone: values.primary_contact_phone?.trim() || null,
+          firmCity: values.firm_city?.trim() || null,
+          jurisdictions: splitCsv(values.jurisdictions),
+          practiceAreas: splitCsv(values.practice_areas),
+          panelStatus: values.panel_status,
+          internalNotes: values.internal_notes?.trim() || null,
+        },
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["outside-counsel"] });
+      toast.success("Counsel profile updated");
+      onOpenChange(false);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not update counsel profile."));
+    },
+  });
 
-          <FormField
-            id="practice-areas"
-            label="Practice areas (comma-separated)"
-            error={form.formState.errors.practice_areas?.message}
-          >
-            <Input
-              id="practice-areas"
-              placeholder="Arbitration, IP, White-collar"
-              aria-invalid={form.formState.errors.practice_areas ? true : undefined}
-              aria-describedby={form.formState.errors.practice_areas ? "practice-areas-error" : undefined}
-              {...form.register("practice_areas")}
-            />
-          </FormField>
+  if (!counsel) return null;
 
-          <FormField id="panel-status" label="Panel status">
-            <Select
-              value={form.watch("panel_status")}
-              onValueChange={(value) =>
-                form.setValue("panel_status", value as FormValues["panel_status"])
-              }
-            >
-              <SelectTrigger id="panel-status">
-                <SelectValue placeholder="Pick panel status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="preferred">Preferred</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="sm:max-w-lg max-h-[90vh] overflow-y-auto"
+        data-testid="edit-counsel-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>Edit outside counsel profile</DialogTitle>
+          <DialogDescription>
+            Update details for {counsel.name}. Existing assignments, tasks, invoices,
+            and spend records stay linked to this profile.
+          </DialogDescription>
+        </DialogHeader>
 
-          <FormField id="internal-notes" label="Internal notes (optional)">
-            <Textarea
-              id="internal-notes"
-              rows={3}
-              {...form.register("internal_notes")}
-            />
-          </FormField>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setOpen(false)}
-              disabled={mutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={mutation.isPending}
-              data-testid="new-counsel-submit"
-            >
-              {mutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Adding…
-                </>
-              ) : (
-                "Add to panel"
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
+        <CounselFormBody
+          form={form}
+          isPending={mutation.isPending}
+          onSubmit={(values) => mutation.mutate(values)}
+          onCancel={() => onOpenChange(false)}
+          submitLabel="Save changes"
+          pendingLabel="Saving…"
+          submitTestId="edit-counsel-submit"
+          ariaLabel="Edit outside counsel"
+          idPrefix="edit-counsel"
+        />
       </DialogContent>
     </Dialog>
   );

@@ -3,21 +3,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
+  CheckCircle2,
   Clock,
-  Eye,
+  CreditCard,
+  Download,
   ExternalLink,
+  Eye,
+  FilePlus2,
   Loader2,
+  Pencil,
+  Plus,
   Receipt,
   RefreshCw,
-  Download,
+  Trash2,
+  XCircle,
 } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { NewInvoiceDialog } from "@/components/app/NewInvoiceDialog";
 import { NewTimeEntryDialog } from "@/components/app/NewTimeEntryDialog";
 import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -26,10 +34,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   createInvoicePaymentLink,
@@ -40,7 +58,18 @@ import {
   syncInvoicePaymentLink,
   voidMatterInvoiceDraft,
 } from "@/lib/api/endpoints";
+import {
+  fetchMatterInvoicesExtended,
+  issueOcOrDraftInvoice,
+  recordMatterInvoicePayment,
+  rejectMatterInvoice,
+  reviseMatterInvoice,
+  updateMatterDraftInvoice,
+  voidOcMatterInvoice,
+  type InvoiceWorkflowRecord,
+} from "@/lib/api/outside-counsel-workflow";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import type { WorkspaceInvoice, WorkspaceTimeEntry } from "@/lib/api/workspace-types";
@@ -61,7 +90,15 @@ function formatHourlyRate(entry: WorkspaceTimeEntry): string {
 function canIssuePaymentLink(inv: WorkspaceInvoice): boolean {
   // BUG-016: a draft PDF says it is not payable; it is issued first, from its
   // own action, before a payment link is offered.
-  if (inv.status === "void" || inv.status === "paid" || inv.status === "draft") return false;
+  if (
+    inv.status === "void" ||
+    inv.status === "paid" ||
+    inv.status === "draft" ||
+    inv.status === "rejected" ||
+    inv.status === "needs_review"
+  ) {
+    return false;
+  }
   return inv.balance_due_minor > 0;
 }
 
@@ -71,13 +108,22 @@ function invoicePdfLabel(inv: WorkspaceInvoice): string {
   if (inv.status === "draft") return "Draft PDF";
   if (inv.status === "needs_review") return "Review copy PDF";
   if (inv.status === "void") return "Void PDF";
+  if (inv.status === "rejected") return "Rejected PDF";
   return "PDF";
 }
 
-// BUG-016: a voided draft was never billed and has nothing to collect, so it
-// stays in the list but never in the money figures.
-function billedInvoices(invoices: WorkspaceInvoice[]): WorkspaceInvoice[] {
-  return invoices.filter((invoice) => invoice.status !== "void");
+// BUG-016 / OC Enhancement §10: voided, rejected, and superseded rows stay in
+// the list for audit history but never inflate billed or balance figures.
+function billedInvoices(
+  invoices: WorkspaceInvoice[],
+  supersededIds: Set<string>,
+): WorkspaceInvoice[] {
+  return invoices.filter(
+    (invoice) =>
+      invoice.status !== "void" &&
+      invoice.status !== "rejected" &&
+      !supersededIds.has(invoice.id),
+  );
 }
 
 function hasPaymentAttempt(inv: WorkspaceInvoice): boolean {
@@ -118,8 +164,40 @@ export default function MatterBillingPage() {
   const [toDate, setToDate] = useState("");
   const [billableOnly, setBillableOnly] = useState(false);
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
+  // Extended invoice metadata (payments, OC counsel, linked tasks, superseded flags)
+  const extendedInvoicesQuery = useQuery({
+    queryKey: ["matters", matterId, "invoices-ext"],
+    queryFn: () => fetchMatterInvoicesExtended(matterId),
+    enabled: Boolean(matterId),
+    retry: 0,
+  });
+  const extById = useMemo(() => {
+    const map = new Map<string, InvoiceWorkflowRecord>();
+    for (const item of extendedInvoicesQuery.data?.invoices ?? []) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [extendedInvoicesQuery.data]);
+  const supersededIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of extendedInvoicesQuery.data?.invoices ?? []) {
+      if (item.is_superseded) set.add(item.id);
+    }
+    return set;
+  }, [extendedInvoicesQuery.data]);
+
+  const [editingDraft, setEditingDraft] = useState<WorkspaceInvoice | null>(null);
+  const [payingInvoice, setPayingInvoice] = useState<WorkspaceInvoice | null>(null);
+  const [revisingInvoice, setRevisingInvoice] = useState<WorkspaceInvoice | null>(null);
+  const [rejectingInvoice, setRejectingInvoice] = useState<WorkspaceInvoice | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [voidingOcInvoice, setVoidingOcInvoice] = useState<WorkspaceInvoice | null>(null);
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
+    await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "invoices-ext"] });
+    await queryClient.invalidateQueries({ queryKey: ["outside-counsel"] });
+  };
 
   const paymentLinkMutation = useMutation({
     mutationFn: (invoiceId: string) =>
@@ -189,7 +267,46 @@ export default function MatterBillingPage() {
       toast.error(apiErrorMessage(err, "Could not void the draft invoice."));
     },
   });
-  const draftActionPending = issueDraftMutation.isPending || voidDraftMutation.isPending;
+  const issueOcMutation = useMutation({
+    mutationFn: (invoiceId: string) => issueOcOrDraftInvoice({ matterId, invoiceId }),
+    onSuccess: async (record) => {
+      await invalidate();
+      const emailMsg = record.email_delivery?.delivered
+        ? " Invoice PDF emailed to counsel."
+        : "";
+      toast.success(`Invoice ${record.invoice_number} approved and issued.${emailMsg}`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not issue invoice."));
+    },
+  });
+  const rejectOcMutation = useMutation({
+    mutationFn: ({ invoiceId, reason }: { invoiceId: string; reason: string }) =>
+      rejectMatterInvoice({ matterId, invoiceId, rejectionReason: reason }),
+    onSuccess: async (record) => {
+      setRejectReason("");
+      await invalidate();
+      toast.success(`Invoice ${record.invoice_number} rejected.`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not reject invoice."));
+    },
+  });
+  const voidOcMutation = useMutation({
+    mutationFn: (invoiceId: string) =>
+      voidOcMatterInvoice({ matterId, invoiceId, reason: "Voided from matter billing." }),
+    onSuccess: async (record) => {
+      await invalidate();
+      toast.success(`Invoice ${record.invoice_number} voided.`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not void invoice."));
+    },
+  });
+  const draftActionPending =
+    issueDraftMutation.isPending ||
+    voidDraftMutation.isPending ||
+    issueOcMutation.isPending;
 
   const filteredTimeEntries = useMemo(() => {
     if (!data) return [] as WorkspaceTimeEntry[];
@@ -203,7 +320,7 @@ export default function MatterBillingPage() {
 
   if (!data) return null;
 
-  const billed = billedInvoices(data.invoices);
+  const billed = billedInvoices(data.invoices, supersededIds);
   const totalBilled = billed.reduce(
     (acc, invoice) => acc + invoice.total_amount_minor,
     0,
@@ -294,16 +411,47 @@ export default function MatterBillingPage() {
               <tbody>
                 {data.invoices.map((inv) => {
                   const isPending = pendingPaymentInvoiceId === inv.id;
+                  const ext = extById.get(inv.id);
+                  const isSuperseded = ext?.is_superseded === true;
                   return (
                     <tr
                       key={inv.id}
                       className="border-b border-[var(--color-line-2)] last:border-0"
                     >
                       <td data-label="Invoice" className="px-4 py-3 font-medium text-[var(--color-ink)]">
-                        {inv.invoice_number}
+                        <div>{inv.invoice_number}</div>
+                        {ext?.outside_counsel_name ? (
+                          <div className="text-xs font-normal text-[var(--color-mute)]">
+                            Outside counsel: {ext.outside_counsel_name}
+                            {ext.agreed_fee_minor != null
+                              ? ` · Agreed fee ${formatMoney(ext.agreed_fee_minor, inv.currency)}`
+                              : ""}
+                          </div>
+                        ) : null}
+                        {ext && ext.linked_tasks.length > 0 ? (
+                          <div className="mt-0.5 text-xs font-normal text-[var(--color-mute)]">
+                            Tasks: {ext.linked_tasks.map((t) => t.title).join(", ")}
+                          </div>
+                        ) : null}
+                        {ext?.rejection_reason ? (
+                          <div className="mt-0.5 text-xs font-normal text-[var(--color-danger-text)]">
+                            Reason: {ext.rejection_reason}
+                          </div>
+                        ) : null}
+                        {ext && ext.payments.length > 0 ? (
+                          <div className="mt-1 flex flex-col gap-0.5 text-xs font-normal text-[var(--color-mute)]">
+                            {ext.payments.map((p) => (
+                              <span key={p.id}>
+                                Paid {formatMoney(p.amount_minor, p.currency)} via{" "}
+                                {codeLabel(p.payment_mode)} on {formatLegalDate(p.paid_on)}
+                                {p.payment_reference ? ` (${p.payment_reference})` : ""}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </td>
                       <td data-label="Issued" className="px-4 py-3 text-xs text-[var(--color-mute)]">
-                        {inv.issued_on ?? "—"}
+                        {inv.issued_on ? formatLegalDate(inv.issued_on) : "—"}
                       </td>
                       <td data-label="Total" className="px-4 py-3 text-right">
                         {formatMoney(inv.total_amount_minor, inv.currency)}
@@ -312,7 +460,10 @@ export default function MatterBillingPage() {
                         {formatMoney(inv.balance_due_minor, inv.currency)}
                       </td>
                       <td data-label="Status" className="px-4 py-3">
-                        <StatusBadge status={inv.status} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={inv.status} />
+                          {isSuperseded ? <Badge tone="warning">Superseded</Badge> : null}
+                        </div>
                       </td>
                       <td data-label="Actions" className="px-4 py-3 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2 @max-[48rem]:justify-start">
@@ -339,8 +490,8 @@ export default function MatterBillingPage() {
                               data-testid={`invoice-pdf-${inv.id}`}
                               aria-label={`${invoicePdfLabel(inv)} for ${inv.invoice_number}`}
                             >
-                              {downloadInvoiceMutation.isPending
-                              && downloadInvoiceMutation.variables === inv.id ? (
+                              {downloadInvoiceMutation.isPending &&
+                              downloadInvoiceMutation.variables === inv.id ? (
                                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                               ) : (
                                 <Download className="h-4 w-4" aria-hidden />
@@ -391,6 +542,20 @@ export default function MatterBillingPage() {
                               {canIssueInvoice ? (
                                 <Button
                                   type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={draftActionPending}
+                                  onClick={() => setEditingDraft(inv)}
+                                  data-testid={`invoice-edit-${inv.id}`}
+                                  aria-label={`Edit draft ${inv.invoice_number}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                                  Edit draft
+                                </Button>
+                              ) : null}
+                              {canIssueInvoice ? (
+                                <Button
+                                  type="button"
                                   variant="ghost"
                                   size="sm"
                                   disabled={draftActionPending}
@@ -416,44 +581,119 @@ export default function MatterBillingPage() {
                               ) : null}
                             </>
                           ) : null}
+
+                          {inv.status === "needs_review" && !isSuperseded ? (
+                            <>
+                              {canIssueInvoice ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={draftActionPending}
+                                  onClick={() => issueOcMutation.mutate(inv.id)}
+                                  data-testid={`invoice-oc-issue-${inv.id}`}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                                  Approve &amp; Issue
+                                </Button>
+                              ) : null}
+                              {canIssueInvoice ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setRejectingInvoice(inv);
+                                    setRejectReason("");
+                                  }}
+                                  data-testid={`invoice-oc-reject-${inv.id}`}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" aria-hidden />
+                                  Reject
+                                </Button>
+                              ) : null}
+                              {canVoidInvoice ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setVoidingOcInvoice(inv)}
+                                  data-testid={`invoice-oc-void-${inv.id}`}
+                                >
+                                  Void
+                                </Button>
+                              ) : null}
+                            </>
+                          ) : null}
+
+                          {(inv.status === "issued" || inv.status === "partially_paid") &&
+                          !isSuperseded &&
+                          canIssueInvoice &&
+                          inv.balance_due_minor > 0 ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setPayingInvoice(inv)}
+                              data-testid={`invoice-record-payment-${inv.id}`}
+                            >
+                              <CreditCard className="h-3.5 w-3.5" aria-hidden />
+                              Record payment
+                            </Button>
+                          ) : null}
+
+                          {(inv.status === "rejected" || inv.status === "void") &&
+                          !isSuperseded &&
+                          canIssueInvoice ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setRevisingInvoice(inv)}
+                              data-testid={`invoice-revise-${inv.id}`}
+                            >
+                              <FilePlus2 className="h-3.5 w-3.5" aria-hidden />
+                              Revise invoice
+                            </Button>
+                          ) : null}
+
                           {canSendPaymentLink ? (
                             <>
-                            {canIssuePaymentLink(inv) && pineLabsConfigured ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={isPending}
-                                onClick={() => paymentLinkMutation.mutate(inv.id)}
-                                data-testid={`invoice-payment-link-${inv.id}`}
-                              >
-                                {isPending && paymentLinkMutation.isPending ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                                ) : (
-                                  <ExternalLink className="h-4 w-4" aria-hidden />
-                                )}
-                                Pay link
-                              </Button>
-                            ) : null}
-                            {inv.balance_due_minor > 0 &&
-                            inv.status !== "void" &&
-                            hasPaymentAttempt(inv) ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={isPending}
-                                onClick={() => syncPaymentMutation.mutate(inv.id)}
-                                data-testid={`invoice-payment-sync-${inv.id}`}
-                              >
-                                {isPending && syncPaymentMutation.isPending ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                                ) : (
-                                  <RefreshCw className="h-4 w-4" aria-hidden />
-                                )}
-                                Sync
-                              </Button>
-                            ) : null}
+                              {canIssuePaymentLink(inv) && pineLabsConfigured ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isPending}
+                                  onClick={() => paymentLinkMutation.mutate(inv.id)}
+                                  data-testid={`invoice-payment-link-${inv.id}`}
+                                >
+                                  {isPending && paymentLinkMutation.isPending ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                  ) : (
+                                    <ExternalLink className="h-4 w-4" aria-hidden />
+                                  )}
+                                  Pay link
+                                </Button>
+                              ) : null}
+                              {inv.balance_due_minor > 0 &&
+                              inv.status !== "void" &&
+                              hasPaymentAttempt(inv) ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isPending}
+                                  onClick={() => syncPaymentMutation.mutate(inv.id)}
+                                  data-testid={`invoice-payment-sync-${inv.id}`}
+                                >
+                                  {isPending && syncPaymentMutation.isPending ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                  ) : (
+                                    <RefreshCw className="h-4 w-4" aria-hidden />
+                                  )}
+                                  Sync
+                                </Button>
+                              ) : null}
                             </>
                           ) : null}
                         </div>
@@ -467,6 +707,79 @@ export default function MatterBillingPage() {
           )}
         </CardContent>
       </Card>
+
+      <EditDraftInvoiceDialog
+        matterId={matterId}
+        invoice={editingDraft}
+        extended={editingDraft ? extById.get(editingDraft.id) ?? null : null}
+        onClose={() => setEditingDraft(null)}
+        onSaved={invalidate}
+      />
+
+      <RecordPaymentDialog
+        matterId={matterId}
+        invoice={payingInvoice}
+        onClose={() => setPayingInvoice(null)}
+        onRecorded={invalidate}
+      />
+
+      <ReviseInvoiceDialog
+        matterId={matterId}
+        invoice={revisingInvoice}
+        extended={revisingInvoice ? extById.get(revisingInvoice.id) ?? null : null}
+        onClose={() => setRevisingInvoice(null)}
+        onRevised={invalidate}
+      />
+
+      {rejectingInvoice ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRejectingInvoice(null);
+          }}
+          title={`Reject invoice ${rejectingInvoice.invoice_number}?`}
+          description="Rejected invoices remain visible in history for audit but are excluded from Approved Spend and Payable balances."
+          confirmLabel="Reject invoice"
+          pendingLabel="Rejecting…"
+          confirmDisabled={rejectReason.trim().length < 3}
+          onConfirm={() =>
+            rejectOcMutation.mutateAsync({
+              invoiceId: rejectingInvoice.id,
+              reason: rejectReason.trim(),
+            })
+          }
+          errorFallback="Could not reject invoice."
+          testId="invoice-oc-reject-dialog"
+        >
+          <div className="mt-2 flex flex-col gap-1">
+            <Label htmlFor="invoice-reject-reason">Rejection reason</Label>
+            <Textarea
+              id="invoice-reject-reason"
+              rows={2}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Explain why this invoice is being rejected…"
+              data-testid="invoice-reject-reason-input"
+            />
+          </div>
+        </ConfirmDialog>
+      ) : null}
+
+      {voidingOcInvoice ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setVoidingOcInvoice(null);
+          }}
+          title={`Void invoice ${voidingOcInvoice.invoice_number}?`}
+          description="Voided invoices stay in audit history and are excluded from Approved Spend and Payable totals."
+          confirmLabel="Void invoice"
+          pendingLabel="Voiding…"
+          onConfirm={() => voidOcMutation.mutateAsync(voidingOcInvoice.id)}
+          errorFallback="Could not void invoice."
+          testId="invoice-oc-void-dialog"
+        />
+      ) : null}
 
       <PdfPreviewDialog
         open={viewingInvoice !== null}
@@ -596,5 +909,511 @@ function KpiCard({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+type EditableLine = { key: string; description: string; amountRupees: string };
+
+function EditDraftInvoiceDialog({
+  matterId,
+  invoice,
+  extended,
+  onClose,
+  onSaved,
+}: {
+  matterId: string;
+  invoice: WorkspaceInvoice | null;
+  extended: InvoiceWorkflowRecord | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [issuedOn, setIssuedOn] = useState("");
+  const [dueOn, setDueOn] = useState("");
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<EditableLine[]>([]);
+
+  useEffect(() => {
+    if (!invoice) return;
+    setIssuedOn(invoice.issued_on ?? todayLocalDateInput());
+    setDueOn(invoice.due_on ?? "");
+    setNotes(extended?.notes ?? "");
+    const sourceLines = extended?.line_items ?? [];
+    if (sourceLines.length > 0) {
+      setLines(
+        sourceLines.map((li, i) => ({
+          key: li.id || `line-${i}`,
+          description: li.description,
+          amountRupees: String(li.line_total_amount_minor / 100),
+        })),
+      );
+    } else {
+      setLines([
+        {
+          key: "line-0",
+          description: "Legal services",
+          amountRupees: String(invoice.total_amount_minor / 100),
+        },
+      ]);
+    }
+  }, [invoice, extended]);
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      if (!invoice) throw new Error("No draft selected.");
+      const parsedLines = lines
+        .filter((l) => l.description.trim().length > 0)
+        .map((l) => ({
+          description: l.description.trim(),
+          amount_minor: Math.round(Number(l.amountRupees || 0) * 100),
+        }));
+      return updateMatterDraftInvoice({
+        matterId,
+        invoiceId: invoice.id,
+        patch: {
+          issued_on: issuedOn || undefined,
+          due_on: dueOn || null,
+          notes: notes.trim() || null,
+          line_items: parsedLines,
+        },
+      });
+    },
+    onSuccess: async (updated) => {
+      await onSaved();
+      toast.success(`Draft invoice ${updated.invoice_number} saved.`);
+      onClose();
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not update draft invoice."));
+    },
+  });
+
+  if (!invoice) return null;
+  const dueError =
+    dueOn && issuedOn && dueOn < issuedOn
+      ? "Due date cannot be earlier than the issue date."
+      : null;
+  const subtotalMinor = lines.reduce(
+    (sum, l) => sum + Math.round(Number(l.amountRupees || 0) * 100),
+    0,
+  );
+  const validLines = lines.filter(
+    (l) => l.description.trim().length >= 2 && Number(l.amountRupees || 0) >= 0,
+  );
+  const canSave = !dueError && validLines.length > 0 && !saveMutation.isPending;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="sm:max-w-lg max-h-[88vh] overflow-y-auto"
+        data-testid="edit-draft-invoice-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>Edit draft invoice {invoice.invoice_number}</DialogTitle>
+          <DialogDescription>
+            Update dates, line items, or notes while the invoice is still in Draft status.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="edit-draft-issued">Issued on</Label>
+              <Input
+                id="edit-draft-issued"
+                type="date"
+                value={issuedOn}
+                onChange={(e) => setIssuedOn(e.target.value)}
+                data-testid="edit-draft-issued"
+              />
+            </div>
+            <div>
+              <Label htmlFor="edit-draft-due">Due on</Label>
+              <Input
+                id="edit-draft-due"
+                type="date"
+                value={dueOn}
+                min={issuedOn || undefined}
+                onChange={(e) => setDueOn(e.target.value)}
+                data-testid="edit-draft-due"
+              />
+              {dueError ? (
+                <p className="mt-1 text-xs text-[var(--color-danger-text)]">{dueError}</p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <Label>Line items</Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setLines((prev) => [
+                    ...prev,
+                    { key: `line-${Date.now()}-${prev.length}`, description: "", amountRupees: "" },
+                  ])
+                }
+                data-testid="edit-draft-add-line"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden /> Add line
+              </Button>
+            </div>
+            {lines.map((line, idx) => (
+              <div key={line.key} className="grid grid-cols-[1fr_110px_auto] items-center gap-2">
+                <Input
+                  value={line.description}
+                  onChange={(e) =>
+                    setLines((prev) =>
+                      prev.map((row) =>
+                        row.key === line.key ? { ...row, description: e.target.value } : row,
+                      ),
+                    )
+                  }
+                  placeholder="Description"
+                  aria-label={`Line ${idx + 1} description`}
+                  data-testid={`edit-draft-line-desc-${idx}`}
+                />
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={line.amountRupees}
+                  onChange={(e) =>
+                    setLines((prev) =>
+                      prev.map((row) =>
+                        row.key === line.key ? { ...row, amountRupees: e.target.value } : row,
+                      ),
+                    )
+                  }
+                  placeholder="Amount"
+                  aria-label={`Line ${idx + 1} amount`}
+                  data-testid={`edit-draft-line-amount-${idx}`}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={lines.length <= 1}
+                  onClick={() => setLines((prev) => prev.filter((row) => row.key !== line.key))}
+                  aria-label={`Remove line ${idx + 1}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                </Button>
+              </div>
+            ))}
+            <div className="text-right text-xs font-medium text-[var(--color-ink-2)]">
+              Subtotal: {formatMoney(subtotalMinor, invoice.currency)}
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="edit-draft-notes">Notes</Label>
+            <Textarea
+              id="edit-draft-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              data-testid="edit-draft-notes"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={saveMutation.isPending}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSave}
+            onClick={() => saveMutation.mutate()}
+            data-testid="edit-draft-save"
+          >
+            {saveMutation.isPending ? "Saving…" : "Save draft"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RecordPaymentDialog({
+  matterId,
+  invoice,
+  onClose,
+  onRecorded,
+}: {
+  matterId: string;
+  invoice: WorkspaceInvoice | null;
+  onClose: () => void;
+  onRecorded: () => Promise<void>;
+}) {
+  const [amountRupees, setAmountRupees] = useState("");
+  const [paidOn, setPaidOn] = useState(todayLocalDateInput());
+  const [paymentMode, setPaymentMode] = useState("NEFT");
+  const [reference, setReference] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!invoice) return;
+    setAmountRupees(String(invoice.balance_due_minor / 100));
+    setPaidOn(todayLocalDateInput());
+    setPaymentMode("NEFT");
+    setReference("");
+    setNotes("");
+  }, [invoice]);
+
+  const amountMinor = Math.round(Number(amountRupees || 0) * 100);
+  const exceedsBalance = invoice !== null && amountMinor > invoice.balance_due_minor;
+
+  const payMutation = useMutation({
+    mutationFn: () => {
+      if (!invoice) throw new Error("No invoice selected.");
+      return recordMatterInvoicePayment({
+        matterId,
+        invoiceId: invoice.id,
+        amountMinor,
+        paidOn,
+        paymentMode,
+        paymentReference: reference.trim() || null,
+        notes: notes.trim() || null,
+      });
+    },
+    onSuccess: async (updated) => {
+      await onRecorded();
+      toast.success(
+        updated.status === "paid"
+          ? `Invoice ${updated.invoice_number} paid in full.`
+          : `Partial payment recorded on ${updated.invoice_number}.`,
+      );
+      onClose();
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not record payment."));
+    },
+  });
+
+  if (!invoice) return null;
+  const canPay =
+    amountMinor > 0 &&
+    !exceedsBalance &&
+    paidOn.length > 0 &&
+    paymentMode.trim().length >= 2 &&
+    !payMutation.isPending;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md" data-testid="record-payment-dialog">
+        <DialogHeader>
+          <DialogTitle>Record payment for {invoice.invoice_number}</DialogTitle>
+          <DialogDescription>
+            Remaining balance: {formatMoney(invoice.balance_due_minor, invoice.currency)}. Record a
+            partial or full payment.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="pay-amount">Amount ({invoice.currency})</Label>
+              <Input
+                id="pay-amount"
+                type="number"
+                min={0.01}
+                step="0.01"
+                value={amountRupees}
+                onChange={(e) => setAmountRupees(e.target.value)}
+                data-testid="record-payment-amount"
+              />
+              {exceedsBalance ? (
+                <p
+                  role="alert"
+                  className="mt-1 text-xs text-[var(--color-danger-text)]"
+                  data-testid="record-payment-overpay-error"
+                >
+                  Amount cannot exceed remaining balance (
+                  {formatMoney(invoice.balance_due_minor, invoice.currency)}).
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <Label htmlFor="pay-date">Payment date</Label>
+              <Input
+                id="pay-date"
+                type="date"
+                value={paidOn}
+                onChange={(e) => setPaidOn(e.target.value)}
+                data-testid="record-payment-date"
+              />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="pay-mode">Payment mode</Label>
+              <select
+                id="pay-mode"
+                value={paymentMode}
+                onChange={(e) => setPaymentMode(e.target.value)}
+                className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+                data-testid="record-payment-mode"
+              >
+                <option value="NEFT">NEFT</option>
+                <option value="RTGS">RTGS</option>
+                <option value="IMPS">IMPS</option>
+                <option value="UPI">UPI</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="pay-ref">Reference / UTR (optional)</Label>
+              <Input
+                id="pay-ref"
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="UTR123456789"
+                data-testid="record-payment-reference"
+              />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="pay-notes">Notes (optional)</Label>
+            <Textarea
+              id="pay-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              data-testid="record-payment-notes"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={payMutation.isPending}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canPay}
+            onClick={() => payMutation.mutate()}
+            data-testid="record-payment-submit"
+          >
+            {payMutation.isPending ? "Recording…" : "Record payment"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReviseInvoiceDialog({
+  matterId,
+  invoice,
+  extended,
+  onClose,
+  onRevised,
+}: {
+  matterId: string;
+  invoice: WorkspaceInvoice | null;
+  extended: InvoiceWorkflowRecord | null;
+  onClose: () => void;
+  onRevised: () => Promise<void>;
+}) {
+  const [description, setDescription] = useState("");
+  const [amountRupees, setAmountRupees] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!invoice) return;
+    const first = extended?.line_items[0];
+    setDescription(first?.description ?? "Revised legal services");
+    setAmountRupees(String(invoice.total_amount_minor / 100));
+    setNotes("");
+  }, [invoice, extended]);
+
+  const reviseMutation = useMutation({
+    mutationFn: () => {
+      if (!invoice) throw new Error("No invoice selected.");
+      return reviseMatterInvoice({
+        matterId,
+        invoiceId: invoice.id,
+        notes: notes.trim() || null,
+        lineItems: [
+          {
+            description: description.trim(),
+            amount_minor: Math.round(Number(amountRupees || 0) * 100),
+          },
+        ],
+      });
+    },
+    onSuccess: async (created) => {
+      await onRevised();
+      toast.success(`Revised invoice ${created.invoice_number} created.`);
+      onClose();
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not create revised invoice."));
+    },
+  });
+
+  if (!invoice) return null;
+  const canRevise =
+    description.trim().length >= 2 && Number(amountRupees || 0) > 0 && !reviseMutation.isPending;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md" data-testid="revise-invoice-dialog">
+        <DialogHeader>
+          <DialogTitle>Create revised invoice superseding {invoice.invoice_number}</DialogTitle>
+          <DialogDescription>
+            Creates a new invoice record with a fresh number while preserving{" "}
+            {invoice.invoice_number} as superseded history (zero double-counting).
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <div>
+            <Label htmlFor="revise-desc">Line item description</Label>
+            <Input
+              id="revise-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              data-testid="revise-invoice-description"
+            />
+          </div>
+          <div>
+            <Label htmlFor="revise-amount">Amount ({invoice.currency})</Label>
+            <Input
+              id="revise-amount"
+              type="number"
+              min={0.01}
+              step="0.01"
+              value={amountRupees}
+              onChange={(e) => setAmountRupees(e.target.value)}
+              data-testid="revise-invoice-amount"
+            />
+          </div>
+          <div>
+            <Label htmlFor="revise-notes">Revision notes (optional)</Label>
+            <Textarea
+              id="revise-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={reviseMutation.isPending}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canRevise}
+            onClick={() => reviseMutation.mutate()}
+            data-testid="revise-invoice-submit"
+          >
+            {reviseMutation.isPending ? "Creating…" : "Create revised invoice"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

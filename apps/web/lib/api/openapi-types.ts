@@ -806,6 +806,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/matter-billing/{profile_id}/rates/{rate_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a rate rule from a matter billing profile */
+        delete: operations["delete_matter_billing_rate_route_api_admin_matter_billing__profile_id__rates__rate_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update a rate rule on a matter billing profile */
+        patch: operations["patch_matter_billing_rate_api_admin_matter_billing__profile_id__rates__rate_id__patch"];
+        trace?: never;
+    };
     "/api/admin/matter-billing/invoice-number-preview": {
         parameters: {
             query?: never;
@@ -1022,7 +1040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Invite a client or outside counsel into the portal */
+        /** Invite a client or outside counsel into the portal (with optional OC tasks) */
         post: operations["post_portal_invitation_api_admin_portal_invitations_post"];
         delete?: never;
         options?: never;
@@ -1058,6 +1076,40 @@ export interface paths {
         put?: never;
         /** Post Admin Portal Ip Grant Revoke */
         post: operations["post_admin_portal_ip_grant_revoke_api_admin_portal_ip_grants__grant_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/portal/matter-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List matter portal grants for the current company */
+        get: operations["get_admin_portal_matter_grants_api_admin_portal_matter_grants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/portal/matter-grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a matter portal grant while preserving tasks, documents, invoices, and history */
+        post: operations["post_admin_revoke_portal_matter_grant_api_admin_portal_matter_grants__grant_id__revoke_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1911,13 +1963,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Good-law treatment summary for one authority (PG-006)
-         * @description Return the treatment counts + sample evidence for one authority.
+         * Good-law and Shepard's-style citation treatment summary for one authority
+         * @description Return full Shepard's-style treatment counts, signal colours, and sample evidence.
          *
-         *     PG-006 Phase 1B — reads from ``authority_citations.treatment``
-         *     (populated by Phase 1A's heuristic classifier). The response
-         *     powers the research-result badge and the per-authority "good
-         *     law?" panel. Permission gate is the same as authority search.
+         *     Reads from ``authority_citations`` and returns overall signal colour/label
+         *     (with ``mixed`` when positive and negative/caution coexist; ``grey`` when
+         *     no citations are recorded), citing court/bench hierarchy separately from
+         *     treatment colour, proposition-scoped treatments, and statutory provision
+         *     outcomes.
          */
         get: operations["get_authority_treatment_summary_api_authorities__authority_document_id__treatments_get"];
         put?: never;
@@ -2679,10 +2732,44 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start Trial
+         * Start a self-serve trial workspace after email OTP verification.
          * @description Self-serve sign-up: create the workspace and start its 14-day trial.
          */
         post: operations["start_trial_api_billing_trials_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/billing/trials/otp/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a 6-digit email OTP to verify work email before workspace creation. */
+        post: operations["post_trial_registration_otp_send_api_billing_trials_otp_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/billing/trials/otp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the 6-digit email OTP issued for workspace creation. */
+        post: operations["post_trial_registration_otp_verify_api_billing_trials_otp_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3638,7 +3725,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List matter-level access state for one employee (admin) */
+        /** List matter-level and team-derived access state for one employee (admin) */
         get: operations["current_company_employee_matter_access_api_companies_current_employees__membership_id__matter_access_get"];
         put?: never;
         post?: never;
@@ -3908,6 +3995,23 @@ export interface paths {
         patch: operations["patch_conflict_check_api_conflict_checks__check_id__patch"];
         trace?: never;
     };
+    "/api/conflict-checks/{check_id}/approve-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve and clear a conflict hold (Partner / Admin / Owner only) */
+        post: operations["post_approve_conflict_hold_api_conflict_checks__check_id__approve_hold_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/contracts/": {
         parameters: {
             query?: never;
@@ -4046,6 +4150,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/contracts/{contract_id}/attachments/{attachment_id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace an existing contract attachment file in place */
+        post: operations["replace_current_company_contract_attachment_api_contracts__contract_id__attachments__attachment_id__replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/contracts/{contract_id}/attachments/{attachment_id}/retry": {
         parameters: {
             query?: never;
@@ -4148,6 +4269,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/contracts/{contract_id}/obligations/{obligation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an obligation on a contract */
+        patch: operations["patch_current_company_contract_obligation_api_contracts__contract_id__obligations__obligation_id__patch"];
         trace?: never;
     };
     "/api/contracts/{contract_id}/playbook-rules": {
@@ -4486,8 +4624,78 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List court format profiles available for the PDF export selector (PG-005 Sprint 3, 2026-05-01). */
+        /** List court format profiles available for the PDF export and drafting court-profile selector (BUG-115 category filter). */
         get: operations["get_court_format_profiles_api_drafting_court_profiles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drafting/matters/{matter_id}/drafts/{draft_id}/court-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get persisted court profile selection and missing-facts advisory for a draft. */
+        get: operations["get_draft_court_profile_api_drafting_matters__matter_id__drafts__draft_id__court_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a draft's court profile and optionally regenerate the draft body. */
+        patch: operations["patch_draft_court_profile_api_drafting_matters__matter_id__drafts__draft_id__court_profile_patch"];
+        trace?: never;
+    };
+    "/api/drafting/matters/{matter_id}/drafts/{draft_id}/filing-checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get pre-filing checklist with persisted manual selections for a draft. */
+        get: operations["get_persisted_draft_filing_checklist_api_drafting_matters__matter_id__drafts__draft_id__filing_checklist_get"];
+        /** Save pre-filing checklist manual selections for a draft. */
+        put: operations["put_draft_filing_checklist_api_drafting_matters__matter_id__drafts__draft_id__filing_checklist_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drafting/matters/{matter_id}/drafts/{draft_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate or regenerate a draft version applying the selected court profile. */
+        post: operations["post_draft_generate_with_profile_api_drafting_matters__matter_id__drafts__draft_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drafting/matters/{matter_id}/prefill/{template_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dynamically prefill a drafting template from verified Matter and Workspace records. */
+        get: operations["get_matter_template_prefill_api_drafting_matters__matter_id__prefill__template_type__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4613,6 +4821,40 @@ export interface paths {
         head?: never;
         /** Review one Drive candidate and optionally import its content. */
         patch: operations["patch_drive_candidate_api_drive_candidates__candidate_id__patch"];
+        trace?: never;
+    };
+    "/api/drive/candidates/{candidate_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream authorized Drive candidate bytes for read-only preview or download. */
+        get: operations["get_drive_candidate_content_api_drive_candidates__candidate_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/candidates/{candidate_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Drive candidate metadata and availability without importing. */
+        get: operations["get_drive_candidate_preview_api_drive_candidates__candidate_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/drive/connections/{connection_id}": {
@@ -9818,7 +10060,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete an inbound email alias. */
+        delete: operations["remove_inbound_email_alias_api_mailbox_inbound_aliases__alias_id__delete"];
         options?: never;
         head?: never;
         /** Update inbound email alias controls. */
@@ -9870,6 +10113,23 @@ export interface paths {
         put?: never;
         /** Ingest a provider-verified inbound email metadata event. */
         post: operations["post_inbound_email_webhook_api_mailbox_inbound_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/messages/{message_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview complete email content and attachments without persisting raw bodies. */
+        get: operations["get_mailbox_message_preview_api_mailbox_messages__message_id__preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10719,6 +10979,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/communications/{communication_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a manually logged communication from a matter. */
+        delete: operations["remove_current_matter_communication_api_matters__matter_id__communications__communication_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit a manually logged communication on a matter. */
+        patch: operations["patch_current_matter_communication_api_matters__matter_id__communications__communication_id__patch"];
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/communications/email-attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload and scan a supporting file attachment for an outbound matter email. */
+        post: operations["post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/communications/email-templates": {
         parameters: {
             query?: never;
@@ -10726,7 +11021,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Current Matter Email Templates */
+        /** List active email templates available for a matter. */
         get: operations["list_current_matter_email_templates_api_matters__matter_id__communications_email_templates_get"];
         put?: never;
         post?: never;
@@ -10762,7 +11057,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Preview Current Matter Email */
+        /** Preview an outbound matter email and issue a bound approval token. */
         post: operations["preview_current_matter_email_api_matters__matter_id__communications_preview_email_post"];
         delete?: never;
         options?: never;
@@ -10779,7 +11074,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Compose & send an email via a template (Phase B M11 slice 2). */
+        /** Compose & send an email via a template or manual message with optional attachments. */
         post: operations["send_current_matter_email_api_matters__matter_id__communications_send_email_post"];
         delete?: never;
         options?: never;
@@ -11382,6 +11677,40 @@ export interface paths {
         patch: operations["patch_current_company_matter_hearing_api_matters__matter_id__hearings__hearing_id__patch"];
         trace?: never;
     };
+    "/api/matters/{matter_id}/hearings/{hearing_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a hearing completed with an optional outcome summary and sync next hearing */
+        post: operations["post_complete_matter_hearing_api_matters__matter_id__hearings__hearing_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/hearings/{hearing_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit hearing date, forum, judge, purpose, status, or outcome summary */
+        patch: operations["patch_matter_hearing_details_api_matters__matter_id__hearings__hearing_id__details_patch"];
+        trace?: never;
+    };
     "/api/matters/{matter_id}/hearings/{hearing_id}/pack": {
         parameters: {
             query?: never;
@@ -11437,6 +11766,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/invoices-ext": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List matter invoices with OC review, payment history, and revision metadata */
+        get: operations["get_matter_invoices_extended_api_matters__matter_id__invoices_ext_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/invoices/{invoice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a draft matter invoice before issuance (BUG-045) */
+        patch: operations["patch_matter_draft_invoice_api_matters__matter_id__invoices__invoice_id__patch"];
+        trace?: never;
+    };
     "/api/matters/{matter_id}/invoices/{invoice_id}/download": {
         parameters: {
             query?: never;
@@ -11471,6 +11834,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/{matter_id}/invoices/{invoice_id}/issue-oc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve and issue an outside counsel or draft invoice and email the invoice PDF */
+        post: operations["post_issue_oc_or_draft_invoice_api_matters__matter_id__invoices__invoice_id__issue_oc_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/invoices/{invoice_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recorded payments against an invoice */
+        get: operations["get_matter_invoice_payments_api_matters__matter_id__invoices__invoice_id__payments_get"];
+        put?: never;
+        /** Record a partial or full payment against an issued invoice */
+        post: operations["post_matter_invoice_payment_api_matters__matter_id__invoices__invoice_id__payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/invoices/{invoice_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject an outside counsel or draft invoice with a mandatory reason */
+        post: operations["post_reject_matter_invoice_api_matters__matter_id__invoices__invoice_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/invoices/{invoice_id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a revised invoice superseding an unpaid, rejected, or void invoice */
+        post: operations["post_revise_matter_invoice_api_matters__matter_id__invoices__invoice_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/{matter_id}/invoices/{invoice_id}/void": {
         parameters: {
             query?: never;
@@ -11482,6 +11914,23 @@ export interface paths {
         put?: never;
         /** Void a draft matter invoice */
         post: operations["void_current_company_matter_invoice_draft_api_matters__matter_id__invoices__invoice_id__void_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/invoices/{invoice_id}/void-oc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Void an unpaid outside counsel or matter invoice with an optional reason */
+        post: operations["post_void_oc_matter_invoice_api_matters__matter_id__invoices__invoice_id__void_oc_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11755,6 +12204,23 @@ export interface paths {
         put?: never;
         /** Add an internal note to a matter */
         post: operations["post_current_company_matter_note_api_matters__matter_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/orders/create-and-extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a validated court order and extract proceeding and compliance signals */
+        post: operations["post_create_order_and_extract_api_matters__matter_id__orders_create_and_extract_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12085,11 +12551,46 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a matter task and record an audit event */
+        delete: operations["remove_matter_task_api_matters__matter_id__tasks__task_id__delete"];
         options?: never;
         head?: never;
         /** Update a matter task */
         patch: operations["patch_current_company_matter_task_api_matters__matter_id__tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/tasks/{task_id}/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit task details or reassign task owner with due-date enforcement */
+        patch: operations["patch_manage_matter_task_api_matters__matter_id__tasks__task_id__manage_patch"];
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/tasks/managed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List matter tasks after reconciling due-date automatic creator reassignments */
+        get: operations["get_managed_matter_tasks_api_matters__matter_id__tasks_managed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/matters/{matter_id}/time-entries": {
@@ -12815,6 +13316,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/outside-counsel/matters/{matter_id}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search and filter outside counsel submitted documents on a matter */
+        get: operations["get_firm_matter_oc_submissions_api_outside_counsel_matters__matter_id__submissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/matters/{matter_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List outside counsel tasks and submissions for a matter */
+        get: operations["get_firm_matter_oc_tasks_api_outside_counsel_matters__matter_id__tasks_get"];
+        put?: never;
+        /** Assign a deliverable task to outside counsel on a matter */
+        post: operations["post_firm_matter_oc_task_api_outside_counsel_matters__matter_id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/matters/{matter_id}/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an outside counsel task while preserving history */
+        post: operations["post_firm_cancel_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/matters/{matter_id}/tasks/{task_id}/files/{file_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download or preview an outside counsel submitted deliverable file */
+        get: operations["download_firm_oc_task_file_api_outside_counsel_matters__matter_id__tasks__task_id__files__file_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/matters/{matter_id}/tasks/{task_id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reassign an outside counsel task to another counsel on the matter */
+        post: operations["post_firm_reassign_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__reassign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/matters/{matter_id}/tasks/{task_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, request changes on, or reject an outside counsel task submission */
+        post: operations["post_firm_review_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/outside-counsel/profiles": {
         parameters: {
             query?: never;
@@ -12839,7 +13443,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get one outside counsel profile with linked assignments, tasks, invoices, and spend */
+        get: operations["get_current_company_outside_counsel_profile_detail_api_outside_counsel_profiles__counsel_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12898,6 +13503,23 @@ export interface paths {
         head?: never;
         /** Update outside counsel spend/payment status */
         patch: operations["patch_current_company_outside_counsel_spend_record_api_outside_counsel_spend_records__spend_record_id__patch"];
+        trace?: never;
+    };
+    "/api/outside-counsel/tasks/check-overdue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check overdue and due-soon outside counsel tasks and emit notifications */
+        post: operations["post_check_overdue_oc_tasks_api_outside_counsel_tasks_check_overdue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/outside-counsel/workspace": {
@@ -14491,6 +15113,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portal/oc/matters/{matter_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List assigned tasks, staged files, and grant permissions for this OC user */
+        get: operations["get_portal_oc_tasks_api_portal_oc_matters__matter_id__tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a staged work-product deliverable file for an assigned task */
+        post: operations["post_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an unsubmitted draft file from a task (blocked after submission) */
+        delete: operations["delete_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview or download an uploaded task deliverable file */
+        get: operations["download_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace a staged task file before submission (allowed at most once) */
+        post: operations["post_portal_oc_task_file_replace_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/reference-docs/{attachment_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a matter reference document explicitly shared for an assigned task */
+        get: operations["download_portal_oc_reference_doc_api_portal_oc_matters__matter_id__tasks__task_id__reference_docs__attachment_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start work on an assigned pending task (moves Pending to In Progress) */
+        post: operations["post_portal_oc_task_start_api_portal_oc_matters__matter_id__tasks__task_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update task work state (blocks direct completion by outside counsel) */
+        patch: operations["patch_portal_oc_task_status_api_portal_oc_matters__matter_id__tasks__task_id__status_patch"];
+        trace?: never;
+    };
+    "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit all staged task deliverables or written update together for firm review */
+        post: operations["post_portal_oc_task_submit_api_portal_oc_matters__matter_id__tasks__task_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portal/oc/matters/{matter_id}/time-entries": {
         parameters: {
             query?: never;
@@ -15366,6 +16141,23 @@ export interface paths {
         patch: operations["patch_team_api_teams__team_id__patch"];
         trace?: never;
     };
+    "/api/teams/{team_id}/assignable-matters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search workspace matters that can be assigned to a team */
+        get: operations["get_team_assignable_matters_endpoint_api_teams__team_id__assignable_matters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/teams/{team_id}/deletion-impact": {
         parameters: {
             query?: never;
@@ -15377,6 +16169,92 @@ export interface paths {
         get: operations["get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get team overview, leader, members, assigned matters, permissions, and activity */
+        get: operations["get_team_detail_endpoint_api_teams__team_id__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/eligible-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search active workspace employees eligible to join a team */
+        get: operations["get_team_eligible_members_endpoint_api_teams__team_id__eligible_members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/leader": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Atomically appoint, replace, or clear the primary Team Leader */
+        put: operations["put_team_leader_api_teams__team_id__leader_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{team_id}/matters/{matter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a team's access grant from a specific matter */
+        delete: operations["delete_team_matter_access_api_teams__team_id__matters__matter_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update a team's access level on a specific matter */
+        patch: operations["patch_team_matter_access_api_teams__team_id__matters__matter_id__patch"];
+        trace?: never;
+    };
+    "/api/teams/{team_id}/matters/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk assign matters to a team with a specified access level */
+        post: operations["post_team_matters_bulk_api_teams__team_id__matters_bulk_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15432,6 +16310,40 @@ export interface paths {
         head?: never;
         /** Update the lead flag of an existing team membership */
         patch: operations["patch_team_member_lead_api_teams__team_id__members__team_membership_id__lead_patch"];
+        trace?: never;
+    };
+    "/api/teams/{team_id}/reassign-matters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reassign a team's matters to another team or firm-wide before deletion */
+        post: operations["post_team_reassign_matters_api_teams__team_id__reassign_matters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/matters/{matter_id}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List teams granted access to a matter */
+        get: operations["get_matter_shared_teams_endpoint_api_teams_matters__matter_id__grants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/teams/scoping": {
@@ -16057,6 +16969,52 @@ export interface components {
             quantity: number;
             /** Success Url */
             success_url?: string | null;
+        };
+        /** AdminMatterPortalGrantListResponse */
+        AdminMatterPortalGrantListResponse: {
+            /** Grants */
+            grants: components["schemas"]["AdminMatterPortalGrantRecord"][];
+        };
+        /** AdminMatterPortalGrantRecord */
+        AdminMatterPortalGrantRecord: {
+            /** Active */
+            active: boolean;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Granted At */
+            granted_at: string;
+            /** Id */
+            id: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /** Portal User Email */
+            portal_user_email: string;
+            /** Portal User Id */
+            portal_user_id: string;
+            /** Portal User Name */
+            portal_user_name: string;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "client" | "outside_counsel";
+            /** Row Version */
+            row_version: number;
+            /** Scope Json */
+            scope_json?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** AdminRevokeMatterGrantPayload */
+        AdminRevokeMatterGrantPayload: {
+            /** Reason */
+            reason?: string | null;
         };
         /** AffidavitIntelligenceResponse */
         AffidavitIntelligenceResponse: {
@@ -17485,6 +18443,35 @@ export interface components {
             /** Second Reviewed By Membership Id */
             second_reviewed_by_membership_id: string | null;
         };
+        /** AuthorityPropositionTreatmentRecord */
+        AuthorityPropositionTreatmentRecord: {
+            /** Citing Count */
+            citing_count: number;
+            /**
+             * Is Mixed
+             * @default false
+             */
+            is_mixed: boolean;
+            /** Paragraph Ref */
+            paragraph_ref?: string | null;
+            /** Present Colors */
+            present_colors?: ("red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed")[];
+            /** Proposition Text */
+            proposition_text?: string | null;
+            /** Sample Citing Authority Id */
+            sample_citing_authority_id?: string | null;
+            /** Sample Citing Title */
+            sample_citing_title?: string | null;
+            /**
+             * Signal Color
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /** Signal Label */
+            signal_label: string;
+            /** Treatments */
+            treatments?: string[];
+        };
         /** AuthorityRemapResponse */
         AuthorityRemapResponse: {
             /** Authority Document Id */
@@ -17640,7 +18627,7 @@ export interface components {
              * @default en
              * @enum {string}
              */
-            language: "en" | "any";
+            language: "en" | "any" | "hin" | "pun" | "ben" | "tam" | "guj" | "mal" | "mar" | "tel" | "ori" | "kan" | "asm" | "urd" | "nep" | "san" | "kok" | "kha" | "gar";
             /**
              * Limit
              * @default 10
@@ -17731,14 +18718,32 @@ export interface components {
              * @enum {string}
              */
             forum_level: "lower_court" | "high_court" | "supreme_court" | "tribunal";
+            /**
+             * Is Mixed Treatment
+             * @default false
+             */
+            is_mixed_treatment: boolean;
             /** Matched Terms */
             matched_terms: string[];
             /** Neutral Citation */
             neutral_citation?: string | null;
+            /** Present Signal Colors */
+            present_signal_colors?: ("red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed")[];
             /** Relevance Reason */
             relevance_reason?: string | null;
             /** Score */
             score: number;
+            /**
+             * Signal Color
+             * @default grey
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Not checked
+             */
+            signal_label: string;
             /** Snippet */
             snippet: string;
             /** Source */
@@ -17750,8 +18755,17 @@ export interface components {
             summary: string;
             /** Title */
             title: string;
+            /**
+             * Total Incoming Citations
+             * @default 0
+             */
+            total_incoming_citations: number;
+            /** Treatment Counts */
+            treatment_counts?: {
+                [key: string]: number;
+            };
             /** Worst Treatment */
-            worst_treatment?: ("followed" | "distinguished" | "overruled" | "doubted" | "reversed" | "dissented" | "considered" | "neutral") | null;
+            worst_treatment?: ("followed" | "affirmed" | "approved" | "distinguished" | "limited" | "criticised" | "modified" | "corrected" | "overruled" | "reversed" | "superseded" | "revoked" | "obsolete" | "rescinded" | "doubted" | "questioned" | "dissented" | "considered" | "explained" | "neutral" | "cited_only") | null;
         };
         /** AuthoritySourceListResponse */
         AuthoritySourceListResponse: {
@@ -17779,6 +18793,30 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** AuthorityStatutoryTreatmentRecord */
+        AuthorityStatutoryTreatmentRecord: {
+            /** Citing Count */
+            citing_count: number;
+            /** Sample Citing Authority Id */
+            sample_citing_authority_id?: string | null;
+            /** Sample Citing Title */
+            sample_citing_title?: string | null;
+            /** Section Number */
+            section_number?: string | null;
+            /**
+             * Signal Color
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /** Signal Label */
+            signal_label: string;
+            /** Statute Name */
+            statute_name?: string | null;
+            /** Statute Section Id */
+            statute_section_id?: string | null;
+            /** Statutory Outcome */
+            statutory_outcome: string;
+        };
         /** AuthorityStub */
         AuthorityStub: {
             /** Case Reference */
@@ -17799,10 +18837,21 @@ export interface components {
             /** Samples */
             samples: components["schemas"]["AuthorityTreatmentSampleRecord"][];
             /**
+             * Signal Color
+             * @default blue_i
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Cited only
+             */
+            signal_label: string;
+            /**
              * Treatment
              * @enum {string}
              */
-            treatment: "followed" | "distinguished" | "overruled" | "doubted" | "reversed" | "dissented" | "considered" | "neutral";
+            treatment: "followed" | "affirmed" | "approved" | "distinguished" | "limited" | "criticised" | "modified" | "corrected" | "overruled" | "reversed" | "superseded" | "revoked" | "obsolete" | "rescinded" | "doubted" | "questioned" | "dissented" | "considered" | "explained" | "neutral" | "cited_only";
         };
         /** AuthorityTreatmentSampleRecord */
         AuthorityTreatmentSampleRecord: {
@@ -17810,6 +18859,16 @@ export interface components {
             citation_text: string;
             /** Citing Authority Document Id */
             citing_authority_document_id: string;
+            /** Citing Bench Name */
+            citing_bench_name?: string | null;
+            /** Citing Bench Strength */
+            citing_bench_strength?: number | null;
+            /** Citing Court Name */
+            citing_court_name?: string | null;
+            /** Citing Decision Date */
+            citing_decision_date?: string | null;
+            /** Citing Forum Level */
+            citing_forum_level?: string | null;
             /** Citing Neutral Citation */
             citing_neutral_citation: string | null;
             /** Citing Title */
@@ -17818,11 +18877,30 @@ export interface components {
             confidence: number | null;
             /** Evidence Text */
             evidence_text: string | null;
+            /** Paragraph Ref */
+            paragraph_ref?: string | null;
+            /** Proposition Text */
+            proposition_text?: string | null;
+            /**
+             * Signal Color
+             * @default blue_i
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Cited only
+             */
+            signal_label: string;
+            /** Statute Section Id */
+            statute_section_id?: string | null;
+            /** Statutory Outcome */
+            statutory_outcome?: string | null;
             /**
              * Treatment
              * @enum {string}
              */
-            treatment: "followed" | "distinguished" | "overruled" | "doubted" | "reversed" | "dissented" | "considered" | "neutral";
+            treatment: "followed" | "affirmed" | "approved" | "distinguished" | "limited" | "criticised" | "modified" | "corrected" | "overruled" | "reversed" | "superseded" | "revoked" | "obsolete" | "rescinded" | "doubted" | "questioned" | "dissented" | "considered" | "explained" | "neutral" | "cited_only";
         };
         /** AuthorityTreatmentSummaryResponse */
         AuthorityTreatmentSummaryResponse: {
@@ -17832,12 +18910,38 @@ export interface components {
             authority_document_id: string;
             /** Buckets */
             buckets: components["schemas"]["AuthorityTreatmentBucketRecord"][];
+            /** Counts By Treatment */
+            counts_by_treatment?: {
+                [key: string]: number;
+            };
             /** Has Adverse Treatment */
             has_adverse_treatment: boolean;
+            /**
+             * Is Mixed
+             * @default false
+             */
+            is_mixed: boolean;
+            /** Present Colors */
+            present_colors?: ("red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed")[];
+            /** Proposition Treatments */
+            proposition_treatments?: components["schemas"]["AuthorityPropositionTreatmentRecord"][];
+            /**
+             * Signal Color
+             * @default grey
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Not checked
+             */
+            signal_label: string;
+            /** Statutory Treatments */
+            statutory_treatments?: components["schemas"]["AuthorityStatutoryTreatmentRecord"][];
             /** Total Incoming */
             total_incoming: number;
             /** Worst Treatment */
-            worst_treatment: ("followed" | "distinguished" | "overruled" | "doubted" | "reversed" | "dissented" | "considered" | "neutral") | null;
+            worst_treatment: ("followed" | "affirmed" | "approved" | "distinguished" | "limited" | "criticised" | "modified" | "corrected" | "overruled" | "reversed" | "superseded" | "revoked" | "obsolete" | "rescinded" | "doubted" | "questioned" | "dissented" | "considered" | "explained" | "neutral" | "cited_only") | null;
         };
         /** AuthSessionResponse */
         AuthSessionResponse: {
@@ -17969,6 +19073,8 @@ export interface components {
             judge_names?: string[];
             /** Matter Type */
             matter_type?: string | null;
+            /** Unresolved Judge Names */
+            unresolved_judge_names?: string[];
             /** Year End */
             year_end?: number | null;
             /** Year Start */
@@ -18635,6 +19741,11 @@ export interface components {
              */
             mapping_file: string;
         };
+        /** Body_post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post */
+        Body_post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post: {
+            /** File */
+            file: string;
+        };
         /** Body_post_current_company_client_kyc_document_api_clients__client_id__kyc_documents_post */
         Body_post_current_company_client_kyc_document_api_clients__client_id__kyc_documents_post: {
             /**
@@ -18670,7 +19781,7 @@ export interface components {
             /** Document Date */
             document_date?: string | null;
             /** Document Type */
-            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "other") | null;
+            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "outside_counsel_submission" | "other") | null;
             /** Expected Lifecycle Version */
             expected_lifecycle_version?: number | null;
             /** File */
@@ -18786,6 +19897,16 @@ export interface components {
             /** Label */
             label?: string | null;
         };
+        /** Body_post_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files_post */
+        Body_post_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_post_portal_oc_task_file_replace_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__replace_post */
+        Body_post_portal_oc_task_file_replace_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__replace_post: {
+            /** File */
+            file: string;
+        };
         /** Body_preview_current_company_employee_import_api_companies_current_employees_imports_preview_post */
         Body_preview_current_company_employee_import_api_companies_current_employees_imports_preview_post: {
             /** File */
@@ -18803,6 +19924,11 @@ export interface components {
         };
         /** Body_put_branding_image_api_admin_document_branding__kind__put */
         Body_put_branding_image_api_admin_document_branding__kind__put: {
+            /** File */
+            file: string;
+        };
+        /** Body_replace_current_company_contract_attachment_api_contracts__contract_id__attachments__attachment_id__replace_post */
+        Body_replace_current_company_contract_attachment_api_contracts__contract_id__attachments__attachment_id__replace_post: {
             /** File */
             file: string;
         };
@@ -19121,6 +20247,8 @@ export interface components {
              * @enum {string}
              */
             status: "valid" | "invalid" | "duplicate";
+            /** Tags */
+            tags?: string[];
             /** Team Id */
             team_id?: string | null;
             /** Team Slug */
@@ -20484,12 +21612,20 @@ export interface components {
         CauseListPreviewRequest: {
             /** Court */
             court?: string | null;
+            /** Court Id */
+            court_id?: string | null;
             /** Date */
             date?: string | null;
             /** Date From */
             date_from?: string | null;
             /** Date To */
             date_to?: string | null;
+            /** Forum Catalog Entry Id */
+            forum_catalog_entry_id?: string | null;
+            /** Forum Category */
+            forum_category?: string | null;
+            /** Forum State */
+            forum_state?: string | null;
             /**
              * Include Disposed
              * @default false
@@ -20575,6 +21711,8 @@ export interface components {
          *     its source and source_ref; ``None`` leaves the derived value in place.
          */
         CauseListRowOverride: {
+            /** Court Item */
+            court_item?: string | null;
             /** Court Number */
             court_number?: string | null;
             /** Item Number */
@@ -20627,7 +21765,7 @@ export interface components {
             internal_notes?: string | null;
             /**
              * Kyc Status
-             * @default not_required
+             * @default required
              * @enum {string}
              */
             kyc_status: "not_required" | "required" | "requested" | "submitted" | "under_review" | "verified" | "rejected" | "expired";
@@ -21062,6 +22200,30 @@ export interface components {
             /** Matter Id */
             matter_id: string;
         };
+        /**
+         * CommunicationUpdateRequest
+         * @description BUG-042: edit a manually logged communication.
+         */
+        CommunicationUpdateRequest: {
+            /** Body */
+            body?: string | null;
+            /** Channel */
+            channel?: ("email" | "sms" | "phone" | "meeting" | "note") | null;
+            /** Client Id */
+            client_id?: string | null;
+            /** Direction */
+            direction?: ("outbound" | "inbound") | null;
+            /** Occurred At */
+            occurred_at?: string | null;
+            /** Recipient Email */
+            recipient_email?: string | null;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Recipient Phone */
+            recipient_phone?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
         /** CompanyProfileResponse */
         CompanyProfileResponse: {
             /** Billing Contact Email */
@@ -21353,6 +22515,22 @@ export interface components {
             /** Items */
             items: components["schemas"]["ComplianceItemRecord"][];
             run: components["schemas"]["ComplianceExtractionRunRecord"];
+        };
+        /**
+         * ComposeEmailAttachmentSummary
+         * @description Server-verified matter attachment bound to a Compose & Send email.
+         */
+        ComposeEmailAttachmentSummary: {
+            /** Attachment Id */
+            attachment_id: string;
+            /** Content Type */
+            content_type?: string | null;
+            /** Filename */
+            filename: string;
+            /** Sha256 Hex */
+            sha256_hex: string;
+            /** Size Bytes */
+            size_bytes: number;
         };
         /** ConductFileReportTarget */
         ConductFileReportTarget: {
@@ -22714,6 +23892,8 @@ export interface components {
             expected_updated_at: string;
             /** Expires On */
             expires_on?: string | null;
+            /** Jurisdiction */
+            jurisdiction?: string | null;
             /** Renewal On */
             renewal_on?: string | null;
             /** Summary */
@@ -22820,6 +24000,21 @@ export interface components {
             next_cursor: string | null;
             /** Records */
             records: components["schemas"]["caseops_api__schemas__ip_specialist_workflows__ContractObligationRecord"][];
+        };
+        /** ContractObligationUpdateRequest */
+        ContractObligationUpdateRequest: {
+            /** Description */
+            description?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Owner Membership Id */
+            owner_membership_id?: string | null;
+            /** Priority */
+            priority?: ("low" | "medium" | "high") | null;
+            /** Status */
+            status?: ("pending" | "in_progress" | "completed" | "waived") | null;
+            /** Title */
+            title?: string | null;
         };
         /** ContractPerformance */
         ContractPerformance: {
@@ -23139,11 +24334,17 @@ export interface components {
         };
         /** ContractTermSuggestionUpdateRequest */
         ContractTermSuggestionUpdateRequest: {
+            /** Evidence Json */
+            evidence_json?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Expected Updated At
              * Format: date-time
              */
             expected_updated_at: string;
+            /** Source Attachment Id */
+            source_attachment_id?: string | null;
             /** Suggested Duration Months */
             suggested_duration_months?: number | null;
             /** Suggested Effective On */
@@ -23899,6 +25100,40 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * DraftCourtProfileStateResponse
+         * @description BUG-112/114: persisted court profile state and missing-facts advisory.
+         */
+        DraftCourtProfileStateResponse: {
+            /** Court Profile Key */
+            court_profile_key?: string | null;
+            /** Draft Id */
+            draft_id: string;
+            /** Generated Court Profile Key */
+            generated_court_profile_key?: string | null;
+            /** Missing Facts */
+            missing_facts?: string[];
+            /**
+             * Needs Profile Regeneration
+             * @default false
+             */
+            needs_profile_regeneration: boolean;
+        };
+        /**
+         * DraftCourtProfileUpdateRequest
+         * @description BUG-114: update selected court profile and optionally regenerate the draft body.
+         */
+        DraftCourtProfileUpdateRequest: {
+            /** Court Profile */
+            court_profile?: string | null;
+            /** Focus Note */
+            focus_note?: string | null;
+            /**
+             * Regenerate
+             * @default false
+             */
+            regenerate: boolean;
+        };
         /** DraftCreateRequest */
         DraftCreateRequest: {
             /**
@@ -23974,15 +25209,15 @@ export interface components {
         };
         /**
          * DraftGenerateRequest
-         * @description Body is empty today; kept to give room for future options —
-         *     e.g. template selection, tone steering, focus issues. Having the
-         *     POST body already in place means adding the knob later doesn't
-         *     force a breaking API bump.
+         * @description Options passed when generating or regenerating a draft version.
          * @example {
+         *       "court_profile": "delhi_hc",
          *       "focus_note": "Draft a regular bail application under BNSS s.483 (earlier CrPC s.439) before the Delhi High Court. Cover: cause-title; memo of parties; brief facts; triple-test grounds (flight risk, tampering, repetition); parity with co-accused already on bail; period of custody; applicant's undertakings; prayer; verification."
          *     }
          */
         DraftGenerateRequest: {
+            /** Court Profile */
+            court_profile?: string | null;
             /** Focus Note */
             focus_note?: string | null;
             /** Template Key */
@@ -24139,6 +25374,55 @@ export interface components {
              */
             step_group: string;
         };
+        /** DraftInvoiceLineItemInput */
+        DraftInvoiceLineItemInput: {
+            /** Amount Minor */
+            amount_minor?: number | null;
+            /**
+             * Category
+             * @default fixed_fee
+             */
+            category: string | null;
+            /** Description */
+            description: string;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Sac Hsn */
+            sac_hsn?: string | null;
+            /** Unit Rate Amount Minor */
+            unit_rate_amount_minor?: number | null;
+        };
+        /** DraftInvoiceUpdateRequest */
+        DraftInvoiceUpdateRequest: {
+            /** Client Billing Address */
+            client_billing_address?: string | null;
+            /** Client Billing Name */
+            client_billing_name?: string | null;
+            /** Client Gstin */
+            client_gstin?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Issued On */
+            issued_on?: string | null;
+            /** Line Items */
+            line_items?: components["schemas"]["DraftInvoiceLineItemInput"][] | null;
+            /** Notes */
+            notes?: string | null;
+            /** Payment Adjustment Minor */
+            payment_adjustment_minor?: number | null;
+            /** Place Of Supply */
+            place_of_supply?: string | null;
+            /** Sac Hsn */
+            sac_hsn?: string | null;
+            /** Tax Amount Minor */
+            tax_amount_minor?: number | null;
+            /** Tds Deducted Minor */
+            tds_deducted_minor?: number | null;
+        };
         /** DraftListResponse */
         DraftListResponse: {
             /** Drafts */
@@ -24179,6 +25463,8 @@ export interface components {
         DraftRecord: {
             /** Company Id */
             company_id: string;
+            /** Court Profile Key */
+            court_profile_key?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -24193,6 +25479,8 @@ export interface components {
              * @enum {string}
              */
             draft_type: "brief" | "notice" | "reply" | "memo" | "other";
+            /** Generated Court Profile Key */
+            generated_court_profile_key?: string | null;
             /** Id */
             id: string;
             /** Ip Docket Id */
@@ -24201,6 +25489,13 @@ export interface components {
             ip_proceeding_id: string | null;
             /** Matter Id */
             matter_id: string | null;
+            /** Missing Facts */
+            missing_facts?: string[];
+            /**
+             * Needs Profile Regeneration
+             * @default false
+             */
+            needs_profile_regeneration: boolean;
             /** Review Required */
             review_required: boolean;
             /** Reviews */
@@ -24343,6 +25638,48 @@ export interface components {
             candidates: components["schemas"]["DriveCandidateRecord"][];
             /** Pending Count */
             pending_count: number;
+        };
+        /** DriveCandidatePreviewResponse */
+        DriveCandidatePreviewResponse: {
+            /** Content Available */
+            content_available: boolean;
+            /** Folder Path */
+            folder_path?: string | null;
+            /** Id */
+            id: string;
+            /** Imported Attachment Id */
+            imported_attachment_id?: string | null;
+            /** Mime Type */
+            mime_type?: string | null;
+            /** Modified Time */
+            modified_time?: string | null;
+            /** Name */
+            name: string;
+            /** Owner Display */
+            owner_display?: string | null;
+            /**
+             * Preview Kind
+             * @enum {string}
+             */
+            preview_kind: "pdf" | "docx" | "image" | "text" | "unsupported";
+            /** Preview Supported */
+            preview_supported: boolean;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "google_drive" | "onedrive_sharepoint";
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "ignored" | "linked_metadata" | "content_import_requested" | "content_imported" | "failed";
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+            /** Web Url */
+            web_url?: string | null;
         };
         /** DriveCandidateRecord */
         DriveCandidateRecord: {
@@ -24622,33 +25959,6 @@ export interface components {
             /** Subject */
             subject: string;
         };
-        /**
-         * EmailSendRequest
-         * @description Delivery requires a current server-issued preview for the exact message.
-         */
-        EmailSendRequest: {
-            /** Body */
-            body?: string | null;
-            /** Client Id */
-            client_id?: string | null;
-            /** Preview Token */
-            preview_token: string;
-            /**
-             * Recipient Email
-             * Format: email
-             */
-            recipient_email: string;
-            /** Recipient Name */
-            recipient_name?: string | null;
-            /** Subject */
-            subject?: string | null;
-            /** Template Id */
-            template_id?: string | null;
-            /** Variables */
-            variables?: {
-                [key: string]: string;
-            };
-        };
         /** EmailSuppressionRecord */
         EmailSuppressionRecord: {
             /** Affected Address */
@@ -24916,22 +26226,24 @@ export interface components {
              */
             status: "valid" | "invalid" | "created" | "failed";
         };
-        /** EmployeeListResponse */
-        EmployeeListResponse: {
+        /** EmployeeListWithTeamsResponse */
+        EmployeeListWithTeamsResponse: {
             /** Employees */
-            employees: components["schemas"]["EmployeeRecord"][];
+            employees: components["schemas"]["EmployeeRecordWithTeams"][];
         };
-        /** EmployeeMatterAccessResponse */
-        EmployeeMatterAccessResponse: {
-            /** Matters */
-            matters: components["schemas"]["EmployeeMatterAccessRow"][];
-            /** Membership Id */
-            membership_id: string;
-        };
-        /** EmployeeMatterAccessRow */
-        EmployeeMatterAccessRow: {
+        /** EmployeeMatterAccessRowWithTeams */
+        EmployeeMatterAccessRowWithTeams: {
+            /** Direct Access Level */
+            direct_access_level?: ("view" | "edit" | "manage") | null;
+            /** Effective Access Level */
+            effective_access_level?: ("view" | "edit" | "manage") | null;
             /** Grant Id */
             grant_id?: string | null;
+            /**
+             * Has Effective Access
+             * @default false
+             */
+            has_effective_access: boolean;
             /** Has Grant */
             has_grant: boolean;
             /** Is Assignee */
@@ -24946,6 +26258,34 @@ export interface components {
             matter_title: string;
             /** Restricted Access */
             restricted_access: boolean;
+            /** Team Sources */
+            team_sources?: components["schemas"]["EmployeeMatterAccessSourceRecord"][];
+        };
+        /** EmployeeMatterAccessSourceRecord */
+        EmployeeMatterAccessSourceRecord: {
+            /**
+             * Access Level
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "direct" | "team" | "primary_team" | "assignee";
+            /** Team Id */
+            team_id?: string | null;
+            /** Team Name */
+            team_name?: string | null;
+        };
+        /** EmployeeMatterAccessWithTeamsResponse */
+        EmployeeMatterAccessWithTeamsResponse: {
+            /** Matters */
+            matters: components["schemas"]["EmployeeMatterAccessRowWithTeams"][];
+            /** Membership Id */
+            membership_id: string;
+            /** Teams */
+            teams?: components["schemas"]["EmployeeTeamBadgeRecord"][];
         };
         /** EmployeeOffboardingCommitResponse */
         EmployeeOffboardingCommitResponse: {
@@ -25083,6 +26423,92 @@ export interface components {
             /** User Id */
             user_id: string;
         };
+        /** EmployeeRecordWithTeams */
+        EmployeeRecordWithTeams: {
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Custom Role Id */
+            custom_role_id?: string | null;
+            /** Custom Role Name */
+            custom_role_name?: string | null;
+            /** Department */
+            department: string | null;
+            /** Designation */
+            designation: string | null;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Employee Code */
+            employee_code: string | null;
+            /**
+             * Employment Status
+             * @enum {string}
+             */
+            employment_status: "invited" | "active" | "inactive" | "offboarding";
+            /** Force Password Change */
+            force_password_change: boolean;
+            /** Full Name */
+            full_name: string;
+            /** Joined On */
+            joined_on: string | null;
+            /** Last Login At */
+            last_login_at: string | null;
+            /** Manager Membership Id */
+            manager_membership_id: string | null;
+            /** Manager Name */
+            manager_name?: string | null;
+            /** Membership Active */
+            membership_active: boolean;
+            /** Membership Id */
+            membership_id: string;
+            /** Mobile */
+            mobile: string | null;
+            /** Password Reset Sent At */
+            password_reset_sent_at: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "admin" | "partner" | "member" | "paralegal" | "viewer";
+            /** Setup Completed At */
+            setup_completed_at: string | null;
+            /** Setup Sent At */
+            setup_sent_at: string | null;
+            /** Teams */
+            teams?: components["schemas"]["EmployeeTeamBadgeRecord"][];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** User Active */
+            user_active: boolean;
+            /** User Id */
+            user_id: string;
+        };
+        /** EmployeeTeamBadgeRecord */
+        EmployeeTeamBadgeRecord: {
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Is Lead */
+            is_lead: boolean;
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Slug */
+            team_slug: string;
+        };
         /** EmployeeTokenDelivery */
         EmployeeTokenDelivery: {
             /** Debug Token */
@@ -25189,7 +26615,11 @@ export interface components {
             /** Created By Membership Id */
             created_by_membership_id: string | null;
             /** Excluded Membership Id */
-            excluded_membership_id: string;
+            excluded_membership_id?: string | null;
+            /** Excluded Team Id */
+            excluded_team_id?: string | null;
+            /** Excluded Team Name */
+            excluded_team_name?: string | null;
             /** Id */
             id: string;
             /** Matter Id */
@@ -25214,6 +26644,11 @@ export interface components {
             auto_satisfied_reason?: string | null;
             /** Category */
             category: string;
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
             /** Description */
             description: string;
             /** Id */
@@ -25225,6 +26660,13 @@ export interface components {
         };
         /** FilingChecklistResponse */
         FilingChecklistResponse: {
+            /**
+             * Checked Items
+             * @default {}
+             */
+            checked_items: {
+                [key: string]: boolean;
+            };
             /** Copies Required */
             copies_required: number;
             /** Court Display Name */
@@ -26191,6 +27633,30 @@ export interface components {
              */
             status: "consent_required" | "no_mock_hearing_responses";
         };
+        /** HearingCompleteRequest */
+        HearingCompleteRequest: {
+            /** Outcome Note */
+            outcome_note?: string | null;
+            /** Outcome Summary */
+            outcome_summary?: string | null;
+        };
+        /** HearingDetailsUpdateRequest */
+        HearingDetailsUpdateRequest: {
+            /** Forum Name */
+            forum_name?: string | null;
+            /** Hearing On */
+            hearing_on?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Outcome Note */
+            outcome_note?: string | null;
+            /** Outcome Summary */
+            outcome_summary?: string | null;
+            /** Purpose */
+            purpose?: string | null;
+            /** Status */
+            status?: ("scheduled" | "completed" | "adjourned" | "cancelled") | null;
+        };
         /** HearingPackContent */
         HearingPackContent: {
             /** Generated By Membership Id */
@@ -26607,6 +28073,16 @@ export interface components {
              * @enum {string}
              */
             status: "enabled" | "disabled";
+        };
+        /** InboundEmailAliasDeleteResponse */
+        InboundEmailAliasDeleteResponse: {
+            /** Alias Id */
+            alias_id: string;
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
         };
         /** InboundEmailAliasListResponse */
         InboundEmailAliasListResponse: {
@@ -27627,7 +29103,7 @@ export interface components {
              * @default draft
              * @enum {string}
              */
-            status: "draft" | "needs_review" | "issued" | "partially_paid" | "paid" | "void";
+            status: "draft" | "needs_review" | "issued" | "partially_paid" | "paid" | "rejected" | "void";
             /**
              * Tax Amount Minor
              * @default 0
@@ -27638,6 +29114,56 @@ export interface components {
              * @default 0
              */
             tds_deducted_minor: number;
+        };
+        /** InvoiceEmailDeliveryStatus */
+        InvoiceEmailDeliveryStatus: {
+            /**
+             * Attempted
+             * @default false
+             */
+            attempted: boolean;
+            /**
+             * Delivered
+             * @default false
+             */
+            delivered: boolean;
+            /** Error */
+            error?: string | null;
+            /** Recipient Email */
+            recipient_email?: string | null;
+        };
+        /** InvoiceIssueOcRequest */
+        InvoiceIssueOcRequest: {
+            /** Notes */
+            notes?: string | null;
+            /** Recipient Email */
+            recipient_email?: string | null;
+        };
+        /** InvoiceLineItemExtendedRecord */
+        InvoiceLineItemExtendedRecord: {
+            /** Category */
+            category?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Id */
+            id: string;
+            /** Invoice Id */
+            invoice_id: string;
+            /** Line Total Amount Minor */
+            line_total_amount_minor: number;
+            /** Sac Hsn */
+            sac_hsn?: string | null;
+            /** Time Entry Id */
+            time_entry_id?: string | null;
+            /** Unit Rate Amount Minor */
+            unit_rate_amount_minor?: number | null;
         };
         /** InvoiceLineItemRecord */
         InvoiceLineItemRecord: {
@@ -27664,6 +29190,15 @@ export interface components {
             time_entry_id: string | null;
             /** Unit Rate Amount Minor */
             unit_rate_amount_minor: number | null;
+        };
+        /** InvoiceLinkedTaskSummary */
+        InvoiceLinkedTaskSummary: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
         };
         /** InvoiceManualItemCreateRequest */
         InvoiceManualItemCreateRequest: {
@@ -27732,6 +29267,22 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** InvoicePaymentCreateRequest */
+        InvoicePaymentCreateRequest: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Paid On
+             * Format: date
+             */
+            paid_on: string;
+            /** Payment Mode */
+            payment_mode: string;
+            /** Payment Reference */
+            payment_reference?: string | null;
         };
         /** InvoiceRecord */
         InvoiceRecord: {
@@ -27819,7 +29370,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "needs_review" | "issued" | "partially_paid" | "paid" | "void";
+            status: "draft" | "needs_review" | "issued" | "partially_paid" | "paid" | "rejected" | "void";
             /** Subtotal Amount Minor */
             subtotal_amount_minor: number;
             /** Tax Amount Minor */
@@ -27833,6 +29384,142 @@ export interface components {
              * Tds Deducted Minor
              * @default 0
              */
+            tds_deducted_minor: number;
+            /** Total Amount Minor */
+            total_amount_minor: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** InvoiceRejectRequest */
+        InvoiceRejectRequest: {
+            /** Rejection Reason */
+            rejection_reason: string;
+        };
+        /** InvoiceReviseRequest */
+        InvoiceReviseRequest: {
+            /** Due On */
+            due_on?: string | null;
+            /** Invoice Number */
+            invoice_number?: string | null;
+            /** Issued On */
+            issued_on?: string | null;
+            /** Line Items */
+            line_items: components["schemas"]["DraftInvoiceLineItemInput"][];
+            /** Linked Task Ids */
+            linked_task_ids?: string[] | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** InvoiceVoidOcRequest */
+        InvoiceVoidOcRequest: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** InvoiceWorkflowRecord */
+        InvoiceWorkflowRecord: {
+            /** Agreed Fee Minor */
+            agreed_fee_minor?: number | null;
+            /** Amount Received Minor */
+            amount_received_minor: number;
+            /** Balance Due Minor */
+            balance_due_minor: number;
+            /** Cgst Amount Minor */
+            cgst_amount_minor: number;
+            /** Client Billing Address */
+            client_billing_address?: string | null;
+            /** Client Billing Name */
+            client_billing_name?: string | null;
+            /** Client Gstin */
+            client_gstin?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Due On */
+            due_on?: string | null;
+            email_delivery?: components["schemas"]["InvoiceEmailDeliveryStatus"] | null;
+            /** Firm Address */
+            firm_address?: string | null;
+            /** Firm Gstin */
+            firm_gstin?: string | null;
+            /** Firm Legal Name */
+            firm_legal_name?: string | null;
+            /** Firm Pan */
+            firm_pan?: string | null;
+            /** Id */
+            id: string;
+            /** Igst Amount Minor */
+            igst_amount_minor: number;
+            /** Invoice Number */
+            invoice_number: string;
+            /**
+             * Is Superseded
+             * @default false
+             */
+            is_superseded: boolean;
+            /**
+             * Issued On
+             * Format: date
+             */
+            issued_on: string;
+            /** Line Items */
+            line_items?: components["schemas"]["InvoiceLineItemExtendedRecord"][];
+            /** Linked Task Ids */
+            linked_task_ids?: string[];
+            /** Linked Tasks */
+            linked_tasks?: components["schemas"]["InvoiceLinkedTaskSummary"][];
+            /** Matter Id */
+            matter_id: string;
+            /** Notes */
+            notes?: string | null;
+            /** Outside Counsel Assignment Id */
+            outside_counsel_assignment_id?: string | null;
+            /** Outside Counsel Email */
+            outside_counsel_email?: string | null;
+            /** Outside Counsel Id */
+            outside_counsel_id?: string | null;
+            /** Outside Counsel Name */
+            outside_counsel_name?: string | null;
+            /** Payment Adjustment Minor */
+            payment_adjustment_minor: number;
+            /** Payments */
+            payments?: components["schemas"]["MatterInvoicePaymentRecord"][];
+            /** Place Of Supply */
+            place_of_supply?: string | null;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
+            /** Sac Hsn */
+            sac_hsn?: string | null;
+            /** Sgst Amount Minor */
+            sgst_amount_minor: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "needs_review" | "issued" | "partially_paid" | "paid" | "rejected" | "void";
+            /** Submitted By Portal User Id */
+            submitted_by_portal_user_id?: string | null;
+            /** Subtotal Amount Minor */
+            subtotal_amount_minor: number;
+            /** Superseded By Invoice Id */
+            superseded_by_invoice_id?: string | null;
+            /** Supersedes Invoice Id */
+            supersedes_invoice_id?: string | null;
+            /** Tax Amount Minor */
+            tax_amount_minor: number;
+            /** Taxable Value Minor */
+            taxable_value_minor: number;
+            /** Tds Deducted Minor */
             tds_deducted_minor: number;
             /** Total Amount Minor */
             total_amount_minor: number;
@@ -40025,6 +41712,63 @@ export interface components {
              */
             updated_at: string;
         };
+        /** MailboxMessagePreviewAttachment */
+        MailboxMessagePreviewAttachment: {
+            /** Content Type */
+            content_type?: string | null;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /** Status */
+            status?: ("needs_review" | "approved_imported" | "rejected" | "duplicate_skipped") | null;
+        };
+        /** MailboxMessagePreviewResponse */
+        MailboxMessagePreviewResponse: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Attachments */
+            attachments?: components["schemas"]["MailboxMessagePreviewAttachment"][];
+            /** Body Html */
+            body_html?: string | null;
+            /** Body Text */
+            body_text?: string | null;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Live Content Loaded
+             * @default false
+             */
+            live_content_loaded: boolean;
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "gmail" | "outlook_mail";
+            /** Received At */
+            received_at?: string | null;
+            /** Recipient */
+            recipient?: string | null;
+            /** Sender Email */
+            sender_email?: string | null;
+            /** Sender Name */
+            sender_name?: string | null;
+            /** Snippet */
+            snippet?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "imported" | "unmatched" | "duplicate" | "failed" | "dead_letter" | "ignored" | "resolved" | "new" | "linked_metadata" | "content_import_requested" | "content_imported";
+            /** Subject */
+            subject?: string | null;
+        };
         /** MailboxMessageReviewRequest */
         MailboxMessageReviewRequest: {
             /**
@@ -40384,9 +42128,9 @@ export interface components {
             /**
              * Access Level
              * @default member
-             * @constant
+             * @enum {string}
              */
-            access_level: "member";
+            access_level: "view" | "edit" | "manage" | "member";
             /** Membership Id */
             membership_id: string;
             /** Reason */
@@ -40396,9 +42140,9 @@ export interface components {
         MatterAccessGrantRecord: {
             /**
              * Access Level
-             * @constant
+             * @enum {string}
              */
-            access_level: "member";
+            access_level: "view" | "edit" | "manage" | "member";
             /**
              * Created At
              * Format: date-time
@@ -40411,9 +42155,13 @@ export interface components {
             /** Matter Id */
             matter_id: string;
             /** Membership Id */
-            membership_id: string;
+            membership_id?: string | null;
             /** Reason */
             reason: string | null;
+            /** Team Id */
+            team_id?: string | null;
+            /** Team Name */
+            team_name?: string | null;
         };
         /** MatterAccessPanelResponse */
         MatterAccessPanelResponse: {
@@ -40458,7 +42206,7 @@ export interface components {
             /** Document Date */
             document_date?: string | null;
             /** Document Type */
-            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "other") | null;
+            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "outside_counsel_submission" | "other") | null;
             /** Hearing Id */
             hearing_id?: string | null;
             /** Lifecycle Stage */
@@ -40551,7 +42299,7 @@ export interface components {
             /** Document Date */
             document_date?: string | null;
             /** Document Type */
-            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "other") | null;
+            document_type?: ("complaint_petition" | "notice" | "vakalatnama" | "pleading_reply" | "affidavit" | "chief_affidavit" | "counter_affidavit" | "evidence" | "written_submission" | "interim_application" | "order_judgment" | "correspondence" | "research" | "billing" | "outside_counsel_submission" | "other") | null;
             /** Extracted Char Count */
             extracted_char_count: number;
             /** Extraction Error */
@@ -40642,8 +42390,22 @@ export interface components {
             notice_summary?: string | null;
             /** Notice Type */
             notice_type?: string | null;
+            /** Oc Counsel Name */
+            oc_counsel_name?: string | null;
+            /** Oc Review Status */
+            oc_review_status?: string | null;
+            /** Oc Submission Version */
+            oc_submission_version?: number | null;
+            /** Oc Submitted At */
+            oc_submitted_at?: string | null;
+            /** Oc Task Title */
+            oc_task_title?: string | null;
             /** Original Filename */
             original_filename: string;
+            /** Outside Counsel Id */
+            outside_counsel_id?: string | null;
+            /** Outside Counsel Task Id */
+            outside_counsel_task_id?: string | null;
             /** Processed At */
             processed_at: string | null;
             /**
@@ -40953,6 +42715,18 @@ export interface components {
             /** Role */
             role?: string | null;
         };
+        /** MatterBillingRateDeleteResponse */
+        MatterBillingRateDeleteResponse: {
+            /** Billing Profile Id */
+            billing_profile_id: string;
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Rate Id */
+            rate_id: string;
+        };
         /** MatterBillingRateRecord */
         MatterBillingRateRecord: {
             /** Amount Minor Per Hour */
@@ -40989,6 +42763,27 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** MatterBillingRateUpdateRequest */
+        MatterBillingRateUpdateRequest: {
+            /** Amount Minor Per Hour */
+            amount_minor_per_hour?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Effective To */
+            effective_to?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Membership Id */
+            membership_id?: string | null;
+            /** Practice Area */
+            practice_area?: string | null;
+            /** Rate Scope */
+            rate_scope?: ("user" | "role" | "practice_area" | "default") | null;
+            /** Role */
+            role?: string | null;
         };
         /** MatterBriefGenerateRequest */
         MatterBriefGenerateRequest: {
@@ -41408,6 +43203,83 @@ export interface components {
             submitted_at?: string | null;
         };
         /**
+         * MatterComposeEmailPreviewRequest
+         * @description Compose & Send preview request supporting bound matter attachments + validation.
+         */
+        MatterComposeEmailPreviewRequest: {
+            /** Attachment Ids */
+            attachment_ids?: string[];
+            /** Body */
+            body?: string | null;
+            /** Client Id */
+            client_id?: string | null;
+            /**
+             * Recipient Email
+             * Format: email
+             */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Template Id */
+            template_id?: string | null;
+            /** Variables */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        /** MatterComposeEmailPreviewResponse */
+        MatterComposeEmailPreviewResponse: {
+            /** Attachments */
+            attachments?: components["schemas"]["ComposeEmailAttachmentSummary"][];
+            /** Body */
+            body: string;
+            /** Invalid Placeholders */
+            invalid_placeholders?: string[];
+            /** Missing Variables */
+            missing_variables?: string[];
+            /** Preview Expires At */
+            preview_expires_at?: string | null;
+            /** Preview Token */
+            preview_token?: string | null;
+            /** Resolved Variables */
+            resolved_variables?: {
+                [key: string]: string;
+            };
+            /** Subject */
+            subject: string;
+        };
+        /**
+         * MatterComposeEmailSendRequest
+         * @description Compose & Send delivery request requiring a bound server-issued preview token.
+         */
+        MatterComposeEmailSendRequest: {
+            /** Attachment Ids */
+            attachment_ids?: string[];
+            /** Body */
+            body?: string | null;
+            /** Client Id */
+            client_id?: string | null;
+            /** Preview Token */
+            preview_token: string;
+            /**
+             * Recipient Email
+             * Format: email
+             */
+            recipient_email: string;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Template Id */
+            template_id?: string | null;
+            /** Variables */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        /**
          * MatterCounselContextResponse
          * @description Two independent bounded pages; monetary totals describe only these pages.
          */
@@ -41810,6 +43682,10 @@ export interface components {
              * @enum {string}
              */
             status: "intake" | "active" | "on_hold" | "disposed" | "closed";
+            /** Tag Ids */
+            tag_ids?: string[];
+            /** Tag Names */
+            tag_names?: string[];
             /** Team Id */
             team_id?: string | null;
             /** Temporary E Case Number */
@@ -42088,47 +43964,6 @@ export interface components {
             score: number;
             /** Snippet */
             snippet: string;
-        };
-        /** MatterEmailPreviewRequest */
-        MatterEmailPreviewRequest: {
-            /** Body */
-            body?: string | null;
-            /** Client Id */
-            client_id?: string | null;
-            /**
-             * Recipient Email
-             * Format: email
-             */
-            recipient_email: string;
-            /** Recipient Name */
-            recipient_name?: string | null;
-            /** Subject */
-            subject?: string | null;
-            /** Template Id */
-            template_id?: string | null;
-            /** Variables */
-            variables?: {
-                [key: string]: string;
-            };
-        };
-        /** MatterEmailPreviewResponse */
-        MatterEmailPreviewResponse: {
-            /** Body */
-            body: string;
-            /** Invalid Placeholders */
-            invalid_placeholders?: string[];
-            /** Missing Variables */
-            missing_variables?: string[];
-            /** Preview Expires At */
-            preview_expires_at?: string | null;
-            /** Preview Token */
-            preview_token?: string | null;
-            /** Resolved Variables */
-            resolved_variables?: {
-                [key: string]: string;
-            };
-            /** Subject */
-            subject: string;
         };
         /**
          * MatterEthicalWallDirectoryRecord
@@ -42598,6 +44433,11 @@ export interface components {
             cancelled_at?: string | null;
             /** Company Id */
             company_id: string;
+            /**
+             * Conflict Hold Count
+             * @default 0
+             */
+            conflict_hold_count: number;
             /** Content Type */
             content_type?: string | null;
             /**
@@ -42682,6 +44522,57 @@ export interface components {
              * @enum {string}
              */
             status: "valid" | "invalid" | "duplicate" | "created" | "failed";
+        };
+        /** MatterInvoicePaymentRecord */
+        MatterInvoicePaymentRecord: {
+            /** Amount Minor */
+            amount_minor: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Id */
+            id: string;
+            /** Invoice Id */
+            invoice_id: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Paid On
+             * Format: date
+             */
+            paid_on: string;
+            /** Payment Mode */
+            payment_mode: string;
+            /** Payment Reference */
+            payment_reference?: string | null;
+            /** Recorded By Membership Id */
+            recorded_by_membership_id?: string | null;
+            /** Recorded By Name */
+            recorded_by_name?: string | null;
+        };
+        /** MatterInvoicePaymentsListResponse */
+        MatterInvoicePaymentsListResponse: {
+            /** Amount Received Minor */
+            amount_received_minor: number;
+            /** Balance Due Minor */
+            balance_due_minor: number;
+            /** Invoice Id */
+            invoice_id: string;
+            /** Payments */
+            payments: components["schemas"]["MatterInvoicePaymentRecord"][];
+            /** Total Amount Minor */
+            total_amount_minor: number;
+        };
+        /** MatterInvoicesExtendedResponse */
+        MatterInvoicesExtendedResponse: {
+            /** Invoices */
+            invoices: components["schemas"]["InvoiceWorkflowRecord"][];
         };
         /** MatterIpLinkListResponse */
         MatterIpLinkListResponse: {
@@ -42929,6 +44820,9 @@ export interface components {
             cnr_number?: string | null;
             /** Company Id */
             company_id: string;
+            conflict_check?: components["schemas"]["ConflictCheckRecord"] | null;
+            /** Conflict Status */
+            conflict_status?: ("clear" | "on_hold" | "conflicted" | "waived") | null;
             /** Court Forum Number */
             court_forum_number?: string | null;
             /** Court Id */
@@ -43096,6 +44990,40 @@ export interface components {
              * @enum {string}
              */
             status: "supported" | "insufficient_evidence";
+        };
+        /** MatterSharedTeamGrantRecord */
+        MatterSharedTeamGrantRecord: {
+            /**
+             * Access Level
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Grant Id */
+            grant_id: string;
+            /** Member Count */
+            member_count: number;
+            /** Team Id */
+            team_id: string;
+            /** Team Is Active */
+            team_is_active: boolean;
+            /** Team Name */
+            team_name: string;
+            /** Team Slug */
+            team_slug: string;
+        };
+        /** MatterSharedTeamsResponse */
+        MatterSharedTeamsResponse: {
+            /** Can Manage Grants */
+            can_manage_grants: boolean;
+            /** Grants */
+            grants: components["schemas"]["MatterSharedTeamGrantRecord"][];
+            /** Matter Id */
+            matter_id: string;
         };
         /** MatterStatuteReferenceCreateRequest */
         MatterStatuteReferenceCreateRequest: {
@@ -43593,6 +45521,8 @@ export interface components {
             responsible_lawyer_membership_id?: string | null;
             /** Status */
             status?: ("intake" | "active" | "on_hold" | "disposed" | "closed") | null;
+            /** Tag Names */
+            tag_names?: string[] | null;
             /** Team Id */
             team_id?: string | null;
             /** Temporary E Case Number */
@@ -45546,6 +47476,18 @@ export interface components {
             /** Primary Contact Phone */
             primary_contact_phone?: string | null;
         };
+        /** OutsideCounselDetailResponse */
+        OutsideCounselDetailResponse: {
+            /** Assignments */
+            assignments: components["schemas"]["OutsideCounselAssignmentRecord"][];
+            /** Invoices */
+            invoices: components["schemas"]["OutsideCounselProfileInvoiceSummary"][];
+            profile: components["schemas"]["OutsideCounselRecord"];
+            /** Spend Records */
+            spend_records: components["schemas"]["OutsideCounselSpendRecord"][];
+            /** Tasks */
+            tasks: components["schemas"]["OutsideCounselTaskRecord"][];
+        };
         /** OutsideCounselMatterSpendSummary */
         OutsideCounselMatterSpendSummary: {
             /** Approved Spend Minor */
@@ -45571,12 +47513,22 @@ export interface components {
             matter_title: string;
             /** Multi Currency */
             multi_currency: boolean;
+            /**
+             * Outstanding Minor
+             * @default 0
+             */
+            outstanding_minor: number;
             /** Overdue Invoice Count */
             overdue_invoice_count: number;
             /** Payment Status Counts */
             payment_status_counts: {
                 [key: string]: number;
             };
+            /**
+             * Pending Claims Minor
+             * @default 0
+             */
+            pending_claims_minor: number;
             /** Pending Invoice Count */
             pending_invoice_count: number;
             /** Total Agreed Minor */
@@ -45588,16 +47540,40 @@ export interface components {
             /** Total Spend Minor */
             total_spend_minor: number;
         };
+        /** OutsideCounselOverdueCheckResponse */
+        OutsideCounselOverdueCheckResponse: {
+            /** Checked Count */
+            checked_count: number;
+            /** Notified Count */
+            notified_count: number;
+            /** Overdue Count */
+            overdue_count: number;
+        };
         /** OutsideCounselPortfolioSummary */
         OutsideCounselPortfolioSummary: {
             /** Active Assignment Count */
             active_assignment_count: number;
+            /**
+             * Active Counsel Count
+             * @default 0
+             */
+            active_counsel_count: number;
+            /**
+             * Active Task Count
+             * @default 0
+             */
+            active_task_count: number;
             /** Approved Spend Minor */
             approved_spend_minor: number;
             /** Collected Invoice Minor */
             collected_invoice_minor: number;
             /** Company Id */
             company_id: string;
+            /**
+             * Completed Task Count
+             * @default 0
+             */
+            completed_task_count: number;
             /**
              * Currency
              * @default INR
@@ -45609,16 +47585,36 @@ export interface components {
             currency_count: number;
             /** Disputed Spend Minor */
             disputed_spend_minor: number;
+            /**
+             * Inactive Counsel Count
+             * @default 0
+             */
+            inactive_counsel_count: number;
             /** Multi Currency */
             multi_currency: boolean;
             /** Outstanding Invoice Minor */
             outstanding_invoice_minor: number;
+            /**
+             * Outstanding Minor
+             * @default 0
+             */
+            outstanding_minor: number;
             /** Overdue Invoice Count */
             overdue_invoice_count: number;
+            /**
+             * Overdue Task Count
+             * @default 0
+             */
+            overdue_task_count: number;
             /** Payment Status Counts */
             payment_status_counts: {
                 [key: string]: number;
             };
+            /**
+             * Pending Claims Minor
+             * @default 0
+             */
+            pending_claims_minor: number;
             /** Pending Invoice Count */
             pending_invoice_count: number;
             /** Preferred Panel Count */
@@ -45627,6 +47623,11 @@ export interface components {
             profile_count: number;
             /** Profitability Signal Minor */
             profitability_signal_minor: number;
+            /**
+             * Submitted For Review Count
+             * @default 0
+             */
+            submitted_for_review_count: number;
             /** Total Agreed Minor */
             total_agreed_minor: number;
             /** Total Budget Minor */
@@ -45639,6 +47640,41 @@ export interface components {
             total_pending_minor: number;
             /** Total Spend Minor */
             total_spend_minor: number;
+        };
+        /** OutsideCounselProfileInvoiceSummary */
+        OutsideCounselProfileInvoiceSummary: {
+            /** Amount Received Minor */
+            amount_received_minor: number;
+            /** Balance Due Minor */
+            balance_due_minor: number;
+            /** Currency */
+            currency: string;
+            /** Due On */
+            due_on?: string | null;
+            /** Id */
+            id: string;
+            /** Invoice Number */
+            invoice_number: string;
+            /**
+             * Is Superseded
+             * @default false
+             */
+            is_superseded: boolean;
+            /**
+             * Issued On
+             * Format: date
+             */
+            issued_on: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Status */
+            status: string;
+            /** Total Amount Minor */
+            total_amount_minor: number;
         };
         /** OutsideCounselRecommendationRecord */
         OutsideCounselRecommendationRecord: {
@@ -45705,6 +47741,11 @@ export interface components {
         OutsideCounselRecord: {
             /** Active Matters Count */
             active_matters_count: number;
+            /**
+             * Active Tasks Count
+             * @default 0
+             */
+            active_tasks_count: number;
             /** Approved Spend Minor */
             approved_spend_minor: number;
             /** Company Id */
@@ -45737,6 +47778,11 @@ export interface components {
             primary_contact_name: string | null;
             /** Primary Contact Phone */
             primary_contact_phone: string | null;
+            /**
+             * Submitted Tasks Count
+             * @default 0
+             */
+            submitted_tasks_count: number;
             /** Total Matters Count */
             total_matters_count: number;
             /** Total Spend Minor */
@@ -45883,6 +47929,313 @@ export interface components {
             stage_label?: string | null;
             /** Status */
             status?: ("submitted" | "approved" | "partially_approved" | "disputed" | "paid") | null;
+        };
+        /** OutsideCounselSubmissionListResponse */
+        OutsideCounselSubmissionListResponse: {
+            /** Submissions */
+            submissions: components["schemas"]["OutsideCounselSubmissionRecord"][];
+        };
+        /** OutsideCounselSubmissionRecord */
+        OutsideCounselSubmissionRecord: {
+            /** Attachment Id */
+            attachment_id: string;
+            /** Category Label */
+            category_label: string;
+            /** Content Type */
+            content_type?: string | null;
+            /** Counsel Name */
+            counsel_name?: string | null;
+            /**
+             * Document Category
+             * @default Outside Counsel Submission
+             */
+            document_category: string;
+            /** Document Type */
+            document_type?: string | null;
+            /** File Versions */
+            file_versions?: components["schemas"]["OutsideCounselTaskFileRecord"][];
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Original Filename */
+            original_filename: string;
+            /** Outside Counsel Id */
+            outside_counsel_id?: string | null;
+            /** Outside Counsel Task Id */
+            outside_counsel_task_id?: string | null;
+            /** Review Status */
+            review_status?: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Submitted By Email */
+            submitted_by_email?: string | null;
+            /** Submitted By Name */
+            submitted_by_name?: string | null;
+            /** Submitted By Portal User Id */
+            submitted_by_portal_user_id?: string | null;
+            /** Task Title */
+            task_title?: string | null;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+        };
+        /** OutsideCounselTaskCancelRequest */
+        OutsideCounselTaskCancelRequest: {
+            /** Reason */
+            reason: string;
+        };
+        /** OutsideCounselTaskCreateRequest */
+        OutsideCounselTaskCreateRequest: {
+            /** Assigned On */
+            assigned_on?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Expected Deliverables */
+            expected_deliverables?: string[];
+            /** Instructions */
+            instructions?: string | null;
+            /** Internal Contact Membership Id */
+            internal_contact_membership_id?: string | null;
+            /** Portal User Id */
+            portal_user_id: string;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /** Reference Document Ids */
+            reference_document_ids?: string[];
+            /**
+             * Requires Document
+             * @default true
+             */
+            requires_document: boolean;
+            /** Title */
+            title: string;
+        };
+        /** OutsideCounselTaskFileDecisionInput */
+        OutsideCounselTaskFileDecisionInput: {
+            /** Comment */
+            comment?: string | null;
+            /** File Id */
+            file_id: string;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "approved" | "changes_requested" | "rejected";
+        };
+        /** OutsideCounselTaskFileRecord */
+        OutsideCounselTaskFileRecord: {
+            /** Can Replace */
+            can_replace: boolean;
+            /** Content Type */
+            content_type?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Matter Attachment Id */
+            matter_attachment_id?: string | null;
+            /** Original Filename */
+            original_filename: string;
+            /** Portal User Id */
+            portal_user_id?: string | null;
+            /** Replace Count */
+            replace_count: number;
+            /** Replaced At */
+            replaced_at?: string | null;
+            /** Replaced From File Id */
+            replaced_from_file_id?: string | null;
+            /** Review Comment */
+            review_comment?: string | null;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending_submission" | "submitted_for_review" | "changes_requested" | "approved" | "rejected";
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Reviewed By Membership Id */
+            reviewed_by_membership_id?: string | null;
+            /** Reviewed By Name */
+            reviewed_by_name?: string | null;
+            /** Sha256 Hex */
+            sha256_hex: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Stage Status
+             * @enum {string}
+             */
+            stage_status: "staged" | "replaced" | "submitted" | "superseded";
+            /** Submission Version */
+            submission_version: number;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Task Id */
+            task_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** OutsideCounselTaskListResponse */
+        OutsideCounselTaskListResponse: {
+            /** Permissions */
+            permissions?: {
+                [key: string]: boolean;
+            } | null;
+            /** Tasks */
+            tasks: components["schemas"]["OutsideCounselTaskRecord"][];
+        };
+        /** OutsideCounselTaskReassignRequest */
+        OutsideCounselTaskReassignRequest: {
+            /** New Portal User Id */
+            new_portal_user_id: string;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** OutsideCounselTaskRecord */
+        OutsideCounselTaskRecord: {
+            /**
+             * Assigned On
+             * Format: date
+             */
+            assigned_on: string;
+            /** Assignment Id */
+            assignment_id?: string | null;
+            /** Company Id */
+            company_id: string;
+            /** Completion Note */
+            completion_note?: string | null;
+            /** Counsel Name */
+            counsel_name?: string | null;
+            /** Counsel Status Label */
+            counsel_status_label: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Expected Deliverables */
+            expected_deliverables?: string[];
+            /** Files */
+            files?: components["schemas"]["OutsideCounselTaskFileRecord"][];
+            /** Firm Status Label */
+            firm_status_label: string;
+            /** Id */
+            id: string;
+            /** Instructions */
+            instructions?: string | null;
+            /** Internal Contact Membership Id */
+            internal_contact_membership_id?: string | null;
+            /** Internal Contact Name */
+            internal_contact_name?: string | null;
+            /**
+             * Is Overdue
+             * @default false
+             */
+            is_overdue: boolean;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Outside Counsel Id */
+            outside_counsel_id?: string | null;
+            /** Portal User Email */
+            portal_user_email?: string | null;
+            /** Portal User Id */
+            portal_user_id: string;
+            /** Portal User Name */
+            portal_user_name?: string | null;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /** Reassigned From Portal User Id */
+            reassigned_from_portal_user_id?: string | null;
+            /** Reference Documents */
+            reference_documents?: components["schemas"]["OutsideCounselTaskReferenceDocRecord"][];
+            /**
+             * Requires Document
+             * @default true
+             */
+            requires_document: boolean;
+            /** Review Comment */
+            review_comment?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Reviewed By Membership Id */
+            reviewed_by_membership_id?: string | null;
+            /** Reviewed By Name */
+            reviewed_by_name?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "in_progress" | "submitted_for_review" | "changes_requested" | "completed" | "cancelled" | "reassigned";
+            /**
+             * Submission Version
+             * @default 0
+             */
+            submission_version: number;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** OutsideCounselTaskReferenceDocRecord */
+        OutsideCounselTaskReferenceDocRecord: {
+            /** Content Type */
+            content_type?: string | null;
+            /** Id */
+            id: string;
+            /** Matter Attachment Id */
+            matter_attachment_id: string;
+            /** Original Filename */
+            original_filename: string;
+            /**
+             * Size Bytes
+             * @default 0
+             */
+            size_bytes: number;
+        };
+        /** OutsideCounselTaskReviewRequest */
+        OutsideCounselTaskReviewRequest: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "request_changes" | "reject";
+            /** File Decisions */
+            file_decisions?: components["schemas"]["OutsideCounselTaskFileDecisionInput"][];
         };
         /** OutsideCounselUpdateRequest */
         OutsideCounselUpdateRequest: {
@@ -47120,6 +49473,72 @@ export interface components {
             /** Provider Order Id */
             provider_order_id: string | null;
         };
+        /** PersistedFilingChecklistItemResponse */
+        PersistedFilingChecklistItemResponse: {
+            /** Auto Satisfied */
+            auto_satisfied: boolean;
+            /** Auto Satisfied Reason */
+            auto_satisfied_reason?: string | null;
+            /** Category */
+            category: string;
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Required */
+            required: boolean;
+        };
+        /** PersistedFilingChecklistResponse */
+        PersistedFilingChecklistResponse: {
+            /** Checked Items */
+            checked_items?: {
+                [key: string]: boolean;
+            };
+            /** Copies Required */
+            copies_required: number;
+            /** Court Display Name */
+            court_display_name: string;
+            /** Court Fee Note */
+            court_fee_note: string;
+            /** Court Profile Key */
+            court_profile_key: string;
+            /** Draft Id */
+            draft_id: string;
+            /** Items */
+            items: components["schemas"]["PersistedFilingChecklistItemResponse"][];
+            /** Limitation Note */
+            limitation_note?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Missing Required Field Count */
+            missing_required_field_count: number;
+            /** Required Field Findings */
+            required_field_findings: components["schemas"]["PersistedFilingRequiredFieldFindingResponse"][];
+            /** Template Type */
+            template_type: string;
+        };
+        /** PersistedFilingRequiredFieldFindingResponse */
+        PersistedFilingRequiredFieldFindingResponse: {
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Required */
+            required: boolean;
+            /** Satisfied */
+            satisfied: boolean;
+            /** Source */
+            source?: string | null;
+        };
         /** PhoneChannelAdminRecord */
         PhoneChannelAdminRecord: {
             /**
@@ -47873,6 +50292,8 @@ export interface components {
              * @default true
              */
             show_status: boolean;
+            /** Tasks */
+            tasks?: components["schemas"]["PortalInviteTaskInput"][];
         };
         /** PortalInviteResponse */
         PortalInviteResponse: {
@@ -47881,6 +50302,36 @@ export interface components {
             /** Grants */
             grants: components["schemas"]["PortalGrantRecord"][];
             portal_user: components["schemas"]["PortalUserRecord"];
+            /** Tasks */
+            tasks?: components["schemas"]["OutsideCounselTaskRecord"][];
+        };
+        /** PortalInviteTaskInput */
+        PortalInviteTaskInput: {
+            /** Assigned On */
+            assigned_on?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Expected Deliverables */
+            expected_deliverables?: string[];
+            /** Instructions */
+            instructions?: string | null;
+            /** Internal Contact Membership Id */
+            internal_contact_membership_id?: string | null;
+            /**
+             * Priority
+             * @default normal
+             * @enum {string}
+             */
+            priority: "normal" | "high" | "urgent";
+            /** Reference Document Ids */
+            reference_document_ids?: string[];
+            /**
+             * Requires Document
+             * @default true
+             */
+            requires_document: boolean;
+            /** Title */
+            title: string;
         };
         /** PortalIpDeadlineRecord */
         PortalIpDeadlineRecord: {
@@ -48102,6 +50553,16 @@ export interface components {
         };
         /** PortalOcInvoiceRecord */
         PortalOcInvoiceRecord: {
+            /**
+             * Amount Received Minor
+             * @default 0
+             */
+            amount_received_minor: number;
+            /**
+             * Balance Due Minor
+             * @default 0
+             */
+            balance_due_minor: number;
             /** Counsel Address */
             counsel_address?: string | null;
             /** Counsel Firm Name */
@@ -48122,12 +50583,18 @@ export interface components {
             invoice_number: string;
             /** Issued On */
             issued_on: string;
+            /** Linked Task Ids */
+            linked_task_ids?: string[];
+            /** Rejection Reason */
+            rejection_reason?: string | null;
             /** Status */
             status: string;
             /** Submitted By Portal User Id */
             submitted_by_portal_user_id?: string | null;
             /** Subtotal Amount Minor */
             subtotal_amount_minor: number;
+            /** Supersedes Invoice Id */
+            supersedes_invoice_id?: string | null;
             /** Total Amount Minor */
             total_amount_minor: number;
         };
@@ -48157,8 +50624,22 @@ export interface components {
             issued_on: string;
             /** Line Items */
             line_items: components["schemas"]["PortalOcInvoiceLineItemPayload"][];
+            /** Linked Task Ids */
+            linked_task_ids?: string[];
             /** Notes */
             notes?: string | null;
+            /** Supersedes Invoice Id */
+            supersedes_invoice_id?: string | null;
+        };
+        /** PortalOcTaskStatusUpdatePayload */
+        PortalOcTaskStatusUpdatePayload: {
+            /** Status */
+            status: string;
+        };
+        /** PortalOcTaskSubmitPayload */
+        PortalOcTaskSubmitPayload: {
+            /** Written Update Text */
+            written_update_text?: string | null;
         };
         /** PortalOcTimeEntryListResponse */
         PortalOcTimeEntryListResponse: {
@@ -50713,6 +53194,15 @@ export interface components {
              */
             updated_at: string;
         };
+        /** SaveFilingChecklistRequest */
+        SaveFilingChecklistRequest: {
+            /** Court Profile */
+            court_profile?: string | null;
+            /** Items */
+            items: {
+                [key: string]: boolean;
+            };
+        };
         /** ScopeSnapshot */
         ScopeSnapshot: {
             /** Access Policy Version */
@@ -52182,6 +54672,33 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["TargetOption"][];
         };
+        /** TaskDeleteResponse */
+        TaskDeleteResponse: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Task Id */
+            task_id: string;
+        };
+        /** TaskManageUpdateRequest */
+        TaskManageUpdateRequest: {
+            /** Assigned To Membership Id */
+            assigned_to_membership_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Due On */
+            due_on?: string | null;
+            /** Owner Membership Id */
+            owner_membership_id?: string | null;
+            /** Priority */
+            priority?: ("low" | "medium" | "high" | "urgent") | null;
+            /** Status */
+            status?: ("todo" | "in_progress" | "blocked" | "completed" | "cancelled") | null;
+            /** Title */
+            title?: string | null;
+        };
         /** TDSReconciliationCreateRequest */
         TDSReconciliationCreateRequest: {
             /** Certificate Number */
@@ -52225,8 +54742,126 @@ export interface components {
              */
             tds_deposited_minor: number;
         };
+        /** TeamActivityRecord */
+        TeamActivityRecord: {
+            /** Action */
+            action: string;
+            /** Actor Membership Id */
+            actor_membership_id?: string | null;
+            /** Actor Name */
+            actor_name?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** New Value */
+            new_value?: string | null;
+            /** Previous Value */
+            previous_value?: string | null;
+            /** Summary */
+            summary: string;
+            /** Target Id */
+            target_id?: string | null;
+            /** Target Type */
+            target_type: string;
+        };
+        /** TeamAssignableMatterRecord */
+        TeamAssignableMatterRecord: {
+            /** Case Number */
+            case_number?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /** Current Access Level */
+            current_access_level?: ("view" | "edit" | "manage") | null;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /** Status */
+            status: string;
+        };
+        /** TeamAssignableMattersResponse */
+        TeamAssignableMattersResponse: {
+            /** Matters */
+            matters: components["schemas"]["TeamAssignableMatterRecord"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /** TeamAssignedMatterRecord */
+        TeamAssignedMatterRecord: {
+            /**
+             * Access Level
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /**
+             * Assignment Source
+             * @enum {string}
+             */
+            assignment_source: "team_grant" | "primary_team" | "both";
+            /** Case Number */
+            case_number?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /** Grant Id */
+            grant_id?: string | null;
+            /** Granted At */
+            granted_at?: string | null;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /** Status */
+            status: string;
+        };
+        /** TeamBulkAssignMattersRequest */
+        TeamBulkAssignMattersRequest: {
+            /**
+             * Access Level
+             * @default view
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /** Matter Ids */
+            matter_ids: string[];
+            /** Reason */
+            reason?: string | null;
+        };
+        /** TeamBulkAssignMattersResponse */
+        TeamBulkAssignMattersResponse: {
+            /**
+             * Access Level
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /** Assigned Count */
+            assigned_count: number;
+            /** Assigned Matters */
+            assigned_matters: components["schemas"]["TeamAssignedMatterRecord"][];
+            /** Matter Ids */
+            matter_ids: string[];
+            /** Team Id */
+            team_id: string;
+            /** Updated Count */
+            updated_count: number;
+        };
         /** TeamCreateRequest */
         TeamCreateRequest: {
+            /** Department */
+            department?: string | null;
             /** Description */
             description?: string | null;
             /**
@@ -52235,8 +54870,14 @@ export interface components {
              * @enum {string}
              */
             kind: "team" | "department" | "practice_area";
+            /** Leader Membership Id */
+            leader_membership_id?: string | null;
+            /** Member Membership Ids */
+            member_membership_ids?: string[];
             /** Name */
             name: string;
+            /** Practice Area */
+            practice_area?: string | null;
             /** Slug */
             slug: string;
         };
@@ -52268,12 +54909,64 @@ export interface components {
             /** Team Scoping Enabled */
             team_scoping_enabled: boolean;
         };
+        /** TeamDetailResponse */
+        TeamDetailResponse: {
+            /** Activity */
+            activity: components["schemas"]["TeamActivityRecord"][];
+            /** Assigned Matters */
+            assigned_matters: components["schemas"]["TeamAssignedMatterRecord"][];
+            permissions: components["schemas"]["TeamPermissionSummary"];
+            team: components["schemas"]["TeamRecord"];
+        };
+        /** TeamEligibleMemberRecord */
+        TeamEligibleMemberRecord: {
+            /** Department */
+            department?: string | null;
+            /** Designation */
+            designation?: string | null;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Is Already Member
+             * @default false
+             */
+            is_already_member: boolean;
+            /** Membership Id */
+            membership_id: string;
+        };
+        /** TeamEligibleMembersResponse */
+        TeamEligibleMembersResponse: {
+            /** Members */
+            members: components["schemas"]["TeamEligibleMemberRecord"][];
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * TeamLeaderAssignRequest
+         * @description Atomically appoint, replace, or clear the primary Team Leader.
+         */
+        TeamLeaderAssignRequest: {
+            /** Membership Id */
+            membership_id?: string | null;
+        };
         /** TeamListResponse */
         TeamListResponse: {
             /** Team Scoping Enabled */
             team_scoping_enabled: boolean;
             /** Teams */
             teams: components["schemas"]["TeamRecord"][];
+        };
+        /** TeamMatterAccessUpdateRequest */
+        TeamMatterAccessUpdateRequest: {
+            /**
+             * Access Level
+             * @enum {string}
+             */
+            access_level: "view" | "edit" | "manage";
+            /** Reason */
+            reason?: string | null;
         };
         /** TeamMembershipCreateRequest */
         TeamMembershipCreateRequest: {
@@ -52310,8 +55003,69 @@ export interface components {
             /** Team Id */
             team_id: string;
         };
+        /** TeamPermissionSummary */
+        TeamPermissionSummary: {
+            /** Access Level Counts */
+            access_level_counts: {
+                [key: string]: number;
+            };
+            /** Can Appoint Leader */
+            can_appoint_leader: boolean;
+            /** Can Assign Matters */
+            can_assign_matters: boolean;
+            /** Can Delete Team */
+            can_delete_team: boolean;
+            /** Can Edit Team */
+            can_edit_team: boolean;
+            /** Can Manage Members */
+            can_manage_members: boolean;
+            /** Can Toggle Scoping */
+            can_toggle_scoping: boolean;
+            /** Primary Scoped Matter Count */
+            primary_scoped_matter_count: number;
+            /** Rules */
+            rules: string[];
+            /** Team Scoping Enabled */
+            team_scoping_enabled: boolean;
+            /**
+             * Viewer Role
+             * @enum {string}
+             */
+            viewer_role: "workspace_owner" | "team_leader" | "team_member" | "viewer";
+        };
+        /** TeamReassignMattersRequest */
+        TeamReassignMattersRequest: {
+            /** Target Team Id */
+            target_team_id?: string | null;
+        };
+        /** TeamReassignMattersResponse */
+        TeamReassignMattersResponse: {
+            /** Migrated Grant Count */
+            migrated_grant_count: number;
+            /** Reassigned Primary Matter Count */
+            reassigned_primary_matter_count: number;
+            /** Source Team Id */
+            source_team_id: string;
+            /** Target Team Id */
+            target_team_id: string | null;
+        };
         /** TeamRecord */
         TeamRecord: {
+            /**
+             * Assigned Matter Count
+             * @default 0
+             */
+            assigned_matter_count: number;
+            /**
+             * Can Manage Members
+             * @default false
+             */
+            can_manage_members: boolean;
+            /**
+             * Can Manage Team
+             * @default false
+             */
+            can_manage_team: boolean;
             /** Company Id */
             company_id: string;
             /**
@@ -52319,6 +55073,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Department */
+            department?: string | null;
             /** Description */
             description: string | null;
             /** Id */
@@ -52326,16 +55082,34 @@ export interface components {
             /** Is Active */
             is_active: boolean;
             /**
+             * Is Current User Lead
+             * @default false
+             */
+            is_current_user_lead: boolean;
+            /**
+             * Is Current User Member
+             * @default false
+             */
+            is_current_user_member: boolean;
+            /**
              * Kind
              * @enum {string}
              */
             kind: "team" | "department" | "practice_area";
+            /** Leader Email */
+            leader_email?: string | null;
+            /** Leader Membership Id */
+            leader_membership_id?: string | null;
+            /** Leader Name */
+            leader_name?: string | null;
             /** Member Count */
             member_count: number;
             /** Members */
             members: components["schemas"]["TeamMembershipRecord"][];
             /** Name */
             name: string;
+            /** Practice Area */
+            practice_area?: string | null;
             /** Slug */
             slug: string;
             /**
@@ -52356,6 +55130,8 @@ export interface components {
         };
         /** TeamUpdateRequest */
         TeamUpdateRequest: {
+            /** Department */
+            department?: string | null;
             /** Description */
             description?: string | null;
             /** Is Active */
@@ -52364,6 +55140,35 @@ export interface components {
             kind?: ("team" | "department" | "practice_area") | null;
             /** Name */
             name?: string | null;
+            /** Practice Area */
+            practice_area?: string | null;
+            /** Slug */
+            slug?: string | null;
+        };
+        /** TemplatePrefillResponse */
+        TemplatePrefillResponse: {
+            /** Matter Id */
+            matter_id: string;
+            /**
+             * Populated Count
+             * @default 0
+             */
+            populated_count: number;
+            /** Sources */
+            sources?: {
+                [key: string]: string;
+            };
+            /** Template Type */
+            template_type: string;
+            /**
+             * Total Fields
+             * @default 0
+             */
+            total_fields: number;
+            /** Values */
+            values?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * TemplateRecommendationResponse
@@ -53792,8 +56597,8 @@ export interface components {
              */
             target_language: "en" | "hi" | "mr" | "gu" | "ta" | "te" | "kn" | "bn" | "ml" | "pa" | "od" | "ur" | "as";
         };
-        /** TrialStartRequest */
-        TrialStartRequest: {
+        /** TrialStartWithOtpRequest */
+        TrialStartWithOtpRequest: {
             /** Company Name */
             company_name: string;
             /** Company Slug */
@@ -53809,6 +56614,10 @@ export interface components {
             gstin?: string | null;
             /** Mobile */
             mobile?: string | null;
+            /** Otp Challenge Id */
+            otp_challenge_id?: string | null;
+            /** Otp Code */
+            otp_code?: string | null;
             /**
              * Owner Email
              * Format: email
@@ -53844,6 +56653,58 @@ export interface components {
             id: string;
             /** Is Active */
             is_active: boolean;
+        };
+        /** ValidatedCourtOrderCreateRequest */
+        ValidatedCourtOrderCreateRequest: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /**
+             * Is Interim Order
+             * @default false
+             */
+            is_interim_order: boolean;
+            /** Judge Names */
+            judge_names?: string[] | null;
+            /** Order Attachment Id */
+            order_attachment_id?: string | null;
+            /**
+             * Order Date
+             * Format: date
+             */
+            order_date: string;
+            /** Order Kind */
+            order_kind?: ("daily_order" | "interim_order" | "stay_order" | "final_judgment" | "other") | null;
+            /** Order Text */
+            order_text?: string | null;
+            /**
+             * Source
+             * @default manual_remarks
+             */
+            source: string;
+            /** Source Reference */
+            source_reference?: string | null;
+            /** Stay Effective Until */
+            stay_effective_until?: string | null;
+            /** Stay Status */
+            stay_status?: ("none" | "granted" | "continued" | "modified" | "vacated" | "unknown") | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** ValidatedCourtOrderCreateResponse */
+        ValidatedCourtOrderCreateResponse: {
+            /**
+             * Compliance Items Count
+             * @default 0
+             */
+            compliance_items_count: number;
+            order: components["schemas"]["MatterCourtOrderRecord"];
+            /**
+             * Proceeding Signals Count
+             * @default 0
+             */
+            proceeding_signals_count: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -54078,6 +56939,75 @@ export interface components {
             policy_url: string;
             /** Version */
             version: string;
+        };
+        /** WorkspaceOtpSendRequest */
+        WorkspaceOtpSendRequest: {
+            /** Company Name */
+            company_name: string;
+            /** Company Slug */
+            company_slug: string;
+            /**
+             * Company Type
+             * @default law_firm
+             * @enum {string}
+             */
+            company_type: "law_firm" | "corporate_legal" | "solo";
+            /** Gstin */
+            gstin?: string | null;
+            /** Mobile */
+            mobile?: string | null;
+            /**
+             * Owner Email
+             * Format: email
+             */
+            owner_email: string;
+            /** Owner Full Name */
+            owner_full_name: string;
+        };
+        /** WorkspaceOtpSendResponse */
+        WorkspaceOtpSendResponse: {
+            /** Challenge Id */
+            challenge_id: string;
+            /** Debug Otp */
+            debug_otp?: string | null;
+            /**
+             * Delivered
+             * @default true
+             */
+            delivered: boolean;
+            /** Email */
+            email: string;
+            /** Expires In Seconds */
+            expires_in_seconds: number;
+            /** Resend After Seconds */
+            resend_after_seconds: number;
+        };
+        /** WorkspaceOtpVerifyRequest */
+        WorkspaceOtpVerifyRequest: {
+            /** Challenge Id */
+            challenge_id: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Otp Code */
+            otp_code: string;
+        };
+        /** WorkspaceOtpVerifyResponse */
+        WorkspaceOtpVerifyResponse: {
+            /** Challenge Id */
+            challenge_id: string;
+            /**
+             * Verified
+             * @default true
+             */
+            verified: boolean;
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
         };
     };
     responses: never;
@@ -55889,6 +58819,74 @@ export interface operations {
             };
         };
     };
+    delete_matter_billing_rate_route_api_admin_matter_billing__profile_id__rates__rate_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+                rate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterBillingRateDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_matter_billing_rate_api_admin_matter_billing__profile_id__rates__rate_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+                rate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatterBillingRateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterBillingRateRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_matter_invoice_number_preview_api_admin_matter_billing_invoice_number_preview_get: {
         parameters: {
             query?: {
@@ -56380,6 +59378,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortalIpGrantRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_portal_matter_grants_api_admin_portal_matter_grants_get: {
+        parameters: {
+            query?: {
+                include_revoked?: boolean;
+                matter_id?: string | null;
+                role?: ("client" | "outside_counsel") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMatterPortalGrantListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_admin_revoke_portal_matter_grant_api_admin_portal_matter_grants__grant_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminRevokeMatterGrantPayload"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMatterPortalGrantRecord"];
                 };
             };
             /** @description Validation Error */
@@ -59304,7 +62370,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TrialStartRequest"];
+                "application/json": components["schemas"]["TrialStartWithOtpRequest"];
             };
         };
         responses: {
@@ -59317,6 +62383,72 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_trial_registration_otp_send_api_billing_trials_otp_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceOtpSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOtpSendResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_trial_registration_otp_verify_api_billing_trials_otp_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceOtpVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOtpVerifyResponse"];
                 };
             };
             /** @description Validation Error */
@@ -61092,7 +64224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmployeeListResponse"];
+                    "application/json": components["schemas"]["EmployeeListWithTeamsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -61255,7 +64387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmployeeMatterAccessResponse"];
+                    "application/json": components["schemas"]["EmployeeMatterAccessWithTeamsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -61899,6 +65031,41 @@ export interface operations {
             };
         };
     };
+    post_approve_conflict_hold_api_conflict_checks__check_id__approve_hold_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictCheckResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictCheckRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     current_company_contracts_api_contracts__get: {
         parameters: {
             query?: {
@@ -62227,6 +65394,42 @@ export interface operations {
             };
         };
     };
+    replace_current_company_contract_attachment_api_contracts__contract_id__attachments__attachment_id__replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+                contract_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_replace_current_company_contract_attachment_api_contracts__contract_id__attachments__attachment_id__replace_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAttachmentRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_current_company_contract_attachment_processing_api_contracts__contract_id__attachments__attachment_id__retry_post: {
         parameters: {
             query?: never;
@@ -62477,6 +65680,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ContractObligationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["caseops_api__schemas__contracts__ContractObligationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_current_company_contract_obligation_api_contracts__contract_id__obligations__obligation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contract_id: string;
+                obligation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractObligationUpdateRequest"];
             };
         };
         responses: {
@@ -63227,7 +66466,10 @@ export interface operations {
     };
     get_court_format_profiles_api_drafting_court_profiles_get: {
         parameters: {
-            query?: never;
+            query?: {
+                category?: string | null;
+                include_all?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -63241,6 +66483,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CourtFormatProfilesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_draft_court_profile_api_drafting_matters__matter_id__drafts__draft_id__court_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftCourtProfileStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_draft_court_profile_api_drafting_matters__matter_id__drafts__draft_id__court_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftCourtProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_persisted_draft_filing_checklist_api_drafting_matters__matter_id__drafts__draft_id__filing_checklist_get: {
+        parameters: {
+            query?: {
+                court_profile?: string | null;
+            };
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersistedFilingChecklistResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_draft_filing_checklist_api_drafting_matters__matter_id__drafts__draft_id__filing_checklist_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveFilingChecklistRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersistedFilingChecklistResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_draft_generate_with_profile_api_drafting_matters__matter_id__drafts__draft_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftGenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matter_template_prefill_api_drafting_matters__matter_id__prefill__template_type__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                template_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatePrefillResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -63449,6 +66906,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriveCandidateReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_drive_candidate_content_api_drive_candidates__candidate_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_drive_candidate_preview_api_drive_candidates__candidate_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveCandidatePreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -74628,6 +78148,37 @@ export interface operations {
             };
         };
     };
+    remove_inbound_email_alias_api_mailbox_inbound_aliases__alias_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alias_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboundEmailAliasDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_inbound_email_alias_api_mailbox_inbound_aliases__alias_id__patch: {
         parameters: {
             query?: never;
@@ -74749,6 +78300,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboundEmailWebhookResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mailbox_message_preview_api_mailbox_messages__message_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailboxMessagePreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -75194,6 +78776,7 @@ export interface operations {
                 forum_level?: ("lower_court" | "high_court" | "supreme_court" | "tribunal" | "arbitration" | "advisory") | null;
                 has_stay?: boolean | null;
                 id?: string | null;
+                idle_days?: number | null;
                 include_total?: boolean;
                 limit?: number | null;
                 max_claim_amount_minor?: number | null;
@@ -76659,6 +80242,107 @@ export interface operations {
             };
         };
     };
+    remove_current_matter_communication_api_matters__matter_id__communications__communication_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                communication_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_current_matter_communication_api_matters__matter_id__communications__communication_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                communication_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommunicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommunicationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_compose_email_attachment_api_matters__matter_id__communications_email_attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeEmailAttachmentSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_current_matter_email_templates_api_matters__matter_id__communications_email_templates_get: {
         parameters: {
             query?: never;
@@ -76736,7 +80420,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MatterEmailPreviewRequest"];
+                "application/json": components["schemas"]["MatterComposeEmailPreviewRequest"];
             };
         };
         responses: {
@@ -76746,7 +80430,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatterEmailPreviewResponse"];
+                    "application/json": components["schemas"]["MatterComposeEmailPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -76771,7 +80455,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmailSendRequest"];
+                "application/json": components["schemas"]["MatterComposeEmailSendRequest"];
             };
         };
         responses: {
@@ -78023,6 +81707,78 @@ export interface operations {
             };
         };
     };
+    post_complete_matter_hearing_api_matters__matter_id__hearings__hearing_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hearing_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HearingCompleteRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterHearingRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_matter_hearing_details_api_matters__matter_id__hearings__hearing_id__details_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hearing_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HearingDetailsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterHearingRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_current_company_matter_hearing_pack_api_matters__matter_id__hearings__hearing_id__pack_get: {
         parameters: {
             query?: never;
@@ -78161,6 +81917,73 @@ export interface operations {
             };
         };
     };
+    get_matter_invoices_extended_api_matters__matter_id__invoices_ext_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterInvoicesExtendedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_matter_draft_invoice_api_matters__matter_id__invoices__invoice_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftInvoiceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_current_company_matter_invoice_pdf_api_matters__matter_id__invoices__invoice_id__download_get: {
         parameters: {
             query?: never;
@@ -78225,6 +82048,182 @@ export interface operations {
             };
         };
     };
+    post_issue_oc_or_draft_invoice_api_matters__matter_id__invoices__invoice_id__issue_oc_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InvoiceIssueOcRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matter_invoice_payments_api_matters__matter_id__invoices__invoice_id__payments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterInvoicePaymentsListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_matter_invoice_payment_api_matters__matter_id__invoices__invoice_id__payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoicePaymentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_reject_matter_invoice_api_matters__matter_id__invoices__invoice_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_revise_matter_invoice_api_matters__matter_id__invoices__invoice_id__revise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceReviseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     void_current_company_matter_invoice_draft_api_matters__matter_id__invoices__invoice_id__void_post: {
         parameters: {
             query?: never;
@@ -78244,6 +82243,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_void_oc_matter_invoice_api_matters__matter_id__invoices__invoice_id__void_oc_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InvoiceVoidOcRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceWorkflowRecord"];
                 };
             };
             /** @description Validation Error */
@@ -78804,6 +82839,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterNoteRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_create_order_and_extract_api_matters__matter_id__orders_create_and_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidatedCourtOrderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidatedCourtOrderCreateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -79556,6 +83626,38 @@ export interface operations {
             };
         };
     };
+    remove_matter_task_api_matters__matter_id__tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_current_company_matter_task_api_matters__matter_id__tasks__task_id__patch: {
         parameters: {
             query?: never;
@@ -79579,6 +83681,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_manage_matter_task_api_matters__matter_id__tasks__task_id__manage_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskManageUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_managed_matter_tasks_api_matters__matter_id__tasks_managed_get: {
+        parameters: {
+            query?: {
+                include_completed?: boolean;
+            };
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterTaskListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -81011,6 +85182,254 @@ export interface operations {
             };
         };
     };
+    get_firm_matter_oc_submissions_api_outside_counsel_matters__matter_id__submissions_get: {
+        parameters: {
+            query?: {
+                counsel_id?: string | null;
+                q?: string | null;
+                review_status?: string | null;
+                submitted_from?: string | null;
+                submitted_to?: string | null;
+                task_id?: string | null;
+            };
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselSubmissionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_firm_matter_oc_tasks_api_outside_counsel_matters__matter_id__tasks_get: {
+        parameters: {
+            query?: {
+                counsel_id?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_firm_matter_oc_task_api_outside_counsel_matters__matter_id__tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsideCounselTaskCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_firm_cancel_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsideCounselTaskCancelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_firm_oc_task_file_api_outside_counsel_matters__matter_id__tasks__task_id__files__file_id__download_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_firm_reassign_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__reassign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsideCounselTaskReassignRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_firm_review_oc_task_api_outside_counsel_matters__matter_id__tasks__task_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsideCounselTaskReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_current_company_outside_counsel_profile_api_outside_counsel_profiles_post: {
         parameters: {
             query?: never;
@@ -81031,6 +85450,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutsideCounselRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_company_outside_counsel_profile_detail_api_outside_counsel_profiles__counsel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                counsel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselDetailResponse"];
                 };
             };
             /** @description Validation Error */
@@ -81176,6 +85626,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_check_overdue_oc_tasks_api_outside_counsel_tasks_check_overdue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselOverdueCheckResponse"];
                 };
             };
         };
@@ -84128,6 +88598,311 @@ export interface operations {
             };
         };
     };
+    get_portal_oc_tasks_api_portal_oc_matters__matter_id__tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskFileRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_portal_oc_task_file_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__download_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_portal_oc_task_file_replace_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_portal_oc_task_file_replace_api_portal_oc_matters__matter_id__tasks__task_id__files__file_id__replace_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskFileRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_portal_oc_reference_doc_api_portal_oc_matters__matter_id__tasks__task_id__reference_docs__attachment_id__download_get: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                attachment_id: string;
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_portal_oc_task_start_api_portal_oc_matters__matter_id__tasks__task_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_portal_oc_task_status_api_portal_oc_matters__matter_id__tasks__task_id__status_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalOcTaskStatusUpdatePayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_portal_oc_task_submit_api_portal_oc_matters__matter_id__tasks__task_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PortalOcTaskSubmitPayload"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselTaskRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_oc_time_entries_api_portal_oc_matters__matter_id__time_entries_get: {
         parameters: {
             query?: never;
@@ -85996,6 +90771,39 @@ export interface operations {
             };
         };
     };
+    get_team_assignable_matters_endpoint_api_teams__team_id__assignable_matters_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAssignableMattersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_team_deletion_impact_endpoint_api_teams__team_id__deletion_impact_get: {
         parameters: {
             query?: never;
@@ -86022,6 +90830,206 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_detail_endpoint_api_teams__team_id__detail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_eligible_members_endpoint_api_teams__team_id__eligible_members_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamEligibleMembersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_leader_api_teams__team_id__leader_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamLeaderAssignRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_team_matter_access_api_teams__team_id__matters__matter_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_team_matter_access_api_teams__team_id__matters__matter_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamMatterAccessUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAssignedMatterRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_team_matters_bulk_api_teams__team_id__matters_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamBulkAssignMattersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamBulkAssignMattersResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -86149,6 +91157,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_team_reassign_matters_api_teams__team_id__reassign_matters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamReassignMattersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamReassignMattersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matter_shared_teams_endpoint_api_teams_matters__matter_id__grants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatterSharedTeamsResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -86358,6 +91432,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                q?: string | null;
                 status?: ("active" | "archived") | null;
                 title?: string | null;
             };

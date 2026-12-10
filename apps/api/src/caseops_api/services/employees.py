@@ -56,9 +56,6 @@ from caseops_api.schemas.employees import (
     EmployeeAuditResponse,
     EmployeeCreateRequest,
     EmployeeCreateResponse,
-    EmployeeListResponse,
-    EmployeeMatterAccessResponse,
-    EmployeeMatterAccessRow,
     EmployeeOffboardingCommitResponse,
     EmployeeOffboardingObject,
     EmployeeOffboardingPreviewResponse,
@@ -67,6 +64,15 @@ from caseops_api.schemas.employees import (
     EmployeeTokenDelivery,
     EmployeeUpdateRequest,
     PasswordResetStartResponse,
+)
+from caseops_api.schemas.teams import (
+    EmployeeListWithTeamsResponse,
+    EmployeeMatterAccessRowWithTeams,
+    EmployeeMatterAccessSourceRecord,
+    EmployeeMatterAccessWithTeamsResponse,
+    EmployeeRecordWithTeams,
+    EmployeeTeamBadgeRecord,
+    TeamAccessLevelLiteral,
 )
 from caseops_api.services.assignment_memberships import (
     has_other_active_company_memberships,
@@ -84,6 +90,15 @@ from caseops_api.services.employee_deactivation import (
     tombstone_membership_calendar_syncs_before_deactivation,
 )
 from caseops_api.services.employee_mailer import send_employee_account_link
+from caseops_api.services.matter_access import (
+    _ACCESS_LEVEL_RANK,
+    normalize_matter_access_level,
+)
+from caseops_api.services.record_access_policy import (
+    _active_grant_window,
+    _active_wall_window,
+    _wall_subject_filter,
+)
 from caseops_api.services.session_context import SessionContext
 
 logger = logging.getLogger(__name__)
@@ -1941,6 +1956,50 @@ def _issue_account_token(
     )
 
 
+def _employee_team_badges_by_membership(
+    session: Session,
+    *,
+    company_id: str,
+    membership_ids: list[str],
+) -> dict[str, list[EmployeeTeamBadgeRecord]]:
+    if not membership_ids:
+        return {}
+    rows = session.execute(
+        select(
+            TeamMembership.membership_id,
+            TeamMembership.is_lead,
+            Team.id.label("team_id"),
+            Team.name.label("team_name"),
+            Team.slug.label("team_slug"),
+            Team.is_active.label("team_is_active"),
+        )
+        .join(Team, Team.id == TeamMembership.team_id)
+        .where(
+            Team.company_id == company_id,
+            TeamMembership.membership_id.in_(membership_ids),
+        )
+        .order_by(
+            Team.is_active.desc(),
+            TeamMembership.is_lead.desc(),
+            Team.name.asc(),
+        )
+    ).all()
+    by_membership: dict[str, list[EmployeeTeamBadgeRecord]] = {
+        mid: [] for mid in membership_ids
+    }
+    for row in rows:
+        by_membership.setdefault(row.membership_id, []).append(
+            EmployeeTeamBadgeRecord(
+                team_id=row.team_id,
+                team_name=row.team_name,
+                team_slug=row.team_slug,
+                is_lead=bool(row.is_lead),
+                is_active=bool(row.team_is_active),
+            )
+        )
+    return by_membership
+
+
 def list_employees(
     session: Session,
     *,
@@ -1949,7 +2008,7 @@ def list_employees(
     role: str | None = None,
     status_filter: str | None = None,
     department: str | None = None,
-) -> EmployeeListResponse:
+) -> EmployeeListWithTeamsResponse:
     rows = list(
         session.scalars(
             select(CompanyMembership)
@@ -1988,8 +2047,19 @@ def list_employees(
             m.user.email.lower(),
         )
     )
-    return EmployeeListResponse(
-        employees=[_employee_record(session, membership) for membership in filtered]
+    teams_by_membership = _employee_team_badges_by_membership(
+        session,
+        company_id=context.company.id,
+        membership_ids=[m.id for m in filtered],
+    )
+    return EmployeeListWithTeamsResponse(
+        employees=[
+            EmployeeRecordWithTeams(
+                **_employee_record(session, membership).model_dump(),
+                teams=teams_by_membership.get(membership.id, []),
+            )
+            for membership in filtered
+        ]
     )
 
 
@@ -2012,30 +2082,26 @@ def list_employee_matter_access(
     *,
     context: SessionContext,
     membership_id: str,
-) -> EmployeeMatterAccessResponse:
-    """BUG-048 (Hari 2026-05-11): admin view of one employee's matter
-    access fan-out.
+) -> EmployeeMatterAccessWithTeamsResponse:
+    """Admin view of one employee's teams and effective matter access fan-out.
 
-    Lists every matter in the company and labels it with whether the
-    target employee:
-      - has restricted_access turned on (then access requires a grant);
-      - already holds an explicit grant;
-      - is the assignee (auto-visible);
-      - is on an ethical wall (forced-out, overrides any grant).
-
-    The Admin > Employees Edit dialog uses this to show a per-matter
-    toggle. Mutations still go through the per-matter access endpoints
-    (POST /api/matters/{id}/access/grants, DELETE …/{grant_id}) so
-    audit + RBAC + validation paths are reused.
+    Combines direct grants, active team grants, active primary-team assignments,
+    assignee status, team-scoped visibility, and direct/team ethical walls while
+    respecting revocations, expiry windows, and inactive teams.
     """
-    from caseops_api.db.models import EthicalWall, Matter, MatterAccessGrant
-
-    # Confirm the target membership belongs to the caller's company.
     target = _load_employee_membership(
         session,
         company_id=context.company.id,
         membership_id=membership_id,
     )
+    now = _utcnow()
+    teams = _employee_team_badges_by_membership(
+        session,
+        company_id=context.company.id,
+        membership_ids=[target.id],
+    ).get(target.id, [])
+    active_teams_by_id = {t.team_id: t for t in teams if t.is_active}
+    active_team_ids = list(active_teams_by_id.keys())
 
     matters = list(
         session.scalars(
@@ -2045,43 +2111,189 @@ def list_employee_matter_access(
         )
     )
     if not matters:
-        return EmployeeMatterAccessResponse(
+        return EmployeeMatterAccessWithTeamsResponse(
             membership_id=target.id,
+            teams=teams,
             matters=[],
         )
 
+    scoping_enabled = bool(
+        session.scalar(
+            select(Company.team_scoping_enabled).where(
+                Company.id == context.company.id
+            )
+        )
+    )
     matter_ids = [m.id for m in matters]
-    grant_rows = session.execute(
-        select(MatterAccessGrant.matter_id, MatterAccessGrant.id).where(
+
+    # Active, unrevoked, in-window direct grants for this employee.
+    direct_grant_rows = session.execute(
+        select(
+            MatterAccessGrant.matter_id,
+            MatterAccessGrant.id,
+            MatterAccessGrant.access_level,
+        ).where(
+            MatterAccessGrant.company_id == context.company.id,
             MatterAccessGrant.membership_id == target.id,
             MatterAccessGrant.matter_id.in_(matter_ids),
+            _active_grant_window(now),
         )
     ).all()
-    grants_by_matter: dict[str, str] = {row[0]: row[1] for row in grant_rows}
+    direct_grants_by_matter: dict[str, tuple[str, TeamAccessLevelLiteral]] = {
+        row.matter_id: (row.id, normalize_matter_access_level(row.access_level))
+        for row in direct_grant_rows
+        if row.matter_id is not None
+    }
 
+    # Active, unrevoked, in-window team grants across this employee's ACTIVE teams.
+    team_grants_by_matter: dict[str, list[tuple[str, TeamAccessLevelLiteral]]] = {}
+    if active_team_ids:
+        team_grant_rows = session.execute(
+            select(
+                MatterAccessGrant.matter_id,
+                MatterAccessGrant.team_id,
+                MatterAccessGrant.access_level,
+            ).where(
+                MatterAccessGrant.company_id == context.company.id,
+                MatterAccessGrant.team_id.in_(active_team_ids),
+                MatterAccessGrant.matter_id.in_(matter_ids),
+                _active_grant_window(now),
+            )
+        ).all()
+        for row in team_grant_rows:
+            if row.matter_id is not None and row.team_id is not None:
+                team_grants_by_matter.setdefault(row.matter_id, []).append(
+                    (row.team_id, normalize_matter_access_level(row.access_level))
+                )
+
+    # Active, unrevoked, in-window ethical walls (both direct and via active team).
     wall_rows = session.execute(
         select(EthicalWall.matter_id).where(
-            EthicalWall.excluded_membership_id == target.id,
+            EthicalWall.company_id == context.company.id,
             EthicalWall.matter_id.in_(matter_ids),
+            _wall_subject_filter(target.id),
+            _active_wall_window(now),
         )
     ).all()
-    walled_matters = {row[0] for row in wall_rows}
+    walled_matters = {row[0] for row in wall_rows if row[0] is not None}
 
-    rows = [
-        EmployeeMatterAccessRow(
-            matter_id=matter.id,
-            matter_code=matter.matter_code,
-            matter_title=matter.title,
-            restricted_access=bool(matter.restricted_access),
-            has_grant=matter.id in grants_by_matter,
-            grant_id=grants_by_matter.get(matter.id),
-            is_assignee=matter.assignee_membership_id == target.id,
-            is_walled=matter.id in walled_matters,
+    is_owner = target.role == MembershipRole.OWNER
+    is_admin = target.role == MembershipRole.ADMIN
+
+    rows: list[EmployeeMatterAccessRowWithTeams] = []
+    for matter in matters:
+        is_walled = (matter.id in walled_matters) and not is_owner
+        is_assignee = matter.assignee_membership_id == target.id
+        direct_entry = direct_grants_by_matter.get(matter.id)
+        has_direct_grant = direct_entry is not None
+        direct_grant_id = direct_entry[0] if direct_entry else None
+        direct_level: TeamAccessLevelLiteral | None = (
+            direct_entry[1] if direct_entry else None
         )
-        for matter in matters
-    ]
-    return EmployeeMatterAccessResponse(
+
+        sources: list[EmployeeMatterAccessSourceRecord] = []
+        levels: list[TeamAccessLevelLiteral] = []
+        if direct_level is not None:
+            sources.append(
+                EmployeeMatterAccessSourceRecord(
+                    source_type="direct",
+                    access_level=direct_level,
+                )
+            )
+            levels.append(direct_level)
+
+        granted_team_ids: set[str] = set()
+        for tid, lvl in team_grants_by_matter.get(matter.id, ()):
+            badge = active_teams_by_id.get(tid)
+            if badge is None:
+                continue
+            granted_team_ids.add(tid)
+            sources.append(
+                EmployeeMatterAccessSourceRecord(
+                    source_type="team",
+                    team_id=tid,
+                    team_name=badge.team_name,
+                    access_level=lvl,
+                )
+            )
+            levels.append(lvl)
+
+        in_active_primary_team = (
+            matter.team_id is not None and matter.team_id in active_teams_by_id
+        )
+        if in_active_primary_team and matter.team_id not in granted_team_ids:
+            badge = active_teams_by_id[matter.team_id]
+            sources.append(
+                EmployeeMatterAccessSourceRecord(
+                    source_type="primary_team",
+                    team_id=badge.team_id,
+                    team_name=badge.team_name,
+                    access_level="edit",
+                )
+            )
+            levels.append("edit")
+
+        if is_assignee or matter.responsible_lawyer_membership_id == target.id:
+            sources.append(
+                EmployeeMatterAccessSourceRecord(
+                    source_type="assignee",
+                    access_level="edit",
+                )
+            )
+            levels.append("edit")
+
+        has_any_grant = has_direct_grant or bool(granted_team_ids)
+        if is_owner:
+            has_effective_access = True
+            effective_level: TeamAccessLevelLiteral | None = "manage"
+        elif is_walled:
+            has_effective_access = False
+            effective_level = None
+        else:
+            passes_restriction = (
+                (not matter.restricted_access) or is_assignee or has_any_grant
+            )
+            passes_scoping = (
+                (not scoping_enabled)
+                or matter.team_id is None
+                or in_active_primary_team
+                or has_any_grant
+                or is_assignee
+            )
+            has_effective_access = passes_restriction and passes_scoping
+            if not has_effective_access:
+                effective_level = None
+            elif is_admin:
+                effective_level = "manage"
+            elif levels:
+                effective_level = max(
+                    levels, key=lambda lvl: _ACCESS_LEVEL_RANK[lvl]
+                )
+            elif target.role == MembershipRole.VIEWER:
+                effective_level = "view"
+            else:
+                effective_level = "edit"
+
+        rows.append(
+            EmployeeMatterAccessRowWithTeams(
+                matter_id=matter.id,
+                matter_code=matter.matter_code,
+                matter_title=matter.title,
+                restricted_access=bool(matter.restricted_access),
+                has_grant=has_direct_grant,
+                grant_id=direct_grant_id,
+                is_assignee=is_assignee,
+                is_walled=is_walled,
+                direct_access_level=direct_level,
+                effective_access_level=effective_level,
+                team_sources=sources,
+                has_effective_access=has_effective_access,
+            )
+        )
+
+    return EmployeeMatterAccessWithTeamsResponse(
         membership_id=target.id,
+        teams=teams,
         matters=rows,
     )
 

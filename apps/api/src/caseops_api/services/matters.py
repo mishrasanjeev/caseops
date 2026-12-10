@@ -133,6 +133,12 @@ from caseops_api.services.calendar_projection_safety import (
     materialize_expired_calendar_sync_upsert_claim,
 )
 from caseops_api.services.case_tracking import auto_link_matter_case_tracking
+from caseops_api.services.conflict_checks import (
+    auto_run_matter_conflict_check,
+    conflict_check_record_for_context,
+    latest_conflict_check_for_matter,
+    matter_has_active_conflict_hold,
+)
 from caseops_api.services.document_jobs import (
     enqueue_processing_job,
     load_latest_processing_jobs,
@@ -167,7 +173,10 @@ from caseops_api.services.matter_operational_guard import (
     matter_is_operational,
     operational_matter_clause,
 )
-from caseops_api.services.matter_tags import slugify_tag
+from caseops_api.services.matter_tags import (
+    attach_tags_to_matter_in_tx,
+    slugify_tag,
+)
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
     require_read_only_upload_session,
@@ -218,6 +227,7 @@ DOCUMENT_TYPE_DEFAULT_LIFECYCLE: dict[str, str] = {
     "correspondence": "administrative",
     "research": "administrative",
     "billing": "administrative",
+    "outside_counsel_submission": "other",
     "other": "other",
 }
 NOTICE_REMINDER_OFFSETS = [7, 3, 1]
@@ -1227,6 +1237,13 @@ def _attachment_record(
         sequence_index=attachment.sequence_index,
         linked_court_order_id=attachment.linked_court_order_id,
         hearing_id=attachment.hearing_id,
+        outside_counsel_task_id=getattr(attachment, "outside_counsel_task_id", None),
+        outside_counsel_id=getattr(attachment, "outside_counsel_id", None),
+        oc_task_title=getattr(attachment, "oc_task_title", None),
+        oc_counsel_name=getattr(attachment, "oc_counsel_name", None),
+        oc_review_status=getattr(attachment, "oc_review_status", None),
+        oc_submission_version=getattr(attachment, "oc_submission_version", None),
+        oc_submitted_at=getattr(attachment, "oc_submitted_at", None),
         created_at=attachment.created_at,
     )
 
@@ -2066,7 +2083,13 @@ def _get_matter_model(
         )
     if not matter:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
-    assert_access(session, context=context, matter=matter, commit_denial=commit_access_denial)
+    assert_access(
+        session,
+        context=context,
+        matter=matter,
+        commit_denial=commit_access_denial,
+        required_level="edit" if lock_for_update else "view",
+    )
     if (lock_for_update or lock_for_share) and load_locked_children:
         # The row lock is already held. Populate relationships in a separate,
         # non-locking statement so nullable eager joins never participate in
@@ -2470,6 +2493,28 @@ def create_matter(
             is_primary=True,
             propagate_matter_change=False,
         )
+    tags_attached = False
+    if payload.tag_ids or payload.tag_names:
+        attach_tags_to_matter_in_tx(
+            session,
+            context=context,
+            matter=matter,
+            tag_ids=payload.tag_ids,
+            tag_names=payload.tag_names,
+            source="manual" if commit else "import",
+        )
+        tags_attached = True
+
+    auto_conflict_check = None
+    if matter.opposing_party or matter.client_name:
+        auto_conflict_check, _ = auto_run_matter_conflict_check(
+            session,
+            context=context,
+            matter=matter,
+            trigger="matter_create" if commit else "bulk_import",
+            previous_status=payload.status,
+        )
+
     from caseops_api.services.private_retrieval import (
         private_source_version,
         propagate_private_source_creation,
@@ -2485,15 +2530,43 @@ def create_matter(
         target_version=private_source_version(matter),
         reason_code="matter_created",
     )
+    conflict_record = (
+        conflict_check_record_for_context(
+            session,
+            context=context,
+            check=auto_conflict_check,
+        )
+        if auto_conflict_check is not None
+        else None
+    )
     if commit:
+        response_matter_id = matter.id
         session.commit()
-        session.refresh(matter)
+        if tags_attached:
+            reloaded = session.scalar(
+                select(Matter)
+                .options(
+                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+                )
+                .where(Matter.id == response_matter_id, Matter.company_id == context.company.id)
+                .execution_options(populate_existing=True)
+            )
+            if reloaded is not None:
+                matter = reloaded
+        else:
+            session.refresh(matter)
     else:
         # Bulk import owns the transaction so the matter, audit/activity rows,
         # and import-row outcome are committed atomically. A worker crash can
         # therefore never leave a created matter behind a still-valid row.
         session.flush()
-    return _matter_record(matter)
+        if tags_attached:
+            session.expire(matter, ["tag_assignments"])
+    record = _matter_record(matter)
+    if conflict_record is not None:
+        record.conflict_status = "on_hold"
+        record.conflict_check = conflict_record
+    return record
 
 
 def _created_boundary(value: date, *, end: bool = False) -> datetime:
@@ -2602,6 +2675,9 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
         stmt = stmt.where(Matter.claim_amount_minor >= filters.min_claim_amount_minor)
     if filters.max_claim_amount_minor is not None:
         stmt = stmt.where(Matter.claim_amount_minor <= filters.max_claim_amount_minor)
+    if filters.idle_days is not None:
+        idle_before = datetime.now(UTC) - timedelta(days=filters.idle_days)
+        stmt = stmt.where(Matter.updated_at < idle_before)
     return stmt
 
 
@@ -3036,9 +3112,30 @@ def list_matter_hearing_follow_up(
     )
 
 
+def _with_conflict_hold_state(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    record: MatterRecord,
+) -> MatterRecord:
+    if _status_value(matter.status) != MatterStatus.ON_HOLD.value:
+        return record
+    latest = latest_conflict_check_for_matter(session, context=context, matter=matter)
+    if (
+        latest is not None
+        and latest.matter_lifecycle_version == matter.lifecycle_version
+        and latest.status in {"pending", "conflicted"}
+    ):
+        record.conflict_status = "conflicted" if latest.status == "conflicted" else "on_hold"
+        record.conflict_check = latest
+    return record
+
+
 def get_matter(session: Session, *, context: SessionContext, matter_id: str) -> MatterRecord:
     matter = _get_matter_model(session, context=context, matter_id=matter_id)
-    return _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    record = _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    return _with_conflict_hold_state(session, context=context, matter=matter, record=record)
 
 
 def list_responsible_lawyer_candidates(
@@ -3309,6 +3406,28 @@ def update_matter(
                 "an expected prior status, updated_at token, and reason."
             ),
         )
+    if (
+        status_before == MatterStatus.ON_HOLD.value
+        and requested_status is not None
+        and requested_status != MatterStatus.ON_HOLD.value
+        and matter_has_active_conflict_hold(
+            session,
+            company_id=context.company.id,
+            matter=matter,
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This matter is on conflict hold. A partner, admin, or owner must "
+                "clear or waive the pending conflict check before activating it."
+            ),
+        )
+    party_before = (
+        (matter.client_name or "").strip().casefold(),
+        (matter.opposing_party or "").strip().casefold(),
+    )
+    requested_tag_names = updates.pop("tag_names", None)
     claim_before = {
         "claim_amount_minor": matter.claim_amount_minor,
         "claim_currency": matter.claim_currency,
@@ -3594,6 +3713,31 @@ def update_matter(
     matter.is_active = _status_value(matter.status) != MatterStatus.DISPOSED.value
     session.add(matter)
     session.flush()
+    tags_attached = False
+    if requested_tag_names:
+        attach_tags_to_matter_in_tx(
+            session,
+            context=context,
+            matter=matter,
+            tag_names=requested_tag_names,
+            source="bulk" if not commit else "manual",
+        )
+        tags_attached = True
+
+    party_after = (
+        (matter.client_name or "").strip().casefold(),
+        (matter.opposing_party or "").strip().casefold(),
+    )
+    auto_conflict_check = None
+    if party_after != party_before and (matter.opposing_party or matter.client_name):
+        auto_conflict_check, _ = auto_run_matter_conflict_check(
+            session,
+            context=context,
+            matter=matter,
+            trigger="matter_update" if commit else "bulk_update",
+            previous_status=_status_value(matter.status),
+        )
+
     source_version = private_source_version(matter)
     if source_version != previous_private_source_version:
         from caseops_api.services.private_retrieval import (
@@ -3660,6 +3804,15 @@ def update_matter(
             matter_id=matter.id,
             metadata={"before": forum_before, "after": forum_after},
         )
+    conflict_record = (
+        conflict_check_record_for_context(
+            session,
+            context=context,
+            check=auto_conflict_check,
+        )
+        if auto_conflict_check is not None
+        else None
+    )
     if commit:
         # Reload the response graph without replaying the workspace's eager loaders.
         response_matter_id = matter.id
@@ -3682,7 +3835,24 @@ def update_matter(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
     else:
         session.flush()
-    return _matter_record(matter)
+        if tags_attached:
+            reloaded = session.scalar(
+                select(Matter)
+                .options(
+                    raiseload("*"),
+                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+                    _court_order_flags_loader(),
+                )
+                .where(Matter.id == matter.id, Matter.company_id == context.company.id)
+                .execution_options(populate_existing=True)
+            )
+            if reloaded is not None:
+                matter = reloaded
+    record = _matter_record(matter)
+    if conflict_record is not None:
+        record.conflict_status = "on_hold"
+        record.conflict_check = conflict_record
+    return record
 
 
 def _clear_disposed_matter_next_hearing(
@@ -4315,8 +4485,12 @@ def get_matter_workspace(
         if next_action_item is not None
         else None
     )
+    matter_record = _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    matter_record = _with_conflict_hold_state(
+        session, context=context, matter=matter, record=matter_record
+    )
     return MatterWorkspaceResponse(
-        matter=_with_court_websites(session, [(matter, _matter_record(matter))])[0],
+        matter=matter_record,
         assignee=(
             _membership_summary(matter.assignee_membership) if matter.assignee_membership else None
         ),

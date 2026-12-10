@@ -55,7 +55,7 @@ def _mk_client(client: TestClient, token: str, name: str, **extra: object) -> di
     resp = client.post(
         "/api/clients/",
         headers=auth_headers(token),
-        json={"name": name, "client_type": "corporate"} | extra,
+        json={"name": name, "client_type": "corporate", "kyc_status": "verified"} | extra,
     )
     assert resp.status_code == 200, resp.text
     return resp.json()

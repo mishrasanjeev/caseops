@@ -5,9 +5,17 @@ import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from caseops_api.services.aadhaar_privacy import reject_full_aadhaar
+from caseops_api.services.field_validation import (
+    validate_address_text,
+    validate_email_address,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+    validate_phone,
+    validate_postal_code,
+)
 
 ClientTypeLiteral = Literal["individual", "corporate", "government", "nonprofit"]
 ClientVerificationStatusLiteral = Literal[
@@ -76,7 +84,28 @@ PAN_RULE = "10 characters: 5 letters, 4 digits, then 1 letter (for example ABCDE
 GSTIN_RULE = "15 characters: a 2-digit state code, then 13 letters or digits"
 
 
-class _TaxIdentifierFields(BaseModel):
+class _ClientValidatedFields(BaseModel):
+    @field_validator(
+        "primary_contact_name",
+        "primary_contact_email",
+        "primary_contact_phone",
+        "address_line_1",
+        "address_line_2",
+        "city",
+        "state",
+        "postal_code",
+        "country",
+        "internal_notes",
+        mode="before",
+        check_fields=False,
+    )
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
     @field_validator("pan", check_fields=False)
     @classmethod
     def _validate_pan(cls, value: str | None) -> str | None:
@@ -89,8 +118,85 @@ class _TaxIdentifierFields(BaseModel):
             value, label="GSTIN", pattern=GSTIN_PATTERN, rule=GSTIN_RULE,
         )
 
+    @field_validator("name", check_fields=False)
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            value, field_label="Client name", required=True, min_length=2, max_length=255
+        )
 
-class ClientCreateRequest(_TaxIdentifierFields):
+    @field_validator("primary_contact_name", check_fields=False)
+    @classmethod
+    def _validate_contact_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Contact name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("primary_contact_email", mode="before", check_fields=False)
+    @classmethod
+    def _validate_email(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return validate_email_address(value, field_label="Email", required=False)
+        return value
+
+    @field_validator("primary_contact_phone", check_fields=False)
+    @classmethod
+    def _validate_phone(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Phone", required=False)
+
+    @field_validator("address_line_1", check_fields=False)
+    @classmethod
+    def _validate_address_1(cls, value: str | None) -> str | None:
+        return validate_address_text(
+            value, field_label="Address line 1", required=False, max_length=255
+        )
+
+    @field_validator("address_line_2", check_fields=False)
+    @classmethod
+    def _validate_address_2(cls, value: str | None) -> str | None:
+        return validate_address_text(
+            value, field_label="Address line 2", required=False, max_length=255
+        )
+
+    @field_validator("city", check_fields=False)
+    @classmethod
+    def _validate_city(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="City", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("state", check_fields=False)
+    @classmethod
+    def _validate_state(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="State", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("country", check_fields=False)
+    @classmethod
+    def _validate_country(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Country", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("internal_notes", check_fields=False)
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Internal notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+
+class ClientCreateRequest(_ClientValidatedFields):
     name: str = Field(min_length=2, max_length=255)
     client_type: ClientTypeLiteral = "individual"
     primary_contact_name: str | None = Field(default=None, max_length=255)
@@ -109,12 +215,23 @@ class ClientCreateRequest(_TaxIdentifierFields):
     pan: str | None = Field(default=None, max_length=20)
     gstin: str | None = Field(default=None, max_length=20)
     internal_notes: str | None = Field(default=None, max_length=4000)
-    kyc_status: ClientKycStatusInputLiteral = "not_required"
+    # BUG-013 (Policy A3): every newly created client starts with KYC verification required.
+    kyc_status: ClientKycStatusInputLiteral = "required"
 
     _identifiers_hold_no_aadhaar = field_validator("pan", "gstin")(_no_full_aadhaar)
 
+    @model_validator(mode="after")
+    def _validate_postal_with_country(self) -> ClientCreateRequest:
+        if self.postal_code is not None:
+            self.postal_code = validate_postal_code(
+                self.postal_code,
+                country=self.country or "India",
+                field_label="Postal code",
+            )
+        return self
 
-class ClientUpdateRequest(_TaxIdentifierFields):
+
+class ClientUpdateRequest(_ClientValidatedFields):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     client_type: ClientTypeLiteral | None = None
     primary_contact_name: str | None = Field(default=None, max_length=255)
@@ -133,6 +250,17 @@ class ClientUpdateRequest(_TaxIdentifierFields):
     is_active: bool | None = None
 
     _identifiers_hold_no_aadhaar = field_validator("pan", "gstin")(_no_full_aadhaar)
+
+    @model_validator(mode="after")
+    def _validate_postal_with_country(self) -> ClientUpdateRequest:
+        if self.postal_code is not None:
+            country_arg = self.country if "country" in self.model_fields_set else None
+            self.postal_code = validate_postal_code(
+                self.postal_code,
+                country=country_arg,
+                field_label="Postal code",
+            )
+        return self
 
 
 class ClientMatterLink(BaseModel):

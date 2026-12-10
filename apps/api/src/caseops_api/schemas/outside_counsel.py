@@ -3,7 +3,16 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from caseops_api.services.field_validation import (
+    validate_email_address,
+    validate_jurisdiction_list,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+    validate_phone,
+    validate_practice_area_list,
+)
 
 OutsideCounselPanelStatusLiteral = Literal["active", "preferred", "inactive"]
 OutsideCounselAssignmentStatusLiteral = Literal["proposed", "approved", "active", "closed"]
@@ -19,30 +28,169 @@ OutsideCounselPaymentTrackingStatusLiteral = Literal[
     "partially_paid",
     "paid",
 ]
+OutsideCounselTaskStatusLiteral = Literal[
+    "pending",
+    "in_progress",
+    "submitted_for_review",
+    "changes_requested",
+    "completed",
+    "cancelled",
+    "reassigned",
+]
+OutsideCounselTaskPriorityLiteral = Literal["normal", "high", "urgent"]
+OutsideCounselFileStageLiteral = Literal["staged", "replaced", "submitted", "superseded"]
+OutsideCounselFileReviewStatusLiteral = Literal[
+    "pending_submission",
+    "submitted_for_review",
+    "changes_requested",
+    "approved",
+    "rejected",
+]
+
+
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
 
 
 class OutsideCounselCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=255)
-    primary_contact_name: str | None = Field(default=None, min_length=2, max_length=255)
-    primary_contact_email: str | None = Field(default=None, min_length=5, max_length=320)
-    primary_contact_phone: str | None = Field(default=None, min_length=8, max_length=40)
-    firm_city: str | None = Field(default=None, min_length=2, max_length=255)
+    primary_contact_name: str | None = Field(default=None, max_length=255)
+    primary_contact_email: str | None = Field(default=None, max_length=320)
+    primary_contact_phone: str | None = Field(default=None, max_length=40)
+    firm_city: str | None = Field(default=None, max_length=255)
     jurisdictions: list[str] = Field(default_factory=list, max_length=12)
     practice_areas: list[str] = Field(default_factory=list, max_length=12)
     panel_status: OutsideCounselPanelStatusLiteral = "active"
     internal_notes: str | None = Field(default=None, max_length=4000)
 
+    @field_validator(
+        "primary_contact_name",
+        "primary_contact_email",
+        "primary_contact_phone",
+        "firm_city",
+        "internal_notes",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value, field_label="Firm or individual name", required=True
+        )
+        assert result is not None
+        return result
+
+    @field_validator("primary_contact_name")
+    @classmethod
+    def _validate_contact_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Primary contact", required=False
+        )
+
+    @field_validator("primary_contact_email")
+    @classmethod
+    def _validate_contact_email(cls, value: str | None) -> str | None:
+        return validate_email_address(value, field_label="Email", required=False)
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def _validate_contact_phone(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Phone", required=False)
+
+    @field_validator("firm_city")
+    @classmethod
+    def _validate_firm_city(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="City", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("jurisdictions")
+    @classmethod
+    def _validate_jurisdictions(cls, value: list[str]) -> list[str]:
+        return validate_jurisdiction_list(value)
+
+    @field_validator("practice_areas")
+    @classmethod
+    def _validate_practice_areas(cls, value: list[str]) -> list[str]:
+        return validate_practice_area_list(value)
+
 
 class OutsideCounselUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=255)
-    primary_contact_name: str | None = Field(default=None, min_length=2, max_length=255)
-    primary_contact_email: str | None = Field(default=None, min_length=5, max_length=320)
-    primary_contact_phone: str | None = Field(default=None, min_length=8, max_length=40)
-    firm_city: str | None = Field(default=None, min_length=2, max_length=255)
+    name: str | None = Field(default=None, max_length=255)
+    primary_contact_name: str | None = Field(default=None, max_length=255)
+    primary_contact_email: str | None = Field(default=None, max_length=320)
+    primary_contact_phone: str | None = Field(default=None, max_length=40)
+    firm_city: str | None = Field(default=None, max_length=255)
     jurisdictions: list[str] | None = Field(default=None, max_length=12)
     practice_areas: list[str] | None = Field(default=None, max_length=12)
     panel_status: OutsideCounselPanelStatusLiteral | None = None
     internal_notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator(
+        "primary_contact_name",
+        "primary_contact_email",
+        "primary_contact_phone",
+        "firm_city",
+        "internal_notes",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            value, field_label="Firm or individual name", required=True
+        )
+
+    @field_validator("primary_contact_name")
+    @classmethod
+    def _validate_contact_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Primary contact", required=False
+        )
+
+    @field_validator("primary_contact_email")
+    @classmethod
+    def _validate_contact_email(cls, value: str | None) -> str | None:
+        return validate_email_address(value, field_label="Email", required=False)
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def _validate_contact_phone(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Phone", required=False)
+
+    @field_validator("firm_city")
+    @classmethod
+    def _validate_firm_city(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="City", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("jurisdictions")
+    @classmethod
+    def _validate_jurisdictions(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return validate_jurisdiction_list(value)
+
+    @field_validator("practice_areas")
+    @classmethod
+    def _validate_practice_areas(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return validate_practice_area_list(value)
 
 
 class OutsideCounselAssignmentCreateRequest(BaseModel):
@@ -111,6 +259,8 @@ class OutsideCounselRecord(BaseModel):
     active_matters_count: int
     total_spend_minor: int
     approved_spend_minor: int
+    active_tasks_count: int = 0
+    submitted_tasks_count: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -165,6 +315,176 @@ class OutsideCounselSpendRecord(BaseModel):
     updated_at: datetime
 
 
+class OutsideCounselTaskReferenceDocRecord(BaseModel):
+    id: str
+    matter_attachment_id: str
+    original_filename: str
+    content_type: str | None = None
+    size_bytes: int = 0
+
+
+class OutsideCounselTaskFileRecord(BaseModel):
+    id: str
+    task_id: str
+    portal_user_id: str | None = None
+    submission_version: int
+    original_filename: str
+    content_type: str | None = None
+    size_bytes: int
+    sha256_hex: str
+    stage_status: OutsideCounselFileStageLiteral
+    replace_count: int
+    can_replace: bool
+    replaced_from_file_id: str | None = None
+    replaced_at: datetime | None = None
+    submitted_at: datetime | None = None
+    matter_attachment_id: str | None = None
+    review_status: OutsideCounselFileReviewStatusLiteral
+    review_comment: str | None = None
+    reviewed_by_membership_id: str | None = None
+    reviewed_by_name: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class OutsideCounselTaskRecord(BaseModel):
+    id: str
+    company_id: str
+    matter_id: str
+    matter_title: str | None = None
+    matter_code: str | None = None
+    assignment_id: str | None = None
+    outside_counsel_id: str | None = None
+    counsel_name: str | None = None
+    portal_user_id: str
+    portal_user_name: str | None = None
+    portal_user_email: str | None = None
+    internal_contact_membership_id: str | None = None
+    internal_contact_name: str | None = None
+    created_by_membership_id: str | None = None
+    title: str
+    instructions: str | None = None
+    expected_deliverables: list[str] = Field(default_factory=list)
+    priority: OutsideCounselTaskPriorityLiteral
+    assigned_on: date
+    due_on: date | None = None
+    requires_document: bool = True
+    status: OutsideCounselTaskStatusLiteral
+    is_overdue: bool = False
+    counsel_status_label: str
+    firm_status_label: str
+    completion_note: str | None = None
+    review_comment: str | None = None
+    reviewed_by_membership_id: str | None = None
+    reviewed_by_name: str | None = None
+    reviewed_at: datetime | None = None
+    submitted_at: datetime | None = None
+    submission_version: int = 0
+    reassigned_from_portal_user_id: str | None = None
+    reference_documents: list[OutsideCounselTaskReferenceDocRecord] = Field(default_factory=list)
+    files: list[OutsideCounselTaskFileRecord] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class OutsideCounselTaskCreateRequest(BaseModel):
+    portal_user_id: str
+    title: str = Field(min_length=2, max_length=255)
+    instructions: str | None = Field(default=None, max_length=8000)
+    expected_deliverables: list[str] = Field(default_factory=list, max_length=20)
+    priority: OutsideCounselTaskPriorityLiteral = "normal"
+    assigned_on: date | None = None
+    due_on: date | None = None
+    internal_contact_membership_id: str | None = None
+    reference_document_ids: list[str] = Field(default_factory=list, max_length=25)
+    requires_document: bool = True
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        res = validate_meaningful_text(
+            value, field_label="Task title", required=True, min_length=2, max_length=255
+        )
+        assert res is not None
+        return res
+
+    @model_validator(mode="after")
+    def _due_not_before_assigned(self) -> OutsideCounselTaskCreateRequest:
+        if self.assigned_on and self.due_on and self.due_on < self.assigned_on:
+            raise ValueError("Due date cannot be earlier than the assigned date.")
+        return self
+
+
+class OutsideCounselTaskFileDecisionInput(BaseModel):
+    file_id: str
+    review_status: Literal["approved", "changes_requested", "rejected"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class OutsideCounselTaskReviewRequest(BaseModel):
+    decision: Literal["approve", "request_changes", "reject"]
+    comment: str | None = Field(default=None, max_length=4000)
+    file_decisions: list[OutsideCounselTaskFileDecisionInput] = Field(default_factory=list)
+
+
+class OutsideCounselTaskReassignRequest(BaseModel):
+    new_portal_user_id: str
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class OutsideCounselTaskCancelRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        res = validate_meaningful_text(
+            value, field_label="Cancellation reason", required=True, min_length=3, max_length=2000
+        )
+        assert res is not None
+        return res
+
+
+class OutsideCounselTaskListResponse(BaseModel):
+    tasks: list[OutsideCounselTaskRecord]
+    permissions: dict[str, bool] | None = None
+
+
+class OutsideCounselSubmissionRecord(BaseModel):
+    attachment_id: str
+    matter_id: str
+    matter_title: str | None = None
+    matter_code: str | None = None
+    original_filename: str
+    content_type: str | None = None
+    size_bytes: int
+    document_type: str | None = None
+    document_category: str = "Outside Counsel Submission"
+    category_label: str
+    outside_counsel_task_id: str | None = None
+    task_title: str | None = None
+    outside_counsel_id: str | None = None
+    counsel_name: str | None = None
+    submitted_by_portal_user_id: str | None = None
+    submitted_by_name: str | None = None
+    submitted_by_email: str | None = None
+    submitted_at: datetime | None = None
+    review_status: str | None = None
+    version: int = 1
+    file_versions: list[OutsideCounselTaskFileRecord] = Field(default_factory=list)
+
+
+class OutsideCounselSubmissionListResponse(BaseModel):
+    submissions: list[OutsideCounselSubmissionRecord]
+
+
+class OutsideCounselOverdueCheckResponse(BaseModel):
+    checked_count: int
+    overdue_count: int
+    notified_count: int
+
+
 class OutsideCounselPortfolioSummary(BaseModel):
     company_id: str
     currency: str = "INR"
@@ -173,14 +493,22 @@ class OutsideCounselPortfolioSummary(BaseModel):
     multi_currency: bool
     total_counsel_count: int
     profile_count: int
+    active_counsel_count: int = 0
+    inactive_counsel_count: int = 0
     preferred_panel_count: int
     active_assignment_count: int
+    active_task_count: int = 0
+    submitted_for_review_count: int = 0
+    completed_task_count: int = 0
+    overdue_task_count: int = 0
     total_agreed_minor: int
     total_budget_minor: int
     total_spend_minor: int
+    pending_claims_minor: int = 0
     approved_spend_minor: int
     total_paid_minor: int
     total_pending_minor: int
+    outstanding_minor: int = 0
     disputed_spend_minor: int
     pending_invoice_count: int
     overdue_invoice_count: int
@@ -204,9 +532,11 @@ class OutsideCounselMatterSpendSummary(BaseModel):
     overdue_invoice_count: int
     total_agreed_minor: int
     total_spend_minor: int
+    pending_claims_minor: int = 0
     approved_spend_minor: int
     total_paid_minor: int
     total_pending_minor: int
+    outstanding_minor: int = 0
     payment_status_counts: dict[str, int]
 
 
@@ -216,6 +546,30 @@ class OutsideCounselWorkspaceResponse(BaseModel):
     assignments: list[OutsideCounselAssignmentRecord]
     spend_records: list[OutsideCounselSpendRecord]
     matter_summaries: list[OutsideCounselMatterSpendSummary]
+
+
+class OutsideCounselProfileInvoiceSummary(BaseModel):
+    id: str
+    matter_id: str
+    matter_title: str | None = None
+    matter_code: str | None = None
+    invoice_number: str
+    status: str
+    currency: str
+    total_amount_minor: int
+    amount_received_minor: int
+    balance_due_minor: int
+    issued_on: date
+    due_on: date | None = None
+    is_superseded: bool = False
+
+
+class OutsideCounselDetailResponse(BaseModel):
+    profile: OutsideCounselRecord
+    assignments: list[OutsideCounselAssignmentRecord]
+    spend_records: list[OutsideCounselSpendRecord]
+    tasks: list[OutsideCounselTaskRecord]
+    invoices: list[OutsideCounselProfileInvoiceSummary]
 
 
 class MatterCounselPageCurrency(BaseModel):

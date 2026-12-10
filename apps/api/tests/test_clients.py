@@ -83,7 +83,7 @@ def test_client_create_then_list_contains_it(client: TestClient) -> None:
     assert created["name"] == "Acme Industries Pvt Ltd"
     assert created["client_type"] == "corporate"
     assert created["is_active"] is True
-    assert created["kyc_status"] == "not_required"
+    assert created["kyc_status"] == "required"
 
     lst = client.get("/api/clients/", headers=auth_headers(token))
     assert lst.status_code == 200
@@ -204,11 +204,17 @@ def test_contact_edit_preserves_verified_kyc_identity_audit_and_matter_links(
     assert created.status_code == 200, created.text
     cid = created.json()["id"]
     matter = _mk_matter(client, token, code="CONTACT-KYC")
-    assignment = client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid, "role": "petitioner", "is_primary": True},
-    )
-    assert assignment.status_code == 200, assignment.text
+    # Seed a grandfathered client-matter link before completing KYC review.
+    with get_session_factory()() as session:
+        seeded = MatterClientAssignment(
+            matter_id=matter["id"],
+            client_id=cid,
+            role="petitioner",
+            is_primary=True,
+        )
+        session.add(seeded)
+        session.commit()
+        assignment_id = seeded.id
     attachment_id = _seed_verification_attachment(matter["id"])
     pack_ids = upload_complete_kyc_pack(client, token, cid)
     submitted = client.patch(
@@ -279,7 +285,7 @@ def test_contact_edit_preserves_verified_kyc_identity_audit_and_matter_links(
         updated_audits = list(session.scalars(select(AuditEvent).where(
             AuditEvent.target_id == cid, AuditEvent.action == "client.updated",
         )))
-        stored_assignment = session.get(MatterClientAssignment, assignment.json()["id"])
+        stored_assignment = session.get(MatterClientAssignment, assignment_id)
         assert session.execute(attachment_query).one() == original_attachment
         assert stored_assignment is not None
         assert stored_assignment.client_id == cid
@@ -585,7 +591,7 @@ def test_assign_client_to_matter_then_see_on_client_profile(
 ) -> None:
     token = str(bootstrap_company(client)["access_token"])
     matter = _mk_matter(client, token, code="CL-ASSIGN-1")
-    client_profile = _mk_client(client, token).json()
+    client_profile = _mk_client(client, token, kyc_status="verified").json()
 
     assign = client.post(
         f"/api/matters/{matter['id']}/clients",
@@ -611,7 +617,7 @@ def test_assign_client_is_idempotent_on_repost(client: TestClient) -> None:
     is_primary rather than erroring. Keeps the UX simple (one button)."""
     token = str(bootstrap_company(client)["access_token"])
     matter = _mk_matter(client, token, code="CL-ASSIGN-2")
-    cid = _mk_client(client, token).json()["id"]
+    cid = _mk_client(client, token, kyc_status="verified").json()["id"]
 
     one = client.post(
         f"/api/matters/{matter['id']}/clients",
@@ -633,7 +639,7 @@ def test_assign_client_is_idempotent_on_repost(client: TestClient) -> None:
 def test_unassign_client_from_matter(client: TestClient) -> None:
     token = str(bootstrap_company(client)["access_token"])
     matter = _mk_matter(client, token, code="CL-ASSIGN-3")
-    cid = _mk_client(client, token).json()["id"]
+    cid = _mk_client(client, token, kyc_status="verified").json()["id"]
 
     client.post(
         f"/api/matters/{matter['id']}/clients",
@@ -658,12 +664,13 @@ def test_disposed_matter_rejects_client_link_and_verification_mutations(
 ) -> None:
     token = str(bootstrap_company(client)["access_token"])
     matter = _mk_matter(client, token, code="CL-DISPOSED")
-    linked_client = _mk_client(client, token).json()
+    linked_client = _mk_client(client, token, kyc_status="verified").json()
     other_client = _mk_client(
         client,
         token,
         name="Other Disposed Matter Client",
         primary_contact_email="other-disposed@example.in",
+        kyc_status="verified",
     ).json()
     assigned = client.post(
         f"/api/matters/{matter['id']}/clients",
@@ -722,7 +729,7 @@ def test_disposed_matter_rejects_client_link_and_verification_mutations(
         assert len(assignments) == 1
         assert assignments[0].client_id == linked_client["id"]
         assert assignments[0].role == "petitioner"
-        assert linked is not None and linked.kyc_status == "not_required"
+        assert linked is not None and linked.kyc_status == "verified"
 
 
 def test_assign_nonexistent_client_404s(client: TestClient) -> None:
@@ -1010,12 +1017,17 @@ def test_matter_client_verification_workflow_links_attachment_and_audits_redacte
     token = str(bootstrap_company(client)["access_token"])
     matter = _mk_matter(client, token, code="CL-VERIFY-1")
     cid = _mk_client(client, token).json()["id"]
-    assign = client.post(
-        f"/api/matters/{matter['id']}/clients",
-        headers=auth_headers(token),
-        json={"client_id": cid, "role": "petitioner"},
-    )
-    assert assign.status_code == 200, assign.text
+    # Seed a grandfathered client-matter link to exercise matter-scoped KYC verification.
+    with get_session_factory()() as session:
+        session.add(
+            MatterClientAssignment(
+                matter_id=matter["id"],
+                client_id=cid,
+                role="petitioner",
+                is_primary=True,
+            )
+        )
+        session.commit()
     attachment_id = _seed_verification_attachment(matter["id"])
 
     listing = client.get(
@@ -1023,7 +1035,7 @@ def test_matter_client_verification_workflow_links_attachment_and_audits_redacte
         headers=auth_headers(token),
     )
     assert listing.status_code == 200, listing.text
-    assert listing.json()["clients"][0]["status"] == "not_required"
+    assert listing.json()["clients"][0]["status"] == "required"
     pack_ids = upload_complete_kyc_pack(client, token, cid)
 
     submitted = client.patch(
@@ -1137,7 +1149,7 @@ def test_matter_client_verification_respects_restricted_wall_and_team_access(
     )
     matter = _mk_matter(client, owner_token, code="CL-VERIFY-ACCESS")
     team_matter = _mk_matter(client, owner_token, code="CL-VERIFY-TEAM")
-    cid = _mk_client(client, owner_token).json()["id"]
+    cid = _mk_client(client, owner_token, kyc_status="verified").json()["id"]
     client.post(
         f"/api/matters/{matter['id']}/clients",
         headers=auth_headers(owner_token),
@@ -1174,7 +1186,9 @@ def test_matter_client_verification_respects_restricted_wall_and_team_access(
     )
     assert denied_wall.status_code == 404
 
-    team_client = _mk_client(client, owner_token, name="Team Scoped Client").json()
+    team_client = _mk_client(
+        client, owner_token, name="Team Scoped Client", kyc_status="verified"
+    ).json()
     client.post(
         f"/api/matters/{team_matter['id']}/clients",
         headers=auth_headers(owner_token),

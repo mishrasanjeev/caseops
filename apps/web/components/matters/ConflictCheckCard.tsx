@@ -52,12 +52,14 @@ import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 export function ConflictCheckCard({
   matterId,
   matterLifecycleVersion,
+  matterStatus,
   opposingParty,
   loadEnabled = true,
   onLoadSettled,
 }: {
   matterId: string;
   matterLifecycleVersion: number;
+  matterStatus?: string;
   opposingParty: string | null | undefined;
   loadEnabled?: boolean;
   onLoadSettled?: () => void;
@@ -89,7 +91,12 @@ export function ConflictCheckCard({
       )
     : [];
   const isHistorical = historicalReasons.length > 0;
-  const reconcileCheck = async (check: ConflictCheckRecord) => {
+  const isConflictHold =
+    matterStatus === "on_hold" &&
+    latest !== undefined &&
+    !isHistorical &&
+    (latest.status === "pending" || latest.status === "conflicted");
+  const reconcileCheck = async (check: ConflictCheckRecord, refreshMatter = false) => {
     queryClient.setQueryData<ConflictCheckListResponse>(
       ["matters", matterId, "conflict-checks"],
       (current) => ({
@@ -100,29 +107,47 @@ export function ConflictCheckCard({
         ],
       }),
     );
-    await queryClient.invalidateQueries({
-      queryKey: ["matters", matterId, "conflict-checks"],
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "conflict-checks"],
+      }),
+      ...(refreshMatter
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: ["matters", "workspace", matterId],
+            }),
+            queryClient.invalidateQueries({
+              queryKey: ["matters", "list"],
+            }),
+          ]
+        : []),
+    ]);
   };
 
   const tone = latest?.status ?? "untested";
 
   return (
     <Card data-testid="matter-conflict-card" tabIndex={-1}>
-      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+      <CardHeader className="flex flex-col gap-3 space-y-0">
         <div>
           <CardTitle>Conflict check</CardTitle>
           <CardDescription>
-            Pre-engagement scan against this workspace's clients and matters.
-            Use it when firm policy or the matter's risk profile calls for a
-            review.
+            Pre-engagement scan against this workspace&apos;s clients and matters.
+            Potential conflicts place the matter on hold until a partner, admin,
+            or owner reviews and clears it.
           </CardDescription>
         </div>
-        <RunCheckDialog
-          matterId={matterId}
-          defaultOpposingParty={opposingParty}
-          onSuccess={reconcileCheck}
-        />
+        {/* BUG-012: horizontally center the Run check trigger within its container */}
+        <div
+          className="flex justify-center pt-1"
+          data-testid="conflict-run-action-container"
+        >
+          <RunCheckDialog
+            matterId={matterId}
+            defaultOpposingParty={opposingParty}
+            onSuccess={reconcileCheck}
+          />
+        </div>
       </CardHeader>
       <CardContent>
         {isLoading ? (
@@ -135,6 +160,17 @@ export function ConflictCheckCard({
           </p>
         ) : (
           <div className="flex flex-col gap-3">
+            {isConflictHold ? (
+              <div
+                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                role="alert"
+                data-testid="conflict-hold-banner"
+              >
+                <strong className="font-semibold">Matter on conflict hold.</strong>{" "}
+                Potential conflict matches were detected. Only a Partner, Admin, or
+                Owner can clear or waive this conflict hold to activate the matter.
+              </div>
+            ) : null}
             {isHistorical ? (
               <HistoricalStatusBadge status={latest.status} />
             ) : (
@@ -175,7 +211,7 @@ export function ConflictCheckCard({
               <CandidatesList candidates={latest.candidates} />
             )}
             {latest.status === "pending" && canResolve && !isHistorical && !hasHiddenMatch(latest) ? (
-              <ResolveBar checkId={latest.id} onResolved={reconcileCheck} />
+              <ResolveBar checkId={latest.id} onResolved={(check) => reconcileCheck(check, true)} />
             ) : null}
             {latest.status === "pending" && !isHistorical && hasHiddenMatch(latest) ? (
               // The server refuses a decision from someone who cannot see every
@@ -194,9 +230,8 @@ export function ConflictCheckCard({
                 className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
                 data-testid="conflict-review-restricted"
               >
-                A partner or admin can clear, mark conflicted, or waive this
-                result. The review remains visible but does not block matter
-                status changes.
+                Only a Partner, Admin, or Owner can clear, mark conflicted, or waive
+                this conflict hold.
               </p>
             ) : null}
             {latest.resolution_note ? (

@@ -1239,19 +1239,35 @@ def _build_matter_intelligence_context(session: Session, matter: Matter) -> str:
     )
     if attachments:
         lines.append("Processed matter attachments:")
+        missing_text_ids = [
+            attachment.id
+            for attachment in attachments
+            if not _bounded_context_text(attachment.extracted_text, max_length=700)
+        ]
+        chunks_by_attachment: dict[str, list[str]] = {}
+        if missing_text_ids:
+            all_chunks = list(
+                session.scalars(
+                    select(MatterAttachmentChunk)
+                    .where(
+                        MatterAttachmentChunk.attachment_id.in_(missing_text_ids),
+                        MatterAttachmentChunk.chunk_index < 2,
+                    )
+                    .order_by(
+                        MatterAttachmentChunk.attachment_id.asc(),
+                        MatterAttachmentChunk.chunk_index.asc(),
+                    )
+                )
+            )
+            for chunk in all_chunks:
+                bucket = chunks_by_attachment.setdefault(chunk.attachment_id, [])
+                if len(bucket) < 2:
+                    bucket.append(chunk.content)
         for attachment in attachments:
             text = _bounded_context_text(attachment.extracted_text, max_length=700)
             if not text:
-                chunks = list(
-                    session.scalars(
-                        select(MatterAttachmentChunk)
-                        .where(MatterAttachmentChunk.attachment_id == attachment.id)
-                        .order_by(MatterAttachmentChunk.chunk_index.asc())
-                        .limit(2)
-                    )
-                )
                 text = _bounded_context_text(
-                    " ".join(chunk.content for chunk in chunks),
+                    " ".join(chunks_by_attachment.get(attachment.id, [])),
                     max_length=700,
                 )
             descriptor = " | ".join(
@@ -2230,16 +2246,16 @@ def generate_recommendation(
             },
         },
     )
+    recommendation_id = recommendation.id
     session.commit()
-    session.refresh(recommendation)
-    # Eager-load options and decisions for the response.
+    # Eager-load options and decisions for the response in a single reload.
     recommendation = session.scalar(
         select(Recommendation)
         .options(
             selectinload(Recommendation.options),
             selectinload(Recommendation.decisions),
         )
-        .where(Recommendation.id == recommendation.id)
+        .where(Recommendation.id == recommendation_id)
     )
     assert recommendation is not None
     return recommendation
@@ -2315,7 +2331,7 @@ def list_matter_recommendations(
 
 def _load_recommendation(
     session: Session, *, context: SessionContext, recommendation_id: str
-) -> Recommendation:
+) -> tuple[Recommendation, Matter]:
     recommendation = session.scalar(
         select(Recommendation)
         .options(
@@ -2333,8 +2349,8 @@ def _load_recommendation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recommendation not found.",
         )
-    _load_matter(session, context=context, matter_id=recommendation.matter_id)
-    return recommendation
+    matter = _load_matter(session, context=context, matter_id=recommendation.matter_id)
+    return recommendation, matter
 
 
 def record_recommendation_decision(
@@ -2351,13 +2367,8 @@ def record_recommendation_decision(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="decision must be one of: accepted, rejected, edited, deferred.",
         )
-    recommendation = _load_recommendation(
+    recommendation, matter = _load_recommendation(
         session, context=context, recommendation_id=recommendation_id
-    )
-    matter = _load_matter(
-        session,
-        context=context,
-        matter_id=recommendation.matter_id,
     )
     from caseops_api.services.matter_operational_guard import (
         require_operational_matter,

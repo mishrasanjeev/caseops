@@ -9,9 +9,16 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from caseops_api.db.models import DEFAULT_MATTER_STATUS
 from caseops_api.schemas.billing import InvoiceRecord, TimeEntryRecord
+from caseops_api.schemas.conflicts import ConflictCheckRecord
 from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
 from caseops_api.schemas.matter_tags import MatterTagRecord
 from caseops_api.schemas.storage_governance import StorageUploadPolicy
+from caseops_api.services.field_validation import (
+    validate_case_number,
+    validate_cnr_number,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
 
 MatterStatusLiteral = Literal["intake", "active", "on_hold", "disposed"]
 MatterStatusInputLiteral = Literal["intake", "active", "on_hold", "disposed", "closed"]
@@ -75,6 +82,7 @@ MatterDocumentTypeLiteral = Literal[
     "correspondence",
     "research",
     "billing",
+    "outside_counsel_submission",
     "other",
 ]
 MatterLifecycleStageLiteral = Literal[
@@ -300,6 +308,15 @@ class MatterCreateRequest(BaseModel):
     assignee_membership_id: str | None = Field(default=None, max_length=36)
     responsible_lawyer_membership_id: str | None = Field(default=None, max_length=36)
     team_id: str | None = Field(default=None, max_length=36)
+    tag_ids: list[str] = Field(default_factory=list, max_length=50)
+    tag_names: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("claim_amount_minor", mode="before")
+    @classmethod
+    def reject_bool_claim_amount(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("Claim amount must be a non-negative number.")
+        return value
 
     @field_validator("claim_currency", mode="before")
     @classmethod
@@ -326,6 +343,11 @@ class MatterCreateRequest(BaseModel):
         "client_code",
         "client_contact_number",
         "opposing_counsel",
+        "client_name",
+        "opposing_party",
+        "court_name",
+        "judge_name",
+        "description",
         mode="before",
     )
     @classmethod
@@ -334,6 +356,103 @@ class MatterCreateRequest(BaseModel):
             stripped = value.strip()
             return stripped or None
         return value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Matter title", required=True, min_length=3, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("practice_area")
+    @classmethod
+    def validate_practice_area(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Practice area", required=True, min_length=2, max_length=120
+        )
+        assert result is not None
+        return result
+
+    @field_validator("client_name")
+    @classmethod
+    def validate_client_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Client name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("opposing_party")
+    @classmethod
+    def validate_opposing_party(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Opposing party", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("opposing_counsel")
+    @classmethod
+    def validate_opposing_counsel(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Opposing counsel", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("court_name")
+    @classmethod
+    def validate_court_name(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Court name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("judge_name")
+    @classmethod
+    def validate_judge_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Judge / bench", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("case_number")
+    @classmethod
+    def validate_case_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Case number")
+
+    @field_validator("temporary_e_case_number")
+    @classmethod
+    def validate_temp_case_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Temporary E-Case number")
+
+    @field_validator("filing_number")
+    @classmethod
+    def validate_filing_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Filing number")
+
+    @field_validator("cnr_number")
+    @classmethod
+    def validate_cnr(cls, value: str | None) -> str | None:
+        return validate_cnr_number(value)
+
+    @field_validator("tag_names")
+    @classmethod
+    def validate_tag_names(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in values:
+            item = validate_meaningful_text(
+                raw, field_label="Tag", required=True, min_length=2, max_length=120
+            )
+            assert item is not None
+            cleaned.append(item)
+        return cleaned
 
     model_config = {
         "json_schema_extra": {
@@ -417,6 +536,14 @@ class MatterUpdateRequest(BaseModel):
     # invoices, and time entries. Default False — each OC sees only
     # their own.
     oc_cross_visibility_enabled: bool | None = None
+    tag_names: list[str] | None = Field(default=None, max_length=50)
+
+    @field_validator("claim_amount_minor", mode="before")
+    @classmethod
+    def reject_bool_claim_amount(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("Claim amount must be a non-negative number.")
+        return value
 
     @field_validator("claim_currency", mode="before")
     @classmethod
@@ -445,6 +572,11 @@ class MatterUpdateRequest(BaseModel):
         "client_code",
         "client_contact_number",
         "opposing_counsel",
+        "client_name",
+        "opposing_party",
+        "court_name",
+        "judge_name",
+        "description",
         mode="before",
     )
     @classmethod
@@ -453,6 +585,105 @@ class MatterUpdateRequest(BaseModel):
             stripped = value.strip()
             return stripped or None
         return value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value, field_label="Matter title", required=True, min_length=3, max_length=255
+        )
+
+    @field_validator("practice_area")
+    @classmethod
+    def validate_practice_area(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value, field_label="Practice area", required=True, min_length=2, max_length=120
+        )
+
+    @field_validator("client_name")
+    @classmethod
+    def validate_client_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Client name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("opposing_party")
+    @classmethod
+    def validate_opposing_party(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Opposing party", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("opposing_counsel")
+    @classmethod
+    def validate_opposing_counsel(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Opposing counsel", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("court_name")
+    @classmethod
+    def validate_court_name(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Court name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("judge_name")
+    @classmethod
+    def validate_judge_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Judge / bench", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("case_number")
+    @classmethod
+    def validate_case_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Case number")
+
+    @field_validator("temporary_e_case_number")
+    @classmethod
+    def validate_temp_case_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Temporary E-Case number")
+
+    @field_validator("filing_number")
+    @classmethod
+    def validate_filing_num(cls, value: str | None) -> str | None:
+        return validate_case_number(value, field_label="Filing number")
+
+    @field_validator("cnr_number")
+    @classmethod
+    def validate_cnr(cls, value: str | None) -> str | None:
+        return validate_cnr_number(value)
+
+    @field_validator("tag_names")
+    @classmethod
+    def validate_tag_names(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        cleaned: list[str] = []
+        for raw in values:
+            item = validate_meaningful_text(
+                raw, field_label="Tag", required=True, min_length=2, max_length=120
+            )
+            assert item is not None
+            cleaned.append(item)
+        return cleaned
 
     @field_validator("expected_updated_at")
     @classmethod
@@ -592,6 +823,9 @@ class MatterRecord(BaseModel):
     # Phase C-3c (MOD-TS-016, 2026-04-25). See MatterUpdateRequest for
     # semantics. Read-side default mirrors the DB default (False).
     oc_cross_visibility_enabled: bool = False
+    # BUG-019 (Policy A2): automatic conflict hold projection on create/update/read.
+    conflict_status: Literal["clear", "on_hold", "conflicted", "waived"] | None = None
+    conflict_check: ConflictCheckRecord | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -738,6 +972,8 @@ class MatterListFilters(BaseModel):
     has_stay: bool | None = None
     min_claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
     max_claim_amount_minor: int | None = Field(default=None, ge=0, le=MAX_CLAIM_AMOUNT_MINOR)
+    # BUG-073: filter matters whose updated_at is older than `idle_days` days.
+    idle_days: int | None = Field(default=None, ge=1, le=3650)
 
     @field_validator("status", mode="before")
     @classmethod
@@ -1269,6 +1505,13 @@ class MatterAttachmentRecord(BaseModel):
     sequence_index: int | None = None
     linked_court_order_id: str | None = None
     hearing_id: str | None = None
+    outside_counsel_task_id: str | None = None
+    outside_counsel_id: str | None = None
+    oc_task_title: str | None = None
+    oc_counsel_name: str | None = None
+    oc_review_status: str | None = None
+    oc_submission_version: int | None = None
+    oc_submitted_at: datetime | None = None
     created_at: datetime
 
 

@@ -30,6 +30,7 @@ def _fingerprint(
     template: EmailTemplate | None,
     payload: MatterEmailPreviewRequest,
     rendered: EmailRenderResponse,
+    attachments: list[dict[str, object]] | None = None,
 ) -> str:
     snapshot = {
         "company_id": context.company.id,
@@ -50,6 +51,7 @@ def _fingerprint(
         if template
         else None,
         "request": payload.model_dump(mode="json", exclude={"preview_token"}),
+        "attachments": attachments or [],
         "rendered": {
             "subject": rendered.subject,
             "body": rendered.body,
@@ -77,6 +79,7 @@ def issue_preview_token(
     template: EmailTemplate | None,
     payload: MatterEmailPreviewRequest,
     rendered: EmailRenderResponse,
+    attachments: list[dict[str, object]] | None = None,
 ) -> tuple[str, datetime]:
     issued = _now_epoch()
     expires = issued + PREVIEW_TTL_SECONDS
@@ -86,6 +89,7 @@ def issue_preview_token(
         template=template,
         payload=payload,
         rendered=rendered,
+        attachments=attachments,
     )
     body = f"ep1.{issued}.{expires}.{fingerprint}"
     return f"{body}.{_signature(body)}", datetime.fromtimestamp(expires, UTC)
@@ -99,6 +103,7 @@ def require_preview_token(
     template: EmailTemplate | None,
     payload: MatterEmailPreviewRequest,
     rendered: EmailRenderResponse,
+    attachments: list[dict[str, object]] | None = None,
 ) -> None:
     try:
         prefix, issued_text, expires_text, fingerprint, signature = token.split(".")
@@ -111,6 +116,7 @@ def require_preview_token(
             template=template,
             payload=payload,
             rendered=rendered,
+            attachments=attachments,
         )
         valid = (
             prefix == "ep1"

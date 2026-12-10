@@ -35,6 +35,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PersonPicker, personLabel } from "@/components/ui/PersonPicker";
@@ -47,41 +48,87 @@ import {
   listCompanyUsers,
   updateMatter,
 } from "@/lib/api/endpoints";
+import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate, hearingTimeLabel, isCalendarDate } from "@/lib/dates";
+import {
+  formatLegalDate,
+  formatLegalDateTime,
+  hearingTimeLabel,
+  isCalendarDate,
+  todayLocalDateInput,
+} from "@/lib/dates";
+import {
+  caseNumberError,
+  cnrError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 import {
   claimAmountInputValue,
   claimCurrencyOptions,
   formatClaimAmount,
   parseClaimAmountInput,
 } from "@/lib/matter-claim";
-import { normalizeMatterCodeInput } from "@/lib/matter-code";
+import { MATTER_CODE_MESSAGE, normalizeMatterCodeInput } from "@/lib/matter-code";
+import { externalHref, internalAppHref } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+
+const COURT_ORDER_SOURCE_LABELS: Record<string, string> = {
+  delhi_high_court_live: "Delhi High Court",
+  delhi_high_court_recent_judgments: "Delhi High Court",
+  bombay_high_court_live: "Bombay High Court",
+  bombay_high_court_recent_orders_judgments: "Bombay High Court",
+  karnataka_high_court_live: "Karnataka High Court",
+  karnataka_high_court_latest_judgments: "Karnataka High Court",
+  madras_high_court_live: "Madras High Court",
+  madras_high_court_operational_orders: "Madras High Court",
+  telangana_high_court_live: "Telangana High Court",
+  telangana_high_court_judgments: "Telangana High Court",
+  supreme_court_live: "Supreme Court of India",
+  supreme_court_latest_orders: "Supreme Court of India",
+  ecourts_live: "eCourts",
+  "ecourts-hc": "eCourts (High Courts)",
+  "ecourts-sc": "eCourts (Supreme Court)",
+  manual_upload: "Manual upload",
+  manual_remarks: "Manual remarks",
+};
+
+/** BUG-015: Human-friendly court order source without raw snake_case or _live suffix. */
+function formatCourtOrderSource(source: string | null | undefined): string {
+  if (!source?.trim()) return "";
+  const normalized = source.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(COURT_ORDER_SOURCE_LABELS, normalized)) {
+    return COURT_ORDER_SOURCE_LABELS[normalized];
+  }
+  const withoutLive = normalized.replace(/(?:_live|_orders|_judgments|_operational)+$/i, "");
+  return codeLabel(withoutLive || source);
+}
+
+/** Extract bare YYYY-MM-DD calendar date from a hearing's date fields. */
+function hearingCalendarDate(hearing: {
+  hearing_on?: string | null;
+  scheduled_for?: string | null;
+  listing_date?: string | null;
+}): string | null {
+  const raw = hearing.hearing_on ?? hearing.scheduled_for ?? hearing.listing_date;
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  return match ? match[1] : null;
+}
 
 function formatDate(
   value: string | null | undefined,
   withTime = false,
 ): string {
   if (!value) return "—";
-  // A bare calendar day never gains a time of day, whatever the caller asks.
+  // Standardized DD-MM-YYYY / DD-MM-YYYY, HH:MM (BUG-044).
   if (!withTime || isCalendarDate(value)) {
-    return formatLegalDate(value, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    return formatLegalDate(value);
   }
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatLegalDateTime(value);
 }
 
 type MatterEditDraft = {
@@ -90,6 +137,7 @@ type MatterEditDraft = {
   clientName: string;
   /** An existing client to link as primary on save; replaces clientName. */
   linkClientId: string;
+  linkClientKycStatus: string | null;
   opposingParty: string;
   caseNumber: string;
   temporaryECaseNumber: string;
@@ -139,6 +187,7 @@ function draftFromMatter(matter: Matter): MatterEditDraft {
     matterCode: matter.matter_code ?? "",
     clientName: matter.client_name ?? "",
     linkClientId: "",
+    linkClientKycStatus: null,
     opposingParty: matter.opposing_party ?? "",
     caseNumber: matter.case_number ?? "",
     temporaryECaseNumber: matter.temporary_e_case_number ?? "",
@@ -249,6 +298,97 @@ function buildMatterUpdateInput(
 function claimDraftError(draft: MatterEditDraft): string | null {
   const claim = parseClaimAmountInput(draft.claimAmount);
   return claim.ok ? null : claim.error;
+}
+
+const MATTER_CODE_PATTERN = /^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])$/;
+
+/** BUG-008: Field-wise validation on Edit Matter for all changed/required fields. */
+function validateMatterEditDraft(
+  draft: MatterEditDraft,
+  base: Matter,
+): Partial<Record<keyof MatterEditDraft, string>> {
+  const errors: Partial<Record<keyof MatterEditDraft, string>> = {};
+  const titleErr = meaningfulTextError(draft.title, "Title", {
+    required: true,
+    minLength: 3,
+    maxLength: 255,
+  });
+  if (titleErr) errors.title = titleErr;
+
+  const normalizedCode = normalizeMatterCodeInput(draft.matterCode);
+  if (
+    normalizedCode.length < 2 ||
+    normalizedCode.length > 40 ||
+    !MATTER_CODE_PATTERN.test(normalizedCode)
+  ) {
+    errors.matterCode = MATTER_CODE_MESSAGE;
+  }
+
+  const practiceErr = meaningfulTextError(draft.practiceArea, "Practice area", {
+    required: true,
+    minLength: 2,
+    maxLength: 120,
+  });
+  if (practiceErr) errors.practiceArea = practiceErr;
+
+  if (draft.linkClientId && draft.linkClientKycStatus && draft.linkClientKycStatus !== "verified") {
+    errors.linkClientId = CLIENT_KYC_LINK_REQUIRED_MESSAGE;
+  }
+
+  if (!draft.linkClientId && draft.clientName.trim() !== (base.client_name ?? "").trim()) {
+    const err = meaningfulTextError(draft.clientName, "Client name", {
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) errors.clientName = err;
+  }
+  if (draft.opposingParty.trim() !== (base.opposing_party ?? "").trim()) {
+    const err = meaningfulTextError(draft.opposingParty, "Opposing party", {
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) errors.opposingParty = err;
+  }
+  if (draft.caseNumber.trim() !== (base.case_number ?? "").trim()) {
+    const err = caseNumberError(draft.caseNumber, "Case number");
+    if (err) errors.caseNumber = err;
+  }
+  if (draft.temporaryECaseNumber.trim() !== (base.temporary_e_case_number ?? "").trim()) {
+    const err = caseNumberError(draft.temporaryECaseNumber, "Temporary E-Case number");
+    if (err) errors.temporaryECaseNumber = err;
+  }
+  if (draft.cnrNumber.trim() !== (base.cnr_number ?? "").trim()) {
+    const err = cnrError(draft.cnrNumber);
+    if (err) errors.cnrNumber = err;
+  }
+  if (draft.courtName.trim() !== (base.court_name ?? "").trim()) {
+    const err = meaningfulTextError(draft.courtName, "Court / forum name", {
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) errors.courtName = err;
+  }
+  if (draft.judgeName.trim() !== (base.judge_name ?? "").trim()) {
+    const err = meaningfulTextError(draft.judgeName, "Judge / bench", {
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) errors.judgeName = err;
+  }
+  if (draft.nextHearingOn !== (base.next_hearing_on ?? "")) {
+    const err = validCalendarDateError(draft.nextHearingOn, "Next hearing");
+    if (err) errors.nextHearingOn = err;
+  }
+  if (draft.description.trim() !== (base.description ?? "").trim()) {
+    const err = meaningfulTextError(draft.description, "Summary", {
+      minLength: 2,
+      maxLength: 4000,
+    });
+    if (err) errors.description = err;
+  }
+  const claimErr = claimDraftError(draft);
+  if (claimErr) errors.claimAmount = claimErr;
+  return errors;
 }
 
 function hasMatterChanges(input: MatterUpdateInput): boolean {
@@ -424,8 +564,8 @@ export default function MatterOverviewPage() {
   const matterMutation = useMutation({
     mutationFn: async ({ input, linkClientId }: MatterSaveInput) => {
       const savedDetails = hasMatterChanges(input);
-      if (savedDetails) await updateMatter(input);
-      if (!linkClientId) return;
+      const updated = savedDetails ? await updateMatter(input) : null;
+      if (!linkClientId) return updated;
       try {
         await assignClientToMatter({
           matterId: input.matterId,
@@ -440,13 +580,25 @@ export default function MatterOverviewPage() {
             : `The client was not linked: ${reason}`,
         );
       }
+      return updated;
     },
-    onSuccess: async (_result, { linkClientId }) => {
+    onSuccess: async (updated, { linkClientId }) => {
+      const movedToConflictHold =
+        updated &&
+        updated.status === "on_hold" &&
+        matterEditBase?.status !== "on_hold" &&
+        matterDraft?.status !== "on_hold";
       setIsEditingMatter(false);
       setMatterDraft(null);
       setMatterEditBase(null);
       setMatterEditConcurrencyError(null);
-      toast.success(linkClientId ? "Matter updated and client linked." : "Matter updated.");
+      toast.success(
+        movedToConflictHold
+          ? "Matter updated and placed on conflict hold pending Partner/Admin/Owner review."
+          : linkClientId
+            ? "Matter updated and client linked."
+            : "Matter updated.",
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["matters"] }),
         ...(linkClientId
@@ -497,14 +649,30 @@ export default function MatterOverviewPage() {
     (task) => !["completed", "cancelled"].includes(task.status),
   );
   const activeTasks = openTasks.slice(0, 5);
-  const scheduledHearings = data.hearings
-    .filter((h) => h.status !== "completed" && h.status !== "cancelled")
-    .filter((h) => h.hearing_on || h.scheduled_for || h.listing_date);
+  // BUG-016 / BUG-024 / BUG-025: Strictly separate future/today scheduled hearings
+  // from past/completed hearings using the user's local calendar day.
+  const todayIso = todayLocalDateInput();
+  const scheduledHearings = data.hearings.filter((h) => {
+    if (h.status === "completed" || h.status === "cancelled") return false;
+    const day = hearingCalendarDate(h);
+    return Boolean(day && day >= todayIso);
+  });
   const upcomingHearings = scheduledHearings.slice(0, 4);
+  const completedHearings = data.hearings.filter((h) => {
+    if (h.status === "cancelled") return false;
+    if (h.status === "completed") return true;
+    const day = hearingCalendarDate(h);
+    return Boolean(day && day < todayIso);
+  });
   const latestOrder = data.court_orders[0];
   // Newest first, as the server sends them; removed documents are not sent.
   const allDocuments = data.attachments ?? [];
   const latestDocuments = allDocuments.slice(0, 3);
+  const matterEditErrors =
+    isEditingMatter && matterDraft && matterEditBase
+      ? validateMatterEditDraft(matterDraft, matterEditBase)
+      : {};
+  const hasMatterEditErrors = Object.keys(matterEditErrors).length > 0;
 
   function beginMatterEdit(matter: Matter) {
     // Freeze both the comparison record and OCC token for the lifetime of the
@@ -568,52 +736,137 @@ export default function MatterOverviewPage() {
           not UX-as-fix). The empty-state card is bounded to this row
           and renders ONLY here, so populated matters stay clean per
           BUG-011's invariant. */}
-      {upcomingHearings.length > 0 ? (
+      {upcomingHearings.length > 0 || completedHearings.length > 0 ? (
         <Card className={hearingsSpan}>
           <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
             <div>
               <CardTitle>Upcoming hearings</CardTitle>
-              <CardDescription>Next four on the calendar.</CardDescription>
+              <CardDescription>
+                {upcomingHearings.length > 0
+                  ? "Next four on the calendar."
+                  : "No upcoming hearings scheduled."}
+              </CardDescription>
             </div>
             {data.matter.status !== "disposed" ? (
               <ScheduleHearingDialog matterId={params.id} />
             ) : null}
           </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col gap-3">
-              {upcomingHearings.map((h) => (
-                <li
-                  key={h.id}
-                  className="flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+          <CardContent className="flex flex-col gap-4">
+            {upcomingHearings.length > 0 ? (
+              <div>
+                <ul className="flex flex-col gap-3" data-testid="matter-overview-upcoming-hearings">
+                  {upcomingHearings.map((h) => (
+                    <li key={h.id}>
+                      <Link
+                        href={`/app/matters/${params.id}/hearings?hearing=${encodeURIComponent(h.id)}`}
+                        data-testid={`matter-overview-hearing-link-${h.id}`}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]/50"
+                      >
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-sm font-medium text-[var(--color-ink)]">
+                            {h.purpose || codeLabel(h.hearing_type) || "Hearing"}
+                          </span>
+                          <span
+                            className="text-xs text-[var(--color-mute)]"
+                            data-testid={`matter-overview-hearing-when-${h.id}`}
+                          >
+                            {[
+                              formatDate(h.hearing_on ?? h.scheduled_for ?? h.listing_date),
+                              hearingTimeLabel(h),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {(h.forum_name || h.judge_name) ? (
+                            <span
+                              className="text-xs text-[var(--color-ink-2)]"
+                              data-testid={`matter-overview-hearing-meta-${h.id}`}
+                            >
+                              {[h.forum_name, h.judge_name].filter(Boolean).join(" · ")}
+                            </span>
+                          ) : null}
+                        </div>
+                        <StatusBadge status={h.status ?? "scheduled"} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <OverviewSummaryCount
+                  shown={upcomingHearings.length}
+                  total={scheduledHearings.length}
+                  noun="upcoming hearings"
+                  href={`/app/matters/${params.id}/hearings`}
+                  linkLabel="View all hearings"
+                  testId="matter-overview-hearings-count"
+                />
+              </div>
+            ) : null}
+
+            {completedHearings.length > 0 ? (
+              <div
+                className={upcomingHearings.length > 0 ? "border-t border-[var(--color-line)] pt-4" : ""}
+                data-testid="matter-overview-completed-hearings"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                    Completed hearings
+                  </h3>
+                  <Link
+                    href={`/app/matters/${params.id}/hearings`}
+                    className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                  >
+                    View all hearings
+                  </Link>
+                </div>
+                <CappedList
+                  items={completedHearings}
+                  cap={4}
+                  noun="completed hearings"
+                  testId="matter-overview-completed-hearings-cap"
+                  className="mt-2"
                 >
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {codeLabel(h.hearing_type) || "Hearing"}
-                    </span>
-                    <span
-                      className="text-xs text-[var(--color-mute)]"
-                      data-testid={`matter-overview-hearing-when-${h.id}`}
-                    >
-                      {[
-                        formatDate(h.hearing_on ?? h.scheduled_for ?? h.listing_date),
-                        hearingTimeLabel(h),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </div>
-                  <StatusBadge status={h.status ?? "pending"} />
-                </li>
-              ))}
-            </ul>
-            <OverviewSummaryCount
-              shown={upcomingHearings.length}
-              total={scheduledHearings.length}
-              noun="upcoming hearings"
-              href={`/app/matters/${params.id}/hearings`}
-              linkLabel="View all hearings"
-              testId="matter-overview-hearings-count"
-            />
+                  {(visibleCompleted) => (
+                    <ul className="flex flex-col gap-2.5">
+                      {visibleCompleted.map((h) => (
+                        <li key={h.id}>
+                          <Link
+                            href={`/app/matters/${params.id}/hearings?hearing=${encodeURIComponent(h.id)}`}
+                            data-testid={`matter-overview-hearing-link-${h.id}`}
+                            className="flex items-start justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]/50"
+                          >
+                            <div className="flex min-w-0 flex-col gap-0.5">
+                              <span className="text-sm font-medium text-[var(--color-ink)]">
+                                {h.purpose || codeLabel(h.hearing_type) || "Hearing"}
+                              </span>
+                              <span
+                                className="text-xs text-[var(--color-mute)]"
+                                data-testid={`matter-overview-hearing-when-${h.id}`}
+                              >
+                                {[
+                                  formatDate(h.hearing_on ?? h.scheduled_for ?? h.listing_date),
+                                  hearingTimeLabel(h),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                              {(h.forum_name || h.judge_name) ? (
+                                <span
+                                  className="text-xs text-[var(--color-ink-2)]"
+                                  data-testid={`matter-overview-hearing-meta-${h.id}`}
+                                >
+                                  {[h.forum_name, h.judge_name].filter(Boolean).join(" · ")}
+                                </span>
+                              ) : null}
+                            </div>
+                            <StatusBadge status="completed" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CappedList>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : (
@@ -689,7 +942,7 @@ export default function MatterOverviewPage() {
           fresh matters don't have. When an order exists we render the
           card; otherwise we keep the overview lean. */}
       {latestOrder ? (
-        <Card>
+        <Card data-testid="matter-overview-last-order">
           <CardHeader>
             <CardTitle>Last court order</CardTitle>
             <CardDescription>
@@ -710,11 +963,51 @@ export default function MatterOverviewPage() {
                 </p>
               ) : null}
               <OrderBadges order={latestOrder} />
-              {latestOrder.source ? (
-                <span className="mt-1 inline-flex w-fit items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[var(--color-mute)]">
-                  {codeLabel(latestOrder.source)}
-                </span>
-              ) : null}
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {latestOrder.source ? (
+                  <span
+                    className="inline-flex w-fit items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-ink-2)]"
+                    data-testid="matter-overview-last-order-source"
+                  >
+                    {formatCourtOrderSource(latestOrder.source)}
+                  </span>
+                ) : null}
+                {latestOrder.source_reference ? (
+                  externalHref(latestOrder.source_reference) ? (
+                    <ExternalSourceLink
+                      href={latestOrder.source_reference}
+                      className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                      data-testid="matter-overview-last-order-link"
+                    >
+                      Open court order source
+                    </ExternalSourceLink>
+                  ) : internalAppHref(latestOrder.source_reference) ? (
+                    <Link
+                      href={internalAppHref(latestOrder.source_reference) ?? `/app/matters/${params.id}/hearings`}
+                      className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                      data-testid="matter-overview-last-order-link"
+                    >
+                      Open court order
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/app/matters/${params.id}/hearings`}
+                      className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                      data-testid="matter-overview-last-order-link"
+                    >
+                      {latestOrder.source_reference}
+                    </Link>
+                  )
+                ) : latestOrder.order_attachment_id && !latestOrder.order_attachment_removed ? (
+                  <Link
+                    href={`/app/matters/${params.id}/documents/${latestOrder.order_attachment_id}/view`}
+                    className="text-xs font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                    data-testid="matter-overview-last-order-link"
+                  >
+                    View order document
+                  </Link>
+                ) : null}
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -807,9 +1100,10 @@ export default function MatterOverviewPage() {
           {isEditingMatter && matterDraft && matterEditBase ? (
             <form
               className="grid gap-3 md:grid-cols-2"
+              noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                if (claimDraftError(matterDraft)) return;
+                if (hasMatterEditErrors) return;
                 const input = buildMatterUpdateInput(
                   params.id,
                   matterEditBase,
@@ -853,12 +1147,19 @@ export default function MatterOverviewPage() {
                   id="matter-edit-title"
                   className="mt-1.5"
                   value={matterDraft.title}
+                  aria-invalid={Boolean(matterEditErrors.title) || undefined}
+                  aria-describedby={matterEditErrors.title ? "matter-edit-title-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ title: event.target.value })
                   }
                   data-testid="matter-edit-title"
                   required
                 />
+                {matterEditErrors.title ? (
+                  <p id="matter-edit-title-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.title}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-code">Matter code</Label>
@@ -866,12 +1167,19 @@ export default function MatterOverviewPage() {
                   id="matter-edit-code"
                   className="mt-1.5"
                   value={matterDraft.matterCode}
+                  aria-invalid={Boolean(matterEditErrors.matterCode) || undefined}
+                  aria-describedby={matterEditErrors.matterCode ? "matter-edit-code-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ matterCode: event.target.value })
                   }
                   data-testid="matter-edit-code"
                   required
                 />
+                {matterEditErrors.matterCode ? (
+                  <p id="matter-edit-code-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.matterCode}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-status">Status</Label>
@@ -899,12 +1207,19 @@ export default function MatterOverviewPage() {
                   id="matter-edit-practice-area"
                   className="mt-1.5"
                   value={matterDraft.practiceArea}
+                  aria-invalid={Boolean(matterEditErrors.practiceArea) || undefined}
+                  aria-describedby={matterEditErrors.practiceArea ? "matter-edit-practice-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ practiceArea: event.target.value })
                   }
                   data-testid="matter-edit-practice-area"
                   required
                 />
+                {matterEditErrors.practiceArea ? (
+                  <p id="matter-edit-practice-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.practiceArea}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-forum-level">Forum level</Label>
@@ -946,11 +1261,18 @@ export default function MatterOverviewPage() {
                       className="mt-1.5"
                       value={matterDraft.clientName}
                       disabled={Boolean(matterDraft.linkClientId)}
+                      aria-invalid={Boolean(matterEditErrors.clientName) || undefined}
+                      aria-describedby={matterEditErrors.clientName ? "matter-edit-client-error" : undefined}
                       onChange={(event) =>
                         updateMatterDraft({ clientName: event.target.value })
                       }
                       data-testid="matter-edit-client"
                     />
+                    {matterEditErrors.clientName ? (
+                      <p id="matter-edit-client-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                        {matterEditErrors.clientName}
+                      </p>
+                    ) : null}
                   </div>
                   {/* Offered only once the links are known: with no primary
                       client loaded yet, a link saved as primary could replace
@@ -961,9 +1283,11 @@ export default function MatterOverviewPage() {
                       label="Or link an existing client"
                       emptyOptionLabel="Keep the typed client name"
                       value={matterDraft.linkClientId}
+                      requireVerifiedKyc
                       onChange={(clientId, client) =>
                         updateMatterDraft({
                           linkClientId: clientId,
+                          linkClientKycStatus: client ? client.kyc_status : null,
                           clientName: client
                             ? client.name
                             : (matterEditBase.client_name ?? ""),
@@ -971,7 +1295,11 @@ export default function MatterOverviewPage() {
                       }
                     />
                   ) : null}
-                  {matterDraft.linkClientId ? (
+                  {matterEditErrors.linkClientId ? (
+                    <p role="alert" className="text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.linkClientId}
+                    </p>
+                  ) : matterDraft.linkClientId ? (
                     <p
                       className="break-words text-xs text-[var(--color-mute)]"
                       data-testid="matter-edit-client-link-caption"
@@ -989,11 +1317,18 @@ export default function MatterOverviewPage() {
                   id="matter-edit-opposing"
                   className="mt-1.5"
                   value={matterDraft.opposingParty}
+                  aria-invalid={Boolean(matterEditErrors.opposingParty) || undefined}
+                  aria-describedby={matterEditErrors.opposingParty ? "matter-edit-opposing-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ opposingParty: event.target.value })
                   }
                   data-testid="matter-edit-opposing"
                 />
+                {matterEditErrors.opposingParty ? (
+                  <p id="matter-edit-opposing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.opposingParty}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-temporary-e-case-number">
@@ -1004,6 +1339,8 @@ export default function MatterOverviewPage() {
                   className="mt-1.5"
                   value={matterDraft.temporaryECaseNumber}
                   maxLength={120}
+                  aria-invalid={Boolean(matterEditErrors.temporaryECaseNumber) || undefined}
+                  aria-describedby={matterEditErrors.temporaryECaseNumber ? "matter-edit-temp-case-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({
                       temporaryECaseNumber: event.target.value,
@@ -1011,6 +1348,11 @@ export default function MatterOverviewPage() {
                   }
                   data-testid="matter-edit-temporary-e-case-number"
                 />
+                {matterEditErrors.temporaryECaseNumber ? (
+                  <p id="matter-edit-temp-case-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.temporaryECaseNumber}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-case-number">Case number</Label>
@@ -1018,11 +1360,18 @@ export default function MatterOverviewPage() {
                   id="matter-edit-case-number"
                   className="mt-1.5"
                   value={matterDraft.caseNumber}
+                  aria-invalid={Boolean(matterEditErrors.caseNumber) || undefined}
+                  aria-describedby={matterEditErrors.caseNumber ? "matter-edit-case-number-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ caseNumber: event.target.value })
                   }
                   data-testid="matter-edit-case-number"
                 />
+                {matterEditErrors.caseNumber ? (
+                  <p id="matter-edit-case-number-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.caseNumber}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-cnr-number">CNR number</Label>
@@ -1030,11 +1379,18 @@ export default function MatterOverviewPage() {
                   id="matter-edit-cnr-number"
                   className="mt-1.5"
                   value={matterDraft.cnrNumber}
+                  aria-invalid={Boolean(matterEditErrors.cnrNumber) || undefined}
+                  aria-describedby={matterEditErrors.cnrNumber ? "matter-edit-cnr-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ cnrNumber: event.target.value })
                   }
                   data-testid="matter-edit-cnr-number"
                 />
+                {matterEditErrors.cnrNumber ? (
+                  <p id="matter-edit-cnr-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.cnrNumber}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-court">Court / forum name</Label>
@@ -1042,11 +1398,18 @@ export default function MatterOverviewPage() {
                   id="matter-edit-court"
                   className="mt-1.5"
                   value={matterDraft.courtName}
+                  aria-invalid={Boolean(matterEditErrors.courtName) || undefined}
+                  aria-describedby={matterEditErrors.courtName ? "matter-edit-court-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ courtName: event.target.value })
                   }
                   data-testid="matter-edit-court"
                 />
+                {matterEditErrors.courtName ? (
+                  <p id="matter-edit-court-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.courtName}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-court-forum-number">
@@ -1069,11 +1432,18 @@ export default function MatterOverviewPage() {
                   id="matter-edit-judge"
                   className="mt-1.5"
                   value={matterDraft.judgeName}
+                  aria-invalid={Boolean(matterEditErrors.judgeName) || undefined}
+                  aria-describedby={matterEditErrors.judgeName ? "matter-edit-judge-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ judgeName: event.target.value })
                   }
                   data-testid="matter-edit-judge"
                 />
+                {matterEditErrors.judgeName ? (
+                  <p id="matter-edit-judge-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.judgeName}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-next-hearing">Next hearing</Label>
@@ -1082,11 +1452,18 @@ export default function MatterOverviewPage() {
                   className="mt-1.5"
                   type="date"
                   value={matterDraft.nextHearingOn}
+                  aria-invalid={Boolean(matterEditErrors.nextHearingOn) || undefined}
+                  aria-describedby={matterEditErrors.nextHearingOn ? "matter-edit-hearing-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ nextHearingOn: event.target.value })
                   }
                   data-testid="matter-edit-next-hearing"
                 />
+                {matterEditErrors.nextHearingOn ? (
+                  <p id="matter-edit-hearing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.nextHearingOn}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-claim-amount">Claim amount</Label>
@@ -1175,11 +1552,22 @@ export default function MatterOverviewPage() {
                   id="matter-edit-description"
                   className="mt-1.5 min-h-28"
                   value={matterDraft.description}
+                  aria-invalid={Boolean(matterEditErrors.description) || undefined}
+                  aria-describedby={matterEditErrors.description ? "matter-edit-description-error" : undefined}
                   onChange={(event) =>
                     updateMatterDraft({ description: event.target.value })
                   }
                   data-testid="matter-edit-description"
                 />
+                {matterEditErrors.description ? (
+                  <p id="matter-edit-description-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    {matterEditErrors.description}
+                  </p>
+                ) : null}
+              </div>
+              {/* BUG-010: Tag management lives exclusively inside Edit Matter mode */}
+              <div className="md:col-span-2">
+                <MatterTagsSection matter={data.matter} editable />
               </div>
               <div className="flex justify-end gap-2 md:col-span-2">
                 <Button
@@ -1197,7 +1585,7 @@ export default function MatterOverviewPage() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={matterMutation.isPending || Boolean(claimDraftError(matterDraft))}
+                  disabled={matterMutation.isPending || hasMatterEditErrors}
                   data-testid="matter-edit-save"
                 >
                   {matterMutation.isPending ? (
@@ -1291,7 +1679,7 @@ export default function MatterOverviewPage() {
                   hasEmbeddedName={hasEmbeddedResponsibleLawyerName}
                 />
               </div>
-              <MatterTagsSection matter={data.matter} />
+              <MatterTagsSection matter={data.matter} editable={false} />
             </div>
           )}
         </CardContent>
@@ -1301,6 +1689,7 @@ export default function MatterOverviewPage() {
         key={data.matter.id}
         matterId={data.matter.id}
         matterLifecycleVersion={data.matter.lifecycle_version}
+        matterStatus={data.matter.status}
         opposingParty={data.matter.opposing_party}
         loadEnabled={effectiveSupportStage >= 2}
         onLoadSettled={() => advanceSupportSequence(data.matter.id, 3)}

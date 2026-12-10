@@ -15,17 +15,16 @@ import {
   Filter,
   Loader2,
   RotateCcw,
-  Tags,
   UploadCloud,
+  X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
-import { ManageTagsDialog } from "@/components/matters/ManageTagsDialog";
 import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { Badge } from "@/components/ui/Badge";
@@ -47,11 +46,11 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
-  bulkAssignMatterTag,
   listMatterTags,
   listMatters,
   updateMatter,
 } from "@/lib/api/endpoints";
+import { listMattersWithIdleDays } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
@@ -86,6 +85,8 @@ type FilterState = {
   tags: string[];
   min_claim_amount: string;
   max_claim_amount: string;
+  /** BUG-073: active idle-days filter from Portfolio deep link (?status=active&idle_days=30). */
+  idle_days: number | null;
 };
 
 const EMPTY_FILTERS: FilterState = {
@@ -95,7 +96,45 @@ const EMPTY_FILTERS: FilterState = {
   tags: [],
   min_claim_amount: "",
   max_claim_amount: "",
+  idle_days: null,
 };
+
+const ALLOWED_URL_STATUSES = new Set(["intake", "active", "on_hold", "disposed"]);
+
+function filtersFromSearchParams(params: URLSearchParams | null): Partial<FilterState> | null {
+  if (!params) return null;
+  const patch: Partial<FilterState> = {};
+  const rawStatus = params.get("status");
+  if (rawStatus && ALLOWED_URL_STATUSES.has(rawStatus)) {
+    patch.status = rawStatus;
+  }
+  const rawIdle = params.get("idle_days");
+  if (rawIdle) {
+    const parsed = Number.parseInt(rawIdle, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650) {
+      patch.idle_days = parsed;
+    }
+  }
+  const rawQ = params.get("q");
+  if (rawQ?.trim()) {
+    patch.q = rawQ.trim();
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function SearchParamsFilterSync({
+  onSync,
+}: {
+  onSync: (patch: Partial<FilterState> | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const key = searchParams?.toString() ?? "";
+  useEffect(() => {
+    onSync(filtersFromSearchParams(searchParams));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- synchronize strictly on URL query changes
+  }, [key, onSync]);
+  return null;
+}
 
 const MATTER_STATUSES = [
   { value: "intake", label: "Intake" },
@@ -111,13 +150,8 @@ const MATTER_STATUS_LABELS: Record<string, string> = Object.fromEntries(
 MATTER_STATUS_LABELS.disposed = DISPOSED_MATTER_LABEL;
 
 function formatDate(value: string | null | undefined): string {
-  // Legal calendar dates (next_hearing_on etc.) are SQL Date values
-  // and must never shift across timezones. See lib/dates.ts.
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  // Standardized DD-MM-YYYY (BUG-044).
+  return formatLegalDate(value);
 }
 
 /** A claim filter bound in minor units, or undefined when blank or invalid. */
@@ -163,12 +197,19 @@ export default function MattersPage() {
     setFiltersOpen(false);
     filtersToggleWrapRef.current?.querySelector("button")?.focus();
   }
-  const [bulkTagId, setBulkTagId] = useState<string>("none");
+  const syncFromUrl = useCallback((patch: Partial<FilterState> | null) => {
+    if (!patch) return;
+    setDraftFilters((prev) => ({ ...prev, ...patch }));
+    setAppliedFilters((prev) => ({ ...prev, ...patch }));
+    if (patch.q !== undefined) {
+      syncedSearchRef.current = patch.q;
+      setSearchText(patch.q);
+    }
+  }, []);
   const canCreateMatter = useCapability("matters:create");
   const canBulkImportMatters = useCapability("matters:bulk_import");
   const canEditMatters = useCapability("matters:edit");
   const canArchiveMatters = useCapability("matters:archive");
-  const canManageTags = useCapability("matter_access:manage");
   const listParams = useMemo(
     () => ({
       q: appliedFilters.q.trim() || undefined,
@@ -181,6 +222,9 @@ export default function MattersPage() {
       tags: appliedFilters.tags.length > 0 ? appliedFilters.tags : undefined,
       min_claim_amount_minor: claimFilterMinor(appliedFilters.min_claim_amount),
       max_claim_amount_minor: claimFilterMinor(appliedFilters.max_claim_amount),
+      ...(appliedFilters.idle_days !== null
+        ? { idle_days: appliedFilters.idle_days }
+        : {}),
     }),
     [appliedFilters],
   );
@@ -215,13 +259,17 @@ export default function MattersPage() {
     refetch,
   } = useInfiniteQuery({
     queryKey: ["matters", "list", listParams],
-    queryFn: ({ pageParam }) =>
-      listMatters({
+    queryFn: ({ pageParam }) => {
+      const requestParams = {
         limit: PAGE_SIZE,
         cursor: pageParam ?? null,
         include_total: pageParam === null,
         ...listParams,
-      }),
+      };
+      return appliedFilters.idle_days !== null
+        ? listMattersWithIdleDays(requestParams)
+        : listMatters(requestParams);
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     // Keep the table (and its search box) on screen while a new search loads.
@@ -432,11 +480,11 @@ export default function MattersPage() {
     [canArchiveMatters, canEditMatters, pendingStatusMatterId, updateStatus],
   );
 
-  // The rows on screen: the current server page. "Tag visible" acts on these.
+  // The rows on screen: the current server page.
   const matters = pager.page?.matters ?? [];
   const matterTags = tagData?.tags ?? [];
-  // A tag deleted (for example from Manage tags) leaves the filter, so the
-  // list never silently filters by a tag that no longer exists.
+  // A tag deleted leaves the filter, so the list never silently filters by a
+  // tag that no longer exists.
   useEffect(() => {
     if (!tagData) return;
     const known = new Set(tagData.tags.map((tag) => tag.id));
@@ -447,19 +495,6 @@ export default function MattersPage() {
     setDraftFilters(prune);
     setAppliedFilters(prune);
   }, [tagData]);
-  const bulkMutation = useMutation({
-    mutationFn: () =>
-      bulkAssignMatterTag({
-        matterIds: matters.map((matter) => matter.id),
-        tagId: bulkTagId,
-      }),
-    onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["matters"] });
-      toast.success(
-        `Tagged ${result.assigned_count} visible matter${result.assigned_count === 1 ? "" : "s"}`,
-      );
-    },
-  });
   const hasActiveFilters = Object.entries(appliedFilters).some(([key, value]) =>
     Array.isArray(value)
       ? value.length > 0
@@ -475,6 +510,7 @@ export default function MattersPage() {
     appliedFilters.tags.length > 0,
     appliedFilters.min_claim_amount.trim() !== "",
     appliedFilters.max_claim_amount.trim() !== "",
+    appliedFilters.idle_days !== null,
   ].filter(Boolean).length;
 
   function applyFilters() {
@@ -635,7 +671,7 @@ export default function MattersPage() {
             {claimError}
           </p>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
           <Button
             type="button"
             variant="outline"
@@ -644,6 +680,25 @@ export default function MattersPage() {
           >
             <Filter className="h-4 w-4" /> Apply
           </Button>
+          {appliedFilters.idle_days !== null ? (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--color-ink-2)]"
+              data-testid="matter-idle-days-pill"
+            >
+              Idle &gt; {appliedFilters.idle_days} days
+              <button
+                type="button"
+                aria-label="Clear idle days filter"
+                className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                onClick={() => {
+                  setDraftFilters((prev) => ({ ...prev, idle_days: null }));
+                  setAppliedFilters((prev) => ({ ...prev, idle_days: null }));
+                }}
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          ) : null}
           {hasActiveFilters ? (
             <Button
               type="button"
@@ -656,48 +711,14 @@ export default function MattersPage() {
           ) : null}
         </div>
       </div>
-      {(canEditMatters && matterTags.length > 0) || canManageTags ? (
-        <div className="flex flex-wrap items-end gap-2 border-t border-[var(--color-line)] pt-3">
-          {canEditMatters && matterTags.length > 0 ? (
-          <>
-          <div className="w-56">
-            <Label>Bulk tag visible rows</Label>
-            <Select value={bulkTagId} onValueChange={setBulkTagId}>
-              <SelectTrigger aria-label="Bulk tag">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Choose tag</SelectItem>
-                {matterTags.map((tag) => (
-                  <SelectItem key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              bulkTagId === "none" ||
-              matters.length === 0 ||
-              bulkMutation.isPending
-            }
-            onClick={() => bulkMutation.mutate()}
-          >
-            <Tags className="h-4 w-4" /> Tag visible
-          </Button>
-          </>
-          ) : null}
-          {canManageTags ? <ManageTagsDialog tags={matterTags} /> : null}
-        </div>
-      ) : null}
     </div>
   );
 
   return (
     <div className="flex flex-col gap-6">
+      <Suspense fallback={null}>
+        <SearchParamsFilterSync onSync={syncFromUrl} />
+      </Suspense>
       <PageHeader
         eyebrow="Matters"
         title="Matter portfolio"

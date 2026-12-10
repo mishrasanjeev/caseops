@@ -24,6 +24,7 @@ import {
   removeMatterTag,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 // services/matter_operational_guard.py: tag writes on any other lifecycle
 // state answer 409, so the controls are not offered there.
@@ -52,9 +53,11 @@ export function matterTagsBlockedReason(canEdit: boolean, matterStatus: string):
 
 type MatterTagsSectionProps = {
   matter: { id: string; status: string; tags?: MatterTagChip[] };
+  /** BUG-010: false renders read-only tag pills on Matter Overview; true renders tag management inside Edit Matter. */
+  editable?: boolean;
 };
 
-export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
+export function MatterTagsSection({ matter, editable = true }: MatterTagsSectionProps) {
   const queryClient = useQueryClient();
   const canEdit = useCapability("matters:edit");
   // Creating a tag adds to the firm-wide list, which only owners and admins
@@ -66,12 +69,13 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
   const catalog = useQuery({
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
-    enabled: !blockedReason,
+    enabled: editable && !blockedReason,
     staleTime: 5 * 60_000,
   });
   const available = (catalog.data?.tags ?? []).filter((tag) => !assignedIds.has(tag.id));
   const [pickerValue, setPickerValue] = useState("");
   const [newName, setNewName] = useState("");
+  const [newNameError, setNewNameError] = useState<string | null>(null);
 
   const refresh = async () => {
     await Promise.all([
@@ -108,6 +112,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
     },
     onSuccess: async (tag) => {
       setNewName("");
+      setNewNameError(null);
       toast.success(`Tag “${tag.name}” created and added to this matter.`);
       await refresh();
     },
@@ -116,6 +121,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
         // The tag exists now: offer it in the picker instead of a retry that
         // would answer "already exists".
         setNewName("");
+        setNewNameError(null);
         toast.error(`Tag “${err.tagName}” was created but not added to this matter: ${err.reason}`);
         await refresh();
         return;
@@ -146,11 +152,11 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
           {assigned.map((tag) => (
             <li
               key={tag.id}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-0.5 pl-2.5 pr-1 text-xs font-medium text-[var(--color-ink-2)]"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-0.5 pl-2.5 pr-2 text-xs font-medium text-[var(--color-ink-2)]"
               data-testid="matter-tag-chip"
             >
               {tag.name}
-              {blockedReason ? null : (
+              {!editable || blockedReason ? null : (
                 <Tooltip label={`Remove tag ${tag.name}`}>
                   <button
                     type="button"
@@ -169,7 +175,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
         <p className="text-sm text-[var(--color-mute)]">No tags on this matter.</p>
       )}
 
-      {blockedReason ? (
+      {!editable ? null : blockedReason ? (
         <p className="text-xs text-[var(--color-mute)]" data-testid="matter-tags-blocked">
           {blockedReason}
         </p>
@@ -204,7 +210,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
                     }
                   />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="max-h-[13.5rem] overflow-y-auto overscroll-contain scrollbar-none bg-white">
                   {available.map((tag) => (
                     <SelectItem key={tag.id} value={tag.id}>
                       {tag.name}
@@ -215,13 +221,7 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
             )}
           </div>
           {canCreate ? (
-            <form
-              className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (trimmedName.length >= 2) createMutation.mutate(trimmedName);
-              }}
-            >
+            <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-2">
               <div className="flex min-w-0 flex-col gap-1.5 sm:w-56">
                 <Label htmlFor="matter-tag-new">New tag</Label>
                 <Input
@@ -229,17 +229,48 @@ export function MatterTagsSection({ matter }: MatterTagsSectionProps) {
                   value={newName}
                   maxLength={120}
                   placeholder="e.g. Consumer, Arbitration"
-                  onChange={(event) => setNewName(event.target.value)}
+                  aria-invalid={Boolean(newNameError) || undefined}
+                  aria-describedby={newNameError ? "matter-tag-new-error" : undefined}
+                  onChange={(event) => {
+                    setNewName(event.target.value);
+                    if (newNameError) setNewNameError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      const err = meaningfulTextError(trimmedName, "Tag name", {
+                        required: true,
+                        minLength: 2,
+                        maxLength: 120,
+                      });
+                      setNewNameError(err);
+                      if (!err) createMutation.mutate(trimmedName);
+                    }
+                  }}
                 />
+                {newNameError ? (
+                  <p id="matter-tag-new-error" role="alert" className="text-xs text-[var(--color-danger-500)]">
+                    {newNameError}
+                  </p>
+                ) : null}
               </div>
               <Button
-                type="submit"
+                type="button"
                 variant="outline"
                 disabled={busy || trimmedName.length < 2}
+                onClick={() => {
+                  const err = meaningfulTextError(trimmedName, "Tag name", {
+                    required: true,
+                    minLength: 2,
+                    maxLength: 120,
+                  });
+                  setNewNameError(err);
+                  if (!err) createMutation.mutate(trimmedName);
+                }}
               >
                 <Plus className="h-4 w-4" aria-hidden /> Create and add
               </Button>
-            </form>
+            </div>
           ) : (
             <p className="max-w-sm text-xs text-[var(--color-mute)]">
               Owners and admins create new tags; ask one to add the tag you need.

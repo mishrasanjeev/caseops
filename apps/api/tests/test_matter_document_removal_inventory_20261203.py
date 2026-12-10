@@ -140,6 +140,7 @@ _REVIEWED_RAW_TABLE_NAMES = {
         "tenant purge inventory: it must reach deleted documents too"
     ),
     "services/matter_document_removal.py": "dependency inventory keys",
+    "services/outside_counsel_tasks.py": "documentation",
 }
 
 

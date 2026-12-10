@@ -4,9 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CheckCircle2,
+  ClipboardList,
   Clock,
+  Download,
+  Eye,
   FileText,
+  Play,
   Receipt,
+  RefreshCw,
+  Send,
+  Trash2,
   Upload,
 } from "lucide-react";
 import Link from "next/link";
@@ -14,6 +21,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -24,6 +32,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -33,6 +42,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, apiFieldErrors } from "@/lib/api/config";
 import {
+  deletePortalOcTaskFile,
+  downloadPortalOcReferenceDoc,
+  downloadPortalOcTaskFile,
+  fetchPortalOcTasks,
+  portalOcTaskFilePreviewPath,
+  replacePortalOcTaskFile,
+  startPortalOcTask,
+  submitPortalOcInvoiceWithTasks,
+  submitPortalOcTask,
+  uploadPortalOcTaskFile,
+  type OutsideCounselTask,
+  type OutsideCounselTaskFile,
+} from "@/lib/api/outside-counsel-workflow";
+import {
   fetchPortalOcInvoices,
   fetchPortalOcMatter,
   fetchPortalOcTimeEntries,
@@ -40,14 +63,24 @@ import {
   submitPortalOcInvoice,
   submitPortalOcTimeEntry,
   uploadPortalOcWorkProduct,
+  type PortalOcInvoice,
 } from "@/lib/api/portal";
-import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
-import { gstinError, panError } from "@/lib/tax-identifiers";
+import { formatLegalDate, formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
 import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
+import { gstinError, panError } from "@/lib/tax-identifiers";
+
+type ExtendedPortalInvoice = PortalOcInvoice & {
+  amount_received_minor?: number;
+  balance_due_minor?: number;
+  rejection_reason?: string | null;
+  linked_task_ids?: string[];
+};
 
 export default function PortalOcMatterDetailPage() {
   const params = useParams<{ id: string }>();
   const matterId = params?.id ?? "";
+  const [activeTab, setActiveTab] = useState("overview");
+  const [selectedTaskId, setSelectedTaskId] = useState("");
 
   const matterQuery = useQuery({
     queryKey: ["portal", "oc", "matter", matterId],
@@ -55,6 +88,16 @@ export default function PortalOcMatterDetailPage() {
     enabled: matterId.length > 0,
     retry: 0,
   });
+
+  const tasksQuery = useQuery({
+    queryKey: ["portal", "oc", "matter", matterId, "tasks"],
+    queryFn: () => fetchPortalOcTasks(matterId),
+    enabled: matterId.length > 0,
+    retry: 0,
+  });
+
+  const tasks = tasksQuery.data?.tasks ?? [];
+  const permissions = tasksQuery.data?.permissions ?? null;
 
   if (matterQuery.isError) {
     return (
@@ -92,7 +135,7 @@ export default function PortalOcMatterDetailPage() {
         }
       />
 
-      <Tabs defaultValue="overview">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="work-product">
@@ -107,15 +150,32 @@ export default function PortalOcMatterDetailPage() {
         </TabsList>
 
         <TabsContent value="overview">
-          <OverviewCard matter={matter} />
+          <div className="flex flex-col gap-4">
+            <OverviewCard matter={matter} />
+            <AssignedTasksCard
+              matterId={matterId}
+              tasks={tasks}
+              isPending={tasksQuery.isPending}
+              onSelectTaskForUpload={(taskId) => {
+                setSelectedTaskId(taskId);
+                setActiveTab("work-product");
+              }}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="work-product">
-          <WorkProductCard matterId={matterId} />
+          <WorkProductCard
+            matterId={matterId}
+            tasks={tasks}
+            permissions={permissions}
+            selectedTaskId={selectedTaskId}
+            onSelectTaskId={setSelectedTaskId}
+          />
         </TabsContent>
 
         <TabsContent value="invoices">
-          <InvoicesCard matterId={matterId} />
+          <InvoicesCard matterId={matterId} tasks={tasks} permissions={permissions} />
         </TabsContent>
 
         <TabsContent value="time">
@@ -152,7 +212,10 @@ function OverviewCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-        <Row label="Status" value={<Badge tone="brand">{codeLabel(matter.status, MATTER_STATUS_LABELS)}</Badge>} />
+        <Row
+          label="Status"
+          value={<Badge tone="brand">{codeLabel(matter.status, MATTER_STATUS_LABELS)}</Badge>}
+        />
         <Row label="Practice area" value={matter.practice_area ?? "—"} />
         <Row
           label="Court"
@@ -164,7 +227,7 @@ function OverviewCard({
             />
           }
         />
-        <Row label="Forum level" value={matter.forum_level ?? "—"} />
+        <Row label="Forum level" value={matter.forum_level ? codeLabel(matter.forum_level) : "—"} />
         <Row
           label="Next hearing"
           value={
@@ -173,6 +236,219 @@ function OverviewCard({
               : "Not scheduled"
           }
         />
+      </CardContent>
+    </Card>
+  );
+}
+
+function AssignedTasksCard({
+  matterId,
+  tasks,
+  isPending,
+  onSelectTaskForUpload,
+}: {
+  matterId: string;
+  tasks: OutsideCounselTask[];
+  isPending: boolean;
+  onSelectTaskForUpload: (taskId: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const startMutation = useMutation({
+    mutationFn: (taskId: string) => startPortalOcTask(matterId, taskId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["portal", "oc", "matter", matterId, "tasks"],
+      });
+      toast.success("Task moved to In Progress.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not start task."));
+    },
+  });
+  const refDownloadMutation = useMutation({
+    mutationFn: (input: { taskId: string; attachmentId: string; filename: string }) =>
+      downloadPortalOcReferenceDoc({
+        matterId,
+        taskId: input.taskId,
+        attachmentId: input.attachmentId,
+        fallbackFilename: input.filename,
+      }),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not download reference document."));
+    },
+  });
+
+  if (isPending && tasks.length === 0) return null;
+
+  return (
+    <Card data-testid="portal-oc-assigned-tasks">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ClipboardList className="h-4 w-4" aria-hidden /> Assigned tasks ({tasks.length})
+        </CardTitle>
+        <CardDescription>
+          Tasks assigned to you on this matter. Upload deliverables and submit for firm review —
+          tasks complete only after firm approval.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {tasks.length === 0 ? (
+          <p className="text-sm text-[var(--color-mute)]">
+            No specific deliverable tasks have been assigned on this matter yet.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {tasks.map((task) => {
+              const isActionable = ["pending", "in_progress", "changes_requested"].includes(
+                task.status,
+              );
+              const stagedCount = task.files.filter((f) => f.stage_status === "staged").length;
+              return (
+                <li
+                  key={task.id}
+                  className="flex flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-white p-3"
+                  data-testid={`portal-oc-task-${task.id}`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--color-ink)]">
+                          {task.title}
+                        </span>
+                        <Badge
+                          tone={task.priority === "urgent" ? "warning" : "neutral"}
+                          className={
+                            task.priority === "urgent"
+                              ? "border-rose-200 bg-rose-50 text-rose-700"
+                              : undefined
+                          }
+                        >
+                          {codeLabel(task.priority)}
+                        </Badge>
+                        {task.is_overdue ? (
+                          <span data-testid={`portal-oc-task-overdue-${task.id}`}>
+                            <Badge tone="warning" className="border-rose-200 bg-rose-50 text-rose-700">
+                              Overdue
+                            </Badge>
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                        Assigned {formatLegalDate(task.assigned_on)}
+                        {task.due_on ? ` · Due ${formatLegalDate(task.due_on)}` : ""}
+                        {task.internal_contact_name
+                          ? ` · Firm contact: ${task.internal_contact_name}`
+                          : ""}
+                      </div>
+                    </div>
+                    <span data-testid={`portal-oc-task-status-${task.id}`}>
+                      <Badge
+                        tone={
+                          task.status === "completed"
+                            ? "success"
+                            : task.status === "changes_requested"
+                              ? "warning"
+                              : "brand"
+                        }
+                      >
+                        {task.counsel_status_label}
+                      </Badge>
+                    </span>
+                  </div>
+
+                  {task.instructions ? (
+                    <p className="whitespace-pre-wrap text-sm text-[var(--color-ink-2)]">
+                      {task.instructions}
+                    </p>
+                  ) : null}
+
+                  {task.expected_deliverables.length > 0 ? (
+                    <div className="text-xs text-[var(--color-mute)]">
+                      Expected deliverables: {task.expected_deliverables.join(", ")}
+                    </div>
+                  ) : null}
+
+                  {task.review_comment ? (
+                    <div
+                      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                      data-testid={`portal-oc-task-review-comment-${task.id}`}
+                    >
+                      <span className="font-semibold">Firm review comment:</span>{" "}
+                      {task.review_comment}
+                    </div>
+                  ) : null}
+
+                  {task.reference_documents.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-[var(--color-mute)]">
+                        Reference docs:
+                      </span>
+                      {task.reference_documents.map((ref) => (
+                        <Button
+                          key={ref.id}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={refDownloadMutation.isPending}
+                          onClick={() =>
+                            refDownloadMutation.mutate({
+                              taskId: task.id,
+                              attachmentId: ref.matter_attachment_id,
+                              filename: ref.original_filename,
+                            })
+                          }
+                          data-testid={`portal-oc-refdoc-${ref.matter_attachment_id}`}
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden />
+                          {ref.original_filename}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs text-[var(--color-mute)]">
+                      {stagedCount > 0
+                        ? `${stagedCount} draft file${stagedCount === 1 ? "" : "s"} staged (not yet submitted)`
+                        : task.submitted_at
+                          ? `Last submitted ${formatLegalDateTime(task.submitted_at)} (v${task.submission_version})`
+                          : task.requires_document
+                            ? "Requires document upload before submission"
+                            : "Written update or deliverable submission"}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {task.status === "pending" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={startMutation.isPending}
+                          onClick={() => startMutation.mutate(task.id)}
+                          data-testid={`portal-oc-task-start-${task.id}`}
+                        >
+                          <Play className="h-3.5 w-3.5" aria-hidden /> Start work
+                        </Button>
+                      ) : null}
+                      {isActionable ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => onSelectTaskForUpload(task.id)}
+                          data-testid={`portal-oc-task-upload-cta-${task.id}`}
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden />
+                          {task.status === "changes_requested"
+                            ? "Upload revised deliverables"
+                            : "Upload & submit"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );
@@ -189,23 +465,59 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function WorkProductCard({ matterId }: { matterId: string }) {
+function WorkProductCard({
+  matterId,
+  tasks,
+  permissions,
+  selectedTaskId,
+  onSelectTaskId,
+}: {
+  matterId: string;
+  tasks: OutsideCounselTask[];
+  permissions: { can_upload: boolean; can_reply: boolean; can_invoice: boolean } | null;
+  selectedTaskId: string;
+  onSelectTaskId: (taskId: string) => void;
+}) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const taskFilesInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+
   const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [replacingFile, setReplacingFile] = useState<OutsideCounselTaskFile | null>(null);
+  const [deletingFile, setDeletingFile] = useState<OutsideCounselTaskFile | null>(null);
+  const [previewFile, setPreviewFile] = useState<OutsideCounselTaskFile | null>(null);
+  const [writtenUpdate, setWrittenUpdate] = useState("");
+  const [uploadingBatch, setUploadingBatch] = useState(false);
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+
+  const selectedTask = tasks.find((t) => t.id === selectedTaskId) ?? null;
+  const canUpload = permissions ? permissions.can_upload : true;
 
   const itemsQuery = useQuery({
     queryKey: ["portal", "oc", "matter", matterId, "work-product"],
     queryFn: () => fetchPortalOcWorkProduct(matterId),
     enabled: matterId.length > 0,
   });
+
+  const invalidateTasks = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["portal", "oc", "matter", matterId, "tasks"],
+    });
+    await queryClient.invalidateQueries({
+      queryKey: ["portal", "oc", "matter", matterId, "work-product"],
+      exact: true,
+    });
+  };
+
   const uploadMutation = useMutation({
     mutationFn: (file: File) => uploadPortalOcWorkProduct(matterId, file),
     onSuccess: async () => {
       setPickedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       await queryClient.cancelQueries({
-        queryKey: ["portal", "oc", "matter", matterId, "work-product"], exact: true,
+        queryKey: ["portal", "oc", "matter", matterId, "work-product"],
+        exact: true,
       });
       await queryClient.invalidateQueries({
         queryKey: ["portal", "oc", "matter", matterId, "work-product"],
@@ -217,10 +529,389 @@ function WorkProductCard({ matterId }: { matterId: string }) {
       toast.error(apiErrorMessage(err, "Could not upload."));
     },
   });
+
+  const replaceMutation = useMutation({
+    mutationFn: ({ fileId, file }: { fileId: string; file: File }) => {
+      if (!selectedTask) throw new Error("Select a task first.");
+      return replacePortalOcTaskFile(matterId, selectedTask.id, fileId, file);
+    },
+    onSuccess: async (replaced) => {
+      setReplacingFile(null);
+      if (replaceInputRef.current) replaceInputRef.current.value = "";
+      await invalidateTasks();
+      toast.success(
+        `Replaced with ${replaced.original_filename}. Replacement limit reached for this file.`,
+      );
+    },
+    onError: (err) => {
+      setReplacingFile(null);
+      toast.error(apiErrorMessage(err, "Could not replace file."));
+    },
+  });
+
+  const deleteDraftMutation = useMutation({
+    mutationFn: (fileId: string) => {
+      if (!selectedTask) throw new Error("Select a task first.");
+      return deletePortalOcTaskFile(matterId, selectedTask.id, fileId);
+    },
+    onSuccess: async () => {
+      await invalidateTasks();
+      toast.success("Draft file removed.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not remove draft file."));
+    },
+  });
+
+  const submitTaskMutation = useMutation({
+    mutationFn: () => {
+      if (!selectedTask) throw new Error("Select a task first.");
+      return submitPortalOcTask(matterId, selectedTask.id, writtenUpdate.trim() || null);
+    },
+    onSuccess: async (updated) => {
+      setWrittenUpdate("");
+      await invalidateTasks();
+      toast.success(`"${updated.title}" submitted for firm review.`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not submit task for review."));
+    },
+  });
+
+  const handleTaskMultiFileUpload = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || !selectedTask) return;
+    setUploadingBatch(true);
+    setUploadErrors([]);
+    const errors: string[] = [];
+    let uploadedCount = 0;
+    for (const file of Array.from(fileList)) {
+      try {
+        await uploadPortalOcTaskFile(matterId, selectedTask.id, file);
+        uploadedCount += 1;
+      } catch (err) {
+        errors.push(`${file.name}: ${apiErrorMessage(err, "Upload failed.")}`);
+      }
+    }
+    if (taskFilesInputRef.current) taskFilesInputRef.current.value = "";
+    setUploadingBatch(false);
+    setUploadErrors(errors);
+    if (uploadedCount > 0) {
+      await invalidateTasks();
+      toast.success(
+        `${uploadedCount} draft file${uploadedCount === 1 ? "" : "s"} uploaded. Review and click Submit for Review when ready.`,
+      );
+    }
+    if (errors.length > 0) {
+      toast.error(errors[0]);
+    }
+  };
+
   const items = itemsQuery.data?.items ?? [];
+  const selectedStagedFiles = (selectedTask?.files ?? []).filter(
+    (f) => f.stage_status === "staged",
+  );
+  const selectedSubmittedFiles = (selectedTask?.files ?? []).filter(
+    (f) => f.stage_status === "submitted" || f.stage_status === "superseded",
+  );
+  const selectedTaskEditable =
+    selectedTask !== null &&
+    ["pending", "in_progress", "changes_requested"].includes(selectedTask.status);
+  const canSubmitSelectedTask =
+    selectedTaskEditable &&
+    !submitTaskMutation.isPending &&
+    !uploadingBatch &&
+    (selectedTask.requires_document
+      ? selectedStagedFiles.length > 0 && canUpload
+      : selectedStagedFiles.length > 0 || writtenUpdate.trim().length > 0);
 
   return (
     <div className="flex flex-col gap-4">
+      {tasks.length > 0 ? (
+        <Card data-testid="portal-oc-task-submission-card">
+          <CardHeader>
+            <CardTitle className="text-base">Submit task deliverables</CardTitle>
+            <CardDescription>
+              Choose the assigned task, upload one or more files, preview or replace once before
+              submitting, then click Submit for Review. Unsubmitted drafts are never shared with
+              the firm until you submit.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="portal-oc-task-select">Select assigned task</Label>
+              <select
+                id="portal-oc-task-select"
+                value={selectedTaskId}
+                onChange={(e) => {
+                  onSelectTaskId(e.target.value);
+                  setUploadErrors([]);
+                }}
+                className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+                data-testid="portal-oc-task-select"
+              >
+                <option value="">Choose an assigned task…</option>
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.title} ({task.counsel_status_label})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedTask ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">
+                      {selectedTask.title}
+                    </div>
+                    <div className="text-xs text-[var(--color-mute)]">
+                      {selectedTask.due_on
+                        ? `Due ${formatLegalDate(selectedTask.due_on)}`
+                        : "No due date"}
+                    </div>
+                  </div>
+                  <Badge tone="brand">{selectedTask.counsel_status_label}</Badge>
+                </div>
+
+                {selectedTask.review_comment ? (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <span className="font-semibold">Firm review comment:</span>{" "}
+                    {selectedTask.review_comment}
+                  </div>
+                ) : null}
+
+                {selectedTaskEditable ? (
+                  <>
+                    {!canUpload ? (
+                      <p
+                        className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                        data-testid="portal-oc-upload-disabled-notice"
+                      >
+                        Document upload is disabled on your portal grant. Ask the firm to enable
+                        &quot;Can upload&quot; if you need to attach files.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="portal-oc-task-files">
+                          Upload draft files (multiple supported)
+                        </Label>
+                        <input
+                          ref={taskFilesInputRef}
+                          id="portal-oc-task-files"
+                          type="file"
+                          multiple
+                          disabled={uploadingBatch}
+                          data-testid="portal-oc-task-file-input"
+                          className="text-sm text-[var(--color-ink-2)] file:mr-2 file:rounded-md file:border file:border-[var(--color-line)] file:bg-white file:px-3 file:py-1.5 file:text-sm file:text-[var(--color-ink)]"
+                          onChange={(e) => void handleTaskMultiFileUpload(e.target.files)}
+                        />
+                        {uploadingBatch ? (
+                          <span className="text-xs text-[var(--color-mute)]">Uploading files…</span>
+                        ) : null}
+                      </div>
+                    )}
+
+                    {uploadErrors.length > 0 ? (
+                      <ul
+                        role="alert"
+                        className="flex flex-col gap-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+                        data-testid="portal-oc-task-upload-errors"
+                      >
+                        {uploadErrors.map((msg) => (
+                          <li key={msg}>{msg}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+
+                    <input
+                      ref={replaceInputRef}
+                      type="file"
+                      className="hidden"
+                      data-testid="portal-oc-task-replace-input"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file && replacingFile) {
+                          replaceMutation.mutate({ fileId: replacingFile.id, file });
+                        }
+                      }}
+                    />
+
+                    <div>
+                      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                        Staged draft files ({selectedStagedFiles.length})
+                      </div>
+                      {selectedStagedFiles.length === 0 ? (
+                        <p className="text-xs text-[var(--color-mute)]">
+                          No draft files uploaded yet.
+                        </p>
+                      ) : (
+                        <ul className="flex flex-col gap-2">
+                          {selectedStagedFiles.map((f) => {
+                            const isPdf =
+                              (f.content_type ?? "").toLowerCase().includes("pdf") ||
+                              f.original_filename.toLowerCase().endsWith(".pdf");
+                            return (
+                              <li
+                                key={f.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 py-2"
+                                data-testid={`portal-oc-staged-file-${f.id}`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-sm font-medium text-[var(--color-ink)]">
+                                    {f.original_filename}
+                                  </div>
+                                  <div className="text-xs text-[var(--color-mute)]">
+                                    {(f.size_bytes / 1024).toFixed(1)} KB · Draft (not yet submitted)
+                                    {f.replace_count >= 1 ? " · Replaced once (limit reached)" : ""}
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {isPdf ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setPreviewFile(f)}
+                                      data-testid={`portal-oc-file-preview-${f.id}`}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" aria-hidden /> Preview
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      void downloadPortalOcTaskFile({
+                                        matterId,
+                                        taskId: selectedTask.id,
+                                        fileId: f.id,
+                                        fallbackFilename: f.original_filename,
+                                      })
+                                    }
+                                    data-testid={`portal-oc-file-download-${f.id}`}
+                                  >
+                                    <Download className="h-3.5 w-3.5" aria-hidden /> Download
+                                  </Button>
+                                  {f.can_replace && canUpload ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={replaceMutation.isPending}
+                                      onClick={() => {
+                                        setReplacingFile(f);
+                                        replaceInputRef.current?.click();
+                                      }}
+                                      data-testid={`portal-oc-file-replace-${f.id}`}
+                                    >
+                                      <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Replace (1 left)
+                                    </Button>
+                                  ) : (
+                                    <Badge tone="neutral">Replace used</Badge>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setDeletingFile(f)}
+                                    data-testid={`portal-oc-file-remove-${f.id}`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
+                                  </Button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="portal-oc-written-update">
+                        {selectedTask.requires_document
+                          ? "Submission note (optional)"
+                          : "Written update (required if no files uploaded)"}
+                      </Label>
+                      <Textarea
+                        id="portal-oc-written-update"
+                        rows={2}
+                        value={writtenUpdate}
+                        onChange={(e) => setWrittenUpdate(e.target.value)}
+                        placeholder="Summarize your deliverable or written update for the firm…"
+                        data-testid="portal-oc-task-written-update"
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        disabled={!canSubmitSelectedTask}
+                        onClick={() => submitTaskMutation.mutate()}
+                        data-testid="portal-oc-task-submit"
+                      >
+                        <Send className="mr-1 h-3.5 w-3.5" aria-hidden />
+                        {submitTaskMutation.isPending ? "Submitting…" : "Submit for Review"}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-[var(--color-mute)]">
+                    This task is currently &quot;{selectedTask.counsel_status_label}&quot; and
+                    locked against further draft edits.
+                  </p>
+                )}
+
+                {selectedSubmittedFiles.length > 0 ? (
+                  <div className="border-t border-[var(--color-line)] pt-2">
+                    <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                      Submitted versions ({selectedSubmittedFiles.length})
+                    </div>
+                    <ul className="flex flex-col gap-1.5">
+                      {selectedSubmittedFiles.map((f) => (
+                        <li
+                          key={f.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <span className="font-medium text-[var(--color-ink)]">
+                              {f.original_filename}
+                            </span>{" "}
+                            <span className="text-[var(--color-mute)]">
+                              · v{f.submission_version} ·{" "}
+                              {f.submitted_at ? formatLegalDateTime(f.submitted_at) : ""}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone="neutral">{codeLabel(f.review_status)}</Badge>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void downloadPortalOcTaskFile({
+                                  matterId,
+                                  taskId: selectedTask.id,
+                                  fileId: f.id,
+                                  fallbackFilename: f.original_filename,
+                                })
+                              }
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden />
+                            </Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Upload work product</CardTitle>
@@ -235,13 +926,14 @@ function WorkProductCard({ matterId }: { matterId: string }) {
             <input
               ref={fileInputRef}
               type="file"
+              disabled={!canUpload}
               data-testid="portal-oc-work-product-file"
               className="text-sm text-[var(--color-ink-2)] file:mr-2 file:rounded-md file:border file:border-[var(--color-line)] file:bg-[var(--color-surface)] file:px-3 file:py-1.5 file:text-sm file:text-[var(--color-ink)]"
               onChange={(e) => setPickedFile(e.target.files?.[0] ?? null)}
             />
             <Button
               type="button"
-              disabled={!pickedFile || uploadMutation.isPending}
+              disabled={!pickedFile || !canUpload || uploadMutation.isPending}
               onClick={() => pickedFile && uploadMutation.mutate(pickedFile)}
               data-testid="portal-oc-work-product-submit"
             >
@@ -283,7 +975,7 @@ function WorkProductCard({ matterId }: { matterId: string }) {
                     </span>
                     <span className="text-xs text-[var(--color-mute)]">
                       {(it.size_bytes / 1024).toFixed(1)} KB ·{" "}
-                      {new Date(it.created_at).toLocaleString()}
+                      {formatLegalDateTime(it.created_at)}
                     </span>
                   </div>
                 </li>
@@ -292,11 +984,51 @@ function WorkProductCard({ matterId }: { matterId: string }) {
           )}
         </CardContent>
       </Card>
+
+      <PdfPreviewDialog
+        open={previewFile !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewFile(null);
+        }}
+        title={previewFile ? previewFile.original_filename : "File preview"}
+        description="Verify your draft deliverable before submitting it for firm review."
+        source={
+          previewFile && selectedTask
+            ? portalOcTaskFilePreviewPath(matterId, selectedTask.id, previewFile.id)
+            : null
+        }
+        fallbackFileName={previewFile?.original_filename ?? "deliverable.pdf"}
+        testId="portal-oc-file-preview-dialog"
+      />
+
+      {deletingFile ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingFile(null);
+          }}
+          title={`Remove draft "${deletingFile.original_filename}"?`}
+          description="This removes the unsubmitted draft file from this task. You can upload another file before submitting for review."
+          confirmLabel="Remove draft"
+          pendingLabel="Removing…"
+          onConfirm={() => deleteDraftMutation.mutateAsync(deletingFile.id)}
+          errorFallback="Could not remove draft file."
+          testId="portal-oc-file-remove-dialog"
+        />
+      ) : null}
     </div>
   );
 }
 
-function InvoicesCard({ matterId }: { matterId: string }) {
+function InvoicesCard({
+  matterId,
+  tasks,
+  permissions,
+}: {
+  matterId: string;
+  tasks: OutsideCounselTask[];
+  permissions: { can_upload: boolean; can_reply: boolean; can_invoice: boolean } | null;
+}) {
   const queryClient = useQueryClient();
   const today = todayLocalDateInput();
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -305,14 +1037,12 @@ function InvoicesCard({ matterId }: { matterId: string }) {
   const [lineDescription, setLineDescription] = useState("");
   const [lineAmountMinor, setLineAmountMinor] = useState<string>("");
   const [notes, setNotes] = useState("");
-  // ENH-001: the counsel is the supplier on its own invoice; these print on
-  // the PDF the firm downloads. Prefilled from the latest submission.
+  const [linkedTaskIds, setLinkedTaskIds] = useState<string[]>([]);
   const [supplier, setSupplier] = useState({ firm: "", address: "", gstin: "", pan: "" });
   const supplierTouched = useRef(false);
-  // The GSTIN and PAN print as the supplier's tax identifiers, so their format
-  // is checked as the API checks it, and the API's own 422 lands on the field.
   const [blurred, setBlurred] = useState({ gstin: false, pan: false });
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const canInvoice = permissions ? permissions.can_invoice : true;
 
   const invoicesQuery = useQuery({
     queryKey: ["portal", "oc", "matter", matterId, "invoices"],
@@ -346,8 +1076,8 @@ function InvoicesCard({ matterId }: { matterId: string }) {
   const identifierError = (field: "gstin" | "pan") =>
     serverErrors[field] ?? (blurred[field] ? clientErrors[field] : null);
   const submitMutation = useMutation({
-    mutationFn: () =>
-      submitPortalOcInvoice(matterId, {
+    mutationFn: () => {
+      const basePayload = {
         invoice_number: invoiceNumber.trim(),
         issued_on: issuedOn,
         due_on: dueOn || null,
@@ -363,14 +1093,24 @@ function InvoicesCard({ matterId }: { matterId: string }) {
         counsel_address: supplier.address.trim() || null,
         counsel_gstin: supplier.gstin.trim() || null,
         counsel_pan: supplier.pan.trim() || null,
-      }),
+      };
+      if (linkedTaskIds.length > 0) {
+        return submitPortalOcInvoiceWithTasks(matterId, {
+          ...basePayload,
+          linked_task_ids: linkedTaskIds,
+        });
+      }
+      return submitPortalOcInvoice(matterId, basePayload);
+    },
     onSuccess: async () => {
       setInvoiceNumber("");
       setLineDescription("");
       setLineAmountMinor("");
       setNotes("");
+      setLinkedTaskIds([]);
       await queryClient.cancelQueries({
-        queryKey: ["portal", "oc", "matter", matterId, "invoices"], exact: true,
+        queryKey: ["portal", "oc", "matter", matterId, "invoices"],
+        exact: true,
       });
       await queryClient.invalidateQueries({
         queryKey: ["portal", "oc", "matter", matterId, "invoices"],
@@ -397,13 +1137,13 @@ function InvoicesCard({ matterId }: { matterId: string }) {
     }
     submitMutation.mutate();
   };
-  const invoices = invoicesQuery.data?.invoices ?? [];
-  // Mirrors PortalOcInvoiceSubmitPayload (and the firm's own invoice rule).
+  const invoices = (invoicesQuery.data?.invoices ?? []) as ExtendedPortalInvoice[];
   const dueError =
     dueOn && issuedOn && dueOn < issuedOn
       ? "Due date cannot be earlier than the issue date."
       : null;
   const canSubmit =
+    canInvoice &&
     invoiceNumber.trim().length > 0 &&
     !dueError &&
     lineDescription.trim().length > 0 &&
@@ -421,6 +1161,11 @@ function InvoicesCard({ matterId }: { matterId: string }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {!canInvoice ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Invoice submission is disabled on your portal grant.
+            </p>
+          ) : null}
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <Label htmlFor="oc-inv-number">Invoice number</Label>
@@ -489,6 +1234,37 @@ function InvoicesCard({ matterId }: { matterId: string }) {
               data-testid="portal-oc-invoice-description"
             />
           </div>
+
+          {tasks.length > 0 ? (
+            <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] p-3">
+              <legend className="px-1 text-xs font-medium text-[var(--color-mute)]">
+                Link to assigned tasks (optional)
+              </legend>
+              <div className="flex flex-wrap gap-3">
+                {tasks.map((task) => {
+                  const checked = linkedTaskIds.includes(task.id);
+                  return (
+                    <label key={task.id} className="inline-flex items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setLinkedTaskIds((prev) =>
+                            e.target.checked
+                              ? [...prev, task.id]
+                              : prev.filter((id) => id !== task.id),
+                          )
+                        }
+                        data-testid={`portal-oc-invoice-task-${task.id}`}
+                      />
+                      <span>{task.title}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ) : null}
+
           <fieldset className="grid gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-2">
             <legend className="px-1 text-sm font-medium text-[var(--color-ink-2)]">
               Your billing details (printed as the supplier on the invoice)
@@ -625,24 +1401,38 @@ function InvoicesCard({ matterId }: { matterId: string }) {
               {invoices.map((inv) => (
                 <li
                   key={inv.id}
-                  className="flex items-center justify-between gap-2 rounded-md border border-[var(--color-line)] px-3 py-2"
+                  className="flex flex-col gap-1 rounded-md border border-[var(--color-line)] px-3 py-2"
                   data-testid={`portal-oc-invoice-${inv.id}`}
                 >
-                  <div className="flex flex-col">
-                    <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {inv.invoice_number} ·{" "}
-                      {(inv.total_amount_minor / 100).toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}{" "}
-                      {inv.currency}
-                    </span>
-                    <span className="text-xs text-[var(--color-mute)]">
-                      Issued {inv.issued_on}
-                      {inv.due_on ? ` · Due ${inv.due_on}` : ""}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col">
+                      <span className="text-sm font-medium text-[var(--color-ink)]">
+                        {inv.invoice_number} ·{" "}
+                        {(inv.total_amount_minor / 100).toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        {inv.currency}
+                      </span>
+                      <span className="text-xs text-[var(--color-mute)]">
+                        Issued {formatLegalDate(inv.issued_on)}
+                        {inv.due_on ? ` · Due ${formatLegalDate(inv.due_on)}` : ""}
+                        {typeof inv.amount_received_minor === "number" &&
+                        inv.amount_received_minor > 0
+                          ? ` · Paid ${(inv.amount_received_minor / 100).toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })} ${inv.currency}`
+                          : ""}
+                      </span>
+                    </div>
+                    <Badge tone="neutral">{codeLabel(inv.status)}</Badge>
                   </div>
-                  <Badge tone="neutral">{codeLabel(inv.status)}</Badge>
+                  {inv.rejection_reason ? (
+                    <p className="text-xs text-[var(--color-danger-text)]">
+                      Reason: {inv.rejection_reason}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -681,7 +1471,8 @@ function TimeEntriesCard({ matterId }: { matterId: string }) {
       setDurationMinutes("");
       setRateAmountMinor("");
       await queryClient.cancelQueries({
-        queryKey: ["portal", "oc", "matter", matterId, "time-entries"], exact: true,
+        queryKey: ["portal", "oc", "matter", matterId, "time-entries"],
+        exact: true,
       });
       await queryClient.invalidateQueries({
         queryKey: ["portal", "oc", "matter", matterId, "time-entries"],
@@ -798,7 +1589,7 @@ function TimeEntriesCard({ matterId }: { matterId: string }) {
                 >
                   <div className="flex flex-col">
                     <span className="text-sm font-medium text-[var(--color-ink)]">
-                      {te.work_date} · {te.duration_minutes} min
+                      {formatLegalDate(te.work_date)} · {te.duration_minutes} min
                     </span>
                     <span className="text-xs text-[var(--color-mute)]">
                       {te.description}

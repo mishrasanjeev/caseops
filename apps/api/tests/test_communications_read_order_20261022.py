@@ -107,15 +107,15 @@ def test_tied_timeline_source_boundary_is_exact(owned_matter, kind, record_prope
     assert response.status_code == 200, response.text
     items = response.json()["items"]
     actual = [item["source_id"] for item in items]
-    expected = [_identity(kind, number) for number in range(500)]
+    expected = [_identity(kind, number) for number in range(502, 2, -1)]
     record_property("tied_source_rows", 503)
     record_property("actual_selected_identity_order", json.dumps(actual))
     assert len(actual) == len(set(actual)) == 500
     assert all(item["visibility"] == visibility for item in items)
     assert actual == expected
     assert _identity(kind, 9000) not in actual
-    expected_order = ([model.occurred_at.asc(), model.created_at.asc(), model.id.asc()]
-                      if kind == "communications" else [model.created_at.asc(), model.id.asc()])
+    expected_order = ([model.occurred_at.desc(), model.created_at.desc(), model.id.desc()]
+                      if kind == "communications" else [model.created_at.desc(), model.id.desc()])
     observed_order = list(statements[model]._order_by_clauses)
     assert len(observed_order) == len(expected_order)
     assert all(
