@@ -13,6 +13,15 @@ from fastapi.testclient import TestClient
 from caseops_api.core.settings import get_settings
 from caseops_api.db.session import clear_engine_cache
 from caseops_api.main import create_application
+from tests.migration_template_cache import (
+    cleanup_pg_templates,
+    get_or_build_sqlite_template,
+    init_sqlite_cache_dir,
+    install_sqlite_upgrade_interceptor,
+    is_migration_cache_disabled,
+    uninstall_sqlite_upgrade_interceptor,
+)
+from tests.raiseload_guard import forbid_lazy_loads
 
 pytest_plugins = [
     "tests.fixtures_postgres_client",
@@ -162,10 +171,44 @@ def _build_migrated_template_db(target: Path) -> None:
     os.replace(staged, target)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _migration_template_cache(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[None]:
+    """Enable the keyed per-revision migration template cache for this session.
+
+    Opt out via ``CASEOPS_DISABLE_MIGRATION_CACHE=1`` for raw migration runs.
+    """
+    init_sqlite_cache_dir(tmp_path_factory)
+    install_sqlite_upgrade_interceptor()
+    try:
+        yield
+    finally:
+        uninstall_sqlite_upgrade_interceptor()
+        cleanup_pg_templates()
+
+
+@pytest.fixture
+def strict_raiseload() -> Generator[None]:
+    """Fail immediately if any ORM query triggers an accidental lazy load."""
+    with forbid_lazy_loads():
+        yield
+
+
 @pytest.fixture(scope="session")
-def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def _migrated_template_db(
+    tmp_path_factory: pytest.TempPathFactory,
+    _migration_template_cache: None,
+) -> Path:
     worker_id = os.environ.get("PYTEST_XDIST_WORKER")
     local_template = tmp_path_factory.mktemp("caseops-schema") / "template.db"
+    if not is_migration_cache_disabled():
+        # Share the keyed per-revision SQLite cache for ``head`` so client tests
+        # and migration tests never duplicate a full 268+ revision replay.
+        cached_head = get_or_build_sqlite_template("head")
+        shutil.copyfile(cached_head, local_template)
+        return local_template
+
     if not worker_id or worker_id == "master":
         _build_migrated_template_db(local_template)
         return local_template
@@ -291,6 +334,16 @@ def client(
         original_request = test_client.request
 
         def request_with_auth_aware_cookies(method, url, **kwargs):
+            def _dispatch():
+                if (
+                    os.environ.get("CASEOPS_STRICT_RAISELOAD_ROUTES") == "1"
+                    and isinstance(method, str)
+                    and method.upper() == "GET"
+                ):
+                    with forbid_lazy_loads():
+                        return original_request(method, url, **kwargs)
+                return original_request(method, url, **kwargs)
+
             headers = kwargs.get("headers") or {}
             auth_header = (
                 headers.get("Authorization")
@@ -304,11 +357,11 @@ def client(
                 saved = list(test_client.cookies.jar)
                 test_client.cookies.clear()
                 try:
-                    return original_request(method, url, **kwargs)
+                    return _dispatch()
                 finally:
                     for cookie in saved:
                         test_client.cookies.jar.set_cookie(cookie)
-            return original_request(method, url, **kwargs)
+            return _dispatch()
 
         test_client.request = request_with_auth_aware_cookies  # type: ignore[method-assign]
         yield test_client

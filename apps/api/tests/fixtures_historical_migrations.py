@@ -13,6 +13,11 @@ from sqlalchemy.pool import NullPool
 
 from alembic import command
 from caseops_api.core.settings import get_settings
+from tests.migration_template_cache import (
+    get_or_build_pg_historical_template,
+    is_migration_cache_disabled,
+    resolve_canonical_revision,
+)
 
 
 def migration_config(engine) -> Config:
@@ -24,18 +29,34 @@ def migration_config(engine) -> Config:
 
 
 @contextmanager
-def historical_database(source_engine, revision: str):
-    """Rehearse a named revision from template0, never an application clone."""
+def historical_database(
+    source_engine,
+    revision: str,
+    *,
+    fresh_from_template0: bool = False,
+):
+    """Rehearse a named revision from template0 (or an immutable revision template)."""
     assert revision != "head"
     assert source_engine.dialect.name == "postgresql"
+    use_cache = (
+        not fresh_from_template0
+        and not is_migration_cache_disabled()
+        and resolve_canonical_revision(revision) is not None
+    )
+    template_name = (
+        get_or_build_pg_historical_template(source_engine.url, revision)
+        if use_cache
+        else "template0"
+    )
     name = "caseops_historical_" + uuid4().hex
     admin = create_engine(source_engine.url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
     quoted = admin.dialect.identifier_preparer.quote(name)
+    quoted_template = admin.dialect.identifier_preparer.quote(template_name)
     created = False
     engine = None
     try:
         with admin.connect() as connection:
-            connection.exec_driver_sql(f"CREATE DATABASE {quoted} TEMPLATE template0")
+            connection.exec_driver_sql(f"CREATE DATABASE {quoted} TEMPLATE {quoted_template}")
         created = True
         engine = create_engine(source_engine.url.set(database=name), poolclass=NullPool)
         config = migration_config(engine)
@@ -43,7 +64,8 @@ def historical_database(source_engine, revision: str):
             patch.setenv("CASEOPS_DATABASE_URL", engine.url.render_as_string(hide_password=False))
             get_settings.cache_clear()
             try:
-                command.upgrade(config, revision)
+                if not use_cache:
+                    command.upgrade(config, revision)
                 with engine.connect() as connection:
                     assert (
                         connection.scalar(text("SELECT version_num FROM alembic_version"))
