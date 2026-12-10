@@ -19,6 +19,10 @@ class MatterNotOperationalError(RuntimeError):
     """Raised when work is attempted against a terminal/inactive matter."""
 
 
+class MatterLifecycleChangedError(MatterNotOperationalError):
+    """Raised when a matter's lifecycle version changed while a request was in flight."""
+
+
 def matter_is_operational(matter: Matter) -> bool:
     """Return whether a matter may receive new operational side effects.
 
@@ -51,6 +55,7 @@ def assert_operational_matter(
     matter: Matter,
     lock_for_write: bool = True,
     shared_lifecycle_fence: bool = False,
+    expected_lifecycle_version: int | None = None,
 ) -> Matter:
     """Reload and optionally lock a matter before an operational write.
 
@@ -76,6 +81,13 @@ def assert_operational_matter(
         raise MatterNotOperationalError(
             "The matter is disposed and cannot receive operational work."
         )
+    if (
+        expected_lifecycle_version is not None
+        and current.lifecycle_version != expected_lifecycle_version
+    ):
+        raise MatterLifecycleChangedError(
+            "The matter lifecycle changed while this request was running."
+        )
     return current
 
 
@@ -85,6 +97,7 @@ def require_operational_matter(
     matter: Matter,
     operation: str,
     lock_for_write: bool = True,
+    expected_lifecycle_version: int | None = None,
 ) -> Matter:
     """HTTP-facing wrapper for :func:`assert_operational_matter`."""
 
@@ -93,7 +106,16 @@ def require_operational_matter(
             session,
             matter=matter,
             lock_for_write=lock_for_write,
+            expected_lifecycle_version=expected_lifecycle_version,
         )
+    except MatterLifecycleChangedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot {operation} because this matter's lifecycle changed "
+                "while the request was running."
+            ),
+        ) from exc
     except MatterNotOperationalError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -102,6 +124,7 @@ def require_operational_matter(
 
 
 __all__ = [
+    "MatterLifecycleChangedError",
     "MatterNotOperationalError",
     "assert_operational_matter",
     "matter_is_operational",

@@ -352,21 +352,33 @@ def _select_price(plan: BillingPlanVersion, interval: str) -> BillingPlanPrice:
 
 
 def ensure_billing_account(session: Session, company: Company) -> BillingAccount:
-    # ``FOR UPDATE`` cannot lock an absent row (and SQLite ignores it), so the
-    # former query-then-insert implementation let concurrent billing reads both
-    # observe absence and race on ``uq_billing_accounts_company``. Acquire the
-    # CaseOps SQLite writer lock before the lookup. On PostgreSQL, lock the
-    # always-present tenant row so account *and subsequent subscription*
-    # creation are serialized even while their child rows are absent.
+    # Lock-free read-only fast path: once a tenant's billing account exists,
+    # billing GETs and callers never acquire Company/BillingAccount row locks
+    # or serialize SQLite writers.
+    existing = session.scalar(
+        select(BillingAccount).where(BillingAccount.company_id == company.id)
+    )
+    if existing is not None:
+        return existing
+
+    # ``FOR UPDATE`` cannot lock an absent row (and SQLite ignores it), so
+    # first-time tenant bootstrap serializes on SQLite's writer lock and
+    # PostgreSQL's ``FOR NO KEY UPDATE`` on ``Company`` (which serializes
+    # concurrent bootstrap writers without blocking ``FOR KEY SHARE`` FK inserts).
     serialize_sqlite_writer(session)
     locked_company_id = session.scalar(
-        select(Company.id).where(Company.id == company.id).with_for_update()
+        select(Company.id)
+        .where(Company.id == company.id)
+        .with_for_update(key_share=True)
     )
     if locked_company_id is None:
         raise RuntimeError("Cannot create a billing account for a missing tenant.")
 
     account = session.scalar(
-        select(BillingAccount).where(BillingAccount.company_id == company.id).with_for_update()
+        select(BillingAccount)
+        .where(BillingAccount.company_id == company.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if account is None:
         account = BillingAccount(
@@ -380,6 +392,22 @@ def ensure_billing_account(session: Session, company: Company) -> BillingAccount
 
 
 def ensure_grandfathered_subscription(session: Session, company: Company) -> BillingSubscription:
+    # Lock-free read-only fast path for already-provisioned tenants.
+    subscription = _latest_subscription(session, company.id)
+    if subscription is not None:
+        return subscription
+
+    # Absent-row bootstrap slow path: serialize first-time subscription creation
+    # without taking ``FOR UPDATE`` on ``Company``.
+    serialize_sqlite_writer(session)
+    locked_company_id = session.scalar(
+        select(Company.id)
+        .where(Company.id == company.id)
+        .with_for_update(key_share=True)
+    )
+    if locked_company_id is None:
+        raise RuntimeError("Cannot create a subscription for a missing tenant.")
+
     account = ensure_billing_account(session, company)
     subscription = _latest_subscription(session, company.id)
     if subscription is not None:
@@ -783,7 +811,8 @@ def current_billing_state(session: Session, context: SessionContext) -> dict[str
         subscription=subscription,
         entitlements=entitlements,
     )
-    session.flush()
+    if session.new or session.dirty or session.deleted:
+        session.flush()
     return {
         "billing_account": _account_record(account),
         "subscription": _subscription_record(subscription),
@@ -986,24 +1015,119 @@ def create_checkout(
             )
             session.commit()
             return checkout_response(checkout)
-        result = PineLabsGatewayClient().create_payment_link(
-            merchant_order_id=order.merchant_reference,
-            amount_minor=checkout.total_amount_minor,
-            currency=checkout.currency,
-            customer_name=account.billing_name or context.company.name,
-            customer_email=account.billing_email,
-            customer_phone=account.billing_phone,
-            description=f"CaseOps {plan.display_name}",
-            return_url=success_url or f"{settings.public_app_url}/app/admin/billing",
-            webhook_url=f"{settings.public_app_url}/api/payments/pine-labs/webhook",
+        checkout_id = checkout.id
+        order_id = order.id
+        checkout_type_val = checkout.checkout_type
+        plan_code_val = plan.plan_code
+        plan_display_name = plan.display_name
+        merchant_order_id = order.merchant_reference
+        total_amount_minor = checkout.total_amount_minor
+        currency_val = checkout.currency
+        customer_name = account.billing_name or context.company.name
+        customer_email = account.billing_email
+        customer_phone = account.billing_phone
+        return_url = success_url or f"{settings.public_app_url}/app/admin/billing"
+        webhook_url = f"{settings.public_app_url}/api/payments/pine-labs/webhook"
+
+        # Phase 1 commit: persist CREATED checkout + payment order before
+        # external Pine Labs HTTP so no DB transaction or lock is held across I/O.
+        session.commit()
+        try:
+            result = PineLabsGatewayClient().create_payment_link(
+                merchant_order_id=merchant_order_id,
+                amount_minor=total_amount_minor,
+                currency=currency_val,
+                customer_name=customer_name,
+                customer_email=customer_email,
+                customer_phone=customer_phone,
+                description=f"CaseOps {plan_display_name}",
+                return_url=return_url,
+                webhook_url=webhook_url,
+            )
+        except Exception as exc:
+            failed_checkout = session.scalar(
+                select(BillingCheckoutSession)
+                .where(BillingCheckoutSession.id == checkout_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            failed_order = session.scalar(
+                select(BillingPaymentOrder)
+                .where(BillingPaymentOrder.id == order_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if failed_checkout is not None:
+                if failed_checkout.status == BillingCheckoutStatus.CREATED:
+                    failed_checkout.status = BillingCheckoutStatus.FAILED
+                failed_checkout.metadata_json = {
+                    **dict(failed_checkout.metadata_json or {}),
+                    "provider_error_type": type(exc).__name__,
+                }
+            if (
+                failed_order is not None
+                and failed_order.status == BillingPaymentOrderStatus.CREATED
+            ):
+                failed_order.status = BillingPaymentOrderStatus.FAILED
+            record_from_context(
+                session,
+                context,
+                action="billing.checkout.provider_failed",
+                target_type="billing_checkout_session",
+                target_id=checkout_id,
+                metadata={
+                    "checkout_type": checkout_type_val,
+                    "plan_code": plan_code_val,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            session.commit()
+            raise
+
+        # Phase 2 write: reload checkout & order in a short transaction and
+        # persist the gateway link + audit trail without regressing a checkout
+        # or payment order already settled by a concurrent webhook/status sync.
+        checkout = session.scalar(
+            select(BillingCheckoutSession)
+            .where(BillingCheckoutSession.id == checkout_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
-        checkout.provider_order_id = result.provider_order_id
-        checkout.provider_checkout_url = result.payment_url
-        order.status = BillingPaymentOrderStatus.PENDING
-        order.provider_order_id = result.provider_order_id
-        order.payment_url = result.payment_url
-        order.provider_payload_json = redact_provider_payload(result.raw_payload)
+        order = session.scalar(
+            select(BillingPaymentOrder)
+            .where(BillingPaymentOrder.id == order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if checkout is None or order is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Checkout not found after payment link creation.",
+            )
+        if checkout.status == BillingCheckoutStatus.CREATED:
+            checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
+        if not checkout.provider_order_id and result.provider_order_id:
+            checkout.provider_order_id = result.provider_order_id
+        if not checkout.provider_checkout_url and result.payment_url:
+            checkout.provider_checkout_url = result.payment_url
+        if order.status == BillingPaymentOrderStatus.CREATED:
+            order.status = BillingPaymentOrderStatus.PENDING
+        if not order.provider_order_id and result.provider_order_id:
+            order.provider_order_id = result.provider_order_id
+        if not order.payment_url and result.payment_url:
+            order.payment_url = result.payment_url
+        if not order.provider_payload_json:
+            order.provider_payload_json = redact_provider_payload(result.raw_payload)
+        record_from_context(
+            session,
+            context,
+            action="billing.checkout.created",
+            target_type="billing_checkout_session",
+            target_id=checkout.id,
+            metadata={"checkout_type": checkout_type_val, "plan_code": plan_code_val},
+        )
+        session.commit()
+        return checkout_response(checkout)
     record_from_context(
         session,
         context,
@@ -1109,9 +1233,36 @@ def sync_checkout(
             raw_payload={"mock": True, "status": mock_status},
         )
     elif order.provider_order_id:
+        checkout_id = checkout.id
+        order_id = order.id
+        provider_order_id = order.provider_order_id
+        company_id = context.company.id
+        checker = getattr(session, "has_read_only_unlocked_transaction", None)
+        if callable(checker) and checker():
+            session.rollback()
         result = PineLabsGatewayClient().fetch_payment_status(
-            provider_order_id=order.provider_order_id
+            provider_order_id=provider_order_id
         )
+        checkout = session.scalar(
+            select(BillingCheckoutSession)
+            .where(
+                BillingCheckoutSession.id == checkout_id,
+                BillingCheckoutSession.company_id == company_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        order = session.scalar(
+            select(BillingPaymentOrder)
+            .where(
+                BillingPaymentOrder.id == order_id,
+                BillingPaymentOrder.company_id == company_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        if checkout is None or order is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Checkout not found."
+            )
     else:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

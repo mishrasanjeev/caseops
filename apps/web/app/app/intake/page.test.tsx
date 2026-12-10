@@ -1,5 +1,5 @@
 import { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -279,6 +279,125 @@ describe("IntakePage", () => {
       }
     }
     expect(client.getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it("cancels stale in-flight availability checks when code changes or the dialog unmounts", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveStale!: (value: {
+        available: boolean;
+        normalised: string;
+        suggestion: string | null;
+        reason: string | null;
+      }) => void;
+      checkMatterCodeAvailableMock.mockImplementation((code: string) => {
+        if (code === "OLD-1") {
+          return new Promise((resolve) => {
+            resolveStale = resolve;
+          });
+        }
+        return Promise.resolve({
+          available: true,
+          normalised: code,
+          suggestion: null,
+          reason: null,
+        });
+      });
+
+      listIntakeMock.mockResolvedValue({
+        requests: [
+          {
+            id: "r-stale-check",
+            status: "new",
+            title: "Stale availability check",
+            category: "other",
+            requester_name: "Priya",
+            requester_email: null,
+            description: "Check stale code cleanup",
+            priority: "medium",
+            submitted_by_membership_id: null,
+            submitted_by_name: null,
+            assigned_to_membership_id: null,
+            assigned_to_name: null,
+            linked_matter_id: null,
+            linked_matter_code: null,
+            promotable: true,
+            triage_notes: null,
+            business_unit: null,
+            desired_by: null,
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ],
+      });
+
+      const view = render(withClient(<IntakePage />));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Stale availability check/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Promote to matter/i }));
+
+      const input = screen.getByTestId("intake-promote-code");
+      fireEvent.change(input, { target: { value: "OLD-1" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(checkMatterCodeAvailableMock).toHaveBeenCalledWith("OLD-1");
+      expect(resolveStale).toBeDefined();
+
+      // User changes code before OLD-1 responds; cleanup must cancel OLD-1.
+      fireEvent.change(input, { target: { value: "NEW-2" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      expect(checkMatterCodeAvailableMock).toHaveBeenCalledWith("NEW-2");
+      expect(screen.getByTestId("intake-promote-confirm")).toBeEnabled();
+
+      // Now the stale OLD-1 check resolves late with a conflicting unavailable
+      // payload targeting NEW-2 — it MUST be ignored because cleanup cancelled it.
+      await act(async () => {
+        resolveStale({
+          available: false,
+          normalised: "NEW-2",
+          suggestion: "NEW-3",
+          reason: "already in use",
+        });
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("intake-promote-confirm")).toBeEnabled();
+      expect(screen.queryByText(/NEW-3/)).not.toBeInTheDocument();
+
+      // Unmounting while a check is pending also cleans up cleanly.
+      let resolveAfterUnmount!: (value: {
+        available: boolean;
+        normalised: string;
+        suggestion: string | null;
+        reason: string | null;
+      }) => void;
+      checkMatterCodeAvailableMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAfterUnmount = resolve;
+          }),
+      );
+      fireEvent.change(input, { target: { value: "UNMOUNT-1" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      view.unmount();
+      await act(async () => {
+        resolveAfterUnmount({
+          available: false,
+          normalised: "UNMOUNT-1",
+          suggestion: "UNMOUNT-2",
+          reason: "taken",
+        });
+        await Promise.resolve();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

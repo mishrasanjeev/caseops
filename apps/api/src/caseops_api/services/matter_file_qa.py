@@ -156,6 +156,11 @@ class _RetrievedSource:
     snippet: str
     score: int
     matched_terms: list[str]
+    attachment_id: str
+    attachment_name: str
+    attachment_document_type: str | None
+    chunk_id: str
+    chunk_index: int
 
 
 def ask_matter_file_question(
@@ -241,6 +246,10 @@ def ask_matter_file_question(
             ),
         )
 
+    resolved_matter_id = matter.id
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
+    company_id = context.company.id
+    actor_membership_id = context.membership.id
     messages = _build_messages(
         question=question,
         answer_mode=payload.answer_mode,
@@ -266,9 +275,9 @@ def ask_matter_file_question(
             schema=_LLMMatterFileQAResponse,
             messages=messages,
             context=LLMCallContext(
-                tenant_id=context.company.id,
-                matter_id=matter.id,
-                actor_membership_id=context.membership.id,
+                tenant_id=company_id,
+                matter_id=resolved_matter_id,
+                actor_membership_id=actor_membership_id,
                 purpose=PURPOSE,
                 metadata={
                     "answer_mode": payload.answer_mode,
@@ -281,19 +290,21 @@ def ask_matter_file_question(
             max_tokens=2600 if analysis_language != "en" else 1800,
             on_model_run=_capture_model_completion,
             session=session,
+            release_session_before_provider=True,
         )
     except LLMResponseFormatError as exc:
         _lock_operational_matter(
             session,
             context=context,
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             operation="ask a Matter File Q&A question",
+            expected_lifecycle_version=admitted_lifecycle_version,
         )
         if model_completion is not None:
             model_run = _write_model_run(
                 session,
                 context=context,
-                matter_id=matter.id,
+                matter_id=resolved_matter_id,
                 completion=model_completion,
                 prompt_hash=prompt_hash,
             )
@@ -302,7 +313,7 @@ def ask_matter_file_question(
             model_run.error = _truncate_error(str(exc))
             session.add(model_run)
         response = _refusal_response(
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             question=question,
             status="insufficient_evidence",
             analysis_language=analysis_language,
@@ -315,7 +326,7 @@ def ask_matter_file_question(
         return _finalize_response(
             session,
             context=context,
-            matter_id=matter.id,
+            matter_id=resolved_matter_id,
             question=question,
             answer_mode=payload.answer_mode,
             response=response,
@@ -326,18 +337,19 @@ def ask_matter_file_question(
     _lock_operational_matter(
         session,
         context=context,
-        matter_id=matter.id,
+        matter_id=resolved_matter_id,
         operation="ask a Matter File Q&A question",
+        expected_lifecycle_version=admitted_lifecycle_version,
     )
     model_run = _write_model_run(
         session,
         context=context,
-        matter_id=matter.id,
+        matter_id=resolved_matter_id,
         completion=_completion,
         prompt_hash=prompt_hash,
     )
     response = _response_from_llm(
-        matter_id=matter.id,
+        matter_id=resolved_matter_id,
         question=question,
         answer_mode=payload.answer_mode,
         analysis_language=analysis_language,
@@ -352,7 +364,7 @@ def ask_matter_file_question(
     return _finalize_response(
         session,
         context=context,
-        matter_id=matter.id,
+        matter_id=resolved_matter_id,
         question=question,
         answer_mode=payload.answer_mode,
         response=response,
@@ -555,6 +567,11 @@ def _rank_sources(
                 snippet=_bounded_snippet(result.snippet or match.content),
                 score=result.score,
                 matched_terms=result.matched_terms[:8],
+                attachment_id=match.attachment.id,
+                attachment_name=match.attachment.original_filename,
+                attachment_document_type=match.attachment.document_type,
+                chunk_id=match.chunk.id,
+                chunk_index=match.chunk.chunk_index,
             )
         )
     return retrieved
@@ -624,9 +641,9 @@ def _build_messages(
         parts.extend(
             [
                 f"SOURCE_ID: {source.source_id}",
-                f"ATTACHMENT_ID: {source.attachment.id}",
-                f"CHUNK_ID: {source.chunk.id}",
-                f"ATTACHMENT_NAME: {source.attachment.original_filename}",
+                f"ATTACHMENT_ID: {source.attachment_id}",
+                f"CHUNK_ID: {source.chunk_id}",
+                f"ATTACHMENT_NAME: {source.attachment_name}",
                 "TEXT:",
                 source.content[:3000],
                 "END_SOURCE",
@@ -1074,10 +1091,10 @@ def _source_matches_document_types(
     source: _RetrievedSource,
     document_types: set[str],
 ) -> bool:
-    document_type = source.attachment.document_type or ""
+    document_type = source.attachment_document_type or ""
     if document_type in document_types:
         return True
-    filename = (source.attachment.original_filename or "").lower()
+    filename = (source.attachment_name or "").lower()
     return any(marker in filename for marker in ("complaint", "fir", "petition", "reply"))
 
 
@@ -1127,15 +1144,15 @@ def _dedupe_structured_items(
 
 def _source_record(source: _RetrievedSource, *, matter_id: str) -> MatterFileQASource:
     source_reference = (
-        f"/api/matters/{matter_id}/attachments/{source.attachment.id}/download"
+        f"/api/matters/{matter_id}/attachments/{source.attachment_id}/download"
     )
     return MatterFileQASource(
         source_id=source.source_id,
-        attachment_id=source.attachment.id,
-        attachment_name=source.attachment.original_filename,
-        chunk_id=source.chunk.id,
-        chunk_index=source.chunk.chunk_index,
-        document_type=source.attachment.document_type,
+        attachment_id=source.attachment_id,
+        attachment_name=source.attachment_name,
+        chunk_id=source.chunk_id,
+        chunk_index=source.chunk_index,
+        document_type=source.attachment_document_type,
         page_number=None,
         snippet=_bounded_snippet(source.snippet),
         score=source.score,
@@ -1143,7 +1160,7 @@ def _source_record(source: _RetrievedSource, *, matter_id: str) -> MatterFileQAS
         source_action=inspect_source_target_action(
             source_reference,
             target_type="matter_attachment",
-            target_id=source.attachment.id,
+            target_id=source.attachment_id,
             verified=True,
         ),
     )
@@ -1407,6 +1424,7 @@ def _lock_operational_matter(
     context: SessionContext,
     matter_id: str,
     operation: str,
+    expected_lifecycle_version: int | None = None,
 ) -> Matter:
     matter = _get_matter_model(
         session,
@@ -1416,6 +1434,17 @@ def _lock_operational_matter(
         load_locked_children=False,
     )
     _assert_matter_not_disposed(matter, operation=operation)
+    if (
+        expected_lifecycle_version is not None
+        and matter.lifecycle_version != expected_lifecycle_version
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot {operation} because this matter's lifecycle changed "
+                "while the request was running."
+            ),
+        )
     return matter
 
 

@@ -237,7 +237,8 @@ def _matter_visibility_predicate(
     )
 
     team_membership = (
-        select(TeamMembership.id).where(
+        select(TeamMembership.id)
+        .where(
             TeamMembership.team_id == Matter.team_id,
             TeamMembership.membership_id == membership_id,
         )

@@ -69,7 +69,7 @@ export function SpecialistForm({ contract, initial: serverInitial, onSaved, onCa
   const [initial] = useState(serverInitial);
   const key = useRef(crypto.randomUUID());
   const form = useRef<HTMLFormElement>(null);
-  const clients = useQuery({ queryKey: ["clients"], queryFn: listClients });
+  const clients = useQuery({ queryKey: ["clients", "list"], queryFn: listClients });
   // The intake validator accepts only an active client of this firm.
   const activeClients = clients.data?.clients.filter((client) => client.is_active) ?? [];
   const noActiveClient = !initial && clients.isSuccess && !activeClients.length;

@@ -84,8 +84,7 @@ describe("MatterActionsMenu", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["matters", "m-1", "workspace"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["matters"] });
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: ["matters"] });
     // The item that opened the dialog is gone with the menu; focus is not lost to the page.
     await waitFor(() => expect(screen.getByRole("button", { name: "Matter actions" })).toHaveFocus());
   });

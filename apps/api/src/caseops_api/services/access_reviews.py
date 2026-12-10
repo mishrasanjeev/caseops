@@ -65,11 +65,9 @@ def _digest(value) -> str:
 
 def _actor(session: Session, context: SessionContext, *, write=False):
     company_query = select(Company).where(Company.id == context.company.id)
-    company = session.scalar(
-        (company_query.with_for_update() if write else company_query).execution_options(
-            populate_existing=True
-        )
-    )
+    if write:
+        company_query = company_query.with_for_update(key_share=True)
+    company = session.scalar(company_query.execution_options(populate_existing=True))
     if company is None or not company.is_active:
         _fail("An active workspace is required.", 403)
     if write:

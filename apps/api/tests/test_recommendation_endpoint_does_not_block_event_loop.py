@@ -15,17 +15,20 @@ import time
 
 import pytest
 from fastapi import HTTPException
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import run_endpoint_function
 
 from caseops_api.api.routes import recommendations
 from caseops_api.schemas.recommendations import RecommendationGenerateRequest
 
 
 def test_recommendation_generation_is_offloaded_as_one_synchronous_unit() -> None:
-    source = inspect.getsource(recommendations.create_recommendation)
-
-    assert "await run_in_threadpool(" in source
-    assert "run_in_threadpool(\n        generate_recommendation," in source
-    assert "recommendation = generate_recommendation(" not in source
+    # Plain sync ``def`` ensures FastAPI executes the entire handler —
+    # including inline capability checks, generation, and ORM serialization —
+    # on a single worker thread via Starlette's threadpool without hopping
+    # the SQLAlchemy session or blocking the Uvicorn event loop.
+    assert not inspect.iscoroutinefunction(recommendations.create_recommendation)
+    assert not inspect.iscoroutinefunction(inspect.unwrap(recommendations.create_recommendation))
 
 
 def test_slow_recommendation_provider_leaves_event_loop_responsive(
@@ -39,16 +42,21 @@ def test_slow_recommendation_provider_leaves_event_loop_responsive(
 
     monkeypatch.setattr(recommendations, "generate_recommendation", slow_provider)
     route_implementation = inspect.unwrap(recommendations.create_recommendation)
+    dependant = Dependant(call=route_implementation)
 
     async def exercise() -> float:
         started_at = time.perf_counter()
         request_task = asyncio.create_task(
-            route_implementation(
-                request=None,  # type: ignore[arg-type]
-                matter_id="matter-under-test",
-                payload=RecommendationGenerateRequest(type="authority"),
-                context=None,  # type: ignore[arg-type]
-                session=None,  # type: ignore[arg-type]
+            run_endpoint_function(
+                dependant=dependant,
+                values={
+                    "request": None,
+                    "matter_id": "matter-under-test",
+                    "payload": RecommendationGenerateRequest(type="authority"),
+                    "context": None,
+                    "session": None,
+                },
+                is_coroutine=False,
             )
         )
         await asyncio.sleep(0.03)
@@ -57,7 +65,6 @@ def test_slow_recommendation_provider_leaves_event_loop_responsive(
             await request_task
         return event_loop_tick_seconds
 
-    # A direct synchronous provider call in the async route delays this tick
-    # by the full provider sleep. Thread-pool isolation lets unrelated async
-    # work proceed immediately.
+    # FastAPI dispatches plain sync routes via run_in_threadpool so unrelated
+    # async work on the event loop proceeds immediately.
     assert asyncio.run(exercise()) < provider_delay_seconds / 2

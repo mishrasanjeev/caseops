@@ -466,8 +466,8 @@ function PromoteButton({
       setAvailability(null);
       return;
     }
+    let cancelled = false;
     const handle = setTimeout(() => {
-      let cancelled = false;
       checkMatterCodeAvailable(trimmedCode)
         .then((res) => {
           if (!cancelled) setAvailability(res);
@@ -479,11 +479,11 @@ function PromoteButton({
           // taken — we just lose the pre-emptive disable.
           if (!cancelled) setAvailability(null);
         });
-      return () => {
-        cancelled = true;
-      };
     }, 350);
-    return () => clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
   }, [trimmedCode, codeFormatError, open]);
 
   // Post-submit error path (backstop for the pre-flight race).

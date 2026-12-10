@@ -37,12 +37,16 @@ from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     AuthorityDocument,
-    AuthorityDocumentChunk,
     Court,
     Judge,
+    JudgeDecisionIndex,
     Matter,
 )
 from caseops_api.services.session_context import SessionContext
+
+# Cap authority rows scanned per bench-match request so large High Court / SC
+# corpora remain bounded in latency and memory without touching chunk tables.
+_BENCH_MATCH_AUTHORITY_LIMIT = 2000
 
 # Bench-size values. Kept as string literals (not an enum) because they
 # ship straight through the API to the web, and clients already read
@@ -406,40 +410,57 @@ def _rank_judges(
         return [_to_stub(j, authority_count=0) for j in judges[:limit]]
 
     # Otherwise count, per judge, how many authorities this court has
-    # where the judge sat on the bench AND the sections-cited blob
-    # matches the practice_area regex. One cheap pass over the chunks
-    # table; no pre-computed cache needed.
+    # where the judge sat on the bench AND the document-level sections_cited_json
+    # matches the practice_area regex. Prefer the materialized JudgeDecisionIndex
+    # when populated, and fall back to a bounded AuthorityDocument read (never
+    # joining the multi-million-row authority_document_chunks table).
     rx_pattern = _pattern_for_area(practice_area)
     if rx_pattern is None:
         return [_to_stub(j, authority_count=0) for j in judges[:limit]]
 
-    rows = session.execute(
+    tally: Counter[str] = Counter()
+    judge_ids = [judge.id for judge in judges]
+    indexed_rows = session.execute(
         select(
-            AuthorityDocument.id,
-            AuthorityDocument.judges_json,
-            AuthorityDocument.bench_name,
-            func.string_agg(
-                AuthorityDocumentChunk.sections_cited_json, " "
-            ).label("sections_blob"),
+            JudgeDecisionIndex.judge_id,
+            AuthorityDocument.sections_cited_json,
         )
         .join(
-            AuthorityDocumentChunk,
-            AuthorityDocumentChunk.authority_document_id == AuthorityDocument.id,
+            AuthorityDocument,
+            AuthorityDocument.id == JudgeDecisionIndex.authority_document_id,
         )
-        .where(AuthorityDocument.court_name == court.name)
-        .where(AuthorityDocumentChunk.sections_cited_json.is_not(None))
-        .group_by(AuthorityDocument.id)
+        .where(JudgeDecisionIndex.judge_id.in_(judge_ids))
+        .where(AuthorityDocument.sections_cited_json.is_not(None))
+        .order_by(AuthorityDocument.decision_date.desc().nulls_last())
+        .limit(_BENCH_MATCH_AUTHORITY_LIMIT)
     ).all()
 
-    tally: Counter[str] = Counter()
-    for _doc_id, judges_json, bench_name, blob in rows:
-        if not blob or not rx_pattern.search(blob):
-            continue
-        hay = (judges_json or "") + " " + (bench_name or "")
-        for judge in judges:
-            last = judge.full_name.split()[-1] if judge.full_name else ""
-            if last and last in hay:
-                tally[judge.id] += 1
+    if indexed_rows:
+        for judge_id, sections_blob in indexed_rows:
+            if sections_blob and rx_pattern.search(sections_blob):
+                tally[str(judge_id)] += 1
+    else:
+        rows = session.execute(
+            select(
+                AuthorityDocument.id,
+                AuthorityDocument.judges_json,
+                AuthorityDocument.bench_name,
+                AuthorityDocument.sections_cited_json,
+            )
+            .where(AuthorityDocument.court_name == court.name)
+            .where(AuthorityDocument.sections_cited_json.is_not(None))
+            .order_by(AuthorityDocument.decision_date.desc().nulls_last())
+            .limit(_BENCH_MATCH_AUTHORITY_LIMIT)
+        ).all()
+
+        for _doc_id, judges_json, bench_name, blob in rows:
+            if not blob or not rx_pattern.search(blob):
+                continue
+            hay = (judges_json or "") + " " + (bench_name or "")
+            for judge in judges:
+                last = judge.full_name.split()[-1] if judge.full_name else ""
+                if last and last in hay:
+                    tally[judge.id] += 1
 
     ranked = sorted(
         judges,

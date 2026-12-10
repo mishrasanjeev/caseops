@@ -29,6 +29,7 @@ from caseops_api.schemas.intake import (
     IntakeRequestUpdateRequest,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
 from caseops_api.services.session_context import SessionContext
 
@@ -49,23 +50,45 @@ def _load_request(
     return row
 
 
-def _membership_name(
-    session: Session, membership_id: str | None
-) -> str | None:
-    if not membership_id:
-        return None
-    row = session.scalar(
-        select(User.full_name)
-        .join(CompanyMembership, CompanyMembership.user_id == User.id)
-        .where(CompanyMembership.id == membership_id)
-    )
-    return row
+def _load_membership_names(
+    session: Session,
+    *,
+    company_id: str,
+    membership_ids: set[str],
+) -> dict[str, str]:
+    if not membership_ids:
+        return {}
+    rows = session.execute(
+        select(CompanyMembership.id, User.full_name)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.company_id == company_id,
+            CompanyMembership.id.in_(membership_ids),
+        )
+    ).all()
+    return {
+        str(membership_id): str(full_name)
+        for membership_id, full_name in rows
+        if full_name is not None
+    }
 
 
-def _matter_code(session: Session, matter_id: str | None) -> str | None:
-    if not matter_id:
-        return None
-    return session.scalar(select(Matter.matter_code).where(Matter.id == matter_id))
+def _load_visible_matter_codes(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_ids: set[str],
+) -> dict[str, str]:
+    if not matter_ids:
+        return {}
+    rows = session.execute(
+        select(Matter.id, Matter.matter_code).where(
+            Matter.company_id == context.company.id,
+            Matter.id.in_(matter_ids),
+            visible_matters_filter(session, context=context),
+        )
+    ).all()
+    return {str(matter_id): str(code) for matter_id, code in rows}
 
 
 # Promotion is refused for a linked request and for the two final statuses.
@@ -79,32 +102,83 @@ def intake_promotion_refusal(row: MatterIntakeRequest) -> str | None:
     return None
 
 
-def _record(
-    session: Session, row: MatterIntakeRequest
-) -> IntakeRequestRecord:
-    return IntakeRequestRecord(
-        id=row.id,
-        company_id=row.company_id,
-        submitted_by_membership_id=row.submitted_by_membership_id,
-        submitted_by_name=_membership_name(session, row.submitted_by_membership_id),
-        assigned_to_membership_id=row.assigned_to_membership_id,
-        assigned_to_name=_membership_name(session, row.assigned_to_membership_id),
-        linked_matter_id=row.linked_matter_id,
-        linked_matter_code=_matter_code(session, row.linked_matter_id),
-        promotable=intake_promotion_refusal(row) is None,
-        title=row.title,
-        category=row.category,
-        priority=row.priority,  # type: ignore[arg-type]
-        status=row.status,  # type: ignore[arg-type]
-        requester_name=row.requester_name,
-        requester_email=row.requester_email,
-        business_unit=row.business_unit,
-        description=row.description,
-        desired_by=row.desired_by,
-        triage_notes=row.triage_notes,
-        created_at=row.created_at,
-        updated_at=row.updated_at,
+def _serialize_records(
+    session: Session,
+    *,
+    context: SessionContext,
+    rows: list[MatterIntakeRequest],
+) -> list[IntakeRequestRecord]:
+    if not rows:
+        return []
+    membership_ids = {
+        mid
+        for row in rows
+        for mid in (row.submitted_by_membership_id, row.assigned_to_membership_id)
+        if mid
+    }
+    matter_ids = {row.linked_matter_id for row in rows if row.linked_matter_id}
+    membership_names = _load_membership_names(
+        session,
+        company_id=context.company.id,
+        membership_ids=membership_ids,
     )
+    visible_matter_codes = _load_visible_matter_codes(
+        session,
+        context=context,
+        matter_ids=matter_ids,
+    )
+    records: list[IntakeRequestRecord] = []
+    for row in rows:
+        can_see_linked = bool(
+            row.linked_matter_id and row.linked_matter_id in visible_matter_codes
+        )
+        records.append(
+            IntakeRequestRecord(
+                id=row.id,
+                company_id=row.company_id,
+                submitted_by_membership_id=row.submitted_by_membership_id,
+                submitted_by_name=(
+                    membership_names.get(row.submitted_by_membership_id)
+                    if row.submitted_by_membership_id
+                    else None
+                ),
+                assigned_to_membership_id=row.assigned_to_membership_id,
+                assigned_to_name=(
+                    membership_names.get(row.assigned_to_membership_id)
+                    if row.assigned_to_membership_id
+                    else None
+                ),
+                linked_matter_id=row.linked_matter_id if can_see_linked else None,
+                linked_matter_code=(
+                    visible_matter_codes.get(row.linked_matter_id)
+                    if can_see_linked and row.linked_matter_id
+                    else None
+                ),
+                promotable=intake_promotion_refusal(row) is None,
+                title=row.title,
+                category=row.category,
+                priority=row.priority,  # type: ignore[arg-type]
+                status=row.status,  # type: ignore[arg-type]
+                requester_name=row.requester_name,
+                requester_email=row.requester_email,
+                business_unit=row.business_unit,
+                description=row.description,
+                desired_by=row.desired_by,
+                triage_notes=row.triage_notes,
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+            )
+        )
+    return records
+
+
+def _record(
+    session: Session,
+    row: MatterIntakeRequest,
+    *,
+    context: SessionContext,
+) -> IntakeRequestRecord:
+    return _serialize_records(session, context=context, rows=[row])[0]
 
 
 def create_intake_request(
@@ -141,7 +215,7 @@ def create_intake_request(
         },
     )
     session.flush()
-    return _record(session, row)
+    return _record(session, row, context=context)
 
 
 def list_intake_requests(
@@ -164,7 +238,7 @@ def list_intake_requests(
         )
     rows = list(session.scalars(stmt))
     return IntakeRequestListResponse(
-        requests=[_record(session, r) for r in rows]
+        requests=_serialize_records(session, context=context, rows=rows)
     )
 
 
@@ -214,7 +288,7 @@ def update_intake_request(
             metadata=changes,
         )
         session.flush()
-    return _record(session, row)
+    return _record(session, row, context=context)
 
 
 def promote_intake_request(
@@ -344,7 +418,7 @@ def promote_intake_request(
         },
     )
     session.flush()
-    return _record(session, row)
+    return _record(session, row, context=context)
 
 
 __all__ = [

@@ -43,7 +43,7 @@ from typing import Literal
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
 
 from caseops_api.db.models import (
     AuthorityDocument,
@@ -187,7 +187,7 @@ def _load_draft(
             selectinload(Draft.versions),
             selectinload(Draft.reviews),
         )
-    draft = session.scalar(query)
+    draft = session.scalar(query.execution_options(populate_existing=True))
     if draft is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found.")
     _assert_private_draft_sources_current(session, context=context, draft=draft)
@@ -475,6 +475,7 @@ def _load_ip_draft(
             Draft.matter_id.is_(None),
         )
         .options(selectinload(Draft.versions), selectinload(Draft.reviews))
+        .execution_options(populate_existing=True)
     )
     if draft is None:
         raise HTTPException(status_code=404, detail="Trademark pleading draft not found.")
@@ -1312,9 +1313,10 @@ def _retrieve_for_draft(
     queries = _retrieval_queries(matter, focus_note)
     base_query = queries[0] if queries else ""
 
-    seen: dict[str, AuthorityDocument] = {}
+    seen_ids: list[str] = []
+    seen_id_set: set[str] = set()
     for query in queries:
-        if not query or len(seen) >= overfetch_limit:
+        if not query or len(seen_ids) >= overfetch_limit:
             continue
         hits = search_authority_catalog(
             session,
@@ -1323,15 +1325,25 @@ def _retrieve_for_draft(
             name_query="" if query in _SEED_PACK_QUERIES else None,
         )
         for hit in hits:
-            if hit.authority_document_id in seen:
+            if hit.authority_document_id in seen_id_set:
                 continue
-            doc = session.get(AuthorityDocument, hit.authority_document_id)
-            if doc is not None:
-                seen[hit.authority_document_id] = doc
-                if len(seen) >= overfetch_limit:
-                    break
+            seen_id_set.add(hit.authority_document_id)
+            seen_ids.append(hit.authority_document_id)
+            if len(seen_ids) >= overfetch_limit:
+                break
 
-    docs = list(seen.values())
+    if not seen_ids:
+        return []
+
+    loaded_docs = list(
+        session.scalars(
+            select(AuthorityDocument)
+            .options(defer(AuthorityDocument.document_text))
+            .where(AuthorityDocument.id.in_(seen_ids))
+        )
+    )
+    by_id = {doc.id: doc for doc in loaded_docs}
+    docs = [by_id[doc_id] for doc_id in seen_ids if doc_id in by_id]
     if len(docs) <= final_top_k:
         return docs
 
@@ -1344,10 +1356,26 @@ def _retrieve_for_draft(
         )
         for doc in docs
     ]
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    released_for_rerank = False
+    if callable(checker) and checker():
+        session.rollback()
+        released_for_rerank = True
     ranked = reranker.rerank(base_query or "legal research", cands, top_k=final_top_k)
-    # Preserve reranker-determined order.
-    by_id = {doc.id: doc for doc in docs}
-    return [by_id[c.identifier] for c in ranked if c.identifier in by_id][:final_top_k]
+    selected_ids = [c.identifier for c in ranked if c.identifier in by_id][:final_top_k]
+    if not selected_ids:
+        return []
+    if released_for_rerank:
+        refreshed = {
+            doc.id: doc
+            for doc in session.scalars(
+                select(AuthorityDocument)
+                .options(defer(AuthorityDocument.document_text))
+                .where(AuthorityDocument.id.in_(selected_ids))
+            )
+        }
+        return [refreshed[doc_id] for doc_id in selected_ids if doc_id in refreshed]
+    return [by_id[doc_id] for doc_id in selected_ids]
 
 
 def _augment_summary_with_findings(base: str | None, findings: list[DraftFinding]) -> str | None:
@@ -1458,6 +1486,7 @@ def _run_drafting_llm(
     llm: LLMProvider,
     messages: list[LLMMessage],
     llm_context: LLMCallContext,
+    release_session_before_provider: bool = False,
 ) -> tuple[_LLMDraftResponse, LLMCompletion]:
     def invoke() -> tuple[_LLMDraftResponse, LLMCompletion]:
         return generate_structured(
@@ -1467,6 +1496,7 @@ def _run_drafting_llm(
             context=llm_context,
             max_tokens=max_tokens_for_purpose(PURPOSE_DRAFTING),
             session=session,
+            release_session_before_provider=release_session_before_provider,
         )
 
     failure: Exception | None = None
@@ -1522,16 +1552,24 @@ def _retrieve_for_ip_draft(
         )
         if part and part.strip()
     )
-    documents: list[AuthorityDocument] = []
-    seen: set[str] = set()
+    seen_ids: list[str] = []
+    seen_set: set[str] = set()
     for hit in search_authority_catalog(session, query=query, limit=limit):
-        if hit.authority_document_id in seen:
+        if hit.authority_document_id in seen_set:
             continue
-        document = session.get(AuthorityDocument, hit.authority_document_id)
-        if document is not None:
-            seen.add(document.id)
-            documents.append(document)
-    return documents
+        seen_set.add(hit.authority_document_id)
+        seen_ids.append(hit.authority_document_id)
+    if not seen_ids:
+        return []
+    by_id = {
+        doc.id: doc
+        for doc in session.scalars(
+            select(AuthorityDocument)
+            .options(defer(AuthorityDocument.document_text))
+            .where(AuthorityDocument.id.in_(seen_ids))
+        )
+    }
+    return [by_id[doc_id] for doc_id in seen_ids if doc_id in by_id]
 
 
 def _build_ip_drafting_messages(
@@ -1621,6 +1659,7 @@ def generate_ip_draft_version(
         proceeding_id=proceeding_id,
         require_active=True,
     )
+    admitted_docket_lifecycle_version = getattr(docket, "lifecycle_version", None)
     draft = _load_ip_draft(
         session, docket=docket, proceeding=proceeding, draft_id=draft_id, context=context
     )
@@ -1671,6 +1710,9 @@ def generate_ip_draft_version(
         authorities=authorities,
         focus_note=focus_note,
     )
+    target_template_manifest = dict(target.template_manifest)
+    target_context_manifest = dict(target.context_manifest)
+    target_source_manifest = list(target.source_manifest)
     prompt_hash = _prompt_hash(messages)
     llm = provider or build_provider(purpose=PURPOSE_DRAFTING)
     response, completion = _run_drafting_llm(
@@ -1687,7 +1729,58 @@ def generate_ip_draft_version(
                 "ip_proceeding_id": proceeding.id,
             },
         ),
+        release_session_before_provider=True,
     )
+
+    # Re-load and lock IP docket/draft state after the transaction-free LLM call.
+    locked_docket = session.scalar(
+        select(IpDocketRecord)
+        .where(
+            IpDocketRecord.id == docket_id,
+            IpDocketRecord.company_id == context.company.id,
+        )
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if locked_docket is None:
+        raise HTTPException(status_code=404, detail="IP docket record not found.")
+    docket, proceeding = _load_ip_docket_and_proceeding(
+        session,
+        context=context,
+        docket_id=docket_id,
+        proceeding_id=proceeding_id,
+        require_active=True,
+    )
+    if (
+        admitted_docket_lifecycle_version is not None
+        and docket.lifecycle_version != admitted_docket_lifecycle_version
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Cannot generate a draft version because this IP docket's "
+                "lifecycle changed while the request was running."
+            ),
+        )
+    draft = _load_ip_draft(
+        session, docket=docket, proceeding=proceeding, draft_id=draft_id, context=context
+    )
+    if draft.status == DraftStatus.FINALIZED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Finalized drafts cannot be regenerated.",
+        )
+    if draft.status in {DraftStatus.FILED, DraftStatus.SERVED}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Filed or served drafts cannot be regenerated.",
+        )
+    if not draft.template_type:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Trademark pleading draft has no template.",
+        )
+
     surviving, verified_count = _verify_version_citations(session, response.citations)
     findings = run_validators(response.body, surviving, template_type=draft.template_type)
     findings.extend(check_adverse_treatment(session, surviving))
@@ -1695,7 +1788,7 @@ def generate_ip_draft_version(
     from caseops_api.services.drafting_formats import format_manifest
 
     template_manifest = {
-        **target.template_manifest,
+        **target_template_manifest,
         "presentation_reference": format_manifest(draft.template_type, registry=True),
         "generation": {
             "provider": completion.provider,
@@ -1721,8 +1814,8 @@ def generate_ip_draft_version(
         body=response.body,
         citations_json=json.dumps(surviving),
         template_manifest_json=json.dumps(template_manifest, sort_keys=True),
-        context_manifest_json=json.dumps(target.context_manifest, sort_keys=True),
-        source_manifest_json=json.dumps(target.source_manifest, sort_keys=True),
+        context_manifest_json=json.dumps(target_context_manifest, sort_keys=True),
+        source_manifest_json=json.dumps(target_source_manifest, sort_keys=True),
         verified_citation_count=verified_count,
         summary=_augment_summary_with_findings(response.summary, findings),
     )
@@ -1743,7 +1836,7 @@ def generate_ip_draft_version(
             "ip_proceeding_id": proceeding.id,
             "revision": version.revision,
             "verified_citation_count": verified_count,
-            "source_version_count": len(target.source_manifest),
+            "source_version_count": len(target_source_manifest),
             "prompt_hash": prompt_hash,
         },
     )
@@ -1796,7 +1889,9 @@ def generate_draft_version(
         session,
         matter=matter,
         operation="generate a draft version",
+        lock_for_write=False,
     )
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     draft = _load_draft(session, matter, draft_id, context=context)
 
     if draft.status == DraftStatus.FINALIZED:
@@ -1900,6 +1995,14 @@ def generate_draft_version(
         ),
         matter_lawyer_name=_matter_lawyer_name(matter),
     )
+    source_manifest_entries = [
+        {
+            "authority_document_id": row.id,
+            "identifier": row.neutral_citation or row.case_reference or row.id,
+            "title": row.title,
+        }
+        for row in retrieved_docs
+    ]
     prompt_hash = _prompt_hash(messages)
     # Drafting routes to the per-purpose drafting model (OpenAI reasoning-class
     # when configured); metadata extraction and recommendations pick
@@ -1916,7 +2019,25 @@ def generate_draft_version(
         llm=llm,
         messages=messages,
         llm_context=llm_context,
+        release_session_before_provider=True,
     )
+
+    # Phase 2: re-load and lock the operational matter and verify draft status
+    # and lifecycle version before persisting the generated version.
+    matter = _load_matter(session, context, matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="generate a draft version",
+        lock_for_write=True,
+        expected_lifecycle_version=admitted_lifecycle_version,
+    )
+    draft = _load_draft(session, matter, draft_id, context=context)
+    if draft.status == DraftStatus.FINALIZED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Finalized drafts cannot be regenerated.",
+        )
 
     surviving, verified_count = _verify_version_citations(session, response.citations)
     if verified_count == 0 and response.citations:
@@ -1986,14 +2107,7 @@ def generate_draft_version(
             sort_keys=True,
         ),
         source_manifest_json=json.dumps(
-            [
-                {
-                    "authority_document_id": row.id,
-                    "identifier": row.neutral_citation or row.case_reference or row.id,
-                    "title": row.title,
-                }
-                for row in retrieved_docs
-            ],
+            source_manifest_entries,
             sort_keys=True,
         ),
         verified_citation_count=verified_count,

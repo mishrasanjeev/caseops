@@ -2232,10 +2232,13 @@ def generate_recommendation(
     )
     session.commit()
     session.refresh(recommendation)
-    # Eager-load options for the response.
+    # Eager-load options and decisions for the response.
     recommendation = session.scalar(
         select(Recommendation)
-        .options(selectinload(Recommendation.options))
+        .options(
+            selectinload(Recommendation.options),
+            selectinload(Recommendation.decisions),
+        )
         .where(Recommendation.id == recommendation.id)
     )
     assert recommendation is not None

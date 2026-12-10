@@ -6,6 +6,8 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchTenantEnterpriseReadiness } from "@/lib/api/endpoints";
 import type { TenantEnterpriseReadinessResponse } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
@@ -110,7 +112,28 @@ export default function EnterpriseReadinessPage() {
         description="SSO/SCIM, agent trust, and AI governance status without implying unavailable features are live."
       />
       {canAdmin ? (
-        <EnterpriseReadinessCard readiness={enterpriseReadinessQuery.data} />
+        enterpriseReadinessQuery.isPending ? (
+          <Card>
+            <CardContent className="pt-6" role="status" aria-label="Loading enterprise readiness">
+              <div className="grid gap-4 md:grid-cols-3">
+                <Skeleton className="h-36 w-full" />
+                <Skeleton className="h-36 w-full" />
+                <Skeleton className="h-36 w-full" />
+              </div>
+              <p className="mt-3 text-xs text-[var(--color-mute)]">
+                Loading enterprise readiness…
+              </p>
+            </CardContent>
+          </Card>
+        ) : enterpriseReadinessQuery.isError ? (
+          <QueryErrorState
+            title="Could not load enterprise readiness"
+            error={enterpriseReadinessQuery.error}
+            onRetry={enterpriseReadinessQuery.refetch}
+          />
+        ) : (
+          <EnterpriseReadinessCard readiness={enterpriseReadinessQuery.data} />
+        )
       ) : (
         <Card>
           <CardContent className="pt-6">

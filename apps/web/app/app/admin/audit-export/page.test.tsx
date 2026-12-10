@@ -395,6 +395,56 @@ describe("Audit trail export page (P0-001 cookie-auth regression)", () => {
     expect(document.body.textContent).not.toMatch(/audit:export/);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/admin/audit/export"))).toBe(false);
   });
+
+  it("refreshes the session and retries automatically when the export hits an expired-token 401", async () => {
+    window.localStorage.setItem("caseops.session.context", "{}");
+    const baseImpl = fetchMock.getMockImplementation()!;
+    let exportAttempts = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/auth/refresh")) {
+        return jsonResponse({
+          access_token: "fresh-token",
+          token_type: "bearer",
+          company: { id: "c1", slug: "co", name: "Co", company_type: "law_firm", tenant_key: "t", is_active: true, created_at: "2026-01-01T00:00:00Z" },
+          user: { id: "u1", email: "a@b.c", full_name: "A", is_active: true, created_at: "2026-01-01T00:00:00Z" },
+          membership: { id: "m1", role: "owner", is_active: true, created_at: "2026-01-01T00:00:00Z" },
+        });
+      }
+      if (url.includes("/api/admin/audit/export")) {
+        exportAttempts += 1;
+        if (exportAttempts === 1) {
+          return new Response(JSON.stringify({ type: "invalid_token", detail: "Expired" }), {
+            status: 401,
+            headers: { "content-type": "application/problem+json" },
+          });
+        }
+        return new Response("row\n", {
+          status: 200,
+          headers: {
+            "content-type": "application/jsonl",
+            "content-disposition": 'attachment; filename="audit-export.jsonl"',
+          },
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    const user = userEvent.setup();
+    const { toast } = await import("sonner");
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+
+    renderWithQuery(<AuditExportPage />);
+    await user.click(screen.getByTestId("download-audit-export"));
+
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
+    expect(exportAttempts).toBe(2);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/auth/refresh"))).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("Audit trail downloaded.");
+    expect(toast.error).not.toHaveBeenCalled();
+    window.localStorage.clear();
+  });
 });
 
 // QG-AUTH-004 lint-style guard: the audit export page MUST NOT depend on
