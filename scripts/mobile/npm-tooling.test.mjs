@@ -1211,7 +1211,7 @@ test('committed appium tooling lock pins the rebundled driver and only fixed glo
   for (const spec of appiumTooling.DRIVER_REBUNDLES)
     assert.equal(manifest.dependencies[spec.upstream.name], `file:vendor/${spec.upstream.name}-${spec.localVersion}.tgz`);
   assert.equal(manifest.dependencies.glob, 'file:vendor/' + path.basename(appiumTooling.VENDORED_GLOB.relative));
-  assert.deepEqual(manifest.overrides, { appium: { glob: '$glob', minimatch: '$minimatch', ws: '$ws' }, webdriverio: { glob: '$glob', minimatch: '$minimatch', ws: '$ws' } });
+  assert.deepEqual(manifest.overrides, { appium: { glob: '$glob', minimatch: '$minimatch', ws: '$ws' }, webdriverio: { 'css-what': '$css-what', glob: '$glob', minimatch: '$minimatch', ws: '$ws' } });
   const lockfile = path.join(project, 'package-lock.json'), lock = JSON.parse(fs.readFileSync(lockfile, 'utf8')).packages;
   for (const spec of appiumTooling.DRIVER_REBUNDLES) {
     assert.equal(lock[`node_modules/${spec.upstream.name}`].integrity, spec.tgzIntegrity);
@@ -1220,7 +1220,7 @@ test('committed appium tooling lock pins the rebundled driver and only fixed glo
   assert.equal(hash(fs.readFileSync(fileURLToPath(new URL('../../' + appiumTooling.VENDORED_GLOB.relative, import.meta.url)))), appiumTooling.VENDORED_GLOB.sha256);
   const graph = appiumTooling.lockedAdvisoryInventory(lockfile).graph;
   assert.deepEqual(graph.glob, ['14.0.6-caseops.3']); assert.deepEqual(graph.minimatch, ['11.0.10']);
-  assert.deepEqual(graph.ws, ['8.23.1']);
+  assert.deepEqual(graph.ws, ['8.23.1']); assert.deepEqual(graph['css-what'], ['8.1.0']);
   assert.deepEqual(graph['brace-expansion'], ['5.0.13']); assert.deepEqual(graph['@isaacs/nonrecursive-glob-match'], ['1.1.0']);
   assert.deepEqual(graph['path-scurry'], ['3.0.0']);
   const runtime = fixture(t), commands = [];

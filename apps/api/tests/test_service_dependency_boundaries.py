@@ -18,6 +18,8 @@ LEAVES = (
     "calendar_projection_tombstones",
     "ip_coverage_read",
     "matter_work_queue_policy",
+    "platform_admin_access",
+    "tax_identifiers",
 )
 WORKFLOWS = (
     "private_retrieval",
@@ -32,8 +34,13 @@ WORKFLOWS = (
     "storage_governance",
     "matter_work_queue",
     "task_queue_pages",
+    "capabilities",
+    "matter_billing",
+    "platform_admin",
+    "security",
 )
 ALERT_EDGES = (
+    (118, "platform_admin", "security"),
     (423, "ip_document_workflow", "document_jobs"),
     (493, "document_jobs", "private_retrieval"),
     (494, "ip_operations", "private_retrieval"),
@@ -54,6 +61,8 @@ ALERT_EDGES = (
     (528, "ip_document_workflow", "matter_access"),
     (685, "matter_work_queue", "task_queue_pages"),
     (686, "task_queue_pages", "matter_work_queue"),
+    (1067, "security", "capabilities"),
+    (1068, "capabilities", "platform_admin"),
 )
 
 
@@ -121,7 +130,8 @@ first = importlib.import_module(prefix + sys.argv[2])
 assert pathlib.Path(first.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
 if sys.argv[2] in ('record_access_policy', 'ip_document_policy',
                    'calendar_projection_tombstones', 'ip_coverage_read',
-                   'matter_work_queue_policy'):
+                   'matter_work_queue_policy', 'platform_admin_access',
+                   'tax_identifiers'):
     forbidden = sys.argv[3:]
     assert not [name for name in forbidden if prefix + name in sys.modules]
 policy = importlib.import_module(prefix + 'record_access_policy')
@@ -313,3 +323,58 @@ def test_private_access_helpers_have_leaf_ownership() -> None:
         if alias.name == "_active_ip_subject_match"
     }
     assert origins == {SERVICE_PREFIX + "record_access_policy"}
+
+
+def test_matter_billing_schema_and_platform_admin_access_stay_acyclic(
+    dependency_graph: dict[str, set[str]],
+) -> None:
+    from caseops_api.services import (
+        capabilities,
+        matter_billing,
+        platform_admin,
+        platform_admin_access,
+        tax_identifiers,
+    )
+
+    billing_schema = "caseops_api.schemas.matter_billing"
+    billing_service = SERVICE_PREFIX + "matter_billing"
+    assert billing_service not in dependency_graph[billing_schema]
+    assert _route(dependency_graph, billing_schema, billing_service) is None
+
+    for name in (
+        "GSTIN_FORMAT_MESSAGE",
+        "GSTIN_STATE_CODES",
+        "GSTIN_STATE_MESSAGE",
+        "PAN_FORMAT_MESSAGE",
+        "PAN_GSTIN_MISMATCH_MESSAGE",
+        "_GSTIN_PATTERN",
+        "_PAN_PATTERN",
+        "gst_state_code_for_place",
+        "normalise_gstin",
+        "normalise_pan",
+    ):
+        assert getattr(matter_billing, name) is getattr(tax_identifiers, name)
+
+    assert (
+        SERVICE_PREFIX + "platform_admin"
+        not in dependency_graph[SERVICE_PREFIX + "capabilities"]
+    )
+    assert (
+        _route(
+            dependency_graph,
+            SERVICE_PREFIX + "capabilities",
+            SERVICE_PREFIX + "platform_admin",
+        )
+        is None
+    )
+    for name in (
+        "ActivePlatformAdminSnapshot",
+        "_configured_founder_user_id",
+        "load_active_platform_admin_snapshot",
+        "platform_capabilities_for_user",
+    ):
+        assert getattr(platform_admin, name) is getattr(platform_admin_access, name)
+    assert (
+        capabilities.platform_capabilities_for_user
+        is platform_admin_access.platform_capabilities_for_user
+    )

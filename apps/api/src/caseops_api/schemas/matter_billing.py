@@ -12,6 +12,12 @@ from caseops_api.services.field_validation import (
     validate_person_or_org_name,
     validate_sac_hsn,
 )
+from caseops_api.services.tax_identifiers import (
+    GSTIN_STATE_CODES,
+    gst_state_code_for_place,
+    normalise_gstin,
+    normalise_pan,
+)
 
 BillingModeLiteral = Literal["hourly", "fixed_fee", "milestone", "mixed"]
 BillingRateScopeLiteral = Literal["user", "role", "practice_area", "default"]
@@ -30,8 +36,6 @@ _GSTIN_STATE_MISMATCH_ERROR = (
 def _validate_gst_state_code_value(value: str | None) -> str | None:
     if value is None:
         return None
-    from caseops_api.services.matter_billing import GSTIN_STATE_CODES
-
     cleaned = value.strip()
     if not cleaned:
         return None
@@ -43,8 +47,6 @@ def _validate_gst_state_code_value(value: str | None) -> str | None:
 def _validate_place_of_supply_value(value: str | None) -> str | None:
     if value is None:
         return None
-    from caseops_api.services.matter_billing import gst_state_code_for_place
-
     cleaned = " ".join(value.strip().split())
     if not cleaned:
         return None
@@ -293,8 +295,6 @@ class MatterBillingProfileCreateRequest(BaseModel):
     def validate_firm_pan(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        from caseops_api.services.matter_billing import normalise_pan
-
         return normalise_pan(value)
 
     @field_validator("firm_gstin")
@@ -302,8 +302,6 @@ class MatterBillingProfileCreateRequest(BaseModel):
     def validate_firm_gstin(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        from caseops_api.services.matter_billing import normalise_gstin
-
         return normalise_gstin(value)
 
     @field_validator("gstin_state_code")
@@ -323,8 +321,6 @@ class MatterBillingProfileCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_tax_consistency(self) -> MatterBillingProfileCreateRequest:
-        from caseops_api.services.matter_billing import normalise_pan
-
         if self.firm_gstin and self.firm_pan:
             normalise_pan(self.firm_pan, gstin=self.firm_gstin)
         if (
