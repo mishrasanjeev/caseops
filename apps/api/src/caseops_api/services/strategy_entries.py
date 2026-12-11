@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -22,6 +23,41 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
+
+_STRATEGY_TITLE_ALLOWED_RE = re.compile(r"^[A-Za-z0-9\s.\-]+$")
+_STRATEGY_TITLE_LETTER_RE = re.compile(r"[A-Za-z]")
+
+
+def _validate_strategy_title(raw_title: str) -> str:
+    """Enforce BUG-041 strategy title rules on both create and edit."""
+    cleaned = raw_title.strip()
+    if len(cleaned) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Strategy plan title must be at least 8 characters.",
+        )
+    if len(cleaned) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Strategy plan title must be at most 255 characters.",
+        )
+    if not _STRATEGY_TITLE_LETTER_RE.search(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Strategy plan title must contain letters and cannot be only "
+                "numbers or special characters."
+            ),
+        )
+    if not _STRATEGY_TITLE_ALLOWED_RE.match(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Strategy plan title may contain only letters, digits, spaces, "
+                "hyphens (-), and dots (.)."
+            ),
+        )
+    return cleaned
 
 
 def _member_name(membership: CompanyMembership | None) -> str | None:
@@ -227,10 +263,11 @@ def create_strategy_entry(
         matter_id=matter.id,
         recommendation_id=payload.source_recommendation_id,
     )
+    validated_title = _validate_strategy_title(payload.title)
     entry = MatterStrategyEntry(
         company_id=context.company.id,
         matter_id=matter.id,
-        title=payload.title.strip(),
+        title=validated_title,
         body=payload.body.strip(),
         entry_type=payload.entry_type,
         status=payload.status,
@@ -270,8 +307,11 @@ def update_strategy_entry(
     )
     entry = _load_entry(session, context=context, matter_id=matter_id, entry_id=entry_id)
     before = _snapshot(entry)
+    validated_title: str | None = None
     if "title" in payload.model_fields_set and payload.title is not None:
-        entry.title = payload.title.strip()
+        validated_title = _validate_strategy_title(payload.title)
+    if validated_title is not None:
+        entry.title = validated_title
     if "body" in payload.model_fields_set and payload.body is not None:
         entry.body = payload.body.strip()
     if "entry_type" in payload.model_fields_set and payload.entry_type is not None:

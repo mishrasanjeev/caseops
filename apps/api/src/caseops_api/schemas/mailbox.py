@@ -197,3 +197,36 @@ class OutlookMailCandidateCreateRequest(BaseModel):
     attachment_count: int = Field(default=0, ge=0, le=1000)
     suggested_matter_id: str | None = Field(default=None, max_length=36)
 
+
+class MailboxMessagePreviewAttachment(BaseModel):
+    id: str | None = None
+    filename: str
+    content_type: str | None = None
+    size_bytes: int | None = None
+    status: MailboxAttachmentCandidateStatusLiteral | None = None
+
+
+class MailboxMessagePreviewResponse(BaseModel):
+    id: str
+    provider: MailboxProviderLiteral
+    matter_id: str | None = None
+    status: MailboxImportStatusLiteral
+    subject: str | None = None
+    sender_name: str | None = None
+    sender_email: str | None = None
+    recipient: str | None = None
+    received_at: datetime | None = None
+    snippet: str | None = None
+    body_text: str | None = None
+    body_html: str | None = None
+    attachment_count: int = Field(ge=0)
+    attachments: list[MailboxMessagePreviewAttachment] = Field(default_factory=list)
+    live_content_loaded: bool = False
+    fallback_reason: str | None = None
+
+
+class InboundEmailAliasDeleteResponse(BaseModel):
+    deleted: bool = True
+    alias_id: str
+
+

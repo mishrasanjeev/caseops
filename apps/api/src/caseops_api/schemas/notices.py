@@ -5,6 +5,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from caseops_api.services.field_validation import validate_meaningful_text
+
 NoticeDirection = Literal["received", "sent"]
 NoticeSourceKind = Literal["standalone", "legacy_attachment"]
 NoticeReplyStatus = Literal[
@@ -32,11 +34,41 @@ _OPTIONAL_TEXT_FIELDS = (
 )
 
 
+_MULTILINE_TEXT_FIELDS = frozenset({"summary", "remarks", "response", "internal_remarks"})
+_FIELD_LABELS: dict[str, str] = {
+    "subject": "Subject",
+    "status": "Status",
+    "type": "Notice type",
+    "authority": "Authority",
+    "received_from": "Received from",
+    "department": "Department",
+    "mode": "Delivery mode",
+    "summary": "Summary",
+    "remarks": "Remarks",
+    "response": "Response",
+    "internal_spoc": "Internal SPOC",
+    "internal_remarks": "Internal remarks",
+    "counsel_engaged": "Counsel engaged",
+}
+
+
 def _clean_optional_text(value: object) -> object:
     if not isinstance(value, str):
         return value
     cleaned = value.strip()
     return cleaned or None
+
+
+def _validate_notice_text(value: str | None, *, field_name: str, required: bool) -> str | None:
+    if value is None:
+        return None
+    return validate_meaningful_text(
+        value,
+        field_label=_FIELD_LABELS.get(field_name, field_name.replace("_", " ").capitalize()),
+        required=required,
+        min_length=1,
+        allow_multiline=field_name in _MULTILINE_TEXT_FIELDS,
+    )
 
 
 def _clean_matter_ids(value: list[str]) -> list[str]:
@@ -191,10 +223,22 @@ class NoticeCreateRequest(BaseModel):
             return value.strip()
         return value
 
+    @field_validator("subject", "status", mode="after")
+    @classmethod
+    def validate_required_meaningful_text(cls, value: str, info) -> str:
+        validated = _validate_notice_text(value, field_name=info.field_name, required=True)
+        assert validated is not None
+        return validated
+
     @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="before")
     @classmethod
     def clean_optional_text(cls, value: object) -> object:
         return _clean_optional_text(value)
+
+    @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="after")
+    @classmethod
+    def validate_optional_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
 
     @field_validator("owner_membership_id", mode="before")
     @classmethod
@@ -283,10 +327,20 @@ class NoticeUpdateRequest(BaseModel):
             return value.strip()
         return value
 
+    @field_validator("subject", "status", mode="after")
+    @classmethod
+    def validate_required_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
+
     @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="before")
     @classmethod
     def clean_optional_text(cls, value: object) -> object:
         return _clean_optional_text(value)
+
+    @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="after")
+    @classmethod
+    def validate_optional_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
 
     @field_validator("owner_membership_id", mode="before")
     @classmethod

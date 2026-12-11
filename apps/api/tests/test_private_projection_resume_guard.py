@@ -37,15 +37,28 @@ REQUIRED_JOBS = (
     "Prod Playwright (legacy)",
     "Prod Playwright (supporting)",
     "Prod Playwright (patent-statute)",
-    "Prod Playwright (test-legal-core)",
-    "Prod Playwright (test-legal-batches)",
+    "Prod Playwright (test-legal-core-a)",
+    "Prod Playwright (test-legal-core-b)",
+    "Prod Playwright (test-legal-batches-a)",
+    "Prod Playwright (test-legal-batches-b)",
     "Prod Playwright (test-legal-recent)",
     "Prod Playwright (nova-dec03)",
     "Record exact-release evidence",
 )
 NEW_PARTITION_SUITES = (
-    "public-pages", "test-legal-readonly", "test-legal-core",
-    "test-legal-batches", "test-legal-recent", "nova-dec03",
+    "public-pages", "test-legal-readonly", "test-legal-core-a", "test-legal-core-b",
+    "test-legal-batches-a", "test-legal-batches-b", "test-legal-recent", "nova-dec03",
+)
+# Names that earlier splits retired. The last four ran two of today's VMs in
+# one job until 2026-12-10, when both reached the 38-minute limit. None may
+# stand in for a current role.
+RETIRED_UNSPLIT_NAMES = (
+    "Prod Playwright (test-legal-write-oct13)",
+    "Prod Playwright (test-legal-write-oct13) (test-legal-write-oct13)",
+    "Prod Playwright (test-legal-core)",
+    "Prod Playwright (test-legal-core) (test-legal-core)",
+    "Prod Playwright (test-legal-batches)",
+    "Prod Playwright (test-legal-batches) (test-legal-batches)",
 )
 MATRIX_ALIAS_SUITES = ("tester", *NEW_PARTITION_SUITES)
 BATCH5_NATIVE_ROLES = ("batch5-desktop", "batch5-mobile")
@@ -301,7 +314,7 @@ def assert_no_resume(state):
 def test_private_resume_accepts_two_later_serial_clean_runs_after_historical_breach(monkeypatch):
     inventory, state = evidence(monkeypatch)
     original = copy.deepcopy(inventory)
-    assert len(REQUIRED_JOBS) == 13
+    assert len(REQUIRED_JOBS) == 15
 
     result = resume(inventory)
 
@@ -354,7 +367,8 @@ def _regular_dispatch_inventory(jobs):
     ]
     assert partitions == [
         "prod-playwright-shards", "prod-public-pages", "prod-test-legal-readonly",
-        "prod-qa-shards", "prod-test-legal-core", "prod-test-legal-batches",
+        "prod-qa-shards", "prod-test-legal-core-a", "prod-test-legal-core-b",
+        "prod-test-legal-batches-a", "prod-test-legal-batches-b",
         "prod-test-legal-recent", "prod-nova-dec03-tester",
     ], "Complete regular QA partition inventory changed"
     regular = {"Resolve exact production release", "Record exact-release evidence"}
@@ -368,17 +382,18 @@ def test_private_resume_required_jobs_are_exactly_the_regular_dispatch_inventory
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = yaml.safe_load(workflow_path.read_text())["jobs"]
     regular = _regular_dispatch_inventory(jobs)
-    assert len(regular) == 13 and set(REQUIRED_JOBS) == regular
+    assert len(regular) == 15 and set(REQUIRED_JOBS) == regular
     assert "prod-test-legal-write-oct13" not in jobs
-    assert "Prod Playwright (test-legal-write-oct13)" not in regular
+    assert "prod-test-legal-core" not in jobs and "prod-test-legal-batches" not in jobs
+    assert not regular & set(RETIRED_UNSPLIT_NAMES)
     assert "Scheduled read-only statute verification" not in regular
 
 
 def test_private_resume_batch5_job_binds_both_required_native_receipts():
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = yaml.safe_load(workflow_path.read_text())["jobs"]
-    batch5 = jobs["prod-test-legal-batches"]
-    assert batch5["strategy"]["matrix"]["suite"] == ["test-legal-batches"]
+    batch5 = jobs["prod-test-legal-batches-b"]
+    assert batch5["strategy"]["matrix"]["suite"] == ["test-legal-batches-b"]
     assert batch5["strategy"]["max-parallel"] == 1
     step = next(row for row in batch5["steps"]
                 if row.get("name") == "Run release-owned Batch5 tester acceptance")
@@ -389,8 +404,8 @@ def test_private_resume_batch5_job_binds_both_required_native_receipts():
     assert "set -euo pipefail" in step["run"]
     assert not step.get("continue-on-error", False)
     record = jobs["record-release-evidence"]
-    assert "prod-test-legal-batches" in record["needs"]
-    assert "needs.prod-test-legal-batches.result == 'success'" in record["if"]
+    assert "prod-test-legal-batches-b" in record["needs"]
+    assert "needs.prod-test-legal-batches-b.result == 'success'" in record["if"]
     validation = next(row for row in record["steps"] if row.get("name") == (
         "Require current release-owned Batch5 evidence before certification"
     ))
@@ -456,7 +471,7 @@ def test_private_resume_batch5_native_union_refuses_missing_or_duplicate_role_sc
 @pytest.mark.parametrize("name", [
     "Prod Playwright (batch5-desktop)", "Prod Playwright (batch5-mobile)",
     "Prod Playwright (batch5) (batch5-desktop)", "Prod Playwright (batch5) (batch5-mobile)",
-    "Prod Playwright (test-legal-batches) (batch5-desktop)",
+    "Prod Playwright (test-legal-batches-b) (batch5-desktop)",
 ])
 def test_private_resume_native_width_is_not_a_github_batch5_job_alias(monkeypatch, name):
     inventory, state = evidence(monkeypatch)
@@ -467,7 +482,7 @@ def test_private_resume_native_width_is_not_a_github_batch5_job_alias(monkeypatc
         if arguments[:2] == ["run", "view"]:
             job = next(
                 row for row in result["jobs"]
-                if row["name"] == "Prod Playwright (test-legal-batches)"
+                if row["name"] == "Prod Playwright (test-legal-batches-b)"
             )
             job["name"] = name
         return result
@@ -481,13 +496,13 @@ def test_private_resume_native_width_is_not_a_github_batch5_job_alias(monkeypatc
 def test_private_resume_nov27_job_is_two_required_serial_partitions():
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = yaml.safe_load(workflow_path.read_text())["jobs"]
-    batches = jobs["prod-test-legal-batches"]
-    assert batches["strategy"]["matrix"]["suite"] == ["test-legal-batches"]
+    batches = jobs["prod-test-legal-batches-b"]
+    assert batches["strategy"]["matrix"]["suite"] == ["test-legal-batches-b"]
     assert batches["strategy"]["max-parallel"] == 1
-    assert "Prod Playwright (test-legal-batches)" in set(REQUIRED_JOBS)
+    assert "Prod Playwright (test-legal-batches-b)" in set(REQUIRED_JOBS)
     record = jobs["record-release-evidence"]
-    assert "prod-test-legal-batches" in record["needs"]
-    assert "needs.prod-test-legal-batches.result == 'success'" in record["if"]
+    assert "prod-test-legal-batches-b" in record["needs"]
+    assert "needs.prod-test-legal-batches-b.result == 'success'" in record["if"]
 
 
 @pytest.mark.parametrize("name", [
@@ -503,7 +518,7 @@ def test_private_resume_nov27_partition_has_no_alias_or_role_substitute(monkeypa
         if arguments[:2] == ["run", "view"]:
             job = next(
                 row for row in result["jobs"]
-                if row["name"] == "Prod Playwright (test-legal-batches)"
+                if row["name"] == "Prod Playwright (test-legal-batches-b)"
             )
             job["name"] = name
         return result
@@ -524,7 +539,7 @@ def test_private_resume_inventory_rejects_existing_non_qa_job_repurposed_as_matr
     workflow_path = INVENTORY_PATH.parents[2] / ".github/workflows/prod-verify.yml"
     jobs = copy.deepcopy(yaml.safe_load(workflow_path.read_text())["jobs"])
     regular = _regular_dispatch_inventory(jobs)
-    assert regular == set(REQUIRED_JOBS) and len(regular) == 13
+    assert regular == set(REQUIRED_JOBS) and len(regular) == 15
     original_ids = set(jobs)
     original_steps = copy.deepcopy(jobs[job_id]["steps"])
     assert jobs[job_id]["name"] != "Prod Playwright (${{ matrix.suite }})"
@@ -584,7 +599,7 @@ def test_private_resume_requires_each_current_matrix_alias_to_complete(
         result = original_gh(arguments)
         if arguments[:2] != ["run", "view"]:
             return result
-        assert len(result["jobs"]) == 13
+        assert len(result["jobs"]) == 15
         job = next(row for row in result["jobs"]
                    if row["name"] == f"Prod Playwright ({suite})")
         job["name"] += f" ({suite})"
@@ -611,17 +626,13 @@ def test_private_resume_requires_each_current_matrix_alias_to_complete(
 
 
 @pytest.mark.parametrize("suite", [*NEW_PARTITION_SUITES, None])
-@pytest.mark.parametrize("old_name", [
-    "Prod Playwright (test-legal-write-oct13)",
-    "Prod Playwright (test-legal-write-oct13) (test-legal-write-oct13)",
-])
+@pytest.mark.parametrize("old_name", RETIRED_UNSPLIT_NAMES)
 def test_private_resume_rejects_retired_unsplit_role_as_substitute_or_extra(
     monkeypatch, suite, old_name,
 ):
-    if (suite is not None and suite not in NEW_PARTITION_SUITES) or old_name not in {
-        "Prod Playwright (test-legal-write-oct13)",
-        "Prod Playwright (test-legal-write-oct13) (test-legal-write-oct13)",
-    }:
+    if (
+        suite is not None and suite not in NEW_PARTITION_SUITES
+    ) or old_name not in RETIRED_UNSPLIT_NAMES:
         raise ValueError("unsupported retired-role case")
     inventory, state = evidence(monkeypatch)
     original_gh = guard._run_gh

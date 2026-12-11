@@ -47,6 +47,10 @@ function renderForm(direction: "received" | "sent", onUploaded = vi.fn()) {
 }
 
 async function fill(user: UserEvent, field: HTMLElement, value: string) {
+  if (field.tagName === "SELECT") {
+    await user.selectOptions(field, value);
+    return;
+  }
   await user.clear(field);
   if (value) {
     await user.click(field);

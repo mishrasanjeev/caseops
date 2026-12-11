@@ -13,6 +13,7 @@ import {
   plainWords,
   PRIORITY_LABELS,
   RESEARCH_SOURCE_LABELS,
+  sentenceCase,
   TASK_STATUS_LABELS,
 } from "./display-labels";
 
@@ -128,5 +129,30 @@ describe("label maps cover the values the backend writes", () => {
     expect(Object.keys(IP_COST_STATUS_LABELS).sort()).toEqual([
       "estimate", "matched", "mismatch", "missing", "nonbillable", "unlinked",
     ]);
+  });
+});
+
+describe("sentenceCase (BUG-006)", () => {
+  it("converts headings and status strings to smart sentence case while preserving legal acronyms", () => {
+    expect(sentenceCase("AI Recommendations")).toBe("AI recommendations");
+    expect(sentenceCase("Tasks & Deadlines")).toBe("Tasks & deadlines");
+    expect(sentenceCase("Download Translated PDF")).toBe("Download translated PDF");
+    expect(sentenceCase("Client KYC and PAN Verification")).toBe("Client KYC and PAN verification");
+    expect(sentenceCase("GSTIN and SAC/HSN Details")).toBe("GSTIN and SAC/HSN details");
+    expect(sentenceCase("CrPC Section 482 and BNSS")).toBe("CrPC section 482 and BNSS");
+    expect(sentenceCase("IPC, CPC, BNS, BNSS, BSA")).toBe("IPC, CPC, BNS, BNSS, BSA");
+    expect(sentenceCase("RTI and PIL under FEMA and PMLA")).toBe("RTI and PIL under FEMA and PMLA");
+    expect(sentenceCase("OTP and INR Payment")).toBe("OTP and INR payment");
+    expect(sentenceCase("on hold")).toBe("On hold");
+    expect(sentenceCase("partially paid")).toBe("Partially paid");
+    expect(sentenceCase("needs ocr")).toBe("Needs OCR");
+  });
+
+  it("preserves Indian court and platform proper nouns", () => {
+    expect(sentenceCase("High Court Filing Order")).toBe("High Court filing order");
+    expect(sentenceCase("Supreme Court SLP Notice")).toBe("Supreme Court SLP notice");
+    expect(sentenceCase("CNR Number Lookup on eCourts")).toBe("CNR number lookup on eCourts");
+    expect(sentenceCase("Connect Google Drive to CaseOps")).toBe("Connect Google Drive to CaseOps");
+    expect(sentenceCase("Outside Counsel Review")).toBe("Outside Counsel review");
   });
 });

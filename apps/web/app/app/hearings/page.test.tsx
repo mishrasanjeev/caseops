@@ -80,7 +80,7 @@ describe("HearingsPage (portfolio aggregate)", () => {
     }));
   });
 
-  it("shows the sync-in-matter affordance only when calendar:sync is resolved", async () => {
+  it("BUG-005: removes Sync in matter text/icon and formats dates as DD-MM-YYYY inside hidden-scroll containers", async () => {
     useCapabilityMock.mockImplementation((cap: string) => cap === "calendar:sync");
     fetchMatterHearingPortfolioMock.mockResolvedValue({
       company_id: "company-1",
@@ -105,19 +105,25 @@ describe("HearingsPage (portfolio aggregate)", () => {
       today: "2026-04-20",
     });
     render(withClient(<HearingsPage />));
-    expect(await screen.findByTestId("hearings-sync-affordance")).toBeInTheDocument();
+    expect(await screen.findByText("Acme v Smith")).toBeInTheDocument();
+    expect(screen.getByText("01-05-2026")).toBeInTheDocument();
+    expect(screen.queryByTestId("hearings-sync-affordance")).not.toBeInTheDocument();
+    expect(screen.queryByText(/sync in matter/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/upcoming hearing/i)).not.toBeInTheDocument();
+    const scrollBox = screen.getByTestId("hearings-list-scroll-next-7-30");
+    expect(scrollBox).toHaveClass("max-h-[26rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none");
   });
 
   // 6 December 2026: below 1024 px the hearings come first and the date filter
   // opens from a button. jsdom applies no stylesheet, so this pins the classes
   // that do the hiding; the browser spec proves what is seen.
-  it("keeps the total and the cut-off notice outside the filter card, which is closed on a narrow screen", async () => {
+  it("keeps the cut-off notice outside the filter card, which is closed on a narrow screen", async () => {
     fetchMatterHearingPortfolioMock.mockResolvedValue({
       company_id: "company-1", matters: [], total_count: 730, limit: 50, truncated: true, next_cursor: "hearings-page-2", date: null,
     });
     render(withClient(<HearingsPage />));
     const count = await screen.findByTestId("hearings-count");
-    expect(count).toHaveTextContent("730 upcoming hearings; showing first 50");
+    expect(count).toHaveTextContent("730 hearings; showing first 50");
     const card = document.getElementById("hearing-filters") as HTMLElement;
     expect(card).toHaveClass("max-lg:hidden");
     expect(card).not.toContainElement(count);
@@ -323,7 +329,7 @@ describe("HearingsPage (portfolio aggregate)", () => {
     expect(await screen.findByText("First page hearing")).toBeInTheDocument();
     expect(screen.queryByText("Second page hearing")).toBeNull();
     expect(screen.getByTestId("hearings-count")).toHaveTextContent(
-      "2 upcoming hearings; showing first 1",
+      "2 hearings; showing first 1",
     );
     expect(fetchMatterHearingPortfolioMock).toHaveBeenCalledWith({
       date: undefined,
@@ -343,7 +349,7 @@ describe("HearingsPage (portfolio aggregate)", () => {
       cursor: "hearings-cursor-2",
       include_total: false,
     });
-    expect(screen.getByTestId("hearings-count")).toHaveTextContent("2 upcoming hearings");
+    expect(screen.queryByTestId("hearings-count")).toBeNull();
     expect(screen.queryByRole("button", { name: "Load more hearings" })).toBeNull();
   });
 

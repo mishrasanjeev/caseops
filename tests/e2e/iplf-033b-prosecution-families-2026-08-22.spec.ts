@@ -219,6 +219,59 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   });
   expect(clientResponse.status(), await clientResponse.text()).toBe(200);
   const clientId = (await clientResponse.json()).id as string;
+
+  // Policy A3 (BUG-013): clients default to kyc_status='required' and must be
+  // KYC-verified through the real document upload/review flow before matter linking.
+  const kycPan = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/documents`, {
+    headers,
+    multipart: {
+      document_type: "pan",
+      file: {
+        name: "synthetic-qa-pan.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+      },
+    },
+  });
+  expect(kycPan.status(), await kycPan.text()).toBe(201);
+  const kycAadhaar = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/documents`, {
+    headers,
+    multipart: {
+      document_type: "aadhaar_masked",
+      file: {
+        name: "synthetic-qa-aadhaar-masked.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      },
+    },
+  });
+  expect(kycAadhaar.status(), await kycAadhaar.text()).toBe(201);
+  const kycDocIds = [
+    ((await kycPan.json()) as { id: string }).id,
+    ((await kycAadhaar.json()) as { id: string }).id,
+  ];
+  const kycSubmit = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/submit`, {
+    headers,
+    data: { documents: [] },
+  });
+  expect(kycSubmit.status(), await kycSubmit.text()).toBe(200);
+  for (const docId of kycDocIds) {
+    const opened = await api.get(
+      `${apiBaseUrl}/api/clients/${clientId}/kyc/documents/${docId}/download?inline=true`,
+      { headers },
+    );
+    expect(opened.status(), await opened.text()).toBe(200);
+  }
+  const kycVerify = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/verify`, {
+    headers,
+    data: { reviewed_document_ids: kycDocIds },
+  });
+  expect(kycVerify.status(), await kycVerify.text()).toBe(200);
+  expect(((await kycVerify.json()) as { kyc_status: string }).kyc_status).toBe("verified");
+
   const firstMatter = await createMatter(api, headers, `IP033B-${Date.now()}-1`);
   const secondMatter = await createMatter(api, headers, `IP033B-${Date.now()}-2`);
   for (const matterId of [firstMatter, secondMatter]) {

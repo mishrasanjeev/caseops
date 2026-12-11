@@ -31,6 +31,10 @@ from caseops_api.db.models import (
     MatterTimeEntry,
     PaymentAttemptStatus,
 )
+from caseops_api.services.display_dates import (
+    format_display_date,
+    format_display_datetime,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 PERIODS = ("day", "week", "month", "till_date")
@@ -699,7 +703,7 @@ def build_activity_report(
 
 
 def _display_date(value: str) -> str:
-    return datetime.fromisoformat(value).strftime("%d %b %Y")
+    return format_display_date(value)
 
 
 def _period_label(report: dict, period: str) -> tuple[str, str]:
@@ -780,7 +784,7 @@ def _usage_label(account: dict) -> str:
     if last is None:
         return "Usage: Unknown (no qualifying recorded activity)"
     status = "Recent" if account.get("usage_status") == "recent" else "Inactive"
-    return f"Usage: {status}; last recorded meaningful activity: {last}"
+    return f"Usage: {status}; last recorded meaningful activity: {format_display_datetime(last)}"
 
 
 def _account_html(report: dict, account: dict) -> str:
@@ -844,7 +848,7 @@ def _activity_table_text(periods: dict) -> list[str]:
 
 def render_report(report: dict) -> tuple[str, str]:
     generated_at = datetime.fromisoformat(report["generated_at"]).astimezone(IST)
-    generated_label = generated_at.strftime("%d %b %Y, %I:%M %p IST")
+    generated_label = f"{format_display_datetime(generated_at)} IST"
     lines = ["CASEOPS ACCOUNT ACTIVITY DASHBOARD", f"Generated: {generated_label}", ""]
     scope_text = ""
     if report.get("account_scope") == "all_registered_accounts":
@@ -976,7 +980,9 @@ def send_activity_report(report: dict) -> str:
             "email": settings.sendgrid_sender_email,
             "name": settings.sendgrid_sender_name,
         },
-        "subject": f"CaseOps Account Activity Dashboard - {datetime.now(IST):%d %b %Y}",
+        "subject": (
+            f"CaseOps Account Activity Dashboard - {format_display_date(datetime.now(IST))}"
+        ),
         "content": [
             {"type": "text/plain", "value": text},
             {"type": "text/html", "value": html},

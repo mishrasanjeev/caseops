@@ -8,6 +8,8 @@ import {
   FileText,
   Gavel,
   Loader2,
+  Pencil,
+  RefreshCw,
   Scale,
   Sparkles,
   Upload,
@@ -35,6 +37,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -51,6 +54,7 @@ import {
 } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { replaceContractAttachment } from "@/lib/api/contracts";
 import {
   CONTRACT_ATTACHMENT_ROLE_OPTIONS,
   acceptContractTermSuggestion,
@@ -84,7 +88,40 @@ import type {
   ContractTypeKey,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate, formatLegalDateTime, isCalendarDate } from "@/lib/dates";
 import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
+
+const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+
+function sortObligationsByPriority(
+  obligations: ContractObligationRecord[],
+): ContractObligationRecord[] {
+  return [...obligations].sort((a, b) => {
+    const pDiff = (PRIORITY_RANK[a.priority] ?? 1) - (PRIORITY_RANK[b.priority] ?? 1);
+    if (pDiff !== 0) return pDiff;
+    if (a.due_on && b.due_on) {
+      const dueDiff = a.due_on.localeCompare(b.due_on);
+      if (dueDiff !== 0) return dueDiff;
+    } else if (a.due_on !== b.due_on) {
+      return a.due_on ? -1 : 1;
+    }
+    return a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+  });
+}
+
+function sortPlaybookRulesBySeverity<T extends { id: string; severity: string }>(
+  rules: T[],
+): T[] {
+  return rules
+    .map((rule, index) => ({ rule, index }))
+    .sort((a, b) => {
+      const sDiff =
+        (SEVERITY_RANK[a.rule.severity] ?? 1) - (SEVERITY_RANK[b.rule.severity] ?? 1);
+      return sDiff !== 0 ? sDiff : a.index - b.index;
+    })
+    .map(({ rule }) => rule);
+}
 
 type Workspace = {
   contract: {
@@ -155,12 +192,19 @@ export default function ContractDetailPage() {
   const canUpload = useCapability("documents:upload");
   const canGenerateAI = useCapability("ai:generate");
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const replaceFileInput = useRef<HTMLInputElement | null>(null);
+  const replaceTargetRef = useRef<WorkspaceAttachment | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<WorkspaceAttachment | null>(null);
+  const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
   const [playbookFindings, setPlaybookFindings] = useState<PlaybookFinding[] | null>(
     null,
   );
   const [redlineAttachmentId, setRedlineAttachmentId] = useState<string | null>(null);
   const [termEditor, setTermEditor] = useState<ContractTermSuggestionRecord | null>(null);
   const editingTerm = termEditor?.contract_id === contractId ? termEditor : null;
+  const [obligationEditor, setObligationEditor] = useState<ContractObligationRecord | null>(null);
+  const editingObligation =
+    obligationEditor?.contract_id === contractId ? obligationEditor : null;
   const [legalReferenceDraft, setLegalReferenceDraft] = useState({
     act_name: "",
     section_label: "",
@@ -279,12 +323,24 @@ export default function ContractDetailPage() {
     },
   });
 
+  const replaceAttachmentMutation = useMutation({
+    mutationFn: ({ attachmentId, file }: { attachmentId: string; file: File }) =>
+      replaceContractAttachment({ contractId, attachmentId, file }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["contracts", contractId] });
+      setReplaceTarget(null);
+      setPendingReplaceFile(null);
+      if (replaceFileInput.current) replaceFileInput.current.value = "";
+      toast.success("Document replaced — processing will begin shortly.");
+    },
+  });
+
   const extractClauses = useMutation({
     mutationFn: () => extractContractClauses({ contractId }),
     onSuccess: async (summary) => {
       await invalidateWorkspace();
       toast.success(
-        `Extracted ${summary.inserted} clause${summary.inserted === 1 ? "" : "s"} via ${summary.model}.`,
+        `Extracted ${summary.inserted} clause${summary.inserted === 1 ? "" : "s"} successfully.`,
       );
     },
     onError: (err) =>
@@ -433,12 +489,31 @@ export default function ContractDetailPage() {
     term_suggestions = [],
   } = workspace;
   const attachmentGroups = groupAttachmentsByRole(attachments);
+  const sortedObligations = sortObligationsByPriority(obligations);
+  const sortedPlaybookRules = sortPlaybookRulesBySeverity(playbook_rules);
   const activeTenantPlaybooks = (tenantPlaybooksQuery.data ?? []).filter((pb) => !pb.is_archived);
   const canEditDetails = canEdit;
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0];
     if (selected) uploadMutation.mutate(selected);
+  };
+
+  const handleReplaceFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    const target = replaceTargetRef.current;
+    if (selected && target) {
+      setReplaceTarget(target);
+      setPendingReplaceFile(selected);
+    }
+  };
+
+  const triggerReplaceUpload = (attachment: WorkspaceAttachment) => {
+    replaceTargetRef.current = attachment;
+    if (replaceFileInput.current) {
+      replaceFileInput.current.value = "";
+      replaceFileInput.current.click();
+    }
   };
 
   return (
@@ -465,9 +540,9 @@ export default function ContractDetailPage() {
                   ? `with ${contract.counterparty_name}`
                   : "No counterparty recorded"}
                 {contract.effective_on
-                  ? ` · effective ${contract.effective_on}`
+                  ? ` · effective ${formatLegalDate(contract.effective_on)}`
                   : ""}
-                {contract.expires_on ? ` · expires ${contract.expires_on}` : ""}
+                {contract.expires_on ? ` · expires ${formatLegalDate(contract.expires_on)}` : ""}
               </CardDescription>
             </div>
             <StatusBadge status={contract.status} />
@@ -567,6 +642,14 @@ export default function ContractDetailPage() {
                     accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                     onChange={handleFileChange}
                   />
+                  <input
+                    ref={replaceFileInput}
+                    type="file"
+                    className="sr-only"
+                    data-testid="contract-attachment-replace-input"
+                    accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                    onChange={handleReplaceFileChange}
+                  />
                   <Button
                     size="sm"
                     disabled={uploadMutation.isPending}
@@ -645,6 +728,18 @@ export default function ContractDetailPage() {
                         <Button size="sm" variant="outline" href={`/app/contracts/${contractId}/attachments/${a.id}/view`}>
                           <FileText className="h-4 w-4" aria-hidden />View document
                         </Button>
+                        {canUpload ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={replaceAttachmentMutation.isPending}
+                            onClick={() => triggerReplaceUpload(a)}
+                            aria-label={`Re-upload ${a.original_filename}`}
+                            data-testid={`contract-attachment-reupload-${a.id}`}
+                          >
+                            <RefreshCw className="h-4 w-4" aria-hidden /> Re-upload
+                          </Button>
+                        ) : null}
                         {a.original_filename.toLowerCase().endsWith(".docx") ? (
                           <Button
                             size="sm"
@@ -671,6 +766,36 @@ export default function ContractDetailPage() {
                   ))}
                 </div>
               )}
+              <ConfirmDialog
+                open={Boolean(replaceTarget && pendingReplaceFile)}
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) {
+                    setReplaceTarget(null);
+                    setPendingReplaceFile(null);
+                    if (replaceFileInput.current) replaceFileInput.current.value = "";
+                  }
+                }}
+                title={`Replace "${replaceTarget?.original_filename ?? ""}"?`}
+                description={
+                  <>
+                    Upload <strong>{pendingReplaceFile?.name}</strong> in place of{" "}
+                    <strong>{replaceTarget?.original_filename}</strong>. Its category, parent
+                    link, and notes will be preserved, and the replacement file will be
+                    re-indexed for viewing and extraction.
+                  </>
+                }
+                confirmLabel="Replace document"
+                pendingLabel="Replacing…"
+                errorFallback="Could not replace the document."
+                testId="confirm-replace-attachment"
+                onConfirm={async () => {
+                  if (!replaceTarget || !pendingReplaceFile) return;
+                  await replaceAttachmentMutation.mutateAsync({
+                    attachmentId: replaceTarget.id,
+                    file: pendingReplaceFile,
+                  });
+                }}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -711,34 +836,39 @@ export default function ContractDetailPage() {
                   description="Upload the contract and click ‘Extract clauses’ to auto-populate this tab."
                 />
               ) : (
-                <ul className="flex flex-col gap-3">
-                  {clauses.map((c) => (
-                    <li
-                      key={c.id}
-                      className="rounded-xl border border-[var(--color-line)] bg-white p-4"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                            {c.clause_type.replace(/_/g, " ")}
+                <div
+                  className="max-h-[32rem] overflow-y-auto overscroll-contain scrollbar-none"
+                  data-testid="contract-clauses-scroll-container"
+                >
+                  <ul className="flex flex-col gap-3">
+                    {clauses.map((c) => (
+                      <li
+                        key={c.id}
+                        className="rounded-xl border border-[var(--color-line)] bg-white p-4"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                              {c.clause_type.replace(/_/g, " ")}
+                            </div>
+                            <h3 className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
+                              {c.title}
+                            </h3>
                           </div>
-                          <h3 className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
-                            {c.title}
-                          </h3>
+                          <RiskBadge level={c.risk_level} />
                         </div>
-                        <RiskBadge level={c.risk_level} />
-                      </div>
-                      <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-ink-2)]">
-                        {c.clause_text}
-                      </p>
-                      {c.notes ? (
-                        <p className="mt-2 text-xs text-[var(--color-mute-2)]">
-                          {c.notes}
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-ink-2)]">
+                          {c.clause_text}
                         </p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                        {c.notes ? (
+                          <p className="mt-2 text-xs text-[var(--color-mute-2)]">
+                            {c.notes}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -1000,42 +1130,70 @@ export default function ContractDetailPage() {
               {canEdit ? (
                 <ContractObligationEntry key={contractId} contractId={contractId} onSaved={invalidateWorkspace} />
               ) : null}
-              {obligations.length === 0 ? (
+              {sortedObligations.length === 0 ? (
                 <EmptyState
                   icon={Clock}
                   title="No obligations recorded yet"
                 />
               ) : (
-                <ul className="flex flex-col gap-2">
-                  {obligations.map((o) => (
+                <ul className="flex flex-col gap-2" data-testid="contract-obligations-list">
+                  {sortedObligations.map((o) => (
                     <li
                       key={o.id}
                       className="rounded-lg border border-[var(--color-line)] bg-white p-3"
                     >
-                      <h3 className="break-words text-sm font-semibold text-[var(--color-ink)]">{o.title}</h3>
-                      {o.description ? (
-                        <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--color-ink-2)]">
-                          {o.description}
-                        </p>
-                      ) : null}
-                      <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                        <div className="min-w-0 break-words">
-                          <dt className="text-[var(--color-mute)]">Owner</dt>
-                          <dd>{o.owner_name ?? (o.owner_membership_id ? "Owner unavailable" : "Unassigned")}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-[var(--color-mute)]">Due date</dt>
-                          <dd>{o.due_on ?? "No due date"}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-[var(--color-mute)]">Status</dt>
-                          <dd className="capitalize">{o.status.replaceAll("_", " ")}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-[var(--color-mute)]">Priority</dt>
-                          <dd className="capitalize">{codeLabel(o.priority)}</dd>
-                        </div>
-                      </dl>
+                      {canEdit && editingObligation?.id === o.id ? (
+                        <ContractObligationEntry
+                          key={editingObligation.id}
+                          contractId={contractId}
+                          original={editingObligation}
+                          onSaved={invalidateWorkspace}
+                          onClose={() => setObligationEditor(null)}
+                        />
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <h3 className="min-w-0 break-words text-sm font-semibold text-[var(--color-ink)]">
+                              {o.title}
+                            </h3>
+                            {canEdit ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={Boolean(editingObligation)}
+                                onClick={() => setObligationEditor(o)}
+                                aria-label={`Edit obligation ${o.title}`}
+                                data-testid={`edit-obligation-${o.id}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                              </Button>
+                            ) : null}
+                          </div>
+                          {o.description ? (
+                            <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--color-ink-2)]">
+                              {o.description}
+                            </p>
+                          ) : null}
+                          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                            <div className="min-w-0 break-words">
+                              <dt className="text-[var(--color-mute)]">Owner</dt>
+                              <dd>{o.owner_name ?? (o.owner_membership_id ? "Owner unavailable" : "Unassigned")}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[var(--color-mute)]">Due date</dt>
+                              <dd>{o.due_on ? formatLegalDate(o.due_on) : "No due date"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[var(--color-mute)]">Status</dt>
+                              <dd className="capitalize">{o.status.replaceAll("_", " ")}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[var(--color-mute)]">Priority</dt>
+                              <dd className="capitalize">{codeLabel(o.priority)}</dd>
+                            </div>
+                          </dl>
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1396,8 +1554,11 @@ export default function ContractDetailPage() {
                   }
                 />
               ) : (
-                <ul className="flex flex-col gap-2">
-                  {playbook_rules.map((r) => (
+                <ul
+                  className="flex max-h-[26rem] flex-col gap-2 overflow-y-auto overscroll-contain scrollbar-none"
+                  data-testid="contract-playbook-rules-list"
+                >
+                  {sortedPlaybookRules.map((r) => (
                     <li
                       key={r.id}
                       className="rounded-lg border border-[var(--color-line)] bg-white p-3"
@@ -1545,13 +1706,14 @@ export default function ContractDetailPage() {
 }
 
 function TermStat({ label, value }: { label: string; value: string | null }) {
+  const formatted = value && isCalendarDate(value) ? formatLegalDate(value) : value;
   return (
     <div>
       <dt className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--color-mute)]">
         {label}
       </dt>
       <dd className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
-        {value ?? "Not set"}
+        {formatted ?? "Not set"}
       </dd>
     </div>
   );
@@ -1772,7 +1934,7 @@ function RedlineRow({ change }: { change: ContractRedlineChange }) {
         </span>
         {change.author ? <span>by {change.author}</span> : null}
         {change.timestamp ? (
-          <span>{new Date(change.timestamp).toLocaleString()}</span>
+          <span>{formatLegalDateTime(change.timestamp)}</span>
         ) : null}
       </div>
       <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-2)]">

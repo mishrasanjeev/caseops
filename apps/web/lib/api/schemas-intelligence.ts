@@ -973,6 +973,7 @@ export const benchContextScope = z
     bench_name: z.string().nullable().optional(),
     judge_ids: z.array(z.string()).default([]),
     judge_names: z.array(z.string()).default([]),
+    unresolved_judge_names: z.array(z.string()).default([]),
     matter_type: z.string().nullable().optional(),
     year_start: z.number().int().nullable().optional(),
     year_end: z.number().int().nullable().optional(),

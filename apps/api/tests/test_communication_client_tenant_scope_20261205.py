@@ -388,7 +388,12 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
                 if keyword.arg in ("client_id", None):
                     module = path.relative_to(SOURCE).as_posix()
                     passed.setdefault(module, []).append(ast.unparse(keyword.value))
-    assert passed == {"services/communications.py": ["client_id", "client_id"]}
+    assert passed == {
+        "services/communications.py": ["client_id", "client_id"],
+        "services/next_hearing.py": ["client.id"],
+    }
+    next_hearing_source = (SOURCE / "services" / "next_hearing.py").read_text(encoding="utf-8")
+    assert "Client.company_id == matter.company_id" in next_hearing_source
 
     writers = ast.parse((SOURCE / "services" / "communications.py").read_text(encoding="utf-8"))
     assigned = []

@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import { uploadMatterAttachment } from "@/lib/api/endpoints";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { meaningfulTextError } from "@/lib/field-validation";
 import {
   NOTICE_FIELD_ORDER,
   NOTICE_MAX_DATE,
@@ -33,6 +34,40 @@ import {
 } from "@/lib/notice-rules";
 
 export type NoticeDirection = "received" | "sent";
+
+export const NOTICE_TYPE_OPTIONS = [
+  "Legal demand",
+  "Show cause",
+  "Statutory notice",
+  "Regulatory notice",
+  "Tax / GST notice",
+  "Recovery notice",
+  "Termination / breach",
+  "Arbitration notice",
+  "Other",
+] as const;
+
+export const NOTICE_STATUS_OPTIONS = [
+  "Open",
+  "In Progress",
+  "Replied",
+  "Dispatched",
+  "Escalated",
+  "Closed",
+] as const;
+
+export const NOTICE_MODE_OPTIONS = [
+  "Email",
+  "Registered Post",
+  "Speed Post",
+  "Courier",
+  "Hand Delivery",
+  "Court Portal",
+  "Other",
+] as const;
+
+const selectClass =
+  "mt-1.5 flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1";
 
 type NoticeUploadDraft = {
   receivedOn: string;
@@ -132,6 +167,7 @@ export function MatterNoticeUploadForm({
   const [draft, setDraft] = useState<NoticeUploadDraft>(EMPTY_DRAFT);
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<NoticeFieldErrors>({});
+  const [extraTextErrors, setExtraTextErrors] = useState<Record<string, string>>({});
   const [unparsableDates, setUnparsableDates] = useState<Set<NoticeFieldKey>>(new Set());
   const [duplicate, setDuplicate] = useState<NoticeDuplicate | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -140,6 +176,7 @@ export function MatterNoticeUploadForm({
 
   useEffect(() => {
     setErrors({});
+    setExtraTextErrors({});
     setDuplicate(null);
   }, [direction]);
 
@@ -150,6 +187,12 @@ export function MatterNoticeUploadForm({
   ) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setDuplicate(null);
+    setExtraTextErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
     if (field) {
       setErrors((current) => {
         if (!current[field]) return current;
@@ -188,6 +231,7 @@ export function MatterNoticeUploadForm({
     setDraft(EMPTY_DRAFT);
     setFile(null);
     setErrors({});
+    setExtraTextErrors({});
     setUnparsableDates(new Set());
     setDuplicate(null);
     if (fileInput.current) fileInput.current.value = "";
@@ -209,7 +253,7 @@ export function MatterNoticeUploadForm({
         noticeDirection: direction,
         noticeDocumentRole: "notice",
         noticeType: draft.noticeType.trim(),
-        noticeMode: received ? draft.mode.trim() || null : null,
+        noticeMode: draft.mode.trim() || null,
         noticeSource: received ? draft.receivedFrom.trim() || null : null,
         noticeSubject: draft.subject.trim(),
         noticeReceivedOn: received ? draft.receivedOn : null,
@@ -231,7 +275,7 @@ export function MatterNoticeUploadForm({
         noticeReplySent: replySent,
         noticeReplySentOn: replySent ? draft.replySentOn || today : null,
         noticeSentOn: received ? null : draft.sentOn,
-        noticeCounselEngaged: received ? null : draft.counselEngaged.trim() || null,
+        noticeCounselEngaged: draft.counselEngaged.trim() || null,
         sequenceIndex: null,
         linkedCourtOrderId: null,
         hearingId: null,
@@ -267,8 +311,6 @@ export function MatterNoticeUploadForm({
   });
 
   const submit = (allowDuplicate: boolean) => {
-    // A partly typed date leaves value "" with badInput set and may fire no
-    // change event, so read the controls themselves at submit time too.
     const unparsable = new Set(unparsableDates);
     for (const key of DATE_FIELDS) {
       const input = document.getElementById(FIELD_INPUT_ID[key]) as HTMLInputElement | null;
@@ -278,14 +320,46 @@ export function MatterNoticeUploadForm({
       { ...draft, direction, unparsableDates: unparsable },
       today,
     );
+    if (!found.subject) {
+      const subjectMeaningful = meaningfulTextError(draft.subject, "Subject", {
+        required: true,
+        minLength: 2,
+        maxLength: 500,
+      });
+      if (subjectMeaningful) found.subject = subjectMeaningful;
+    }
+    const textChecks: Array<[keyof NoticeUploadDraft, string, string]> = [
+      ["authority", "Authority", draft.authority],
+      ["department", "Department / SPOC", draft.department],
+      ["internalSpoc", "Internal SPOC", draft.internalSpoc],
+      ["counselEngaged", "Counsel engaged", draft.counselEngaged],
+      ["summary", "Summary", draft.summary],
+      ["remarks", "Remarks", draft.remarks],
+      ["internalRemarks", "Internal remarks", draft.internalRemarks],
+    ];
+    if (received) {
+      textChecks.push(
+        ["receivedFrom", "Received from", draft.receivedFrom],
+        ["response", "Response / reply plan", draft.response],
+      );
+    }
+    const extraErrors: Record<string, string> = {};
+    for (const [key, label, raw] of textChecks) {
+      if (raw.trim()) {
+        const msg = meaningfulTextError(raw, label, { required: false, minLength: 2 });
+        if (msg) extraErrors[key] = msg;
+      }
+    }
     const fileError = validateNoticeFile(file, filePolicy);
     if (fileError) found.file = fileError;
-    if (Object.keys(found).length > 0 || !file) {
+    if (Object.keys(found).length > 0 || Object.keys(extraErrors).length > 0 || !file) {
       setDuplicate(null);
+      setExtraTextErrors(extraErrors);
       showErrors(found);
       return;
     }
     setErrors({});
+    setExtraTextErrors({});
     uploadMutation.mutate({ notice: file, allowDuplicate });
   };
 
@@ -302,6 +376,17 @@ export function MatterNoticeUploadForm({
         data-testid={`${FIELD_INPUT_ID[field]}-error`}
       >
         {errors[field]}
+      </p>
+    ) : null;
+
+  const extraFieldError = (key: string) =>
+    extraTextErrors[key] ? (
+      <p
+        id={`notice-extra-${key}-error`}
+        className="mt-1 text-xs text-[var(--color-danger-text)]"
+        data-testid={`notice-extra-${key}-error`}
+      >
+        {extraTextErrors[key]}
       </p>
     ) : null;
 
@@ -336,12 +421,13 @@ export function MatterNoticeUploadForm({
         value={String(draft[key])}
         onChange={(event) => update(key, event.target.value as never)}
         data-testid={testId}
+        aria-invalid={extraTextErrors[key] ? true : undefined}
       />,
-      null,
+      extraFieldError(key),
       className,
     );
 
-  const errorCount = Object.keys(errors).length;
+  const errorCount = Object.keys(errors).length + Object.keys(extraTextErrors).length;
   const replyDueRequired = received && draft.replyRequired && !draft.replySent;
 
   return (
@@ -404,20 +490,59 @@ export function MatterNoticeUploadForm({
         {field(
           "notice-type",
           <>Type of notice<RequiredMark /></>,
-          <Input
+          <select
             id="notice-type"
-            className="mt-1.5"
+            className={selectClass}
             required
-            maxLength={120}
             value={draft.noticeType}
             onChange={(event) => update("noticeType", event.target.value, "type")}
             data-testid="matter-notice-type"
             {...describe("type")}
-          />,
+          >
+            <option value="">Select notice type</option>
+            {NOTICE_TYPE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>,
           fieldError("type"),
         )}
-        {text("notice-status", "Status", "status", "matter-notice-status")}
-        {text("notice-department", "Department / SPOC", "department", "matter-notice-department")}
+        {field(
+          "notice-status",
+          "Status",
+          <select
+            id="notice-status"
+            className={selectClass}
+            value={draft.status}
+            onChange={(event) => update("status", event.target.value)}
+            data-testid="matter-notice-status"
+          >
+            {NOTICE_STATUS_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>,
+        )}
+        {field(
+          "notice-mode",
+          "Delivery mode",
+          <select
+            id="notice-mode"
+            className={selectClass}
+            value={draft.mode}
+            onChange={(event) => update("mode", event.target.value)}
+            data-testid="matter-notice-mode"
+          >
+            <option value="">Select delivery mode</option>
+            {NOTICE_MODE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>,
+        )}
         {field(
           "notice-subject",
           <>Subject<RequiredMark /></>,
@@ -435,10 +560,11 @@ export function MatterNoticeUploadForm({
           "md:col-span-2",
         )}
         {text("notice-authority", "Authority", "authority", "matter-notice-authority")}
+        {text("notice-department", "Department / SPOC", "department", "matter-notice-department")}
         {text("notice-spoc", "Internal SPOC", "internalSpoc", "matter-notice-internal-spoc")}
+        {text("notice-counsel", "Counsel engaged", "counselEngaged", "matter-notice-counsel")}
         {received ? (
           <>
-            {text("notice-mode", "Mode of receiving", "mode", "matter-notice-mode")}
             {text("notice-received-from", "Received from", "receivedFrom", "matter-notice-source")}
             {field(
               "notice-amount",
@@ -446,6 +572,7 @@ export function MatterNoticeUploadForm({
               <Input
                 id="notice-amount"
                 className="mt-1.5"
+                type="text"
                 inputMode="decimal"
                 value={draft.amount}
                 onChange={(event) => update("amount", event.target.value, "amount_minor")}
@@ -517,18 +644,20 @@ export function MatterNoticeUploadForm({
                 value={draft.response}
                 onChange={(event) => update("response", event.target.value)}
                 data-testid="matter-notice-response"
+                aria-invalid={extraTextErrors.response ? true : undefined}
               />
+              {extraFieldError("response")}
             </div>
           </>
         ) : (
           <>
-            {text("notice-counsel", "Counsel engaged", "counselEngaged", "matter-notice-counsel")}
             {field(
               "notice-dispute-amount",
               "Dispute amount",
               <Input
                 id="notice-dispute-amount"
                 className="mt-1.5"
+                type="text"
                 inputMode="decimal"
                 value={draft.disputeAmount}
                 onChange={(event) =>
@@ -545,6 +674,7 @@ export function MatterNoticeUploadForm({
               <Input
                 id="notice-recovered-amount"
                 className="mt-1.5"
+                type="text"
                 inputMode="decimal"
                 value={draft.recoveredAmount}
                 onChange={(event) =>
@@ -579,7 +709,9 @@ export function MatterNoticeUploadForm({
             value={draft.summary}
             onChange={(event) => update("summary", event.target.value)}
             data-testid="matter-notice-summary"
+            aria-invalid={extraTextErrors.summary ? true : undefined}
           />
+          {extraFieldError("summary")}
         </div>
         <div>
           <Label htmlFor="notice-remarks">Remarks</Label>
@@ -589,7 +721,9 @@ export function MatterNoticeUploadForm({
             value={draft.remarks}
             onChange={(event) => update("remarks", event.target.value)}
             data-testid="matter-notice-remarks"
+            aria-invalid={extraTextErrors.remarks ? true : undefined}
           />
+          {extraFieldError("remarks")}
         </div>
         <div>
           <Label htmlFor="notice-internal-remarks">Internal remarks</Label>
@@ -599,7 +733,9 @@ export function MatterNoticeUploadForm({
             value={draft.internalRemarks}
             onChange={(event) => update("internalRemarks", event.target.value)}
             data-testid="matter-notice-internal-remarks"
+            aria-invalid={extraTextErrors.internalRemarks ? true : undefined}
           />
+          {extraFieldError("internalRemarks")}
         </div>
         <div className="md:col-span-2">
           <Label htmlFor="notice-file">
@@ -648,7 +784,7 @@ export function MatterNoticeUploadForm({
               <p className="mt-1 text-xs text-[var(--color-ink-2)]">
                 Existing notice: {duplicate.existing.subject ?? duplicate.existing.filename ?? "Untitled notice"}
                 {duplicate.existing.notice_date
-                  ? `, ${duplicate.existing.direction === "sent" ? "sent" : "received"} ${formatLegalDate(duplicate.existing.notice_date, { day: "2-digit", month: "short", year: "numeric" })}`
+                  ? `, ${duplicate.existing.direction === "sent" ? "sent" : "received"} ${formatLegalDate(duplicate.existing.notice_date)}`
                   : ""}
                 .
               </p>

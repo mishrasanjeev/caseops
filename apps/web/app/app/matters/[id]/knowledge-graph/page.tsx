@@ -1,12 +1,23 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, Loader2, Network, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  GitBranch,
+  Loader2,
+  Network,
+  RefreshCw,
+  ShieldCheck,
+  Table as TableIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  KnowledgeGraphCanvas,
+  knowledgeGraphSourceHref,
+} from "@/components/matters/KnowledgeGraphCanvas";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
@@ -30,8 +41,11 @@ import type {
   LegalKnowledgeGraphNode,
   LegalKnowledgeGraphResponse,
 } from "@/lib/api/schemas";
+import { cn } from "@/lib/cn";
+import { formatLegalDateTime } from "@/lib/dates";
 
 type NodeFilter = "all" | LegalKnowledgeGraphNode["node_type"];
+type GraphViewMode = "graph" | "table";
 
 export default function LegalKnowledgeGraphPage() {
   const params = useParams<{ id: string }>();
@@ -100,6 +114,8 @@ function KnowledgeGraphView({
   onMaterialize: () => void;
 }) {
   const [filter, setFilter] = useState<NodeFilter>("all");
+  const [viewMode, setViewMode] = useState<GraphViewMode>("graph");
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const nodeTypes = useMemo(
     () => Array.from(new Set(data.nodes.map((node) => node.node_type))).sort(),
     [data.nodes],
@@ -139,7 +155,10 @@ function KnowledgeGraphView({
                 label="Source records"
                 value={String(data.summary.source_record_count)}
               />
-              <SummaryMetric label="Updated" value={formatDateTime(data.generated_at)} />
+              <SummaryMetric
+                label="Updated"
+                value={formatLegalDateTime(data.generated_at)}
+              />
             </div>
           </div>
         </CardHeader>
@@ -154,19 +173,59 @@ function KnowledgeGraphView({
             <p className="max-w-3xl text-xs leading-relaxed text-[var(--color-mute)]">
               {data.limitation_note}
             </p>
-            <Button
-              type="button"
-              onClick={onMaterialize}
-              disabled={isMaterializing}
-              data-testid="legal-knowledge-graph-materialize"
-            >
-              {isMaterializing ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              ) : (
-                <RefreshCw className="h-4 w-4" aria-hidden />
-              )}
-              Materialize
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {data.nodes.length > 0 ? (
+                <div
+                  className="inline-flex rounded-md border border-[var(--color-line)] bg-white p-0.5"
+                  role="group"
+                  aria-label="Knowledge graph display mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("graph")}
+                    aria-pressed={viewMode === "graph"}
+                    data-testid="knowledge-graph-view-graph"
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition",
+                      viewMode === "graph"
+                        ? "bg-[var(--color-ink)] text-white"
+                        : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]",
+                    )}
+                  >
+                    <Network className="h-3.5 w-3.5" aria-hidden />
+                    Graph view
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("table")}
+                    aria-pressed={viewMode === "table"}
+                    data-testid="knowledge-graph-view-table"
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition",
+                      viewMode === "table"
+                        ? "bg-[var(--color-ink)] text-white"
+                        : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]",
+                    )}
+                  >
+                    <TableIcon className="h-3.5 w-3.5" aria-hidden />
+                    Table view
+                  </button>
+                </div>
+              ) : null}
+              <Button
+                type="button"
+                onClick={onMaterialize}
+                disabled={isMaterializing}
+                data-testid="legal-knowledge-graph-materialize"
+              >
+                {isMaterializing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <RefreshCw className="h-4 w-4" aria-hidden />
+                )}
+                Materialize
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -177,6 +236,22 @@ function KnowledgeGraphView({
             icon={Network}
             title="No graph materialized"
             description="Materialize after source-backed proceeding, affidavit, mock-hearing, predictive, or review records exist for this matter."
+          />
+        </div>
+      ) : viewMode === "graph" ? (
+        <div className="flex flex-col gap-5">
+          <KnowledgeGraphCanvas
+            nodes={data.nodes}
+            edges={data.edges}
+            matterId={matterId}
+            filter={filter}
+            onFilterChange={setFilter}
+            externalSelectedEdgeId={selectedEdgeId}
+          />
+          <RelationshipsCard
+            edges={data.edges}
+            selectedEdgeId={selectedEdgeId}
+            onSelectEdge={(edgeId) => setSelectedEdgeId(edgeId)}
           />
         </div>
       ) : (
@@ -206,7 +281,10 @@ function KnowledgeGraphView({
               </div>
             </CardHeader>
             <CardContent>
-              <div className="@container overflow-hidden rounded-md border border-[var(--color-line)]" data-testid="legal-knowledge-graph-nodes-table">
+              <div
+                className="@container overflow-hidden rounded-md border border-[var(--color-line)]"
+                data-testid="legal-knowledge-graph-nodes-table"
+              >
                 <table className="w-full text-left text-xs @max-[36rem]:stacked-table @max-[36rem]:px-3">
                   <thead className="bg-[var(--color-bg)] text-[var(--color-mute)]">
                     <tr>
@@ -225,37 +303,66 @@ function KnowledgeGraphView({
             </CardContent>
           </Card>
 
-          <Card data-testid="legal-knowledge-graph-edges">
-            <CardHeader>
-              <CardTitle className="text-base">Relationships</CardTitle>
-              <CardDescription>
-                Closed edge types with provenance and source snippets.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-col gap-3">
-                {data.edges.length === 0 ? (
-                  <p className="text-sm text-[var(--color-mute)]">
-                    No relationships have been materialized yet.
-                  </p>
-                ) : (
-                  <CappedList
-                    items={data.edges}
-                    cap={12}
-                    noun="relationships"
-                    testId="legal-knowledge-graph-edges-cap"
-                  >
-                    {(visibleEdges) =>
-                      visibleEdges.map((edge) => <EdgeCard key={edge.id} edge={edge} />)
-                    }
-                  </CappedList>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+          <RelationshipsCard
+            edges={data.edges}
+            selectedEdgeId={selectedEdgeId}
+            onSelectEdge={(edgeId) => {
+              setSelectedEdgeId(edgeId);
+              setViewMode("graph");
+            }}
+          />
         </div>
       )}
     </div>
+  );
+}
+
+function RelationshipsCard({
+  edges,
+  selectedEdgeId,
+  onSelectEdge,
+}: {
+  edges: LegalKnowledgeGraphEdge[];
+  selectedEdgeId: string | null;
+  onSelectEdge: (edgeId: string) => void;
+}) {
+  return (
+    <Card data-testid="legal-knowledge-graph-edges">
+      <CardHeader>
+        <CardTitle className="text-base">Relationships</CardTitle>
+        <CardDescription>
+          Closed edge types with provenance and source snippets. Select any
+          relationship to highlight it in the graph.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-col gap-3">
+          {edges.length === 0 ? (
+            <p className="text-sm text-[var(--color-mute)]">
+              No relationships have been materialized yet.
+            </p>
+          ) : (
+            <CappedList
+              items={edges}
+              cap={12}
+              noun="relationships"
+              testId="legal-knowledge-graph-edges-cap"
+            >
+              {(visibleEdges) =>
+                visibleEdges.map((edge) => (
+                  <EdgeCard
+                    key={edge.id}
+                    edge={edge}
+                    isSelected={selectedEdgeId === edge.id}
+                    onSelect={() => onSelectEdge(edge.id)}
+                  />
+                ))
+              }
+            </CappedList>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -266,7 +373,12 @@ function NodeRow({
   node: LegalKnowledgeGraphNode;
   matterId: string;
 }) {
-  const href = sourceHref(node.source_type, node.source_id, matterId, node.label);
+  const href = knowledgeGraphSourceHref(
+    node.source_type,
+    node.source_id,
+    matterId,
+    node.label,
+  );
   return (
     <tr data-testid={`legal-knowledge-graph-node-${node.node_type}`}>
       <td data-label="Node" className="px-3 py-2 align-top">
@@ -302,26 +414,47 @@ function NodeRow({
   );
 }
 
-function EdgeCard({ edge }: { edge: LegalKnowledgeGraphEdge }) {
+function EdgeCard({
+  edge,
+  isSelected,
+  onSelect,
+}: {
+  edge: LegalKnowledgeGraphEdge;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
   return (
-    <article className="rounded-md border border-[var(--color-line)] bg-white px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="neutral">
-          <GitBranch className="h-3.5 w-3.5" aria-hidden />
-          {titleCase(edge.edge_type)}
-        </Badge>
-        {edge.confidence_label ? (
-          <span className="text-xs text-[var(--color-mute)]">
-            {titleCase(edge.confidence_label)}
-          </span>
-        ) : null}
-      </div>
-      <h2 className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
-        {edge.label}
-      </h2>
-      <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
-        {edge.source_quote || edge.limitation_note}
-      </p>
+    <article
+      className={cn(
+        "rounded-md border bg-white px-3 py-2 transition",
+        isSelected
+          ? "border-[var(--color-accent)] ring-1 ring-[var(--color-accent)]"
+          : "border-[var(--color-line)]",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="w-full text-left"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="neutral">
+            <GitBranch className="h-3.5 w-3.5" aria-hidden />
+            {titleCase(edge.edge_type)}
+          </Badge>
+          {edge.confidence_label ? (
+            <span className="text-xs text-[var(--color-mute)]">
+              {titleCase(edge.confidence_label)}
+            </span>
+          ) : null}
+        </div>
+        <h2 className="mt-2 text-sm font-semibold text-[var(--color-ink)]">
+          {edge.label}
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
+          {edge.source_quote || edge.limitation_note}
+        </p>
+      </button>
     </article>
   );
 }
@@ -348,43 +481,6 @@ function LoadingState() {
   );
 }
 
-function sourceHref(
-  sourceType: LegalKnowledgeGraphNode["source_type"],
-  sourceId: string,
-  matterId: string,
-  label: string,
-): string | null {
-  switch (sourceType) {
-    case "matter":
-      return `/app/matters/${matterId}`;
-    case "matter_court_order":
-    case "matter_proceeding_signal":
-      return `/app/matters/${matterId}/timeline`;
-    case "matter_document":
-    case "matter_attachment_chunk":
-    case "affidavit_statement":
-    case "affidavit_question":
-      return `/app/matters/${matterId}/documents`;
-    case "mock_hearing_session":
-    case "mock_hearing_question":
-    case "mock_hearing_response":
-      return `/app/matters/${matterId}/hearings`;
-    case "predictive_signal_item":
-    case "predictive_signal_run":
-    case "aggregate_snapshot":
-      return `/app/matters/${matterId}/predictive-intelligence`;
-    case "litigation_intelligence_review_action":
-      return `/app/matters/${matterId}/litigation-intelligence`;
-    case "authority_document": {
-      const query = label || sourceId;
-      const params = new URLSearchParams({ q: query });
-      return `/app/research?${params.toString()}`;
-    }
-    case "unavailable":
-      return null;
-  }
-}
-
 function titleCase(value: string): string {
   return value
     .replace(/_/g, " ")
@@ -393,11 +489,4 @@ function titleCase(value: string): string {
 
 function statusLabel(value: string): string {
   return titleCase(value);
-}
-
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }

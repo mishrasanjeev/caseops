@@ -268,6 +268,7 @@ def test_console_token_replay_cannot_authenticate_tenant_or_founder(report_conso
 def test_csrf_is_session_bound_not_just_cookie_equality(report_console):
     client = report_console["client"]
     _manager(report_console)
+    client.cookies.delete(CONSOLE_CSRF_COOKIE)
     client.cookies.set(CONSOLE_CSRF_COOKIE, "planted-token", path="/")
     response = client.post(
         BASE + "/auth/logout", json={}, headers={CONSOLE_CSRF_HEADER: "planted-token"}

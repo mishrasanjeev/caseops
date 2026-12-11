@@ -3522,8 +3522,8 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
       }
     }
   }
-  // Two explicitly fenced scheduling proofs supplement the 271 commands and
-  // 22 setups; every command still owns all nine trust outputs. e2e-projects
+  // Two explicitly fenced scheduling proofs supplement the 323 commands and
+  // 24 setups; every command still owns all nine trust outputs. e2e-projects
   // reuses the web job's built .next artifact instead of running a redundant
   // `npm run build:web` (-1 Node command, 348 -> 347). Consolidating
   // prod-verify.yml from 11 shared-step jobs into 8 lane-parallelized /
@@ -3534,11 +3534,14 @@ test('CI workflows scope the nine trust outputs to Node commands and retain exac
   // 347 -> 269) while keeping every single Playwright invocation and trust
   // output intact. The Windows web job's report-only cold App metadata timing
   // step (#729 D7) adds one command (269 -> 270). The maintained SDK cleanup
-  // gate adds one command using the existing setup (270 -> 271).
+  // gate adds one command using the existing setup (270 -> 271). Splitting
+  // prod-test-legal-core and prod-test-legal-batches into -a and -b halves,
+  // each under the 38-minute job limit, makes 10 shared-step jobs
+  // (+2 setups, +52 commands, 271 -> 323) with the same Playwright invocations.
   assert.deepEqual(nativePhaseCommands.sort(), ['ci.yml:web', 'ci.yml:web-windows']);
-  assert.equal(setupCount, 22);
-  assert.equal(commandCount - nativePhaseCommands.length, 271);
-  assert.equal(commandCount, 273);
+  assert.equal(setupCount, 24);
+  assert.equal(commandCount - nativePhaseCommands.length, 323);
+  assert.equal(commandCount, 325);
   const action = ciTrustYaml.load(readFileSync(new URL('../../.github/actions/node-trust/action.yml', import.meta.url), 'utf8'));
   assert.deepEqual(Object.keys(action.outputs).sort(), [...ciTrustKeys].sort());
   for (const key of ciTrustKeys) assert.equal(action.outputs[key].value, '${{ steps.prepare.outputs.' + key + ' }}');

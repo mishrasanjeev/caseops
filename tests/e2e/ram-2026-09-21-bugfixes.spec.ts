@@ -348,5 +348,7 @@ test("ENH-006 next hearing flows from new matter into hearings, calendar, and ca
   await page.locator("label").filter({ hasText: /^To$/ }).locator("input").fill(hearingDate);
   await page.getByRole("button", { name: "Preview" }).click();
   await expect(page.getByText("New matter hearing regression", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(hearingDate, { exact: true }).first()).toBeVisible();
+  const [year, month, day] = hearingDate.split("-");
+  const displayHearingDate = `${day}-${month}-${year}`;
+  await expect(page.getByText(displayHearingDate, { exact: true }).first()).toBeVisible();
 });

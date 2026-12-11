@@ -113,13 +113,8 @@ async function replaceText(user: UserEvent, field: HTMLElement, value: string) {
   expect(field).toHaveDisplayValue(value);
 }
 
-// The same formatter the page uses, so the expectation follows the runner's
-// locale instead of pinning one spelling of the date.
-const HEARING_DAY = formatLegalDate("2026-12-08", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
+// Standardized DD-MM-YYYY (BUG-044).
+const HEARING_DAY = formatLegalDate("2026-12-08");
 
 const INSUFFICIENT_BENCH = {
   matter_id: "m-1",
@@ -550,7 +545,7 @@ describe("MatterOverviewPage", () => {
     await replaceText(user, page.getByTestId("matter-edit-client"), "Correct Client");
     await replaceText(user, page.getByTestId("matter-edit-opposing"), "Correct Opponent");
     await replaceText(user, page.getByTestId("matter-edit-case-number"), "CASE-99");
-    await replaceText(user, page.getByTestId("matter-edit-cnr-number"), "CNR99");
+    await replaceText(user, page.getByTestId("matter-edit-cnr-number"), "DLHC0100992026");
     await replaceText(user, page.getByTestId("matter-edit-court-forum-number"), "Court 12");
     await user.click(page.getByTestId("matter-edit-save"));
 
@@ -566,7 +561,7 @@ describe("MatterOverviewPage", () => {
         client_name: "Correct Client",
         opposing_party: "Correct Opponent",
         case_number: "CASE-99",
-        cnr_number: "CNR99",
+        cnr_number: "DLHC0100992026",
         court_forum_number: "Court 12",
       },
     ]);

@@ -260,7 +260,7 @@ describe("MatterStrategyPage", () => {
 
     render(withClient(<StrategyPage />));
 
-    expect(await screen.findByText("Strategy Plan")).toBeInTheDocument();
+    expect(await screen.findByText("Strategy plan")).toBeInTheDocument();
     expect(screen.getByText("Human plan")).toBeInTheDocument();
     expect(screen.getByText(/Counsel-owned next steps/)).toBeInTheDocument();
 

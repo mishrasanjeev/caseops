@@ -1,14 +1,28 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchPredictiveIntelligenceMock } = vi.hoisted(() => ({
+const {
+  fetchPredictiveIntelligenceMock,
+  toastSuccessMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
   fetchPredictiveIntelligenceMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchPredictiveIntelligence: fetchPredictiveIntelligenceMock,
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: toastSuccessMock,
+    error: toastErrorMock,
+  },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -422,6 +436,8 @@ const FORBIDDEN_COPY = [
 describe("PredictiveIntelligencePage", () => {
   beforeEach(() => {
     fetchPredictiveIntelligenceMock.mockReset();
+    toastSuccessMock.mockReset();
+    toastErrorMock.mockReset();
   });
 
   it("renders supported signals with confidence, sample size, and disclaimer", async () => {
@@ -563,5 +579,169 @@ describe("PredictiveIntelligencePage", () => {
       ).toBeInTheDocument(),
     );
     expect(screen.getByText(/network failed/i)).toBeInTheDocument();
+  });
+
+  it("regenerates predictive intelligence with loading state, fresh run_id, and success toast (BUG-096)", async () => {
+    let resolveRegen!: (value: typeof SUPPORTED_RESPONSE) => void;
+    const regenPromise = new Promise<typeof SUPPORTED_RESPONSE>((resolve) => {
+      resolveRegen = resolve;
+    });
+    fetchPredictiveIntelligenceMock
+      .mockResolvedValueOnce(SUPPORTED_RESPONSE)
+      .mockReturnValueOnce(regenPromise);
+
+    const user = userEvent.setup();
+    render(withClient(<PredictiveIntelligencePage />));
+
+    expect(await screen.findByTestId("predictive-run-id")).toHaveTextContent("Run run-1");
+    const regenButton = screen.getByTestId("predictive-regenerate-button");
+    expect(regenButton).toHaveTextContent("Regenerate");
+
+    await user.click(regenButton);
+    expect(regenButton).toBeDisabled();
+    expect(regenButton).toHaveTextContent(/Regenerating/i);
+
+    resolveRegen({
+      ...SUPPORTED_RESPONSE,
+      run_id: "run-2-fresh",
+      generated_at: "2026-05-12T10:15:00Z",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("predictive-run-id")).toHaveTextContent("Run run-2-fresh");
+    });
+    expect(screen.getByTestId("predictive-page")).toHaveAttribute("data-run-id", "run-2-fresh");
+    expect(toastSuccessMock).toHaveBeenCalledWith("Predictive intelligence regenerated.");
+    expect(fetchPredictiveIntelligenceMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows error toast when regeneration fails (BUG-096)", async () => {
+    fetchPredictiveIntelligenceMock
+      .mockResolvedValueOnce(SUPPORTED_RESPONSE)
+      .mockRejectedValueOnce(new Error("server unavailable"));
+
+    const user = userEvent.setup();
+    render(withClient(<PredictiveIntelligencePage />));
+
+    const regenButton = await screen.findByTestId("predictive-regenerate-button");
+    await user.click(regenButton);
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("server unavailable");
+    });
+  });
+
+  it("separates matter-specific risks from unavailable historical bench patterns (BUG-104) and displays observable hearing metrics (BUG-105)", async () => {
+    fetchPredictiveIntelligenceMock.mockResolvedValue({
+      ...INSUFFICIENT_RESPONSE,
+      matter_risk_summary: {
+        ...INSUFFICIENT_RESPONSE.matter_risk_summary,
+        status: "supported" as const,
+        risk_band: null,
+        confidence: {
+          label: "insufficient" as const,
+          sample_size: 2,
+          confidence_band_low: null,
+          confidence_band_high: null,
+          method: "independent_matter_record_audit",
+          limitations: [],
+        },
+        features: [
+          {
+            feature_key: "matter_risk_overdue_deadlines",
+            label: "Overdue or missed deadlines",
+            direction: "weakens" as const,
+            weight: 0.5,
+            explanation: "2 matter deadline(s) are overdue or missed.",
+            evidence_ids: ["matter_deadline:dl-1"],
+          },
+          {
+            feature_key: "matter_risk_affidavit_contradictions",
+            label: "Affidavit contradictions flagged",
+            direction: "weakens" as const,
+            weight: 0.3,
+            explanation: "1 affidavit contradiction flagged against matter record.",
+            evidence_ids: ["affidavit_statement:st-1"],
+          },
+        ],
+        evidence: [
+          {
+            id: "matter_deadline:dl-1",
+            source_type: "matter_cause_list_entry",
+            source_id: "dl-1",
+            title: "File rejoinder affidavit",
+            source_reference: "matter_deadline:dl-1",
+            excerpt: "Past due filing deadline.",
+            source_date: "2026-01-10",
+            weight: 1,
+          },
+        ],
+        missing_data: [
+          "Historical bench/forum outcome patterns are unavailable (insufficient_evidence).",
+        ],
+      },
+      hearing_prep_scorecard: {
+        ...SUPPORTED_RESPONSE.hearing_prep_scorecard,
+        status: "supported" as const,
+        overall_band: "strong observable preparation band",
+        confidence: {
+          label: "low" as const,
+          sample_size: 5,
+          confidence_band_low: 0.38,
+          confidence_band_high: 0.96,
+          method: "deterministic_source_frequency_wilson_95",
+          limitations: [],
+        },
+        observable_metrics: [
+          {
+            feature_key: "response_consistency",
+            label: "Response consistency",
+            direction: "supports" as const,
+            weight: 0.8,
+            explanation: "80% (4 of 5 turns across 1 session) stayed consistent.",
+            evidence_ids: ["mock_hearing_response:r-1"],
+          },
+          {
+            feature_key: "response_timing_discipline",
+            label: "Response timing discipline",
+            direction: "supports" as const,
+            weight: 1,
+            explanation: "Average response duration was 42.0s across 5 timed turns.",
+            evidence_ids: ["mock_hearing_response:r-1"],
+          },
+        ],
+        evidence: [
+          {
+            id: "mock_hearing_response:r-1",
+            source_type: "matter_document",
+            source_id: "att-1",
+            title: "Mock hearing turn 1",
+            source_reference: "mock_hearing_response:r-1",
+            excerpt: "Confirmed invoice date per Annexure A.",
+            source_date: "2026-05-09",
+            weight: 1,
+          },
+        ],
+        missing_data: [],
+      },
+    });
+
+    render(withClient(<PredictiveIntelligencePage />));
+
+    const riskSpecific = await screen.findByTestId("matter-risk-specific-section");
+    expect(riskSpecific).toHaveTextContent("Overdue or missed deadlines");
+    expect(riskSpecific).toHaveTextContent("Affidavit contradictions flagged");
+
+    const riskBench = screen.getByTestId("matter-risk-bench-section");
+    expect(riskBench).toHaveTextContent(/Historical bench\/forum outcome patterns are unavailable/i);
+
+    const hearingPanel = within(screen.getByTestId("predictive-hearing-scorecard"));
+    expect(hearingPanel.getByText("strong observable preparation band")).toBeInTheDocument();
+    expect(hearingPanel.getByText(/80% \(4 of 5 turns across 1 session\)/i)).toBeInTheDocument();
+    expect(hearingPanel.getByText(/42\.0s across 5 timed turns/i)).toBeInTheDocument();
+    expect(hearingPanel.getByRole("link", { name: "View source" })).toHaveAttribute(
+      "href",
+      "/app/matters/m-1/hearings",
+    );
   });
 });

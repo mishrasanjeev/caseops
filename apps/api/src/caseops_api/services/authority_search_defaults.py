@@ -29,6 +29,7 @@ __all__ = [
     "ENGLISH",
     "JUDGMENT_DOCUMENT_TYPES",
     "KNOWN_LANGUAGE_TAGS",
+    "LANGUAGE_LABELS",
     "SHORT_JUDGMENT_CHARS",
     "default_search_clauses",
     "file_name_language_tag",
@@ -55,6 +56,28 @@ KNOWN_LANGUAGE_TAGS = frozenset(
         "ori", "kan", "asm", "urd", "nep", "san", "kok", "kha", "gar",
     }
 )
+
+LANGUAGE_LABELS: dict[str, str] = {
+    "any": "All languages",
+    "en": "English",
+    "hin": "Hindi",
+    "mar": "Marathi",
+    "guj": "Gujarati",
+    "tam": "Tamil",
+    "tel": "Telugu",
+    "kan": "Kannada",
+    "ben": "Bengali",
+    "pun": "Punjabi",
+    "mal": "Malayalam",
+    "ori": "Odia",
+    "asm": "Assamese",
+    "urd": "Urdu",
+    "nep": "Nepali",
+    "san": "Sanskrit",
+    "kok": "Konkani",
+    "kha": "Khasi",
+    "gar": "Garo",
+}
 
 # The dataset names a file
 # ``<year>_<volume>_<first page>_<last page>_<LANGUAGE>.pdf``, sometimes with
@@ -93,6 +116,7 @@ def default_search_clauses(
     *,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[ColumnElement[bool]]:
     """SQL conditions a judgment must meet to be returned by a search.
 
@@ -112,6 +136,13 @@ def default_search_clauses(
                 document.extracted_char_count >= SHORT_JUDGMENT_CHARS,
             )
         )
-    if not include_other_languages:
+    normalized_lang = (language_filter or "").strip().lower() or None
+    if normalized_lang == "any":
+        pass
+    elif normalized_lang == ENGLISH:
+        clauses.append(or_(document.language.is_(None), document.language == ENGLISH))
+    elif normalized_lang is not None and normalized_lang in KNOWN_LANGUAGE_TAGS:
+        clauses.append(document.language == normalized_lang)
+    elif not include_other_languages:
         clauses.append(or_(document.language.is_(None), document.language == ENGLISH))
     return clauses

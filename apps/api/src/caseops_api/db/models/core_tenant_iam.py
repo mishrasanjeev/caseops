@@ -969,7 +969,7 @@ class Client(Base):
     kyc_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
-        default=ClientKycStatus.NOT_REQUIRED,
+        default=ClientKycStatus.REQUIRED,
     )
     # Phase B M11 slice 3 — KYC audit trail. Without these the
     # status badge has no provenance: under a compliance audit the
@@ -1038,6 +1038,8 @@ class Team(Base):
     slug: Mapped[str] = mapped_column(String(80), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, default=TeamKind.TEAM)
+    department: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    practice_area: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False,
         server_default=true(),

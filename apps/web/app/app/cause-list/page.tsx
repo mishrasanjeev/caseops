@@ -1,10 +1,16 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download, FileText, Loader2, Pencil, Search, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Download, FileText, Loader2, Pencil, Search, Undo2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  EMPTY_FORUM_SELECTION,
+  ForumSelector,
+  forumSelectionFromEntry,
+  type ForumSelection,
+} from "@/components/matters/ForumSelector";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -16,15 +22,30 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   downloadCauseListPdf,
+  fetchForumCatalog,
+  listCompanyUsers,
   previewCauseList,
   type CauseListPreviewInput,
   type CauseListRowOverride,
 } from "@/lib/api/endpoints";
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
+import { formatLegalDate } from "@/lib/dates";
 import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
-type RowEdit = { court_number: string; item_number: string; lawyers_appearing: string };
+type RowEdit = { court_item: string; lawyers_appearing: string };
+
+type CauseListExtendedOverride = CauseListRowOverride & {
+  court_item?: string | null;
+};
+
+type CauseListExtendedPreviewInput = Omit<CauseListPreviewInput, "overrides"> & {
+  forum_category?: string | null;
+  forum_state?: string | null;
+  forum_catalog_entry_id?: string | null;
+  court_id?: string | null;
+  overrides?: CauseListExtendedOverride[];
+};
 
 const MISSING = "Not available";
 
@@ -37,30 +58,42 @@ function editable(value: string): string {
 }
 
 /**
- * The row's edit after this save. A field typed differently from what the row
- * shows becomes (or replaces) an edit; a field left as shown keeps any earlier
- * edit; a cleared field drops its edit so the matter's value returns.
+ * The row's edit after this save. A field changed from what the row shows
+ * becomes (or replaces) an edit; a field left as shown keeps any earlier edit;
+ * a cleared field drops its edit so the matter's value returns.
  */
 function overrideFor(
   row: CauseListRow,
   edit: RowEdit,
-  previous: CauseListRowOverride | undefined,
-): CauseListRowOverride | null {
+  previous: CauseListExtendedOverride | undefined,
+): CauseListExtendedOverride | null {
   if (row.source !== "hearings" && row.source !== "cause_list_entries") return null;
   if (!row.source_ref) return null;
-  const changed: CauseListRowOverride = { source: row.source, source_ref: row.source_ref };
+  const changed: CauseListExtendedOverride = { source: row.source, source_ref: row.source_ref };
   let any = false;
-  for (const field of ["court_number", "item_number", "lawyers_appearing"] as const) {
-    const next = edit[field].trim();
-    if (!next) continue;
-    if (next !== editable(row[field])) {
-      changed[field] = next;
+
+  const nextCourtItem = edit.court_item.trim();
+  if (nextCourtItem) {
+    if (nextCourtItem !== editable(row.court_item)) {
+      changed.court_item = nextCourtItem;
       any = true;
-    } else if (previous?.[field]) {
-      changed[field] = previous[field];
+    } else if (previous?.court_item) {
+      changed.court_item = previous.court_item;
       any = true;
     }
   }
+
+  const nextLawyer = edit.lawyers_appearing.trim();
+  if (nextLawyer) {
+    if (nextLawyer !== editable(row.lawyers_appearing)) {
+      changed.lawyers_appearing = nextLawyer;
+      any = true;
+    } else if (previous?.lawyers_appearing) {
+      changed.lawyers_appearing = previous.lawyers_appearing;
+      any = true;
+    }
+  }
+
   return any ? changed : null;
 }
 
@@ -77,37 +110,97 @@ export default function CauseListPage() {
   const [defaultDay] = useState(tomorrowIso);
   const [dateFrom, setDateFrom] = useState(defaultDay);
   const [dateTo, setDateTo] = useState(defaultDay);
-  const [court, setCourt] = useState("");
-  const [practiceArea, setPracticeArea] = useState("");
+  const [forumSelection, setForumSelection] = useState<ForumSelection>(EMPTY_FORUM_SELECTION);
+  const [forumFilterActive, setForumFilterActive] = useState(false);
   const [matterStatus, setMatterStatus] = useState("all");
-  const [includeDisposed, setIncludeDisposed] = useState(false);
   const [source, setSource] = useState<"hearings" | "cause_list_entries" | "both">("both");
   const [sort, setSort] = useState<"hearing_date" | "court" | "lawyer" | "serial">("court");
-  // BUG-004: edits for this generated list only; the Matter is never changed.
-  const [overrides, setOverrides] = useState<Record<string, CauseListRowOverride>>({});
+  // BUG-002 / BUG-004: edits for this generated list only; the Matter is never changed.
+  const [overrides, setOverrides] = useState<Record<string, CauseListExtendedOverride>>({});
   const [editing, setEditing] = useState<{ key: string; values: RowEdit } | null>(null);
   // The page opens with tomorrow's list already loaded through React Query (UX rework Phase 4).
   // Changing any non-sort filter clears row edits and this active preview so the screen
   // never shows stale rows or "Edited" markers until the user explicitly previews again.
-  const [requestedPreview, setRequestedPreview] = useState<CauseListPreviewInput | null>(() => ({
+  const [requestedPreview, setRequestedPreview] = useState<CauseListExtendedPreviewInput | null>(() => ({
     date_from: defaultDay,
     date_to: defaultDay,
     court: null,
-    practice_area: null,
+    forum_category: null,
+    forum_state: null,
+    forum_catalog_entry_id: null,
+    court_id: null,
     matter_status: null,
-    include_disposed: false,
     source: "both",
     sort: "court",
     overrides: [],
   }));
 
-  const payload = (): CauseListPreviewInput => ({
+  const forumCatalogQuery = useQuery({
+    queryKey: ["courts", "forum-catalog"],
+    queryFn: fetchForumCatalog,
+    staleTime: 5 * 60 * 1000,
+  });
+  const forumCatalogEntries = forumCatalogQuery.data?.entries ?? [];
+
+  const companyUsersQuery = useQuery({
+    queryKey: ["companies", "current", "users"],
+    queryFn: listCompanyUsers,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const employeeOptions = useMemo(() => {
+    const users = companyUsersQuery.data?.users ?? [];
+    const seen = new Set<string>();
+    const options: Array<{ id: string; label: string }> = [];
+    for (const user of users) {
+      if (!user.membership_active || !user.user_active) continue;
+      const label = (user.full_name || user.email || "").trim();
+      if (!label) continue;
+      const key = label.toLocaleLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ id: user.membership_id, label });
+    }
+    return options.sort((a, b) => a.label.localeCompare(b.label));
+  }, [companyUsersQuery.data?.users]);
+
+  // Pre-populate the ForumSelector dropdowns with the same default entry used in
+  // NewMatterDialog once the catalog arrives, without activating the filter until
+  // the user selects a court or explicitly applies it.
+  const shouldApplyDefaultForumSelection =
+    !forumFilterActive &&
+    forumSelection.forum_category === "high_court" &&
+    forumSelection.forum_level === "high_court" &&
+    !forumSelection.forum_catalog_entry_id &&
+    !forumSelection.court_id &&
+    !forumSelection.court_name &&
+    !forumSelection.forum_state &&
+    !forumSelection.forum_district &&
+    !forumSelection.forum_city &&
+    !forumSelection.forum_consumer_level;
+
+  useEffect(() => {
+    if (!shouldApplyDefaultForumSelection || forumCatalogEntries.length === 0) return;
+    const defaultEntry =
+      forumCatalogEntries.find((entry) => entry.id === "hc:delhi") ??
+      forumCatalogEntries.find((entry) => entry.forum_type === "high_court") ??
+      forumCatalogEntries[0];
+    if (defaultEntry) {
+      setForumSelection(forumSelectionFromEntry(defaultEntry));
+    }
+  }, [forumCatalogEntries, shouldApplyDefaultForumSelection]);
+
+  const payload = (): CauseListExtendedPreviewInput => ({
     date_from: dateFrom,
     date_to: dateTo,
-    court: court.trim() || null,
-    practice_area: practiceArea.trim() || null,
+    court: forumFilterActive ? (forumSelection.court_name?.trim() || null) : null,
+    forum_category: forumFilterActive ? (forumSelection.forum_category ?? null) : null,
+    forum_state: forumFilterActive ? (forumSelection.forum_state ?? null) : null,
+    forum_catalog_entry_id: forumFilterActive
+      ? (forumSelection.forum_catalog_entry_id ?? null)
+      : null,
+    court_id: forumFilterActive ? (forumSelection.court_id ?? null) : null,
     matter_status: matterStatus === "all" ? null : matterStatus,
-    include_disposed: includeDisposed,
     source,
     sort,
     overrides: Object.values(overrides),
@@ -115,7 +208,7 @@ export default function CauseListPage() {
 
   const previewQuery = useQuery({
     queryKey: ["cause-list", "preview", requestedPreview],
-    queryFn: () => previewCauseList(requestedPreview!),
+    queryFn: () => previewCauseList(requestedPreview as CauseListPreviewInput),
     enabled: requestedPreview !== null,
   });
   const lastPreviewErrorAt = useRef(0);
@@ -127,7 +220,7 @@ export default function CauseListPage() {
   }, [previewQuery.isError, previewQuery.error, previewQuery.errorUpdatedAt]);
 
   const downloadMutation = useMutation({
-    mutationFn: () => downloadCauseListPdf(payload()),
+    mutationFn: () => downloadCauseListPdf(payload() as CauseListPreviewInput),
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not download cause list."));
     },
@@ -139,7 +232,7 @@ export default function CauseListPage() {
     setRequestedPreview(null);
   }
 
-  function runPreview(nextInput: CauseListPreviewInput = payload()) {
+  function runPreview(nextInput: CauseListExtendedPreviewInput = payload()) {
     const sameRequest =
       requestedPreview !== null &&
       JSON.stringify(requestedPreview) === JSON.stringify(nextInput);
@@ -172,6 +265,10 @@ export default function CauseListPage() {
   const previewData = requestedPreview !== null ? previewQuery.data : undefined;
   const isPreviewBusy = requestedPreview !== null && previewQuery.isFetching;
   const rows = previewData?.rows ?? [];
+  const selectedCourtLabel =
+    forumSelection.court_name?.trim() ||
+    forumSelection.forum_state ||
+    "selected forum";
 
   return (
     <div className="flex flex-col gap-5">
@@ -186,98 +283,122 @@ export default function CauseListPage() {
           <CardTitle>Filters</CardTitle>
           <CardDescription>Missing court-list fields are shown explicitly in the preview.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
-          <Field label="From">
-            <Input
-              type="date"
-              value={dateFrom}
-              onChange={(event) => {
-                setDateFrom(event.target.value);
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-3 md:grid-cols-5 md:items-end">
+            <Field label="From">
+              <Input
+                type="date"
+                value={dateFrom}
+                onChange={(event) => {
+                  setDateFrom(event.target.value);
+                  clearActivePreview();
+                }}
+              />
+            </Field>
+            <Field label="To">
+              <Input
+                type="date"
+                value={dateTo}
+                onChange={(event) => {
+                  setDateTo(event.target.value);
+                  clearActivePreview();
+                }}
+              />
+            </Field>
+            <Field label="Status">
+              <select
+                className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                value={matterStatus}
+                onChange={(event) => {
+                  setMatterStatus(event.target.value);
+                  clearActivePreview();
+                }}
+              >
+                <option value="all">All</option>
+                <option value="intake">Intake</option>
+                <option value="active">Active</option>
+                <option value="on_hold">On hold</option>
+                <option value="disposed">{DISPOSED_MATTER_LABEL}</option>
+              </select>
+            </Field>
+            <Field label="Source">
+              <select
+                className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                value={source}
+                onChange={(event) => {
+                  setSource(event.target.value as typeof source);
+                  clearActivePreview();
+                }}
+              >
+                <option value="both">Both</option>
+                <option value="hearings">Hearings</option>
+                <option value="cause_list_entries">Cause-list entries</option>
+              </select>
+            </Field>
+            <Field label="Sort">
+              <select
+                className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                value={sort}
+                onChange={(event) => setSort(event.target.value as typeof sort)}
+              >
+                <option value="hearing_date">Date</option>
+                <option value="court">Court</option>
+                <option value="lawyer">Lawyer</option>
+              </select>
+            </Field>
+          </div>
+
+          <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] p-3">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-[var(--color-mute)]" data-testid="cause-list-court-filter-status">
+                {forumFilterActive
+                  ? `Filtering by ${selectedCourtLabel}`
+                  : "Showing all courts. Change any court field below to filter by a specific forum."}
+              </span>
+              {forumFilterActive ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="cause-list-clear-court-filter"
+                  onClick={() => {
+                    setForumFilterActive(false);
+                    clearActivePreview();
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden /> Clear court filter
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="cause-list-apply-court-filter"
+                  disabled={forumCatalogQuery.isPending}
+                  onClick={() => {
+                    setForumFilterActive(true);
+                    clearActivePreview();
+                  }}
+                >
+                  Filter by selected court
+                </Button>
+              )}
+            </div>
+            <ForumSelector
+              entries={forumCatalogEntries}
+              value={forumSelection}
+              onChange={(next) => {
+                setForumSelection(next);
+                setForumFilterActive(true);
                 clearActivePreview();
               }}
+              disabled={forumCatalogQuery.isPending}
+              idPrefix="cause-list-forum"
+              showCourtSearch={false}
             />
-          </Field>
-          <Field label="To">
-            <Input
-              type="date"
-              value={dateTo}
-              onChange={(event) => {
-                setDateTo(event.target.value);
-                clearActivePreview();
-              }}
-            />
-          </Field>
-          <Field label="Court">
-            <Input
-              value={court}
-              onChange={(event) => {
-                setCourt(event.target.value);
-                clearActivePreview();
-              }}
-            />
-          </Field>
-          <Field label="Practice area">
-            <Input
-              value={practiceArea}
-              onChange={(event) => {
-                setPracticeArea(event.target.value);
-                clearActivePreview();
-              }}
-            />
-          </Field>
-          <Field label="Status">
-            <select
-              className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
-              value={matterStatus}
-              onChange={(event) => {
-                setMatterStatus(event.target.value);
-                clearActivePreview();
-              }}
-            >
-              <option value="all">All</option>
-              <option value="intake">Intake</option>
-              <option value="active">Active</option>
-              <option value="on_hold">On hold</option>
-              <option value="disposed">{DISPOSED_MATTER_LABEL}</option>
-            </select>
-          </Field>
-          <Field label="Source">
-            <select
-              className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
-              value={source}
-              onChange={(event) => {
-                setSource(event.target.value as typeof source);
-                clearActivePreview();
-              }}
-            >
-              <option value="both">Both</option>
-              <option value="hearings">Hearings</option>
-              <option value="cause_list_entries">Cause-list entries</option>
-            </select>
-          </Field>
-          <Field label="Sort">
-            <select
-              className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
-              value={sort}
-              onChange={(event) => setSort(event.target.value as typeof sort)}
-            >
-              <option value="hearing_date">Date</option>
-              <option value="court">Court</option>
-              <option value="lawyer">Lawyer</option>
-            </select>
-          </Field>
-          <label className="flex items-center gap-2 pb-2 text-sm text-[var(--color-ink-2)]">
-            <input
-              type="checkbox"
-              checked={includeDisposed}
-              onChange={(event) => {
-                setIncludeDisposed(event.target.checked);
-                clearActivePreview();
-              }}
-            />
-            <span>Include disposed</span>
-          </label>
-          <div className="flex gap-2">
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" onClick={() => runPreview()} disabled={isPreviewBusy}>
               {isPreviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               Preview
@@ -364,12 +485,12 @@ export default function CauseListPage() {
                         isEditing={isEditing}
                         values={isEditing ? editing.values : null}
                         canEdit={Boolean(row.source_ref) && !isPreviewBusy}
+                        employeeOptions={employeeOptions}
                         onStart={() =>
                           setEditing({
                             key,
                             values: {
-                              court_number: editable(row.court_number),
-                              item_number: editable(row.item_number),
+                              court_item: editable(row.court_item),
                               lawyers_appearing: editable(row.lawyers_appearing),
                             },
                           })
@@ -397,6 +518,7 @@ function CauseListTableRow({
   isEditing,
   values,
   canEdit,
+  employeeOptions,
   onStart,
   onChange,
   onCancel,
@@ -408,18 +530,26 @@ function CauseListTableRow({
   isEditing: boolean;
   values: RowEdit | null;
   canEdit: boolean;
+  employeeOptions: Array<{ id: string; label: string }>;
   onStart: () => void;
   onChange: (values: RowEdit) => void;
   onCancel: () => void;
   onSave: (values: RowEdit) => void;
   onReset: () => void;
 }) {
-  const marker = (field: string) =>
-    edited.has(field) ? (
+  const marker = (active: boolean) =>
+    active ? (
       <span className="ml-1 text-[0.7rem] font-medium uppercase tracking-wide text-[var(--color-brand-700)]">
         Edited
       </span>
     ) : null;
+  const currentLawyer = values?.lawyers_appearing ?? "";
+  const hasCustomLawyerOption =
+    Boolean(currentLawyer) &&
+    !employeeOptions.some(
+      (option) => option.label.toLocaleLowerCase() === currentLawyer.toLocaleLowerCase(),
+    );
+
   return (
     <>
       <tr className="border-b border-[var(--color-line-2)]" data-testid={`cause-list-row-${row.serial_number}`}>
@@ -431,13 +561,15 @@ function CauseListTableRow({
         <td className="px-3 py-2">{row.judge_name}</td>
         <td className="px-3 py-2" data-testid="cause-list-court-item">
           {row.court_item}
-          {edited.has("court_number") || edited.has("item_number") ? marker("court_number") : null}
+          {marker(edited.has("court_item") || edited.has("court_number") || edited.has("item_number"))}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-lawyer">
           {row.lawyers_appearing}
-          {marker("lawyers_appearing")}
+          {marker(edited.has("lawyers_appearing"))}
         </td>
-        <td className="px-3 py-2">{row.hearing_date}</td>
+        <td className="px-3 py-2" data-testid="cause-list-date">
+          {formatLegalDate(row.hearing_date)}
+        </td>
         <td className="px-3 py-2">
           {row.missing_field_warnings.length ? (
             <StatusBadge status="pending" />
@@ -464,39 +596,43 @@ function CauseListTableRow({
         <tr className="border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
           <td colSpan={11} className="px-3 py-3">
             <form
-              className="grid gap-3 md:grid-cols-[repeat(3,minmax(0,1fr))_auto] md:items-end"
+              className="grid gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))_auto] md:items-end"
               aria-label={`Edit row ${row.serial_number} for this list`}
               onSubmit={(event) => {
                 event.preventDefault();
                 onSave(values);
               }}
             >
-              <Field label="Court number">
+              <Field label="Court/Item number">
                 <Input
-                  value={values.court_number}
-                  maxLength={60}
-                  onChange={(event) => onChange({ ...values, court_number: event.target.value })}
-                />
-              </Field>
-              <Field label="Item number">
-                <Input
-                  value={values.item_number}
-                  maxLength={40}
-                  onChange={(event) => onChange({ ...values, item_number: event.target.value })}
+                  value={values.court_item}
+                  maxLength={100}
+                  placeholder="e.g. 05/17"
+                  onChange={(event) => onChange({ ...values, court_item: event.target.value })}
                 />
               </Field>
               <Field label="Lawyer appearing">
-                <Input
+                <select
+                  className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   value={values.lawyers_appearing}
-                  maxLength={255}
                   onChange={(event) => onChange({ ...values, lawyers_appearing: event.target.value })}
-                />
+                >
+                  <option value="">Use matter default</option>
+                  {hasCustomLawyerOption ? (
+                    <option value={currentLawyer}>{currentLawyer}</option>
+                  ) : null}
+                  {employeeOptions.map((option) => (
+                    <option key={option.id} value={option.label}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </Field>
               <div className="flex gap-2">
                 <Button type="submit" size="sm">Apply to this list</Button>
                 <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
               </div>
-              <p className="text-xs text-[var(--color-mute)] md:col-span-4">
+              <p className="text-xs text-[var(--color-mute)] md:col-span-3">
                 Applies to this cause list and its PDF only. The matter record is not changed.
                 Clear a field to use the matter&apos;s value again.
               </p>

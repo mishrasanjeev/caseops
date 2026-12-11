@@ -129,7 +129,8 @@ test("IPLF-UJ-66 multiline sources survive rebuild and reload without reviving i
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const answer = page.locator('[data-turn-role="assistant"]').last();
   await expect(answer).toContainText(evidence);
-  await expect(page.getByText(/mock · caseops-mock-1/)).toBeVisible();
+  // BUG-071: internal model identifiers are omitted from user-facing assistant turns.
+  await expect(page.getByText(/mock · caseops-mock-1/)).toHaveCount(0);
   const sessions = await page.request.get(`${apiBaseUrl}/api/workspace-assistant/sessions`, { headers });
   await expectStatus(sessions, 200, "read saved conversation");
   const sessionRecords = (await sessions.json()).items;

@@ -60,7 +60,11 @@ export function MatterTagFilter({
           <ChevronDown className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+      <DropdownMenuContent
+        align="start"
+        className="w-64 bg-white p-1 text-[var(--color-ink)]"
+        data-testid="matter-tag-filter-menu"
+      >
         {isPending ? (
           <DropdownMenuItem disabled>Loading tags…</DropdownMenuItem>
         ) : isError ? (
@@ -69,28 +73,33 @@ export function MatterTagFilter({
           </DropdownMenuItem>
         ) : tags.length === 0 ? (
           <p className="px-2.5 py-2 text-sm text-[var(--color-mute)]" data-testid="matter-tag-filter-empty">
-            No tags yet. Owners and admins create them under Manage tags or on a
-            matter&apos;s overview, under Tags.
+            No tags yet. Owners and admins create them under Manage tags or while
+            editing a matter.
           </p>
         ) : (
           <>
-            {tags.map((tag) => (
-              <DropdownMenuCheckboxItem
-                key={tag.id}
-                checked={selected.has(tag.id)}
-                // Keep the menu open so several tags can be chosen.
-                onSelect={(event) => event.preventDefault()}
-                onCheckedChange={(checked) =>
-                  onChange(
-                    checked
-                      ? [...value, tag.id]
-                      : value.filter((id) => id !== tag.id),
-                  )
-                }
-              >
-                {tag.name}
-              </DropdownMenuCheckboxItem>
-            ))}
+            <div
+              className="max-h-[13.5rem] overflow-y-auto overscroll-contain scrollbar-none"
+              data-testid="matter-tag-filter-list"
+            >
+              {tags.map((tag) => (
+                <DropdownMenuCheckboxItem
+                  key={tag.id}
+                  checked={selected.has(tag.id)}
+                  // Keep the menu open so several tags can be chosen.
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(checked) =>
+                    onChange(
+                      checked
+                        ? [...value, tag.id]
+                        : value.filter((id) => id !== tag.id),
+                    )
+                  }
+                >
+                  {tag.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </div>
             {value.length > 0 ? (
               <>
                 <DropdownMenuSeparator />

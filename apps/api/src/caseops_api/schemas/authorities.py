@@ -124,6 +124,29 @@ class AuthorityDocumentListResponse(BaseModel):
     documents: list[AuthorityDocumentRecord]
 
 
+AuthorityLanguageLiteral = Literal[
+    "en",
+    "any",
+    "hin",
+    "pun",
+    "ben",
+    "tam",
+    "guj",
+    "mal",
+    "mar",
+    "tel",
+    "ori",
+    "kan",
+    "asm",
+    "urd",
+    "nep",
+    "san",
+    "kok",
+    "kha",
+    "gar",
+]
+
+
 class AuthoritySearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=600)
     mode: AuthoritySearchModeLiteral = "keyword"
@@ -134,14 +157,11 @@ class AuthoritySearchRequest(BaseModel):
     # result set. The service over-fetches enough to honour offset
     # without re-running retrieval per page.
     offset: int = Field(default=0, ge=0, le=500)
-    # PG-110: language filter. "en" (default) drops results whose
-    # title is non-Latin-script (Garo, Hindi, Tamil, etc. — common
-    # after the 2026-04-28 ingest sweep dropped EN-only filtering).
-    # "any" returns the unfiltered ranked set.
-    # 2026-12-09: "en" also leaves out a judgment whose stored language is
-    # not English (the translated Supreme Court copies), whatever script
-    # its title is in. "any" returns those as well.
-    language: Literal["en", "any"] = "en"
+    # PG-110 + BUG-087: language filter. "en" (default) returns English/untagged
+    # authorities; "any" returns all supported corpus languages; any specific
+    # KNOWN_LANGUAGE_TAGS code (e.g. "hin", "mar", "tam") filters strictly to
+    # that language.
+    language: AuthorityLanguageLiteral = "en"
     # 2026-12-09 (owner decision D3): a judgment or order under 3,000
     # extracted characters is kept and is left out of a search unless this
     # is true. The rule is services/authority_search_defaults.py.
@@ -149,6 +169,13 @@ class AuthoritySearchRequest(BaseModel):
     forum_level: AuthorityForumLevelLiteral | None = None
     court_name: str | None = Field(default=None, min_length=2, max_length=255)
     document_type: AuthorityDocumentTypeLiteral | None = None
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _normalize_language(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
 
 
 class AuthorityContextualQueryPlan(BaseModel):
@@ -163,13 +190,38 @@ class AuthorityContextualQueryPlan(BaseModel):
 
 AuthorityCitationTreatmentLiteral = Literal[
     "followed",
+    "affirmed",
+    "approved",
     "distinguished",
+    "limited",
+    "criticised",
+    "modified",
+    "corrected",
     "overruled",
-    "doubted",
     "reversed",
+    "superseded",
+    "revoked",
+    "obsolete",
+    "rescinded",
+    "doubted",
+    "questioned",
     "dissented",
     "considered",
+    "explained",
     "neutral",
+    "cited_only",
+]
+
+AuthorityCitationSignalColorLiteral = Literal[
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "blue_a",
+    "blue_i",
+    "grey",
+    "light_blue",
+    "mixed",
 ]
 
 
@@ -193,15 +245,17 @@ class AuthoritySearchResult(BaseModel):
     score: int
     matched_terms: list[str]
     relevance_reason: str | None = None
-    # PG-006 Phase 1B (2026-05-01) — good-law signal. Lightweight
-    # rollup so the search result list can show a single-glance
-    # treatment badge without a per-row N+1 fetch. ``worst_treatment``
-    # is the strongest adverse signal in the incoming-citation graph
-    # (overruled > reversed > doubted) or null when no adverse cite
-    # exists. ``adverse_count`` is the total number of adverse incoming
-    # citations.
+    # PG-006 Phase 1B + Shepard's Colour Coding Rules — good-law & treatment signal.
     worst_treatment: AuthorityCitationTreatmentLiteral | None = None
     adverse_count: int = 0
+    signal_color: AuthorityCitationSignalColorLiteral = "grey"
+    signal_label: str = "Not checked"
+    is_mixed_treatment: bool = False
+    present_signal_colors: list[AuthorityCitationSignalColorLiteral] = Field(
+        default_factory=list
+    )
+    treatment_counts: dict[str, int] = Field(default_factory=dict)
+    total_incoming_citations: int = 0
 
 
 class AuthoritySearchResponse(BaseModel):
@@ -539,7 +593,7 @@ class SavedAnnotationListResponse(BaseModel):
     annotations: list[SavedAuthorityAnnotationRecord]
 
 
-# PG-006 Phase 1B — treatment summary surface ----------------
+# PG-006 Phase 1B + Shepard's Colour Coding Rules — treatment summary surface ----
 
 
 class AuthorityTreatmentSampleRecord(BaseModel):
@@ -548,14 +602,54 @@ class AuthorityTreatmentSampleRecord(BaseModel):
     citing_neutral_citation: str | None
     citation_text: str
     treatment: AuthorityCitationTreatmentLiteral
+    signal_color: AuthorityCitationSignalColorLiteral = "blue_i"
+    signal_label: str = "Cited only"
     confidence: float | None
     evidence_text: str | None
+    citing_court_name: str | None = None
+    citing_forum_level: str | None = None
+    citing_bench_name: str | None = None
+    citing_bench_strength: int | None = None
+    citing_decision_date: date | None = None
+    proposition_text: str | None = None
+    paragraph_ref: str | None = None
+    statute_section_id: str | None = None
+    statutory_outcome: str | None = None
 
 
 class AuthorityTreatmentBucketRecord(BaseModel):
     treatment: AuthorityCitationTreatmentLiteral
+    signal_color: AuthorityCitationSignalColorLiteral = "blue_i"
+    signal_label: str = "Cited only"
     count: int
     samples: list[AuthorityTreatmentSampleRecord]
+
+
+class AuthorityPropositionTreatmentRecord(BaseModel):
+    proposition_text: str | None = None
+    paragraph_ref: str | None = None
+    signal_color: AuthorityCitationSignalColorLiteral
+    signal_label: str
+    is_mixed: bool = False
+    present_colors: list[AuthorityCitationSignalColorLiteral] = Field(
+        default_factory=list
+    )
+    treatments: list[str] = Field(default_factory=list)
+    citing_count: int
+    sample_citing_authority_id: str | None = None
+    sample_citing_title: str | None = None
+
+
+class AuthorityStatutoryTreatmentRecord(BaseModel):
+    statute_section_id: str | None = None
+    statute_name: str | None = None
+    section_number: str | None = None
+    statutory_outcome: str
+    signal_color: AuthorityCitationSignalColorLiteral
+    signal_label: str
+    citing_count: int
+    sample_citing_authority_id: str | None = None
+    sample_citing_title: str | None = None
 
 
 class AuthorityTreatmentSummaryResponse(BaseModel):
@@ -564,4 +658,17 @@ class AuthorityTreatmentSummaryResponse(BaseModel):
     adverse_count: int
     has_adverse_treatment: bool
     worst_treatment: AuthorityCitationTreatmentLiteral | None
+    signal_color: AuthorityCitationSignalColorLiteral = "grey"
+    signal_label: str = "Not checked"
+    is_mixed: bool = False
+    present_colors: list[AuthorityCitationSignalColorLiteral] = Field(
+        default_factory=list
+    )
+    counts_by_treatment: dict[str, int] = Field(default_factory=dict)
     buckets: list[AuthorityTreatmentBucketRecord]
+    proposition_treatments: list[AuthorityPropositionTreatmentRecord] = Field(
+        default_factory=list
+    )
+    statutory_treatments: list[AuthorityStatutoryTreatmentRecord] = Field(
+        default_factory=list
+    )

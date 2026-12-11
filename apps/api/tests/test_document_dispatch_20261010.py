@@ -354,7 +354,8 @@ def test_all_eight_document_route_entry_points_share_the_dispatch_boundary():
                 if isinstance(node, ast.AsyncFunctionDef):
                     assert isinstance(call.func, ast.Name) and call.func.id == "run_in_threadpool"
                 calls.append((name, node.name))
-    assert len(calls) == 8 and len(set(calls)) == 8
+    # 9 entry points: matters (upload, replace, retry), contracts (4), ip_operations (2).
+    assert len(calls) == 9 and len(set(calls)) == 9
 
 
 def test_court_pull_route_uses_the_committed_off_event_loop_dispatch_boundary():

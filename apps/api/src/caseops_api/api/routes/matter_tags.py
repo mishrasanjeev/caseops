@@ -19,6 +19,7 @@ from caseops_api.schemas.matter_tags import (
 from caseops_api.services.matter_tags import (
     create_tag,
     delete_tag,
+    ensure_default_matter_tags,
     list_tags,
     update_tag,
 )
@@ -34,6 +35,13 @@ def get_current_company_matter_tags(
     context: CurrentContext,
     session: DbSession,
 ) -> MatterTagListResponse:
+    seeded = ensure_default_matter_tags(
+        session,
+        company_id=context.company.id,
+        created_by_membership_id=context.membership.id,
+    )
+    if seeded:
+        session.commit()
     return list_tags(session, context=context)
 
 

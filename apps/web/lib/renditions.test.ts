@@ -50,6 +50,15 @@ describe("rendition labels", () => {
     expect(renditionStatusTone("failed")).toBe("danger");
     expect(renditionStatusTone("review_required")).toBe("warning");
     expect(renditionStatusTone("translation_completed")).toBe("success");
+    expect(
+      renditionStatusLabel({ status: "review_required", kind: "translation", review_status: "reviewed" }),
+    ).toBe("Reviewed");
+    expect(
+      renditionStatusTone({ status: "review_required", review_status: "reviewed" }),
+    ).toBe("success");
+    expect(
+      renditionStatusLabel({ status: "review_required", kind: "ocr", review_status: "needs_correction" }),
+    ).toBe("Review required");
   });
 
   it("accepts only PDF, PNG, JPG and JPEG with a matching or generic content type", () => {

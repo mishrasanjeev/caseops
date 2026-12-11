@@ -13,9 +13,10 @@ existing LangChain requirement available via the SDK's
 `contextualized-chunking` extra and moves the import into that chunker. Custom
 chunk functions, the HTTP transport, the embed client and the tokenizer retain
 their original implementation. The API uses the base wheel without the extra.
-The API lock removes the eleven packages that were reachable only through that
-dependency. The remaining external package versions and source pins match the
-baseline.
+The API lock removes the ten packages that were reachable only through that
+dependency while declaring `httpx[zstd]==0.28.1` explicitly so `zstandard`
+remains locked for eCourtsIndia CDN `Content-Encoding: zstd` responses. The
+remaining external package versions and source pins match the baseline.
 
 The rebuild requires the official VoyageAI 0.3.7 wheel at SHA-256
 `909f6c033001e5a3b3caf970525bf3614a1bfef9003cf3c3b68207dfdb53e86d`.

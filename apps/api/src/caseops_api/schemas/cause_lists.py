@@ -32,20 +32,21 @@ class CauseListRowOverride(BaseModel):
 
     source: CauseListRowSourceLiteral
     source_ref: str = Field(min_length=1, max_length=64)
+    court_item: str | None = Field(default=None, max_length=100)
     court_number: str | None = Field(default=None, max_length=60)
     item_number: str | None = Field(default=None, max_length=40)
     lawyers_appearing: str | None = Field(default=None, max_length=255)
 
-    @field_validator("court_number", "item_number", "lawyers_appearing")
+    @field_validator("court_item", "court_number", "item_number", "lawyers_appearing")
     @classmethod
     def _normalise(cls, value: str | None) -> str | None:
         return _clean_override_text(value)
 
     @model_validator(mode="after")
     def _requires_a_value(self) -> CauseListRowOverride:
-        values = (self.court_number, self.item_number, self.lawyers_appearing)
+        values = (self.court_item, self.court_number, self.item_number, self.lawyers_appearing)
         if all(value is None for value in values):
-            raise ValueError("An edit must set a court number, item number or lawyer.")
+            raise ValueError("An edit must set a court/item number or lawyer.")
         return self
 
 
@@ -54,6 +55,10 @@ class CauseListPreviewRequest(BaseModel):
     date_from: date_type | None = None
     date_to: date_type | None = None
     court: str | None = Field(default=None, max_length=255)
+    forum_category: str | None = Field(default=None, max_length=40)
+    forum_state: str | None = Field(default=None, max_length=120)
+    forum_catalog_entry_id: str | None = Field(default=None, max_length=64)
+    court_id: str | None = Field(default=None, max_length=64)
     lawyer_membership_id: str | None = Field(default=None, max_length=36)
     practice_area: str | None = Field(default=None, max_length=120)
     matter_status: str | None = Field(default=None, max_length=24)

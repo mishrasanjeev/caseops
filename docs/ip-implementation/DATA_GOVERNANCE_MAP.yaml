@@ -2925,10 +2925,30 @@
           "sql_type": "VARCHAR(255)",
           "nullable": false
         },
+        "paragraph_ref": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": true
+        },
+        "proposition_text": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
         "source_authority_document_id": {
           "category_id": "privileged_or_raw_content",
           "sql_type": "VARCHAR(36)",
           "nullable": false
+        },
+        "statute_section_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "statutory_outcome": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": true
         },
         "treatment": {
           "category_id": "domain_attribute",
@@ -9950,6 +9970,11 @@
           "sql_type": "VARCHAR(36)",
           "nullable": false
         },
+        "court_profile_key": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
+          "nullable": true
+        },
         "created_at": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
@@ -9973,6 +9998,16 @@
         "facts_json": {
           "category_id": "domain_attribute",
           "sql_type": "TEXT",
+          "nullable": true
+        },
+        "filing_checklist_state_json": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "generated_court_profile_key": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
           "nullable": true
         },
         "id": {
@@ -22318,10 +22353,35 @@
           "sql_type": "VARCHAR(120)",
           "nullable": true
         },
+        "oc_review_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": true
+        },
+        "oc_submission_version": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "INTEGER",
+          "nullable": true
+        },
+        "oc_submitted_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
         "original_filename": {
           "category_id": "privileged_or_raw_content",
           "sql_type": "VARCHAR(255)",
           "nullable": false
+        },
+        "outside_counsel_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "outside_counsel_task_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
         },
         "processed_at": {
           "category_id": "temporal_or_version_metadata",
@@ -24384,6 +24444,75 @@
       }
     },
     {
+      "id": "matter_invoice_payments",
+      "table_name": "matter_invoice_payments",
+      "purpose": "Repository SQL persistence class `matter_invoice_payments`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "billing_provider_evidence",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "amount_minor": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "currency": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(8)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "invoice_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "matter_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "notes": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "paid_on": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": false
+        },
+        "payment_mode": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "payment_reference": {
+          "category_id": "financial_or_payment_data",
+          "sql_type": "VARCHAR(160)",
+          "nullable": true
+        },
+        "recorded_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        }
+      }
+    },
+    {
       "id": "matter_invoices",
       "table_name": "matter_invoices",
       "purpose": "Repository SQL persistence class `matter_invoices`; its exact column inventory is intentionally versioned below.",
@@ -24495,6 +24624,11 @@
           "sql_type": "DATE",
           "nullable": false
         },
+        "linked_task_ids_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
         "matter_id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
@@ -24503,6 +24637,16 @@
         "notes": {
           "category_id": "domain_attribute",
           "sql_type": "TEXT",
+          "nullable": true
+        },
+        "outside_counsel_assignment_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "outside_counsel_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
           "nullable": true
         },
         "payment_adjustment_minor": {
@@ -24523,6 +24667,11 @@
         "place_of_supply": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "rejection_reason": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
           "nullable": true
         },
         "sac_hsn": {
@@ -24549,6 +24698,11 @@
           "category_id": "financial_or_payment_data",
           "sql_type": "INTEGER",
           "nullable": false
+        },
+        "supersedes_invoice_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
         },
         "tax_amount_minor": {
           "category_id": "financial_or_payment_data",
@@ -28190,6 +28344,293 @@
         "status": {
           "category_id": "configuration_or_state_metadata",
           "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "outside_counsel_task_files",
+      "table_name": "outside_counsel_task_files",
+      "purpose": "Repository SQL persistence class `outside_counsel_task_files`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_operational_record",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "content_type": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "matter_attachment_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "original_filename": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "portal_user_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "replace_count": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "replaced_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "replaced_from_file_id": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "review_comment": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "review_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "reviewed_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "reviewed_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "sha256_hex": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "size_bytes": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "stage_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "storage_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": false
+        },
+        "submission_version": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "submitted_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "task_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "outside_counsel_task_reference_docs",
+      "table_name": "outside_counsel_task_reference_docs",
+      "purpose": "Repository SQL persistence class `outside_counsel_task_reference_docs`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_operational_record",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "matter_attachment_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "task_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "outside_counsel_tasks",
+      "table_name": "outside_counsel_tasks",
+      "purpose": "Repository SQL persistence class `outside_counsel_tasks`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_operational_record",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "assigned_on": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": false
+        },
+        "assignment_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "completion_note": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "created_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "due_on": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "expected_deliverables_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "instructions": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "internal_contact_membership_id": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "matter_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "outside_counsel_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "portal_user_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "priority": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": false
+        },
+        "reassigned_from_portal_user_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "requires_document": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "BOOLEAN",
+          "nullable": false
+        },
+        "review_comment": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "reviewed_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "reviewed_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(24)",
+          "nullable": false
+        },
+        "submission_version": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "submitted_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "title": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
           "nullable": false
         },
         "updated_at": {
@@ -31913,6 +32354,11 @@
           "sql_type": "DATETIME",
           "nullable": false
         },
+        "department": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
         "description": {
           "category_id": "privileged_or_raw_content",
           "sql_type": "TEXT",
@@ -31937,6 +32383,11 @@
           "category_id": "personal_or_contact_data",
           "sql_type": "VARCHAR(120)",
           "nullable": false
+        },
+        "practice_area": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
         },
         "slug": {
           "category_id": "domain_attribute",
@@ -34770,14 +35221,78 @@
           "nullable": true
         }
       }
+    },
+    {
+      "id": "workspace_registration_otps",
+      "table_name": "workspace_registration_otps",
+      "purpose": "Repository SQL persistence class `workspace_registration_otps`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "platform_operational_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "attempts": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "company_slug": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": false
+        },
+        "consumed_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "email": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(320)",
+          "nullable": false
+        },
+        "expires_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "max_attempts": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "otp_hash": {
+          "category_id": "lifecycle_or_audit_evidence",
+          "sql_type": "VARCHAR(128)",
+          "nullable": false
+        },
+        "resend_available_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "verified_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        }
+      }
     }
   ],
-  "schema_fingerprint": "13199a38fcd8e1804f7fb2526264fa8ddc573b2cb6e6bd5b7b338f15e009d672",
+  "schema_fingerprint": "d7862924f57937df36058b1da2196d56a62be08eb5c04e23520cc92c55c11dec",
   "index_inventory": {
-    "orm_index_count": 1574,
-    "orm_index_fingerprint": "2ce05c8cf8e6056ab8e710d0d72e4f1d4b2611e196736c32ac9308488912f41e",
-    "migration_index_count": 1855,
-    "migration_index_fingerprint": "bc3a4f607706a4a7f14cf59a6975b6a3fb41ff1c0069d307fedf47b3cf0759e0",
+    "orm_index_count": 1605,
+    "orm_index_fingerprint": "c6a670c6321d8240b3e0bf5a969eba741062590963cb301c1f95ecc6f4f29936",
+    "migration_index_count": 1887,
+    "migration_index_fingerprint": "aed629419225812a7a36fa5f0d84ce8cc7316656d6b8cf401a3eddc3ac676fdb",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

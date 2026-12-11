@@ -44,17 +44,11 @@ async function signIn(page: Page, tenant: Tenant): Promise<void> {
 }
 
 async function formatLegalDateInBrowser(
-  page: Page,
+  _page: Page,
   value: string,
 ): Promise<string> {
-  return page.evaluate((legalDate) => {
-    const [year, month, day] = legalDate.split("-").map(Number);
-    return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  }, value);
+  const [year, month, day] = value.split("-");
+  return `${day}-${month}-${year}`;
 }
 
 test.describe.serial("All modules and critical court operations", () => {
@@ -298,7 +292,9 @@ test.describe.serial("All modules and critical court operations", () => {
     await expect(row).toContainText(matterTitle);
     await expect(row).toContainText("Justice Local Docker");
     await expect(row).toContainText("Court 12/42");
-    await expect(row).toContainText(causeListDate);
+    await expect(row).toContainText(
+      await formatLegalDateInBrowser(page, causeListDate),
+    );
 
     const downloadEvent = page.waitForEvent("download");
     await page.getByRole("button", { name: /^PDF$/ }).click();

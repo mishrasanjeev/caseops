@@ -1,13 +1,24 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Plus, Users } from "lucide-react";
+import {
+  Banknote,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  FileText,
+  MessageSquareWarning,
+  Plus,
+  Users,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CounselCurrencyTotals, formatCounselAmount as formatMoney, sumCounselAmounts } from "@/components/app/CounselCurrencyTotals";
+import { Badge } from "@/components/ui/Badge";
 import {
   Card,
   CardContent,
@@ -16,6 +27,7 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +51,7 @@ import {
 } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   createOutsideCounselAssignment,
@@ -46,7 +59,17 @@ import {
   fetchOutsideCounselWorkspace,
   setMatterOcCrossVisibility,
 } from "@/lib/api/endpoints";
+import {
+  cancelFirmOcTask,
+  downloadFirmOcTaskFile,
+  fetchFirmMatterOcSubmissions,
+  fetchFirmMatterOcTasks,
+  reviewFirmOcTask,
+  type OutsideCounselTask,
+} from "@/lib/api/outside-counsel-workflow";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { codeLabel } from "@/lib/display-labels";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 /**
@@ -341,7 +364,463 @@ export default function PerMatterOutsideCounselPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <FirmMatterOcTasksCard matterId={matterId} canManage={canManage} />
+      <FirmMatterOcSubmissionsCard matterId={matterId} />
     </div>
+  );
+}
+
+
+function FirmMatterOcTasksCard({
+  matterId,
+  canManage,
+}: {
+  matterId: string;
+  canManage: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [changesTask, setChangesTask] = useState<OutsideCounselTask | null>(null);
+  const [changesComment, setChangesComment] = useState("");
+  const [rejectingTask, setRejectingTask] = useState<OutsideCounselTask | null>(null);
+  const [rejectComment, setRejectComment] = useState("");
+  const [cancellingTask, setCancellingTask] = useState<OutsideCounselTask | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+
+  const tasksQuery = useQuery({
+    queryKey: ["outside-counsel", "matter", matterId, "tasks"],
+    queryFn: () => fetchFirmMatterOcTasks(matterId),
+    enabled: Boolean(matterId),
+    retry: 0,
+  });
+
+  const invalidateAll = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["outside-counsel"] });
+  };
+
+  const reviewMutation = useMutation({
+    mutationFn: (input: {
+      taskId: string;
+      decision: "approve" | "request_changes" | "reject";
+      comment?: string | null;
+    }) => reviewFirmOcTask({ matterId, ...input }),
+    onSuccess: async (_res, vars) => {
+      await invalidateAll();
+      setChangesTask(null);
+      setChangesComment("");
+      setRejectComment("");
+      const message =
+        vars.decision === "approve"
+          ? "Submission approved and task marked Completed."
+          : vars.decision === "request_changes"
+            ? "Changes requested. Outside counsel has been notified."
+            : "Submission rejected and decision recorded.";
+      toast.success(message);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not record review decision."));
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ taskId, reason }: { taskId: string; reason: string }) =>
+      cancelFirmOcTask({ matterId, taskId, reason }),
+    onSuccess: async () => {
+      setCancelReason("");
+      await invalidateAll();
+      toast.success("Task cancelled while preserving history.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not cancel task."));
+    },
+  });
+
+  const tasks = tasksQuery.data?.tasks ?? [];
+  if (tasksQuery.isError || (!tasksQuery.isPending && tasks.length === 0)) return null;
+
+  return (
+    <Card data-testid="matter-oc-tasks-card">
+      <CardHeader>
+        <CardTitle as="h2" className="flex items-center gap-2 text-base">
+          <ClipboardCheck className="h-4 w-4" aria-hidden /> Assigned tasks &amp; review ({tasks.length})
+        </CardTitle>
+        <CardDescription>
+          Review submitted outside-counsel deliverables. Approving updates the same Matter
+          Document record in place without duplicates.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {tasksQuery.isPending ? (
+          <Skeleton className="h-20 w-full" />
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {tasks.map((task) => (
+              <li
+                key={task.id}
+                className="flex flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-white p-3"
+                data-testid={`firm-oc-task-${task.id}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-[var(--color-ink)]">
+                        {task.title}
+                      </span>
+                      <Badge
+                        tone={task.priority === "urgent" ? "warning" : "neutral"}
+                        className={
+                          task.priority === "urgent"
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : undefined
+                        }
+                      >
+                        {codeLabel(task.priority)}
+                      </Badge>
+                      {task.is_overdue ? (
+                        <Badge tone="warning" className="border-rose-200 bg-rose-50 text-rose-700">
+                          Overdue
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                      Counsel: {task.counsel_name ?? task.portal_user_name ?? "Outside Counsel"}
+                      {task.due_on ? ` · Due ${formatLegalDate(task.due_on)}` : ""}
+                      {task.submitted_at
+                        ? ` · Submitted ${formatLegalDateTime(task.submitted_at)} (v${task.submission_version})`
+                        : ""}
+                    </div>
+                  </div>
+                  <Badge
+                    tone={
+                      task.status === "completed"
+                        ? "success"
+                        : task.status === "submitted_for_review"
+                          ? "brand"
+                          : "neutral"
+                    }
+                    data-testid={`firm-oc-task-status-${task.id}`}
+                  >
+                    {task.firm_status_label}
+                  </Badge>
+                </div>
+
+                {task.completion_note ? (
+                  <p className="rounded-md bg-[var(--color-bg)] px-2.5 py-1.5 text-xs text-[var(--color-ink-2)]">
+                    <span className="font-medium">Counsel update:</span> {task.completion_note}
+                  </p>
+                ) : null}
+
+                {task.review_comment ? (
+                  <p className="text-xs text-[var(--color-mute)]">
+                    <span className="font-medium">Last review comment:</span> {task.review_comment}
+                  </p>
+                ) : null}
+
+                {task.files.length > 0 ? (
+                  <ul className="flex flex-col gap-1.5">
+                    {task.files.map((f) => (
+                      <li
+                        key={f.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-2.5 py-1.5 text-xs"
+                      >
+                        <div>
+                          <span className="font-medium text-[var(--color-ink)]">
+                            {f.original_filename}
+                          </span>{" "}
+                          <span className="text-[var(--color-mute)]">
+                            · v{f.submission_version} · {codeLabel(f.review_status)}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            void downloadFirmOcTaskFile({
+                              matterId,
+                              taskId: task.id,
+                              fileId: f.id,
+                              fallbackFilename: f.original_filename,
+                            })
+                          }
+                          data-testid={`firm-oc-file-download-${f.id}`}
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden /> Download
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {canManage ? (
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {task.status === "submitted_for_review" ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={reviewMutation.isPending}
+                          onClick={() =>
+                            reviewMutation.mutate({ taskId: task.id, decision: "approve" })
+                          }
+                          data-testid={`firm-oc-task-approve-${task.id}`}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={reviewMutation.isPending}
+                          onClick={() => {
+                            setChangesTask(task);
+                            setChangesComment("");
+                          }}
+                          data-testid={`firm-oc-task-changes-${task.id}`}
+                        >
+                          <MessageSquareWarning className="h-3.5 w-3.5" aria-hidden /> Request changes
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={reviewMutation.isPending}
+                          onClick={() => {
+                            setRejectingTask(task);
+                            setRejectComment("");
+                          }}
+                          data-testid={`firm-oc-task-reject-${task.id}`}
+                        >
+                          <XCircle className="h-3.5 w-3.5" aria-hidden /> Reject
+                        </Button>
+                      </>
+                    ) : null}
+                    {task.status !== "completed" && task.status !== "cancelled" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setCancellingTask(task);
+                          setCancelReason("");
+                        }}
+                        data-testid={`firm-oc-task-cancel-${task.id}`}
+                      >
+                        Cancel task
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+
+      <Dialog open={changesTask !== null} onOpenChange={(open) => !open && setChangesTask(null)}>
+        <DialogContent className="sm:max-w-md" data-testid="firm-oc-request-changes-dialog">
+          <DialogHeader>
+            <DialogTitle>Request changes on &quot;{changesTask?.title}&quot;</DialogTitle>
+            <DialogDescription>
+              Explain what outside counsel should revise. Earlier submitted files remain preserved
+              in version history.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="firm-oc-changes-comment">Review comments</Label>
+            <Textarea
+              id="firm-oc-changes-comment"
+              rows={3}
+              value={changesComment}
+              onChange={(e) => setChangesComment(e.target.value)}
+              placeholder="Specify required changes…"
+              data-testid="firm-oc-changes-comment-input"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setChangesTask(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={changesComment.trim().length < 3 || reviewMutation.isPending}
+              onClick={() =>
+                changesTask &&
+                reviewMutation.mutate({
+                  taskId: changesTask.id,
+                  decision: "request_changes",
+                  comment: changesComment.trim(),
+                })
+              }
+              data-testid="firm-oc-changes-submit"
+            >
+              Send change request
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {rejectingTask ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRejectingTask(null);
+          }}
+          title={`Reject submission for "${rejectingTask.title}"?`}
+          description="The decision and reason are recorded for audit; submitted files remain preserved and are never silently deleted."
+          confirmLabel="Reject submission"
+          pendingLabel="Rejecting…"
+          confirmDisabled={rejectComment.trim().length < 3}
+          onConfirm={() =>
+            reviewMutation.mutateAsync({
+              taskId: rejectingTask.id,
+              decision: "reject",
+              comment: rejectComment.trim(),
+            })
+          }
+          errorFallback="Could not reject submission."
+          testId="firm-oc-reject-dialog"
+        >
+          <div className="mt-2 flex flex-col gap-1">
+            <Label htmlFor="firm-oc-reject-reason">Rejection reason</Label>
+            <Textarea
+              id="firm-oc-reject-reason"
+              rows={2}
+              value={rejectComment}
+              onChange={(e) => setRejectComment(e.target.value)}
+              placeholder="Enter mandatory reason…"
+              data-testid="firm-oc-reject-reason-input"
+            />
+          </div>
+        </ConfirmDialog>
+      ) : null}
+
+      {cancellingTask ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setCancellingTask(null);
+          }}
+          title={`Cancel task "${cancellingTask.title}"?`}
+          description="Cancelling closes this task while keeping all previously submitted files and history intact."
+          confirmLabel="Cancel task"
+          pendingLabel="Cancelling…"
+          confirmDisabled={cancelReason.trim().length < 3}
+          onConfirm={() =>
+            cancelMutation.mutateAsync({
+              taskId: cancellingTask.id,
+              reason: cancelReason.trim(),
+            })
+          }
+          errorFallback="Could not cancel task."
+          testId="firm-oc-cancel-dialog"
+        >
+          <div className="mt-2 flex flex-col gap-1">
+            <Label htmlFor="firm-oc-cancel-reason">Cancellation reason</Label>
+            <Textarea
+              id="firm-oc-cancel-reason"
+              rows={2}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Reason for cancelling this task…"
+            />
+          </div>
+        </ConfirmDialog>
+      ) : null}
+    </Card>
+  );
+}
+
+
+function FirmMatterOcSubmissionsCard({ matterId }: { matterId: string }) {
+  const [search, setSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState("");
+
+  const submissionsQuery = useQuery({
+    queryKey: ["outside-counsel", "matter", matterId, "submissions", search, reviewFilter],
+    queryFn: () =>
+      fetchFirmMatterOcSubmissions(matterId, {
+        q: search.trim() || undefined,
+        reviewStatus: reviewFilter || undefined,
+      }),
+    enabled: Boolean(matterId),
+    retry: 0,
+  });
+
+  const submissions = submissionsQuery.data?.submissions ?? [];
+  if (submissionsQuery.isError || (!submissionsQuery.isPending && submissions.length === 0 && !search && !reviewFilter)) {
+    return null;
+  }
+
+  return (
+    <Card data-testid="matter-oc-submissions-card">
+      <CardHeader>
+        <CardTitle as="h2" className="flex items-center gap-2 text-base">
+          <FileText className="h-4 w-4" aria-hidden /> Outside counsel submissions ({submissions.length})
+        </CardTitle>
+        <CardDescription>
+          Promoted deliverables filed in Matter Documents with task category, counsel attribution,
+          review status, and version history.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by file, task, or counsel…"
+            aria-label="Search outside counsel submissions"
+            data-testid="firm-oc-submissions-search"
+          />
+          <select
+            value={reviewFilter}
+            onChange={(e) => setReviewFilter(e.target.value)}
+            aria-label="Filter submissions by review status"
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+            data-testid="firm-oc-submissions-status-filter"
+          >
+            <option value="">All review statuses</option>
+            <option value="submitted_for_review">Submitted for review</option>
+            <option value="changes_requested">Changes requested</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+
+        {submissions.length === 0 ? (
+          <p className="text-xs text-[var(--color-mute)]">
+            No submitted documents match the current filter.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {submissions.map((sub) => (
+              <li
+                key={sub.attachment_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-white px-3 py-2 text-sm"
+                data-testid={`firm-oc-submission-${sub.attachment_id}`}
+              >
+                <div className="min-w-0">
+                  <div className="font-medium text-[var(--color-ink)]">
+                    {sub.original_filename}
+                  </div>
+                  <div className="text-xs text-[var(--color-mute)]">
+                    {sub.category_label} · {sub.counsel_name ?? "Outside Counsel"} · v{sub.version}
+                    {sub.submitted_at ? ` · ${formatLegalDateTime(sub.submitted_at)}` : ""}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {sub.review_status ? (
+                    <Badge tone={sub.review_status === "approved" ? "success" : "neutral"}>
+                      {codeLabel(sub.review_status)}
+                    </Badge>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

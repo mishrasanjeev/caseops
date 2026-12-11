@@ -84,7 +84,10 @@ test("IPLF-UJ-23 runs scoped answers, abstention, and write-proposal exceptions"
   await expect(page).toHaveURL(destination);
   await page.goBack();
   await page.getByRole("button", { name: new RegExp(`Ask.*Aster assistant ${runId}`) }).click();
-  await expect(page.getByText(/mock · caseops-mock-1/)).toBeVisible();
+  // BUG-071: internal model identifiers are omitted from user-facing assistant turns.
+  await expect(page.locator('[data-turn-role="assistant"]').last()).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(`AI-${runId}`, "i") })).toBeVisible();
+  await expect(page.getByText(/mock · caseops-mock-1/)).toHaveCount(0);
 
   await page
     .getByRole("textbox", { name: "Ask this workspace" })

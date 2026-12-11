@@ -14,6 +14,7 @@ InvoiceStatusLiteral = Literal[
     "issued",
     "partially_paid",
     "paid",
+    "rejected",
     "void",
 ]
 PaymentAttemptStatusLiteral = Literal[

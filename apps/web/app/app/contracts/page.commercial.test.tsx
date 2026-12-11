@@ -34,8 +34,8 @@ describe("contracts list commercial columns", () => {
     </QueryClientProvider>);
     expect(await screen.findByText("K-1")).toBeInTheDocument();
     expect(screen.getByText(/^(US)?\$1,20,00,000$/)).toBeInTheDocument();
-    expect(screen.getByText("executed")).toBeInTheDocument();
+    expect(screen.getByText("Executed")).toBeInTheDocument();
     expect(screen.getByText("RUPEES 2,50,000.50")).toBeInTheDocument();
-    expect(screen.getByText("negotiation")).toBeInTheDocument();
+    expect(screen.getByText("Negotiation")).toBeInTheDocument();
   });
 });

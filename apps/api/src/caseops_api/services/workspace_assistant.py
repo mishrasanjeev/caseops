@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.problem_details import ProblemHTTPException
@@ -610,6 +610,7 @@ def list_assistant_sessions(
     session_title: str | None,
     limit: int,
     offset: int,
+    query: str | None = None,
     cursor: str | None = None,
     include_total: bool = True,
 ) -> AssistantSessionListResponse:
@@ -629,6 +630,37 @@ def list_assistant_sessions(
         statement = statement.where(AssistantSession.status == session_status)
     if session_title is not None:
         statement = statement.where(AssistantSession.title == session_title)
+    cleaned_query = " ".join((query or "").split())
+    if cleaned_query:
+        pattern = _like_pattern(cleaned_query)
+        matching_matter_scope = exists(
+            select(1)
+            .select_from(AssistantSessionScope)
+            .join(
+                Matter,
+                and_(
+                    AssistantSessionScope.scope_type == "matter",
+                    AssistantSessionScope.scope_id == Matter.id,
+                    Matter.company_id == context.company.id,
+                    visible_matters_filter(session, context=context),
+                ),
+            )
+            .where(
+                AssistantSessionScope.company_id == context.company.id,
+                AssistantSessionScope.session_id == AssistantSession.id,
+                or_(
+                    Matter.title.ilike(pattern, escape="\\"),
+                    Matter.matter_code.ilike(pattern, escape="\\"),
+                    Matter.client_name.ilike(pattern, escape="\\"),
+                ),
+            )
+        )
+        statement = statement.where(
+            or_(
+                AssistantSession.title.ilike(pattern, escape="\\"),
+                matching_matter_scope,
+            )
+        )
     # Bug-006: the page states the server total so the UI never hides history
     # behind a silent cap.
     total = (

@@ -297,7 +297,7 @@ describe("CaseTrackingPage", () => {
     render(withClient(<CaseTrackingPage />));
 
     expect(await screen.findByTestId("case-tracking-disabled")).toBeInTheDocument();
-    expect(screen.getByText("Delhi High Court / Delhi")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-tracking-support-matrix")).not.toBeInTheDocument();
     expect(screen.queryByText(/refresh cost/i)).not.toBeInTheDocument();
     expect(screen.getByText(/No provider calls made/i)).toBeInTheDocument();
     await user.type(screen.getByTestId("case-tracking-query"), "Example Petitioner");
@@ -831,6 +831,14 @@ describe("CaseTrackingPage", () => {
       await user.tab();
       expect(remove).toHaveFocus();
       expect(await screen.findByRole("tooltip", { name: "Delete bookmark" }, { timeout: 5_000 })).toBeInTheDocument();
+    });
+
+    it("omits the Court support matrix card and never queries support matrix (BUG-076)", async () => {
+      render(withClient(<CaseTrackingPage />));
+      await screen.findByTestId("case-tracking-search");
+      expect(screen.queryByTestId("case-tracking-support-matrix")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Court support matrix/i)).not.toBeInTheDocument();
+      expect(fetchCaseTrackingSupportMatrixMock).not.toHaveBeenCalled();
     });
   });
 });
