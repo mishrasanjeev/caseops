@@ -239,7 +239,7 @@ export default function ProviderOperationsPage() {
         <Button
           type="button"
           size="sm"
-          variant={view === "all" ? "primary" : "outline"}
+          variant={view === "all" ? "selected" : "outline"}
           aria-pressed={view === "all"}
           onClick={() => setView("all")}
         >
@@ -248,7 +248,7 @@ export default function ProviderOperationsPage() {
         <Button
           type="button"
           size="sm"
-          variant={view === "open" ? "primary" : "outline"}
+          variant={view === "open" ? "selected" : "outline"}
           aria-pressed={view === "open"}
           onClick={() => setView("open")}
         >

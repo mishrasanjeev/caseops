@@ -20,16 +20,20 @@ export function NextHearingCell({ matter, date }: { matter: HearingMatter; date:
   const terminal = ["closed", "disposed"].includes(matter.status);
   return (
     <div className="min-w-[6rem] max-w-48 whitespace-normal">
-      <span>{date}</span>
+      <span className="whitespace-nowrap font-mono text-xs">{date}</span>
       {incomplete && !terminal && (
         <Link
           href={`/app/matters/${matter.id}`}
-          className="mt-1 block min-w-[6rem] max-w-full break-words text-xs text-[var(--color-ink-2)] underline"
+          className="mt-0.5 block min-w-[6rem] max-w-full break-words text-xs text-[var(--color-ink-2)] underline underline-offset-2"
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          {invalidCnr ? "Correct CNR for hearing sync" : missingCourt ? "Add court details for hearing sync" : "Add a case or filing number with year for hearing sync"}
+          {/* The row shows the short form. The rest of the sentence stays in
+              the link's name for a screen reader, which hears it out of the
+              table's context. */}
+          {invalidCnr ? "Correct CNR" : missingCourt ? "Add court details" : "Add a case or filing number"}{" "}
+          <span className="sr-only">{invalidCnr || missingCourt ? "for hearing sync" : "with year for hearing sync"}</span>
         </Link>
       )}
     </div>

@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, FileChartColumn, LoaderCircle, Play, RefreshCw, Send } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -232,10 +232,17 @@ function Field({ label: fieldLabel, htmlFor, children }: { label: string; htmlFo
 }
 
 function ReportResult({ report, columns }: { report: IpReportPreview; columns: string[] }) {
+  const headerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = headerRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ behavior: "auto", block: "nearest" });
+    }
+  }, [report.generated_at, report.snapshot_sha256]);
   return (
     <Card className="min-w-0" data-testid="ip-report-result">
       <CardHeader className="gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div ref={headerRef} className="scroll-my-4 flex flex-wrap items-center justify-between gap-3">
           <CardTitle as="h2">{REPORT_LABEL[report.report_kind]}</CardTitle>
           <div className="flex flex-wrap gap-2"><Badge tone={freshnessTone(report.freshness.status)}>{label(report.freshness.status)}</Badge><Badge>{label(report.confidentiality)}</Badge><Badge>{report.row_count} rows</Badge></div>
         </div>

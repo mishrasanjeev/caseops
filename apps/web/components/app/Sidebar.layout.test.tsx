@@ -26,7 +26,7 @@ describe("Sidebar independent scrolling contract", () => {
     }
     // The fixed sidebar's width is held in the shell row by a spacer.
     const spacer = screen.getByTestId("app-sidebar-spacer");
-    expect(spacer.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-64", "shrink-0", "md:block"]));
+    expect(spacer.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-56", "shrink-0", "md:block"]));
     const nav = screen.getByTestId("sidebar-nav-scroller");
     for (const token of ["min-h-0", "overflow-y-auto", "overscroll-contain"]) {
       expect(nav.className.split(/\s+/)).toContain(token);
@@ -44,7 +44,7 @@ describe("Sidebar independent scrolling contract", () => {
     // The site footer after the shell is kept clear of the fixed sidebar.
     const css = readFileSync(path.join(__dirname, "../../app/globals.css"), "utf8");
     expect(css).toMatch(
-      /body:has\(\[data-app-shell\]\) > aside\[aria-label="CaseOps product ownership"\] \{\s*padding-left: 16rem;/,
+      /body:has\(\[data-app-shell\]\) > aside\[aria-label="CaseOps product ownership"\] \{\s*padding-left: 14rem;/,
     );
   });
 });

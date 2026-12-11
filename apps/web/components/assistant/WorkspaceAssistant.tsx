@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AssistantActionDialog } from "@/components/assistant/AssistantActionDialog";
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
 import { Button } from "@/components/ui/Button";
+import { pageTitleClass } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Input } from "@/components/ui/Input";
 import {
@@ -1034,13 +1035,13 @@ export function WorkspaceAssistant() {
 
   return (
     <div className="min-w-0">
-      <header className="flex min-w-0 flex-col gap-4 border-b border-[var(--color-line)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="rule-double flex min-w-0 flex-col gap-4 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase text-[var(--color-brand-700)]">
+          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
             <MessageSquareText className="h-4 w-4" aria-hidden />
             Answers only from records you can open
           </div>
-          <h1 className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">Ask this Workspace</h1>
+          <h1 className={`mt-1 ${pageTitleClass}`}>Ask this Workspace</h1>
           {active ? (
             <p className="mt-1 truncate text-sm text-[var(--color-mute)]">
               {active.title} · retained until {formatDate(active.retention_expires_at)}

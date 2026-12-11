@@ -120,7 +120,7 @@ export function SignInForm() {
       </header>
 
       <section className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 pb-16">
-        <Card>
+        <Card boxed>
           <CardHeader>
             <CardTitle as="h1" className="text-lg">
               {tab === "new" ? "Create your CaseOps workspace" : "Sign in to your workspace"}

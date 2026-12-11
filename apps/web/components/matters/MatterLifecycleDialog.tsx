@@ -106,10 +106,13 @@ export function MatterLifecycleDialog({
     >
       {openedFromOutside ? null : (
         <DialogTrigger asChild>
+          {/* In a table row the action is a quiet text button, so it does not
+              read as heavier than the row's status beside it. */}
           <Button
             type="button"
-            variant="outline"
+            variant={compact ? "ghost" : "outline"}
             size="sm"
+            className={compact ? "px-1.5 [font-weight:400] underline underline-offset-2" : undefined}
             disabled={!matter.updated_at}
             title={
               matter.updated_at
@@ -118,7 +121,7 @@ export function MatterLifecycleDialog({
             }
             data-testid={isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"}
           >
-            {isReopen ? (
+            {compact ? null : isReopen ? (
               <ArchiveRestore className="h-4 w-4" aria-hidden />
             ) : (
               <Archive className="h-4 w-4" aria-hidden />

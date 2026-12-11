@@ -21,16 +21,14 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--color-line)] bg-white px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-[var(--color-rule)] px-6 py-9 text-center",
         className,
       )}
     >
       {Icon ? (
-        <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--color-brand-50)] text-[var(--color-brand-700)]">
-          <Icon className="h-5 w-5" aria-hidden />
-        </span>
+        <Icon className="h-5 w-5 text-[var(--color-mute)]" aria-hidden />
       ) : null}
-      <h3 className="text-base font-semibold tracking-tight text-[var(--color-ink)]">{title}</h3>
+      <h3 className="text-[0.9375rem] font-semibold tracking-tight text-[var(--color-ink)]">{title}</h3>
       {description ? (
         <p className="max-w-md text-sm leading-relaxed text-[var(--color-mute)]">{description}</p>
       ) : null}

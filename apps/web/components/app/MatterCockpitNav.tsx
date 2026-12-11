@@ -82,11 +82,13 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
         aria-current={active ? "page" : undefined}
         data-testid={testId}
         className={cn(
-          "inline-flex min-h-11 items-center rounded-md px-3 py-1.5 text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-0",
+          // An underline marks the current page; the tabs sit on the rule
+          // under the strip, as section tabs do in a printed register.
+          "-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-9",
           className,
           active
-            ? "bg-white text-[var(--color-ink)] shadow-[var(--shadow-soft)]"
-            : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
+            ? "border-[var(--color-ink)] text-[var(--color-ink)]"
+            : "border-transparent text-[var(--color-mute)] hover:text-[var(--color-ink)]",
         )}
       >
         {tab.label}
@@ -95,12 +97,12 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
   };
 
   return (
-    <nav aria-label="Matter cockpit tabs" className="flex flex-col gap-2">
+    <nav aria-label="Matter cockpit tabs" className="flex flex-col">
       <div
         data-testid="matter-tabs-primary"
         // Wraps instead of scrolling sideways, so no tab is ever off screen:
         // one row from a laptop up, two or three on a tablet or phone.
-        className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-1"
+        className="flex flex-wrap items-end gap-x-5 border-b border-[var(--color-line)]"
       >
         {tabs.map((tab) => link(tab, "whitespace-nowrap"))}
         {currentMoreTab ? link(currentMoreTab, "whitespace-nowrap", "matter-tabs-current") : null}
@@ -111,7 +113,7 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
           aria-controls={panelId}
           onClick={() => setChosen({ path: pathname, open: !moreOpen })}
           data-testid="matter-tabs-more"
-          className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-[var(--color-mute)] transition-all hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-0"
+          className="-mb-px inline-flex min-h-11 items-center gap-1 whitespace-nowrap border-b-2 border-transparent px-0.5 text-sm font-semibold text-[var(--color-mute)] transition-colors hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] md:min-h-9"
         >
           More
           <ChevronDown
@@ -126,13 +128,13 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
         data-testid="matter-tabs-more-panel"
         // Two columns until a laptop: beside the sidebar a tablet leaves too
         // little width for three columns of these names.
-        className="grid gap-x-6 gap-y-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-2 lg:grid-cols-3"
+        className="grid gap-x-6 gap-y-3 border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 pb-3 pt-2 sm:grid-cols-2 lg:grid-cols-3"
       >
         {moreGroups.map((group) => (
           <div key={group.label} role="group" aria-label={group.label} className="flex min-w-0 flex-col gap-1">
             <div
               aria-hidden
-              className="px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+              className="px-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
             >
               {group.label}
             </div>

@@ -146,7 +146,7 @@ const EMPTY_FILTERS: NoticeFilters = {
 
 const STATUS_OPTIONS = ["Open", "Under Review", "Response Pending", "Responded", "Closed"];
 const selectClass =
-  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
+  "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
 
 function emptyDraft(): NoticeDraft {
   const today = todayLocalDateInput();
@@ -836,10 +836,11 @@ function NoticeFormDialog({
 
 function SummaryCard({ title, value, description, warning = false, testId }: { title: string; value: number; description: string; warning?: boolean; testId?: string }) {
   return (
-    <Card data-testid={testId ?? `notice-summary-${title.toLowerCase().replace(/\s/g, "-")}`}>
-      <CardHeader className="pb-3"><CardTitle>{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader>
-      <CardContent className="pt-4"><div className={warning ? "flex items-center gap-2 text-3xl font-semibold text-amber-800" : "text-3xl font-semibold text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div></CardContent>
-    </Card>
+    <div className="flex min-w-0 flex-col gap-1 bg-[var(--color-bg)] px-4 py-3" data-testid={testId ?? `notice-summary-${title.toLowerCase().replace(/\s/g, "-")}`}>
+      <div className="text-sm font-semibold text-[var(--color-ink)]">{title}</div>
+      <div className={warning ? "flex items-center gap-2 font-mono text-2xl font-medium text-amber-800" : "font-mono text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
+      <div className="text-xs text-[var(--color-mute)]">{description}</div>
+    </div>
   );
 }
 
@@ -1408,8 +1409,8 @@ export default function NoticesPage() {
       <PageHeader eyebrow="Workspace" title="Notice management" description="Receive, send, assign, track, and search notices across the workspace - with or without a linked matter." actions={canCreate ? <Button type="button" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> New notice</Button> : null} />
       {!canCreate ? <div className="rounded-xl border border-[var(--color-line)] bg-white px-4 py-3 text-sm text-[var(--color-mute)]" data-testid="notices-read-only">You have read-only notice access. Ask a workspace administrator for document upload permission to create notices.</div> : null}
       <>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>
-        <Card><CardHeader><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Notice register</CardTitle><CardDescription>Every notice in this workspace, including older ones recorded only on a matter.</CardDescription></div><div className="flex gap-2" role="tablist" aria-label="Notice direction"><Button type="button" size="sm" variant={activeDirection === "received" ? "primary" : "outline"} role="tab" aria-selected={activeDirection === "received"} onClick={() => setActiveDirection("received")} data-testid="notices-received-tab"><Inbox className="h-4 w-4" aria-hidden /> Received ({receivedTotal})</Button><Button type="button" size="sm" variant={activeDirection === "sent" ? "primary" : "outline"} role="tab" aria-selected={activeDirection === "sent"} onClick={() => setActiveDirection("sent")} data-testid="notices-sent-tab"><Send className="h-4 w-4" aria-hidden /> Sent ({sentTotal})</Button></div></div></CardHeader>
+        <div className="grid gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>
+        <Card><CardHeader><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Notice register</CardTitle><CardDescription>Every notice in this workspace, including older ones recorded only on a matter.</CardDescription></div><div className="flex gap-2" role="tablist" aria-label="Notice direction"><Button type="button" size="sm" variant={activeDirection === "received" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "received"} onClick={() => setActiveDirection("received")} data-testid="notices-received-tab"><Inbox className="h-4 w-4" aria-hidden /> Received ({receivedTotal})</Button><Button type="button" size="sm" variant={activeDirection === "sent" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "sent"} onClick={() => setActiveDirection("sent")} data-testid="notices-sent-tab"><Send className="h-4 w-4" aria-hidden /> Sent ({sentTotal})</Button></div></div></CardHeader>
           <CardContent className="flex flex-col gap-5">
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6" role="group" aria-label="Notice filters">
               <div className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-2"><Label htmlFor="notice-search">Search</Label><div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-mute)]" aria-hidden /><Input id="notice-search" className="pl-9" value={filters.query} onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))} placeholder="Subject, authority, owner, matter..." /></div></div>

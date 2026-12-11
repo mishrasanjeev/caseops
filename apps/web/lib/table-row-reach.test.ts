@@ -59,6 +59,8 @@ const ACKNOWLEDGED: Record<string, string> = {
   "components/platform/PlatformLeads.tsx#1": "read-only operator report",
   // The row action is the first column, so it is on screen at every width.
   "app/app/ip/renewals/page.tsx#1": "row action is the first column",
+  // The table is never wider than its container, so nothing scrolls out of view.
+  "app/app/page.tsx#1": "takes its section's width with wrapping cells; a phone drops the court column, so the matter link is on screen at every width",
   "app/app/matters/imports/page.tsx#2": "whole row opens the import; the first column is always on screen",
   // Known offenders in the separate platform operator console, still to fix.
   "app/app/platform-admin/forum-aliases/page.tsx#1": "KNOWN OFFENDER: operator Edit action in a 980px table",

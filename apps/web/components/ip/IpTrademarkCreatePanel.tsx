@@ -395,7 +395,7 @@ export function IpTrademarkCreatePanel({
             const specError = rowErrors[row.key]?.specification;
             const specLength = row.specification.trim().length;
             return (
-              <div key={row.key} className="grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]" data-testid={`ip-tm-class-row-${index}`}>
+              <div key={row.key} className="grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]" data-testid={`ip-tm-class-row-${index}`}>
                 <div className="min-w-0">
                   <NiceClassPicker
                     id={classPickerId(row.key)}

@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { cn } from "@/lib/cn";
 
-/** `onInk` draws the mark for a dark band: a white square on ink. */
+/** `onInk` draws the mark for a dark surface (sidebar or dark band): a white square on ink. */
 export function Logo({ className, onInk = false }: { className?: string; onInk?: boolean }) {
   return (
     <Link

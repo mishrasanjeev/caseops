@@ -746,8 +746,11 @@ async function matterOverviewHearingsAndCompliance({ page, request }) {
 
     // BUG-017: Timeline auto-categorizes past scheduled hearings under Completed hearings with DD-MM-YYYY.
     await page.goto(`${cfg.webBase}/app/matters/${syntheticMatter.id}/timeline`);
-    await expect(page.getByText(/Completed hearings/i)).toBeVisible();
-    await expect(page.getByText("Past unclosed listing")).toBeVisible();
+    const completedHearingsHeading = page.getByRole("heading", { name: "Completed hearings" });
+    await expect(completedHearingsHeading).toBeVisible();
+    const completedHearingsCard = completedHearingsHeading.locator("..").locator("..");
+    await expect(completedHearingsCard.getByText("Past unclosed listing")).toBeVisible();
+    await expect(completedHearingsCard.getByText(/\d{2}-\d{2}-\d{4}/).first()).toBeVisible();
 
     // BUG-108..110: Litigation Intelligence Review Save Note toast preserves decision buttons.
     await page.goto(`${cfg.webBase}/app/matters/${overviewMatterId}/litigation-intelligence`);

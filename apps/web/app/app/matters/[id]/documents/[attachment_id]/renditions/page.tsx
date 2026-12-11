@@ -79,7 +79,7 @@ const PDFViewer = dynamic(
 );
 
 const selectClass =
-  "h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-2)]";
+  "h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-2)]";
 
 type MobilePane = "original" | "processed";
 
@@ -316,7 +316,7 @@ export default function AttachmentRenditionsPage() {
             </Button>
             <Button
               type="button"
-              variant={selected.kind === "ocr" ? "primary" : "outline"}
+              variant={selected.kind === "ocr" ? "selected" : "outline"}
               size="sm"
               aria-pressed={selected.kind === "ocr"}
               disabled={!relatedOcr}
@@ -328,7 +328,7 @@ export default function AttachmentRenditionsPage() {
             </Button>
             <Button
               type="button"
-              variant={selected.kind === "translation" ? "primary" : "outline"}
+              variant={selected.kind === "translation" ? "selected" : "outline"}
               size="sm"
               aria-pressed={selected.kind === "translation"}
               disabled={!relatedTranslation}

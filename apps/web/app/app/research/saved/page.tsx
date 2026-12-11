@@ -61,7 +61,7 @@ export default function SavedResearchPage() {
       <div className="flex items-center justify-between">
         <Button
           size="sm"
-          variant={includeArchived ? "primary" : "outline"}
+          variant={includeArchived ? "selected" : "outline"}
           onClick={() => setIncludeArchived((v) => !v)}
           data-testid="saved-research-toggle-archived"
         >

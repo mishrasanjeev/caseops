@@ -451,7 +451,8 @@ function RunCheckDialog({
         <Button
           type="button"
           size="sm"
-          variant="secondary"
+          variant="outline"
+          className="shrink-0 whitespace-nowrap"
           data-testid="conflict-run-open"
         >
           Run check

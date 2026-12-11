@@ -80,7 +80,7 @@ export function ManageTagsDialog({ tags }: { tags: TagOption[] }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" data-testid="manage-tags-open">
+        <Button type="button" variant="ghost" size="sm" data-testid="manage-tags-open">
           <Settings2 className="h-4 w-4" aria-hidden /> Manage tags
         </Button>
       </DialogTrigger>

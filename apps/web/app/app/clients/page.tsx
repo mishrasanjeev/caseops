@@ -33,6 +33,7 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { cn } from "@/lib/cn";
 import {
   type ClientRecord,
   type ClientType,
@@ -131,7 +132,7 @@ function ClientCard({ client }: { client: ClientRecord }): React.JSX.Element {
       className="block"
       data-testid={`client-card-${client.id}`}
     >
-      <Card className={!client.is_active ? "opacity-60" : undefined}>
+      <Card boxed className={cn("h-full transition-colors hover:border-[var(--color-ink-3)]", !client.is_active && "opacity-60")}>
         <CardContent className="flex flex-col gap-3 py-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">

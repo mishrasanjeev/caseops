@@ -48,7 +48,7 @@ export function ScheduleHearingDialog({
   matterId,
   triggerLabel = "Schedule hearing",
   triggerSize = "sm",
-  triggerVariant = "secondary",
+  triggerVariant = "primary",
 }: {
   matterId: string;
   triggerLabel?: string;

@@ -39,7 +39,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <main
               id="main"
               tabIndex={-1}
-              className="min-w-0 flex-1 px-5 py-6 focus:outline-none md:px-8 md:py-8"
+              className="min-w-0 flex-1 px-4 py-5 focus:outline-none md:px-7 md:py-6"
             >
               {children}
             </main>

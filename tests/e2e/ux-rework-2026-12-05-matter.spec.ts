@@ -130,6 +130,15 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
   await expectNothingOffScreenSideways(nav, "The matter tabs stay inside a 1024 px window");
   await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeInViewport();
 
+  // Beside the sidebar the page column is too narrow for the team and the
+  // matter's menu to sit next to the title, so they go under it and the title
+  // keeps the column's width instead of breaking a word to a line.
+  const titleBox = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const navBox = (await nav.boundingBox())!;
+  expect(titleBox.width, "The matter title keeps the page column's width at 1024 px").toBeGreaterThanOrEqual(
+    navBox.width - 2,
+  );
+
   // More holds the other eleven pages, grouped by what they are for.
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
@@ -240,7 +249,7 @@ test("[local-only] the overview and the Hearings tab put the working cards first
   await expect(heading(page, "Open tasks")).toBeVisible();
   await expect(conflict).toBeVisible();
   await expect(counsel).toBeVisible();
-  const hearingsCard = heading(page, "Upcoming hearings").locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]");
+  const hearingsCard = heading(page, "Upcoming hearings").locator("xpath=ancestor::div[@data-card][1]");
   at = await boxes(page, {
     hearings: heading(page, "Upcoming hearings"),
     hearingsCard,

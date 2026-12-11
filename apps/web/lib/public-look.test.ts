@@ -186,13 +186,13 @@ describe("the public pages have their own look", () => {
 });
 
 describe("the public pages leave the product as it was", () => {
-  it("gives the product's buttons the values Button had written into it", () => {
-    expect(theme.get("--button-primary-bg")).toBe("var(--color-ink)");
-    expect(theme.get("--button-primary-bg-hover")).toBe("var(--color-ink-2)");
+  it("gives the product's buttons the bound-register values in @theme", () => {
+    expect(theme.get("--button-primary-bg")).toBe("var(--color-brand-700)");
+    expect(theme.get("--button-primary-bg-hover")).toBe("var(--color-brand-800)");
     // Tailwind's own white, as `text-white` and `bg-white` were.
     expect(theme.get("--button-primary-text")).toBe("var(--color-white)");
     expect(theme.get("--button-outline-bg")).toBe("var(--color-white)");
-    expect(theme.get("--button-outline-border")).toBe("var(--color-line)");
+    expect(theme.get("--button-outline-border")).toBe("var(--color-rule)");
   });
 
   it("keeps the public typefaces and colours out of the theme", () => {

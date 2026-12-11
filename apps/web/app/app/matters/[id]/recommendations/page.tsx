@@ -277,7 +277,7 @@ export default function MatterRecommendationsPage() {
                     setSelectedObjective(event.target.value as ObjectiveSelection)
                   }
                   data-testid="recommendation-objective-select"
-                  className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1"
+                  className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1"
                 >
                   {OBJECTIVE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
+import { cn } from "@/lib/cn";
 import type { ForumCatalogEntry } from "@/lib/api/schemas";
 
 export type ForumSelection = {
@@ -237,17 +238,17 @@ function consumerDistrictFallbackSelection(
 }
 
 function selectClassName() {
-  return "h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
+  return "h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
 }
 
 function statusClassName(tone: "info" | "warning" | "error") {
   if (tone === "error") {
-    return "md:col-span-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800";
+    return "md:col-span-full rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800";
   }
   if (tone === "warning") {
-    return "md:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900";
+    return "md:col-span-full rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900";
   }
-  return "md:col-span-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs text-[var(--color-mute)]";
+  return "md:col-span-full rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs text-[var(--color-mute)]";
 }
 
 function unique(values: Array<string | null | undefined>): string[] {
@@ -346,6 +347,7 @@ export function ForumSelector({
   showCourtSearch = true,
   statusMessage = null,
   statusTone = "info",
+  columns = 2,
 }: {
   entries: ForumCatalogEntry[];
   value: ForumSelection;
@@ -355,6 +357,8 @@ export function ForumSelector({
   showCourtSearch?: boolean;
   statusMessage?: string | null;
   statusTone?: "info" | "warning" | "error";
+  /** Fields per row from a tablet up; 3 where the form is wide enough. */
+  columns?: 2 | 3;
 }) {
   const [courtSearch, setCourtSearch] = useState("");
   const sortedEntries = useMemo(() => [...entries].sort(byOrder), [entries]);
@@ -514,7 +518,7 @@ export function ForumSelector({
   );
 
   return (
-    <div className="grid gap-3 md:grid-cols-2" data-testid={`${idPrefix}-root`}>
+    <div className={cn("grid gap-3", columns === 3 ? "md:grid-cols-3" : "md:grid-cols-2")} data-testid={`${idPrefix}-root`}>
       {statusMessage ? (
         <div
           className={statusClassName(statusTone)}
@@ -524,7 +528,7 @@ export function ForumSelector({
         </div>
       ) : null}
 
-      {showCourtSearch ? <div className="relative md:col-span-2">
+      {showCourtSearch ? <div className="relative md:col-span-full">
         <Label htmlFor={`${idPrefix}-court-search`}>Find exact court or approved alias</Label>
         <Input
           id={`${idPrefix}-court-search`}
@@ -1085,7 +1089,7 @@ export function ForumSelector({
       ) : null}
 
       {selectedEntry ? (
-        <div className="md:col-span-2 text-xs text-[var(--color-mute)]">
+        <div className="md:col-span-full text-xs text-[var(--color-mute)]">
           {selectedEntry.lineage}
           {selectedEntry.court_id
             ? " - linked court profile"

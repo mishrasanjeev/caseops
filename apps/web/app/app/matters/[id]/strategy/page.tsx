@@ -650,7 +650,7 @@ function StrategyCard({
     // it does, surface it as a degraded state rather than crashing
     // the page.
     return (
-      <Card className="border-amber-300 bg-amber-50">
+      <Card boxed className="border-amber-300 bg-amber-50">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base text-amber-900">
             <AlertTriangle className="h-4 w-4" aria-hidden />

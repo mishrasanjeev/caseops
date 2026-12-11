@@ -197,7 +197,7 @@ export default function ForeignAssociatesPage() {
           <Button
             key={value}
             size="sm"
-            variant={queue === value ? "primary" : "outline"}
+            variant={queue === value ? "selected" : "outline"}
             onClick={() => { setQueue(value); setCreating(false); setSelectedId(null); }}
           >
             {label}
@@ -267,6 +267,7 @@ function Field({
   id: explicitId,
   hint,
   error,
+  reserveFeedbackSpace = false,
 }: {
   label: string;
   children: ReactNode;
@@ -274,6 +275,7 @@ function Field({
   id?: string;
   hint?: ReactNode;
   error?: string;
+  reserveFeedbackSpace?: boolean;
 }) {
   const generatedId = useId();
   const childId = isValidElement(children) ? (children.props as { id?: string }).id : undefined;
@@ -288,12 +290,13 @@ function Field({
         "aria-invalid": error ? true : undefined,
       })
     : children;
+  const feedbackReserve = reserveFeedbackSpace ? "min-h-[4rem] scroll-mb-4" : "";
   return (
     <div className={`grid min-w-0 content-start gap-1.5 ${wide ? "md:col-span-2 xl:col-span-4" : ""}`}>
       <Label htmlFor={id}>{label}</Label>
       {control}
-      {hint ? <div id={hintId} className="min-w-0 break-words text-xs leading-relaxed text-[var(--color-mute)]">{hint}</div> : null}
-      {error ? <p id={errorId} role="alert" className="min-w-0 break-words text-xs font-medium text-[var(--color-danger-text)]">{error}</p> : null}
+      {hint ? <div id={hintId} className={`min-w-0 break-words text-xs leading-relaxed text-[var(--color-mute)] ${feedbackReserve}`}>{hint}</div> : null}
+      {error ? <p id={errorId} role="alert" className={`min-w-0 break-words text-xs font-medium text-[var(--color-danger-text)] ${feedbackReserve}`}>{error}</p> : null}
     </div>
   );
 }
@@ -1306,7 +1309,7 @@ function ReminderPanel({ workspace, docket, canWrite }: { workspace: IpForeignAs
     onError: (error) => toast.error(apiErrorMessage(error, "Could not schedule reminders.")),
   });
   return <div className="min-w-0 space-y-4"><Card><CardHeader><CardTitle as="h3">Acknowledgement reminders</CardTitle></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); schedule.mutate(); }}>
-    <Field id="fa-reminder-offsets" label="Reminder offsets before due" hint={parsedOffsets.ok ? `Before the acknowledgement is due: ${parsedOffsets.hours.join(", ")} hours. ${REMINDER_OFFSET_FORMAT_HINT}` : undefined} error={offsetError}><Input value={offsets} onChange={(event) => setOffsets(event.target.value)} /></Field>
+    <Field id="fa-reminder-offsets" label="Reminder offsets before due" hint={parsedOffsets.ok ? `Before the acknowledgement is due: ${parsedOffsets.hours.join(", ")} hours. ${REMINDER_OFFSET_FORMAT_HINT}` : undefined} error={offsetError} reserveFeedbackSpace><Input value={offsets} onChange={(event) => setOffsets(event.target.value)} /></Field>
     <Field id="fa-reminder-escalation" label="Escalate after hours" error={escalationError}><Input type="number" min="1" max="168" step="1" value={escalationHours} onChange={(event) => setEscalationHours(event.target.value)} /></Field>
     <Field label="Channels" wide><div className="flex min-w-0 flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={inApp} onChange={(event) => setInApp(event.target.checked)} />In app</label><label className="flex items-center gap-2"><input type="checkbox" checked={email} onChange={(event) => setEmail(event.target.checked)} />Email</label></div></Field>
     <div className="flex min-w-0 md:col-span-2 xl:col-span-4"><Button className="w-full sm:w-auto" type="submit" disabled={schedule.isPending || !canWrite || workspace.instruction.status !== "dispatched" || workspace.acknowledgement_status !== "outstanding" || (!inApp && !email) || !parsedOffsets.ok || Boolean(escalationError)}>{schedule.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}Schedule reminders</Button></div>

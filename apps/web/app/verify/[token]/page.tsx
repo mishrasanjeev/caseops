@@ -157,7 +157,7 @@ export default function VerifyBillingDocumentPage() {
   const notFound = !valid || query.isError;
   return (
     <main className="flex min-h-screen justify-center bg-[var(--color-bg)] px-4 py-10">
-      <Card className="h-fit w-full max-w-xl">
+      <Card boxed className="h-fit w-full max-w-xl">
         <CardHeader>
           <CardTitle as="h1" className="text-lg">Billing document verification</CardTitle>
           <CardDescription>

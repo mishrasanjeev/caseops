@@ -56,8 +56,7 @@ import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
-import { FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
-import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+import { DISPOSED_MATTER_LABEL, FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
 import {
   claimFilterError,
   formatClaimAmount,
@@ -326,7 +325,7 @@ export default function MattersPage() {
         accessorKey: "matter_code",
         header: "Code",
         cell: (ctx) => (
-          <span className="font-mono text-xs text-[var(--color-ink-2)]">
+          <span className="whitespace-nowrap font-mono text-xs text-[var(--color-ink-2)]">
             {ctx.getValue<string>()}
           </span>
         ),
@@ -335,12 +334,14 @@ export default function MattersPage() {
         accessorKey: "title",
         header: "Matter",
         cell: (ctx) => (
-          <div className="flex flex-col">
-            <span className="font-medium text-[var(--color-ink)]">
+          // Two lines of title and one of parties at most, so a long
+          // name cannot make one row several times the height of the rest.
+          <div className="flex min-w-[13rem] flex-col">
+            <span className="line-clamp-2 font-semibold text-[var(--color-ink)]">
               {ctx.getValue<string>()}
             </span>
             {ctx.row.original.client_name ? (
-              <span className="text-xs text-[var(--color-mute)]">
+              <span className="line-clamp-1 text-xs text-[var(--color-mute)]">
                 v. {ctx.row.original.opposing_party ?? "—"} ·{" "}
                 {ctx.row.original.client_name}
               </span>
@@ -360,6 +361,7 @@ export default function MattersPage() {
           <CourtName
             name={ctx.getValue<string | null>()}
             websiteUrl={ctx.row.original.court_website_url}
+            className="min-w-[7.5rem]"
             testId={`matter-court-${ctx.row.original.id}`}
           />
         ),
@@ -373,7 +375,7 @@ export default function MattersPage() {
         accessorKey: "claim_amount_minor",
         header: "Claim",
         cell: (ctx) => (
-          <span className="tabular-nums text-[var(--color-ink-2)]">
+          <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
             {formatClaimAmount(
               ctx.row.original.claim_amount_minor,
               ctx.row.original.claim_currency,
@@ -423,7 +425,7 @@ export default function MattersPage() {
               {canEditMatters && !isReopen ? (
                 <select
                   aria-label={`Status for ${matter.matter_code}`}
-                  className="h-9 min-w-32 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+                  className="h-8 w-[6.75rem] rounded-md border border-[var(--color-line)] bg-white px-1.5 text-[0.8125rem] text-[var(--color-ink)]"
                   value={matter.status}
                   disabled={rowPending || !matter.updated_at}
                   onChange={(event) => {
@@ -557,10 +559,12 @@ export default function MattersPage() {
   const filterPanel = (
     <div
       id="matter-filters"
-      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3`}
+      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-3`}
     >
+      {/* From 1280 px the six filters and Apply share one row, so the list
+          starts near the top of the screen. */}
       <div
-        className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6"
+        className="grid min-w-0 gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_repeat(2,minmax(0,0.9fr))_auto] xl:items-end"
         role="group"
         aria-label="Matter filters"
         data-testid="matter-filter-grid"
@@ -666,13 +670,13 @@ export default function MattersPage() {
         {claimError ? (
           <p
             role="alert"
-            className="text-sm text-[var(--color-danger-500)] sm:col-span-2 lg:col-span-3 2xl:col-span-6"
+            className="text-sm text-[var(--color-danger-700)] sm:col-span-2 lg:col-span-3 xl:order-last xl:col-span-full"
             data-testid="matter-claim-filter-error"
           >
             {claimError}
           </p>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1">
           <Button
             type="button"
             variant="outline"
@@ -718,7 +722,7 @@ export default function MattersPage() {
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Suspense fallback={null}>
         <SearchParamsFilterSync onSync={syncFromUrl} />
       </Suspense>

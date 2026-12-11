@@ -672,8 +672,8 @@ function CreateRecordal({
             <fieldset className="min-w-0">
               <legend className="mb-1 text-sm font-medium">Scope</legend>
               <div className="flex min-w-0 flex-wrap gap-2">
-                <Button type="button" size="sm" aria-pressed={scopeKind === "whole_right"} variant={scopeKind === "whole_right" ? "primary" : "outline"} onClick={() => setScopeKind("whole_right")}>Whole right</Button>
-                <Button type="button" size="sm" aria-pressed={scopeKind === "partial"} variant={scopeKind === "partial" ? "primary" : "outline"} onClick={() => setScopeKind("partial")}>Partial</Button>
+                <Button type="button" size="sm" aria-pressed={scopeKind === "whole_right"} variant={scopeKind === "whole_right" ? "selected" : "outline"} onClick={() => setScopeKind("whole_right")}>Whole right</Button>
+                <Button type="button" size="sm" aria-pressed={scopeKind === "partial"} variant={scopeKind === "partial" ? "selected" : "outline"} onClick={() => setScopeKind("partial")}>Partial</Button>
               </div>
             </fieldset>
             <div className="min-w-0 md:col-span-2">
