@@ -547,6 +547,7 @@ def update_inbox_record(session, *, context, notification_id, payload):
         lock_for_update=True,
         load_locked_children=False,
         commit_access_denial=False,
+        required_access_level="view",
     )
     note = session.scalar(
         select(InAppNotification)

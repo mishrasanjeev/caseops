@@ -159,6 +159,7 @@ def test_families_group_by_client_and_report_ungrouped(client: TestClient) -> No
         token,
         name="Shared Trademark Client",
         primary_contact_email="shared-client@example.com",
+        kyc_status="verified",
     )
     assert shared_client_response.status_code == 200, shared_client_response.text
     shared_client = shared_client_response.json()

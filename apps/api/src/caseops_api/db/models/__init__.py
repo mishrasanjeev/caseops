@@ -10,6 +10,7 @@ from caseops_api.db import ip_journal_feed_models as _journal_feed_models
 from caseops_api.db import ip_official_search_models as _official_search_models
 from caseops_api.db import matter_readthrough_page_models as _readthrough_models
 from caseops_api.db import native_auth_models
+from caseops_api.db import outside_counsel_workflow_models as _oc_workflow_models
 from caseops_api.db import task_queue_page_models as _queue_models
 from caseops_api.db import workspace_conduct_models as _conduct_models
 from caseops_api.db.ai_spend_models import (
@@ -553,6 +554,15 @@ WorkspaceConductAcceptance = _conduct_models.WorkspaceConductAcceptance
 WorkspaceConductReport = _conduct_models.WorkspaceConductReport
 MatterAttachmentRendition = _rendition_models.MatterAttachmentRendition
 ClientKycDocument = _client_kyc_models.ClientKycDocument
+OutsideCounselTaskStatus = _oc_workflow_models.OutsideCounselTaskStatus
+OutsideCounselTaskPriority = _oc_workflow_models.OutsideCounselTaskPriority
+OutsideCounselFileStage = _oc_workflow_models.OutsideCounselFileStage
+OutsideCounselFileReviewStatus = _oc_workflow_models.OutsideCounselFileReviewStatus
+OutsideCounselTask = _oc_workflow_models.OutsideCounselTask
+OutsideCounselTaskReferenceDoc = _oc_workflow_models.OutsideCounselTaskReferenceDoc
+OutsideCounselTaskFile = _oc_workflow_models.OutsideCounselTaskFile
+MatterInvoicePayment = _oc_workflow_models.MatterInvoicePayment
+WorkspaceRegistrationOtp = _oc_workflow_models.WorkspaceRegistrationOtp
 
 install_model_hooks()
 
@@ -927,6 +937,7 @@ __all__ = [
     "MatterInvoice",
     "MatterInvoiceExport",
     "MatterInvoiceLineItem",
+    "MatterInvoicePayment",
     "MatterInvoicePaymentAttempt",
     "MatterNextHearingHistory",
     "MatterNextHearingSource",
@@ -979,9 +990,16 @@ __all__ = [
     "NotificationRuleScopeType",
     "OutsideCounsel",
     "OutsideCounselAssignmentStatus",
+    "OutsideCounselFileReviewStatus",
+    "OutsideCounselFileStage",
     "OutsideCounselPanelStatus",
     "OutsideCounselSpendRecord",
     "OutsideCounselSpendStatus",
+    "OutsideCounselTask",
+    "OutsideCounselTaskFile",
+    "OutsideCounselTaskPriority",
+    "OutsideCounselTaskReferenceDoc",
+    "OutsideCounselTaskStatus",
     "PaymentAttemptStatus",
     "PaymentWebhookEvent",
     "PineLabsProductionActivationDecision",
@@ -1066,5 +1084,6 @@ __all__ = [
     "VoyageUsage",
     "WorkspaceConductAcceptance",
     "WorkspaceConductReport",
+    "WorkspaceRegistrationOtp",
     "utcnow",
 ]

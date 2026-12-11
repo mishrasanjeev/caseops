@@ -799,6 +799,17 @@ def review_rendition(
             "Some pages could not be read. Add a note recording how they were checked.",
         )
     rendition.review_status = payload.review_status
+    if (
+        payload.review_status == RenditionReviewStatus.REVIEWED
+        and rendition.status == RenditionStatus.REVIEW_REQUIRED
+    ):
+        rendition.status = (
+            RenditionStatus.TRANSLATION_COMPLETED
+            if rendition.kind == RenditionKind.TRANSLATION
+            else RenditionStatus.OCR_COMPLETED
+        )
+    elif payload.review_status == RenditionReviewStatus.NEEDS_CORRECTION:
+        rendition.status = RenditionStatus.REVIEW_REQUIRED
     rendition.reviewed_by_membership_id = context.membership.id
     rendition.reviewed_at = utcnow()
     rendition.review_note = (payload.note or "").strip() or None

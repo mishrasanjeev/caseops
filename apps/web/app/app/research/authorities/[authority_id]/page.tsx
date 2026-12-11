@@ -11,12 +11,14 @@
  * API, so this page only explains why it is withheld.
  */
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, FileText, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Download, FileText, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { SourceAction } from "@/components/app/SourceAction";
+import { CitationTreatmentPanel } from "@/components/research/CitationTreatmentPanel";
+import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -27,6 +29,7 @@ import {
   fetchAuthorityDocumentView,
   type AuthorityDocumentView,
 } from "@/lib/api/endpoints";
+import { safeDownloadName, saveBlob } from "@/lib/download";
 import { viewerBackHref } from "@/lib/safe-href";
 
 const REVIEW_LABELS: Record<string, string> = {
@@ -45,6 +48,8 @@ function backLabel(path: string): string {
   if (path.startsWith("/app/courts/judges/")) return "Back to judge profile";
   if (path.startsWith("/app/courts/")) return "Back to court profile";
   if (path === "/app/courts") return "Back to courts";
+  if (path === "/app/research/saved") return "Back to saved research";
+  if (path === "/app/research/reviews") return "Back to intelligent review";
   return "Back to research";
 }
 
@@ -96,6 +101,35 @@ export default function AuthorityViewerPage() {
     .filter(Boolean)
     .join(" · ");
 
+  const handleDownloadText = () => {
+    const headerLines = [
+      doc.title,
+      [doc.court_name, doc.decision_date ? `Decided ${doc.decision_date}` : null]
+        .filter(Boolean)
+        .join(" | "),
+      [doc.neutral_citation, doc.case_number ?? doc.case_reference]
+        .filter(Boolean)
+        .join(" | "),
+      "",
+      doc.provenance_note,
+      "",
+    ].filter((line, idx, arr) => line !== "" || (idx > 0 && arr[idx - 1] !== ""));
+    const body = doc.pages
+      .map((page) =>
+        page.page_number
+          ? `--- Page ${page.page_number} ---\n${page.text}`
+          : page.text,
+      )
+      .join("\n\n");
+    const blob = new Blob([[...headerLines, body].join("\n")], {
+      type: "text/plain;charset=utf-8",
+    });
+    saveBlob(blob, safeDownloadName(`${doc.title}.txt`, "caseops-judgment.txt"));
+  };
+
+  const canDownloadText = doc.text_state === "available" && doc.pages.length > 0;
+  const currentViewerPath = `/app/research/authorities/${encodeURIComponent(authorityId)}`;
+
   return (
     <ReadingColumn className="flex flex-col gap-6" data-testid="authority-viewer">
       {backLink}
@@ -104,13 +138,27 @@ export default function AuthorityViewerPage() {
         title={<span className="[overflow-wrap:anywhere]">{doc.title}</span>}
         description={description}
         actions={
-          doc.source_action.state === "available" ? (
-            <SourceAction action={doc.source_action} originSurface="research" />
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {canDownloadText ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadText}
+                data-testid="authority-viewer-download"
+              >
+                <Download className="h-4 w-4" aria-hidden />
+                Download text
+              </Button>
+            ) : null}
+            {doc.source_action.state === "available" ? (
+              <SourceAction action={doc.source_action} originSurface="research" />
+            ) : null}
+          </div>
         }
       />
       {/* Text first: on a phone the judgment follows the header directly; on
-          wide screens the case details sit in a rail beside it. */}
+          wide screens the case details and citation treatment sit in a rail beside it. */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] xl:items-start">
         <article
           className="min-w-0"
@@ -121,6 +169,10 @@ export default function AuthorityViewerPage() {
         </article>
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Case details">
           <CaseDetails doc={doc} />
+          <CitationTreatmentPanel
+            authorityId={authorityId}
+            fromPath={currentViewerPath}
+          />
           <ProvenanceCard doc={doc} />
         </aside>
       </div>

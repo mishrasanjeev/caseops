@@ -29,6 +29,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AssistantActionDialog } from "@/components/assistant/AssistantActionDialog";
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { Input } from "@/components/ui/Input";
 import {
   Dialog,
   DialogContent,
@@ -63,7 +65,6 @@ import {
 } from "@/lib/api/workspace-assistant";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { internalAppHref } from "@/lib/safe-href";
 
 const TRANSIENT_HISTORY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -196,6 +197,14 @@ export function WorkspaceAssistant() {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | "delete" | null>(null);
   const [startingWhole, setStartingWhole] = useState(false);
+  // BUG-070: filter Recent Conversations by conversation title or linked matter name/code.
+  const [recentSearch, setRecentSearch] = useState("");
+  const [recentSearchResults, setRecentSearchResults] = useState<AssistantSessionSummary[] | null>(null);
+  const [recentSearchTotal, setRecentSearchTotal] = useState(0);
+  const [recentSearchHaveMore, setRecentSearchHaveMore] = useState(false);
+  const [searchingRecent, setSearchingRecent] = useState(false);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
+  const recentSearchSeq = useRef(0);
   // Conversations the user cleared (archived). They are kept out of the
   // working list and one click away, under "Earlier conversations".
   const [earlierOpen, setEarlierOpen] = useState(false);
@@ -328,7 +337,7 @@ export function WorkspaceAssistant() {
     activeSessionsQuery.isError || sessionListDenied
       ? false
       : (activeSessionsQuery.data?.has_more ?? false);
-  const loadingSessions = loadMoreSessionsMutation.isPending;
+  const loadingSessions = loadMoreSessionsMutation.isPending || loadingMoreSearch;
 
   const earlier =
     earlierSessionsQuery.isError || sessionListDenied
@@ -356,6 +365,9 @@ export function WorkspaceAssistant() {
     void queryClient.cancelQueries({ queryKey: ASSISTANT_SESSIONS_KEYS.all });
     queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
     queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+    setRecentSearchResults(null);
+    setRecentSearchTotal(0);
+    setRecentSearchHaveMore(false);
   }
 
   useEffect(() => {
@@ -373,7 +385,76 @@ export function WorkspaceAssistant() {
     };
   }, []);
 
+  useEffect(() => {
+    const trimmed = recentSearch.trim();
+    const seq = ++recentSearchSeq.current;
+    if (!trimmed) {
+      setRecentSearchResults(null);
+      setRecentSearchTotal(0);
+      setRecentSearchHaveMore(false);
+      setSearchingRecent(false);
+      return;
+    }
+    setSearchingRecent(true);
+    const timer = window.setTimeout(() => {
+      void listAssistantSessions({ status: "active", q: trimmed })
+        .then((response) => {
+          if (recentSearchSeq.current !== seq) return;
+          if (response && Array.isArray(response.items)) {
+            const items = sortSessions(response.items);
+            setRecentSearchResults(items);
+            setRecentSearchTotal(typeof response.total === "number" ? response.total : items.length);
+            setRecentSearchHaveMore(Boolean(response.has_more));
+          } else {
+            setRecentSearchResults(null);
+            setRecentSearchTotal(0);
+            setRecentSearchHaveMore(false);
+          }
+        })
+        .catch(() => {
+          if (recentSearchSeq.current !== seq) return;
+          setRecentSearchResults(null);
+          setRecentSearchTotal(0);
+          setRecentSearchHaveMore(false);
+        })
+        .finally(() => {
+          if (recentSearchSeq.current === seq) setSearchingRecent(false);
+        });
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [recentSearch]);
+
+  const trimmedRecentSearch = recentSearch.trim();
+  const visibleRecentSessions = useMemo(() => {
+    if (!trimmedRecentSearch) return sessions;
+    if (recentSearchResults !== null) return recentSearchResults;
+    const needle = trimmedRecentSearch.toLowerCase();
+    return sessions.filter((row) => row.title.toLowerCase().includes(needle));
+  }, [recentSearchResults, sessions, trimmedRecentSearch]);
+
   async function loadMoreSessions() {
+    if (trimmedRecentSearch && recentSearchResults !== null) {
+      if (loadingMoreSearch || !recentSearchHaveMore) return;
+      setLoadingMoreSearch(true);
+      try {
+        const page = await listAssistantSessions({
+          status: "active",
+          q: trimmedRecentSearch,
+          offset: recentSearchResults.length,
+        });
+        const merged = mergeSessions(recentSearchResults, page.items);
+        setRecentSearchResults(merged);
+        setRecentSearchTotal(typeof page.total === "number" ? page.total : merged.length);
+        setRecentSearchHaveMore(Boolean(page.has_more));
+      } catch (caught) {
+        setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more conversations.") });
+      } finally {
+        setLoadingMoreSearch(false);
+      }
+      return;
+    }
     if (loadMoreSessionsMutation.isPending || !sessionsHaveMore) return;
     try {
       const page = await loadMoreSessionsMutation.mutateAsync(sessions.length);
@@ -793,6 +874,12 @@ export function WorkspaceAssistant() {
             total: hadRow ? Math.max(0, current.total - 1) : current.total,
           };
         });
+        if (recentSearchResults?.some((row) => row.id === archived.id)) {
+          setRecentSearchResults((current) =>
+            current ? current.filter((row) => row.id !== archived.id) : current,
+          );
+          setRecentSearchTotal((total) => Math.max(0, total - 1));
+        }
         queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, (current) => {
           const base = current ?? EMPTY_SESSION_LIST;
           const alreadyPresent = base.items.some((row) => row.id === archived.id);
@@ -893,6 +980,12 @@ export function WorkspaceAssistant() {
         total: Math.max(0, current.total - 1),
       };
     });
+    if (recentSearchResults?.some((row) => row.id === deleted.id)) {
+      setRecentSearchResults((current) =>
+        current ? current.filter((row) => row.id !== deleted.id) : current,
+      );
+      setRecentSearchTotal((total) => Math.max(0, total - 1));
+    }
     queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, (current) => {
       if (!current || !current.items.some((row) => row.id === deleted.id)) return current;
       return {
@@ -1147,11 +1240,65 @@ export function WorkspaceAssistant() {
                   <h2 className="text-sm font-semibold text-[var(--color-ink)]">
                     Recent conversations{" "}
                     <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-conversation-count">
-                      ({sessions.length < sessionTotal ? `${sessions.length} of ${sessionTotal}` : sessions.length})
+                      (
+                      {trimmedRecentSearch && recentSearchResults !== null
+                        ? visibleRecentSessions.length < recentSearchTotal
+                          ? `${visibleRecentSessions.length} of ${recentSearchTotal}`
+                          : visibleRecentSessions.length
+                        : trimmedRecentSearch
+                          ? visibleRecentSessions.length
+                          : sessions.length < sessionTotal
+                            ? `${sessions.length} of ${sessionTotal}`
+                            : sessions.length}
+                      )
                     </span>
                   </h2>
-                  <ul className="mt-2 space-y-1">{sessions.map(conversationRow)}</ul>
-                  {sessionsHaveMore ? (
+                  <div className="relative mt-2">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-mute)]"
+                      aria-hidden
+                    />
+                    <Input
+                      value={recentSearch}
+                      onChange={(event) => setRecentSearch(event.target.value.slice(0, 160))}
+                      placeholder="Search conversations or matters…"
+                      aria-label="Search recent conversations"
+                      data-testid="assistant-recent-search"
+                      className="h-9 pl-8 pr-8 text-sm"
+                    />
+                    {recentSearch ? (
+                      <Tooltip label="Clear conversation search">
+                        <button
+                          type="button"
+                          onClick={() => setRecentSearch("")}
+                          aria-label="Clear conversation search"
+                          data-testid="assistant-recent-search-clear"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+                  {visibleRecentSessions.length === 0 ? (
+                    <p
+                      className="mt-2 py-3 text-center text-xs text-[var(--color-mute)]"
+                      role="status"
+                      data-testid="assistant-recent-no-results"
+                    >
+                      {searchingRecent ? "Searching conversations…" : "No results found"}
+                    </p>
+                  ) : (
+                    <div
+                      data-testid="assistant-recent-conversations-scroll"
+                      className="mt-2 max-h-[24rem] overflow-y-auto overscroll-contain scrollbar-none"
+                    >
+                      <ul className="space-y-1">{visibleRecentSessions.map(conversationRow)}</ul>
+                    </div>
+                  )}
+                  {(trimmedRecentSearch && recentSearchResults !== null
+                    ? recentSearchHaveMore
+                    : !trimmedRecentSearch && sessionsHaveMore) ? (
                     <button
                       type="button"
                       onClick={() => void loadMoreSessions()}
@@ -1502,11 +1649,6 @@ function TurnView({
                 </button>
               ))}
             </div>
-          ) : null}
-          {assistant && turn.model ? (
-            <p className="mt-3 text-[11px] text-[var(--color-mute)]">
-              {turn.model.provider} · {turn.model.model} · {turn.model.prompt_tokens + turn.model.completion_tokens} tokens
-            </p>
           ) : null}
           {assistant ? (
             <AIFeedbackControls

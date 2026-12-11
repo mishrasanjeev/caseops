@@ -110,9 +110,9 @@ def test_render_report_builds_account_wise_html_and_plaintext_dashboard() -> Non
     assert '<th scope="col">Till date' in html
     assert '<th scope="row">Matters created</th>' in html
     assert '<th scope="row">Invoiced value (INR)</th>' in html
-    assert "09 Jul 2026" in html
-    assert "29 Jun 2026 - 05 Jul 2026" in html
-    assert "Through 10 Jul 2026" in html
+    assert "09-07-2026" in html
+    assert "29-06-2026 - 05-07-2026" in html
+    assert "Through 10-07-2026" in html
     assert ">1,234</td>" in html
     assert "₹2,500.00" in html
     assert "Law Firms" in html
@@ -126,7 +126,7 @@ def test_render_report_builds_account_wise_html_and_plaintext_dashboard() -> Non
 
     assert "Metric | Daily | Weekly | Monthly | Till date" in text
     assert "Matters created | 12 | 45 | 1,234 | 4,321" in text
-    assert "Daily: 09 Jul 2026" in text
+    assert "Daily: 09-07-2026" in text
     assert "ACCOUNT: Alpha Legal (Active)" in text
     assert "- Active users: 8" in text
 

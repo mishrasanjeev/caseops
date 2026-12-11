@@ -543,6 +543,8 @@ def _stored(engine, seed):
             "notice_reminder_offsets",
             "notice_reply_status",
             "notice_reply_days_remaining",
+            "oc_counsel_name",
+            "oc_task_title",
         }
         fields = set(MatterAttachmentRecord.model_fields) - special
         assert fields <= set(columns), "New attachment DTO field needs its own oracle."
@@ -579,6 +581,8 @@ def _stored(engine, seed):
             notice_reminder_offsets=[7, 3, 1],
             notice_reply_status=None,
             notice_reply_days_remaining=None,
+            oc_counsel_name=None,
+            oc_task_title=None,
         )
         audits = list(
             session.scalars(

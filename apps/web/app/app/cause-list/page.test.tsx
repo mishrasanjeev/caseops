@@ -4,13 +4,22 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { downloadCauseListPdfMock, previewCauseListMock } = vi.hoisted(() => ({
+const {
+  downloadCauseListPdfMock,
+  fetchForumCatalogMock,
+  listCompanyUsersMock,
+  previewCauseListMock,
+} = vi.hoisted(() => ({
   downloadCauseListPdfMock: vi.fn(),
+  fetchForumCatalogMock: vi.fn(),
+  listCompanyUsersMock: vi.fn(),
   previewCauseListMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   downloadCauseListPdf: downloadCauseListPdfMock,
+  fetchForumCatalog: fetchForumCatalogMock,
+  listCompanyUsers: listCompanyUsersMock,
   previewCauseList: previewCauseListMock,
 }));
 
@@ -19,6 +28,99 @@ vi.mock("sonner", () => ({
 }));
 
 import CauseListPage from "./page";
+
+const FORUM_CATALOG = {
+  entries: [
+    {
+      id: "hc:delhi",
+      parent_id: null,
+      court_id: "delhi-hc",
+      name: "Delhi High Court",
+      forum_type: "high_court",
+      forum_level: "high_court",
+      state: "Delhi",
+      district: null,
+      city: "New Delhi",
+      consumer_level: null,
+      source_name: "official",
+      source_url: null,
+      lineage: "High Court · Delhi",
+      display_order: 1,
+      aliases: [],
+    },
+    {
+      id: "hc:bombay",
+      parent_id: null,
+      court_id: "bombay-hc",
+      name: "Bombay High Court",
+      forum_type: "high_court",
+      forum_level: "high_court",
+      state: "Maharashtra",
+      district: null,
+      city: "Mumbai",
+      consumer_level: null,
+      source_name: "official",
+      source_url: null,
+      lineage: "High Court · Maharashtra",
+      display_order: 2,
+      aliases: [],
+    },
+    {
+      id: "sc:india",
+      parent_id: null,
+      court_id: "sc-india",
+      name: "Supreme Court of India",
+      forum_type: "supreme_court",
+      forum_level: "supreme_court",
+      state: null,
+      district: null,
+      city: "New Delhi",
+      consumer_level: null,
+      source_name: "official",
+      source_url: null,
+      lineage: "Supreme Court",
+      display_order: 0,
+      aliases: [],
+    },
+  ],
+};
+
+const COMPANY_USERS = {
+  company_id: "c-1",
+  company_slug: "nova-legal",
+  users: [
+    {
+      membership_id: "mem-1",
+      role: "partner",
+      membership_active: true,
+      user_id: "u-1",
+      email: "arjun@firm.example",
+      full_name: "Arjun Mehta",
+      user_active: true,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+    {
+      membership_id: "mem-2",
+      role: "member",
+      membership_active: true,
+      user_id: "u-2",
+      email: "priya@firm.example",
+      full_name: "Priya Rao",
+      user_active: true,
+      created_at: "2026-01-02T00:00:00Z",
+    },
+    {
+      membership_id: "mem-inactive",
+      role: "member",
+      membership_active: false,
+      user_id: "u-3",
+      email: "former@firm.example",
+      full_name: "Former Counsel",
+      user_active: true,
+      created_at: "2026-01-03T00:00:00Z",
+    },
+  ],
+};
 
 function withClient(node: ReactNode): ReactNode {
   const client = new QueryClient({
@@ -30,7 +132,11 @@ function withClient(node: ReactNode): ReactNode {
 describe("CauseListPage", () => {
   beforeEach(() => {
     downloadCauseListPdfMock.mockReset();
+    fetchForumCatalogMock.mockReset();
+    listCompanyUsersMock.mockReset();
     previewCauseListMock.mockReset();
+    fetchForumCatalogMock.mockResolvedValue(FORUM_CATALOG);
+    listCompanyUsersMock.mockResolvedValue(COMPANY_USERS);
     previewCauseListMock.mockResolvedValue({
       rows: [
         {
@@ -48,6 +154,7 @@ describe("CauseListPage", () => {
           source: "hearings",
           source_ref: "hearing-1",
           matter_id: "matter-1",
+          overridden_fields: [],
           missing_field_warnings: ["Judge name not available"],
         },
       ],
@@ -62,6 +169,7 @@ describe("CauseListPage", () => {
     const view = render(withClient(<CauseListPage />));
     await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(1));
     await screen.findByText("1 row");
+    await waitFor(() => expect(fetchForumCatalogMock).toHaveBeenCalledTimes(1));
     previewCauseListMock.mockClear();
     return view;
   }
@@ -74,7 +182,6 @@ describe("CauseListPage", () => {
       tomorrow.getDate(),
     ).padStart(2, "0")}`;
 
-    // Hold the answer back so the state before it arrives can be read.
     const answer = previewCauseListMock.getMockImplementation()!;
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -94,69 +201,89 @@ describe("CauseListPage", () => {
       date_from: iso,
       date_to: iso,
       court: null,
-      practice_area: null,
+      forum_category: null,
+      forum_state: null,
+      forum_catalog_entry_id: null,
+      court_id: null,
       matter_status: null,
-      include_disposed: false,
       source: "both",
       sort: "court",
       overrides: [],
     });
     expect(screen.getByLabelText("From")).toHaveValue(iso);
     expect(screen.getByLabelText("To")).toHaveValue(iso);
+    // BUG-004: Date column renders DD-MM-YYYY instead of YYYY-MM-DD.
+    expect(screen.getByTestId("cause-list-date")).toHaveTextContent("10-06-2026");
+    expect(screen.queryByText("2026-06-10")).not.toBeInTheDocument();
   });
 
-  it("shows Disposed as the disposed status filter label", () => {
-    render(withClient(<CauseListPage />));
-
-    const statusSelect = screen.getByLabelText("Status");
-    expect(within(statusSelect).getByRole("option", { name: "Disposed" })).toHaveValue(
-      "disposed",
-    );
-    expect(within(statusSelect).queryByRole("option", { name: "Closed" })).not.toBeInTheDocument();
-    expect(within(statusSelect).queryByRole("option", { name: "Close" })).not.toBeInTheDocument();
-  });
-
-  it("previews cause-list rows with explicit missing-field warnings", async () => {
+  it("replaces Court, Practice area, and Include disposed with ForumSelector (BUG-001)", async () => {
     const user = userEvent.setup();
     await renderArrived();
 
-    await user.clear(screen.getByLabelText("Court"));
-    await user.type(screen.getByLabelText("Court"), "Delhi High Court");
+    // Old filters are gone.
+    expect(screen.queryByLabelText("Court")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Practice area")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Include disposed")).not.toBeInTheDocument();
+
+    // NewMatterDialog ForumSelector dropdowns are present.
+    expect(screen.getByTestId("cause-list-forum-category")).toBeInTheDocument();
+    expect(screen.getByTestId("cause-list-forum-state")).toBeInTheDocument();
+    expect(screen.getByTestId("cause-list-forum-high-court")).toBeInTheDocument();
+
+    const statusSelect = screen.getByLabelText("Status");
+    expect(within(statusSelect).getByRole("option", { name: "Disposed" })).toHaveValue("disposed");
+    expect(within(statusSelect).queryByRole("option", { name: "Closed" })).not.toBeInTheDocument();
+
+    // Select Maharashtra -> Bombay High Court and preview.
+    await user.selectOptions(screen.getByTestId("cause-list-forum-state"), "Maharashtra");
+    expect(screen.getByTestId("cause-list-court-filter-status")).toHaveTextContent(
+      "Filtering by Bombay High Court",
+    );
     await user.click(screen.getByRole("button", { name: /Preview/i }));
 
     await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(1));
     expect(previewCauseListMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        court: "Delhi High Court",
-        matter_status: null,
-        include_disposed: false,
-        source: "both",
-        sort: "court",
+        court: "Bombay High Court",
+        forum_category: "high_court",
+        forum_state: "Maharashtra",
+        forum_catalog_entry_id: "hc:bombay",
+        court_id: "bombay-hc",
       }),
     );
-    expect(await screen.findByText("GBA-2026-001")).toBeInTheDocument();
-    expect(screen.getByText("Not available")).toBeInTheDocument();
-    expect(screen.getByText("1 row")).toBeInTheDocument();
-    expect(screen.getByText("pending")).toBeInTheDocument();
+
+    // Clear court filter resets structured forum filters.
+    await user.click(screen.getByTestId("cause-list-clear-court-filter"));
+    await user.click(screen.getByRole("button", { name: /Preview/i }));
+    await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(2));
+    expect(previewCauseListMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        court: null,
+        forum_category: null,
+        forum_state: null,
+        forum_catalog_entry_id: null,
+        court_id: null,
+      }),
+    );
   });
 
-  it("downloads the PDF with the current filters", async () => {
+  it("downloads the PDF with Status=Disposed without an Include disposed checkbox", async () => {
     const user = userEvent.setup();
     await renderArrived();
 
-    await user.click(screen.getByLabelText("Include disposed"));
     await user.selectOptions(screen.getByLabelText("Status"), "disposed");
     await user.click(screen.getByRole("button", { name: /^PDF$/i }));
 
     await waitFor(() => expect(downloadCauseListPdfMock).toHaveBeenCalledTimes(1));
     expect(downloadCauseListPdfMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        include_disposed: true,
         matter_status: "disposed",
       }),
     );
   });
-  it("shows the server's Court/Item and Lawyer for a hearing row (BUG-004)", async () => {
+
+  it("shows the server's Court/Item, Lawyer, and DD-MM-YYYY Date for a hearing row (BUG-004)", async () => {
     const user = userEvent.setup();
     previewCauseListMock.mockResolvedValue({
       rows: [
@@ -171,9 +298,10 @@ describe("CauseListPage", () => {
           item_number: "Not available",
           court_item: "04",
           lawyers_appearing: "Arjun Mehta",
-          hearing_date: "2026-12-01",
+          hearing_date: "2026-12-08",
           source: "hearings",
           source_ref: "hearing-9587",
+          overridden_fields: [],
           missing_field_warnings: ["item number not available"],
         },
       ],
@@ -183,13 +311,13 @@ describe("CauseListPage", () => {
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     const row = await screen.findByTestId("cause-list-row-1");
-    // Never the old client-side "court/item" join ("04/Not available").
     expect(within(row).getByTestId("cause-list-court-item")).toHaveTextContent(/^04$/);
     expect(within(row).getByTestId("cause-list-lawyer")).toHaveTextContent(/^Arjun Mehta$/);
+    expect(within(row).getByTestId("cause-list-date")).toHaveTextContent("08-12-2026");
     expect(row).not.toHaveTextContent("04/Not available");
   });
 
-  it("edits a row for this list only and sends the edit to the preview and the PDF", async () => {
+  it("merges Court/Item number and uses firm employee dropdown for Lawyer appearing (BUG-002)", async () => {
     const user = userEvent.setup();
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
@@ -197,19 +325,32 @@ describe("CauseListPage", () => {
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     const form = screen.getByRole("form", { name: "Edit row 1 for this list" });
     expect(within(form).getByText(/matter record is not changed/i)).toBeInTheDocument();
-    const courtNumber = within(form).getByLabelText("Court number");
-    expect(courtNumber).toHaveValue("12");
-    await user.clear(courtNumber);
-    await user.type(courtNumber, "05");
-    await user.type(within(form).getByLabelText("Lawyer appearing"), " with Priya Rao");
+
+    // Separate Court number / Item number inputs are replaced by merged Court/Item number.
+    expect(within(form).queryByLabelText("Court number")).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText("Item number")).not.toBeInTheDocument();
+    const courtItemInput = within(form).getByLabelText("Court/Item number");
+    expect(courtItemInput).toHaveValue("12/4");
+
+    // Lawyer appearing is a dropdown of active firm employees (preserving existing custom value).
+    const lawyerSelect = within(form).getByLabelText("Lawyer appearing");
+    expect(lawyerSelect.tagName).toBe("SELECT");
+    expect(within(lawyerSelect).getByRole("option", { name: "Arjun Mehta" })).toBeInTheDocument();
+    expect(within(lawyerSelect).getByRole("option", { name: "Priya Rao" })).toBeInTheDocument();
+    expect(within(lawyerSelect).getByRole("option", { name: "Lead Lawyer" })).toBeInTheDocument();
+    expect(within(lawyerSelect).queryByRole("option", { name: "Former Counsel" })).not.toBeInTheDocument();
+
+    await user.clear(courtItemInput);
+    await user.type(courtItemInput, "05/17");
+    await user.selectOptions(lawyerSelect, "Priya Rao");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
 
     const expected = [
       {
         source: "hearings",
         source_ref: "hearing-1",
-        court_number: "05",
-        lawyers_appearing: "Lead Lawyer with Priya Rao",
+        court_item: "05/17",
+        lawyers_appearing: "Priya Rao",
       },
     ];
     await waitFor(() =>
@@ -222,44 +363,44 @@ describe("CauseListPage", () => {
       expect(downloadCauseListPdfMock).toHaveBeenCalledWith(expect.objectContaining({ overrides: expected })),
     );
 
-    // A different filter set is a different list: the edit no longer applies.
-    await user.type(screen.getByLabelText("Court"), "Bombay");
+    // Changing court filter clears edits and stale preview.
+    await user.selectOptions(screen.getByTestId("cause-list-forum-state"), "Maharashtra");
     expect(screen.queryByTestId("cause-list-edit-banner")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^PDF$/i }));
     await waitFor(() => expect(downloadCauseListPdfMock).toHaveBeenCalledTimes(2));
     expect(downloadCauseListPdfMock).toHaveBeenLastCalledWith(expect.objectContaining({ overrides: [] }));
   });
 
-  it("a second edit of the same row keeps the first edit's fields (review finding)", async () => {
+  it("a second edit of the same row keeps the first edit's fields", async () => {
     const user = userEvent.setup();
     const edited = {
       serial_number: 1, file_number: "GBA-2026-001", court_name: "Delhi High Court",
       case_number: "CS(COMM) 1/2026", case_title: "GBA Client v Respondent", judge_name: "Not available",
-      court_number: "05", item_number: "4", court_item: "05/4", lawyers_appearing: "Lead Lawyer",
+      court_number: "12", item_number: "4", court_item: "05/17", lawyers_appearing: "Lead Lawyer",
       hearing_date: "2026-06-10", source: "hearings", source_ref: "hearing-1",
-      overridden_fields: ["court_number"], missing_field_warnings: [],
+      overridden_fields: ["court_item"], missing_field_warnings: [],
     };
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     await screen.findByTestId("cause-list-row-1");
-    // First edit: court number only.
+
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     let form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    await user.clear(within(form).getByLabelText("Court number"));
-    await user.type(within(form).getByLabelText("Court number"), "05");
+    await user.clear(within(form).getByLabelText("Court/Item number"));
+    await user.type(within(form).getByLabelText("Court/Item number"), "05/17");
     previewCauseListMock.mockResolvedValueOnce({ rows: [edited], generated_at: "2026-06-06T10:00:00Z", filters: {} });
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId("cause-list-court-item")).toHaveTextContent("05/4"));
-    // Second edit: only the lawyer. The court edit must survive.
+    await waitFor(() => expect(screen.getByTestId("cause-list-court-item")).toHaveTextContent("05/17"));
+
+    // Second edit: only the lawyer. The court_item edit must survive.
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    expect(within(form).getByLabelText("Court number")).toHaveValue("05");
-    await user.clear(within(form).getByLabelText("Lawyer appearing"));
-    await user.type(within(form).getByLabelText("Lawyer appearing"), "Priya Rao");
+    expect(within(form).getByLabelText("Court/Item number")).toHaveValue("05/17");
+    await user.selectOptions(within(form).getByLabelText("Lawyer appearing"), "Priya Rao");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     await waitFor(() => expect(previewCauseListMock).toHaveBeenLastCalledWith(expect.objectContaining({
-      overrides: [{ source: "hearings", source_ref: "hearing-1", court_number: "05", lawyers_appearing: "Priya Rao" }],
+      overrides: [{ source: "hearings", source_ref: "hearing-1", court_item: "05/17", lawyers_appearing: "Priya Rao" }],
     })));
   });
 
@@ -270,7 +411,8 @@ describe("CauseListPage", () => {
     await screen.findByTestId("cause-list-row-1");
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     const form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    await user.type(within(form).getByLabelText("Item number"), "9");
+    await user.clear(within(form).getByLabelText("Court/Item number"));
+    await user.type(within(form).getByLabelText("Court/Item number"), "09/1");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     expect(await screen.findByTestId("cause-list-edit-banner")).toBeInTheDocument();
 
@@ -279,12 +421,11 @@ describe("CauseListPage", () => {
     await user.click(screen.getByRole("button", { name: /^PDF$/i }));
     await waitFor(() => expect(downloadCauseListPdfMock).toHaveBeenLastCalledWith(expect.objectContaining({
       sort: "lawyer",
-      overrides: [expect.objectContaining({ source_ref: "hearing-1" })],
+      overrides: [expect.objectContaining({ source_ref: "hearing-1", court_item: "09/1" })],
     })));
 
-    await user.type(screen.getByLabelText("Court"), "Bombay");
+    await user.selectOptions(screen.getByTestId("cause-list-forum-state"), "Maharashtra");
     expect(screen.queryByTestId("cause-list-edit-banner")).not.toBeInTheDocument();
-    // No stale rows or "Edited" markers remain on screen.
     expect(screen.queryByTestId("cause-list-row-1")).not.toBeInTheDocument();
     expect(screen.getByText("No preview yet")).toBeInTheDocument();
   });

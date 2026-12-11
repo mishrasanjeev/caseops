@@ -655,7 +655,21 @@ def test_create_and_generic_update_cannot_set_workflow_statuses(
     )
     assert patched.status_code in {400, 409}, patched.text
     with get_session_factory()() as session:
-        assert session.get(Client, cid).kyc_status == "not_required"
+        assert session.get(Client, cid).kyc_status == "required"
+
+
+def _seed_grandfathered_link(matter_id: str, client_id: str) -> None:
+    from caseops_api.db.models import MatterClientAssignment
+
+    with get_session_factory()() as session:
+        session.add(
+            MatterClientAssignment(
+                matter_id=matter_id,
+                client_id=client_id,
+                is_primary=True,
+            )
+        )
+        session.commit()
 
 
 def test_matter_verification_patch_follows_the_same_pack_rules(client: TestClient) -> None:
@@ -664,10 +678,7 @@ def test_matter_verification_patch_follows_the_same_pack_rules(client: TestClien
     token = _owner(client, "kyc-matter")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-MV-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
 
     no_files = client.patch(path, headers=auth_headers(token), json={"status": "submitted"})
@@ -1038,10 +1049,7 @@ def test_matter_verification_patch_requires_opened_documents_to_approve_or_rejec
     token = _owner(client, "kyc-matter-open")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-MO-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     ids = upload_complete_kyc_pack(client, token, cid)
     assert client.patch(
@@ -1083,10 +1091,7 @@ def test_matter_patch_cannot_move_an_incomplete_pack_under_review(client: TestCl
     token = _owner(client, "kyc-under-review")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-UR-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     assert client.patch(
         path, headers=auth_headers(token), json={"status": "requested"},
@@ -1259,10 +1264,7 @@ def test_full_aadhaar_is_refused_in_the_rejection_reason_on_every_reject_path(
     assert "full Aadhaar" in internal.text
 
     matter = _mk_matter(client, token, code="KYC-AR-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     patched = client.patch(
         path, headers=auth_headers(token),

@@ -17,6 +17,10 @@ from __future__ import annotations
 import re
 from io import BytesIO
 
+from caseops_api.services.display_dates import (
+    format_display_date,
+    format_display_datetime,
+)
 from caseops_api.services.matter_summary import MatterExecutiveSummary
 from caseops_api.services.matter_timeline import MatterTimeline
 
@@ -47,7 +51,7 @@ def render_summary_docx(
     meta.add_run(f"{matter_title} ({matter_code})").bold = True
     meta.add_run("  ·  ")
     meta.add_run(
-        f"Generated {summary.generated_at.strftime('%d %b %Y, %H:%M')}"
+        f"Generated {format_display_datetime(summary.generated_at)}"
     ).italic = True
 
     doc.add_paragraph()  # spacer
@@ -78,7 +82,7 @@ def render_summary_docx(
         doc.add_heading("Timeline", level=2)
         for event in timeline.events:
             p = doc.add_paragraph(style="List Number")
-            p.add_run(f"{event.event_date.isoformat()} — ").bold = True
+            p.add_run(f"{format_display_date(event.event_date)} — ").bold = True
             p.add_run(f"{event.title}. ")
             p.add_run(event.summary)
     elif summary.timeline:
@@ -86,7 +90,7 @@ def render_summary_docx(
         doc.add_heading("Timeline (AI summary)", level=2)
         for event in summary.timeline:
             p = doc.add_paragraph(style="List Number")
-            prefix = event.date or "—"
+            prefix = format_display_date(event.date)
             p.add_run(f"{prefix} — ").bold = True
             p.add_run(event.label)
 
@@ -136,7 +140,7 @@ def render_summary_pdf(
     pdf.set_font("Helvetica", size=9, style="I")
     pdf.cell(
         0, 5,
-        _ascii_safe(f"Generated {summary.generated_at.strftime('%d %b %Y, %H:%M')}"),
+        _ascii_safe(f"Generated {format_display_datetime(summary.generated_at)}"),
         new_x="LMARGIN", new_y="NEXT",
     )
     pdf.ln(3)
@@ -159,7 +163,7 @@ def render_summary_pdf(
             pdf.set_font("Helvetica", size=10, style="B")
             pdf.multi_cell(
                 0, 5,
-                _ascii_safe(f"{event.event_date.isoformat()} — {event.title}"),
+                _ascii_safe(f"{format_display_date(event.event_date)} — {event.title}"),
                 new_x="LMARGIN", new_y="NEXT",
             )
             pdf.set_font("Helvetica", size=10)
@@ -169,7 +173,7 @@ def render_summary_pdf(
         _pdf_heading(pdf, "Timeline (AI summary)")
         for event in summary.timeline:
             pdf.set_font("Helvetica", size=10, style="B")
-            prefix = event.date or "—"
+            prefix = format_display_date(event.date)
             pdf.multi_cell(
                 0, 5,
                 _ascii_safe(f"{prefix} — {event.label}"),

@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from caseops_api.services import ocr_markup
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.pdf_layout import safe_pdf_class, write_wrapped_table
 
 _FONT = "Helvetica"
@@ -103,11 +104,13 @@ def render_translation_pdf(
     pdf.set_font(_FONT, size=13, style="B")
     pdf.multi_cell(0, 7, title, new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(_FONT, size=8.5)
+    _ = model
     pdf.multi_cell(
         0,
         4.5,
         (
-            f"Translation {source_language} -> {target_language} by {model}. "
+            f"Machine translation ({source_language} to {target_language}). "
+            f"Generated {format_display_date(generated_at)}. "
             "Unreviewed machine output: compare with the source before reliance. "
             "Page references point to the original document."
         ),

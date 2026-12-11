@@ -24,6 +24,7 @@ from caseops_api.db.models._common import (
     datetime,
     event,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
     select,
@@ -1379,6 +1380,11 @@ class Draft(Base):
     # instead of a free-form focus note. Optional — drafts created
     # without the stepper stay at NULL.
     facts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # BUG-095: persisted pre-filing checklist manual ticks keyed by item id.
+    filing_checklist_state_json: Mapped[dict | None] = mapped_column(jsonb_type(), nullable=True)
+    # BUG-114: selected court profile and the profile last used to generate body.
+    court_profile_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    generated_court_profile_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,

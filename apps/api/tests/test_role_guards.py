@@ -138,6 +138,17 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/portal/oc/matters/{matter_id}/work-product"),
     ("POST", "/api/portal/oc/matters/{matter_id}/invoices"),
     ("POST", "/api/portal/oc/matters/{matter_id}/time-entries"),
+    # Outside Counsel Enhancement (2026-12-10) — OC portal task workflow and
+    # file mutations use the exact same get_current_portal_user + active
+    # outside_counsel MatterPortalGrant + task assignee fence in
+    # services/outside_counsel_tasks.py (tested in
+    # tests/test_bugs6_outside_counsel_and_invoices.py).
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/start"),
+    ("PATCH", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/status"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/replace"),
+    ("DELETE", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/submit"),
 }
 
 

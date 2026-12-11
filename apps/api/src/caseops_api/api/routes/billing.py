@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from pydantic import Field
 
 from caseops_api.api.dependencies import DbSession, get_current_context, require_capability
 from caseops_api.core.cookies import issue_session_cookies
@@ -47,10 +48,24 @@ from caseops_api.services.saas_billing import (
 )
 from caseops_api.services.security import require_recent_step_up
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.workspace_otp import (
+    WorkspaceOtpSendRequest,
+    WorkspaceOtpSendResponse,
+    WorkspaceOtpVerifyRequest,
+    WorkspaceOtpVerifyResponse,
+    enforce_trial_otp_if_required,
+    send_workspace_registration_otp,
+    verify_workspace_registration_otp,
+)
 
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
 BillingAdmin = Annotated[SessionContext, Depends(require_capability("workspace:admin"))]
+
+
+class TrialStartWithOtpRequest(TrialStartRequest):
+    otp_challenge_id: str | None = Field(default=None, max_length=36)
+    otp_code: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 
 def _download_response(content: bytes, *, filename: str, media_type: str) -> StreamingResponse:
@@ -239,16 +254,59 @@ def create_add_on_checkout(
     return create_checkout(session, context=context, payload=payload)
 
 
-@router.post("/trials")
+@router.post(
+    "/trials/otp/send",
+    response_model=WorkspaceOtpSendResponse,
+    summary="Send a 6-digit email OTP to verify work email before workspace creation.",
+    tags=["billing"],
+)
+@limiter.limit(bootstrap_rate_limit)
+def post_trial_registration_otp_send(
+    request: Request,
+    payload: WorkspaceOtpSendRequest,
+    session: DbSession,
+) -> WorkspaceOtpSendResponse:
+    _ = request
+    return send_workspace_registration_otp(session, payload=payload)
+
+
+@router.post(
+    "/trials/otp/verify",
+    response_model=WorkspaceOtpVerifyResponse,
+    summary="Verify the 6-digit email OTP issued for workspace creation.",
+    tags=["billing"],
+)
+@limiter.limit(bootstrap_rate_limit)
+def post_trial_registration_otp_verify(
+    request: Request,
+    payload: WorkspaceOtpVerifyRequest,
+    session: DbSession,
+) -> WorkspaceOtpVerifyResponse:
+    _ = request
+    return verify_workspace_registration_otp(session, payload=payload)
+
+
+@router.post(
+    "/trials",
+    summary="Start a self-serve trial workspace after email OTP verification.",
+    tags=["billing"],
+)
 @limiter.limit(bootstrap_rate_limit)
 def start_trial(
     request: Request,
     response: Response,
-    payload: TrialStartRequest,
+    payload: TrialStartWithOtpRequest,
     session: DbSession,
 ) -> dict[str, object]:
     """Self-serve sign-up: create the workspace and start its 14-day trial."""
     assert_trial_start_allowed(session, payload)
+    enforce_trial_otp_if_required(
+        session,
+        email=str(payload.owner_email),
+        company_slug=payload.company_slug,
+        otp_challenge_id=payload.otp_challenge_id,
+        otp_code=payload.otp_code,
+    )
     auth = register_company_owner(
         session,
         BootstrapCompanyRequest(

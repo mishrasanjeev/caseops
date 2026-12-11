@@ -24,6 +24,13 @@ import {
   updateClient,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import {
+  addressTextError,
+  emailError,
+  meaningfulTextError,
+  phoneError,
+  postalCodeError,
+} from "@/lib/field-validation";
 
 const CONTACT_FIELDS = [
   { key: "primary_contact_name", label: "Primary contact", maxLength: 255, autoComplete: "name" },
@@ -45,6 +52,41 @@ function contactValues(client: ClientRecord): ContactValues {
   return Object.fromEntries(
     CONTACT_FIELDS.map(({ key }) => [key, client[key] ?? ""]),
   ) as ContactValues;
+}
+
+function validateContactPatch(
+  initial: ContactValues,
+  values: ContactValues,
+): { patch: ContactPatch; errors: Partial<Record<ContactField, string>> } {
+  const patch: ContactPatch = {};
+  const errors: Partial<Record<ContactField, string>> = {};
+  const effectiveCountry = values.country.trim() || initial.country.trim() || "India";
+
+  for (const { key, label } of CONTACT_FIELDS) {
+    const value = values[key].trim() || null;
+    const before = initial[key].trim() || null;
+    if (value === before) continue;
+    if (value !== null) {
+      let err: string | null = null;
+      if (key === "primary_contact_email") {
+        err = emailError(value);
+      } else if (key === "primary_contact_phone") {
+        err = phoneError(value);
+      } else if (key === "postal_code") {
+        err = postalCodeError(value, effectiveCountry);
+      } else if (key === "address_line_1" || key === "address_line_2") {
+        err = addressTextError(value, label);
+      } else {
+        err = meaningfulTextError(value, label, { minLength: 2, maxLength: 255 });
+      }
+      if (err) {
+        errors[key] = err;
+        continue;
+      }
+    }
+    patch[key] = value;
+  }
+  return { patch, errors };
 }
 
 export function ClientContactEditor({ client }: { client: ClientRecord }) {
@@ -83,13 +125,11 @@ export function ClientContactEditor({ client }: { client: ClientRecord }) {
     onSettled: () => { saving.current = false; },
   });
 
-  const patch: ContactPatch = {};
-  if (editor) {
-    for (const { key } of CONTACT_FIELDS) {
-      const value = editor.values[key].trim() || null;
-      if (value !== (editor.initial[key].trim() || null)) patch[key] = value;
-    }
-  }
+  const { patch, errors } = editor
+    ? validateContactPatch(editor.initial, editor.values)
+    : { patch: {} as ContactPatch, errors: {} as Partial<Record<ContactField, string>> };
+  const invalid = Object.keys(errors).length > 0;
+  const dirty = Object.keys(patch).length > 0;
 
   if (!canEdit || !client.is_active) return null;
 
@@ -121,9 +161,10 @@ export function ClientContactEditor({ client }: { client: ClientRecord }) {
           <form
             className="flex min-w-0 flex-col gap-4"
             aria-busy={mutation.isPending}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (saving.current || !canEdit || !client.is_active || !Object.keys(patch).length) return;
+              if (saving.current || !canEdit || !client.is_active || invalid || !dirty) return;
               saving.current = true;
               setError(null);
               mutation.mutate({ clientId: client.id, patch });
@@ -141,6 +182,8 @@ export function ClientContactEditor({ client }: { client: ClientRecord }) {
                     maxLength={maxLength}
                     className="mt-1 min-w-0"
                     value={editor.values[key]}
+                    aria-invalid={Boolean(errors[key]) || undefined}
+                    aria-describedby={errors[key] ? `${id}-${key}-error` : undefined}
                     onChange={(event) => {
                       const value = event.target.value;
                       setEditor((current) => current && {
@@ -148,6 +191,15 @@ export function ClientContactEditor({ client }: { client: ClientRecord }) {
                       });
                     }}
                   />
+                  {errors[key] ? (
+                    <p
+                      id={`${id}-${key}-error`}
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {errors[key]}
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </fieldset>
@@ -158,7 +210,7 @@ export function ClientContactEditor({ client }: { client: ClientRecord }) {
               }}>
                 <X className="h-4 w-4 shrink-0" aria-hidden /> Cancel
               </Button>
-              <Button type="submit" disabled={mutation.isPending || !Object.keys(patch).length}>
+              <Button type="submit" disabled={mutation.isPending || invalid || !dirty}>
                 <Save className="h-4 w-4 shrink-0" aria-hidden />
                 {mutation.isPending ? "Saving..." : "Save changes"}
               </Button>

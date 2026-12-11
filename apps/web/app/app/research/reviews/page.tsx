@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ExternalLink,
   FileCheck2,
+  FileText,
   Loader2,
   Plus,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   ScanSearch,
   Trash2,
 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -66,6 +68,9 @@ import {
 } from "@/lib/api/intelligent-reviews";
 import { can, type Capability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { authorityViewerHref } from "@/lib/safe-href";
+
+const INDEXED_CORPUS_SOURCES = new Set(["ecourts-hc", "ecourts-sc"]);
 
 type TargetKind = "matter" | "ip_docket";
 
@@ -533,19 +538,47 @@ function SourceSelection({
       <div className="mt-3 grid gap-2 lg:grid-cols-2">
         {report.results.map((result) => {
           const checked = selectedIds.includes(result.authority_document_id);
+          const viewerHref = authorityViewerHref(
+            result.authority_document_id,
+            "/app/research/reviews",
+          );
+          const externalOpenable = result.source_action?.state === "available";
+          const corpusIndexed = INDEXED_CORPUS_SOURCES.has(result.source);
+          const sourceStatusLabel = externalOpenable
+            ? "Verified source"
+            : corpusIndexed
+              ? "Indexed in CaseOps"
+              : "Source requires verification";
+          const sourceStatusTone =
+            externalOpenable || corpusIndexed ? "success" : "warning";
           return (
-            <label key={result.authority_document_id} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md border border-[var(--color-line)] p-3">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-brand-700)]"
-                checked={checked}
-                onChange={() => onChange(checked ? selectedIds.filter((id) => id !== result.authority_document_id) : [...selectedIds, result.authority_document_id])}
-              />
-              <span className="min-w-0">
-                <span className="block break-words text-sm font-medium">{result.title}</span>
-                <span className="mt-1 block text-xs text-[var(--color-mute)]">{[result.court_name, result.neutral_citation ?? result.case_reference].filter(Boolean).join(" · ")}</span>
-              </span>
-            </label>
+            <div
+              key={result.authority_document_id}
+              className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--color-line)] p-3"
+            >
+              <label className="flex min-w-0 cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 shrink-0 accent-[var(--color-brand-700)]"
+                  checked={checked}
+                  onChange={() => onChange(checked ? selectedIds.filter((id) => id !== result.authority_document_id) : [...selectedIds, result.authority_document_id])}
+                />
+                <span className="min-w-0">
+                  <span className="block break-words text-sm font-medium">{result.title}</span>
+                  <span className="mt-1 block text-xs text-[var(--color-mute)]">{[result.court_name, result.neutral_citation ?? result.case_reference].filter(Boolean).join(" · ")}</span>
+                </span>
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
+                <Badge tone={sourceStatusTone}>{sourceStatusLabel}</Badge>
+                <Link
+                  href={viewerHref}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden />
+                  Inspect source
+                </Link>
+              </div>
+            </div>
           );
         })}
       </div>
@@ -795,11 +828,41 @@ function AuthorityColumn({
             {authority.treatment ? <p className="mt-1 text-sm"><span className="font-medium">Treatment:</span> {authority.treatment}</p> : null}
             {authority.source_url ? (
               <div className="mt-3 min-w-0">
-                <SourceAction
-                  action={authority.source_action}
-                  originSurface="intelligent_review"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <SourceAction
+                    action={authority.source_action}
+                    originSurface="intelligent_review"
+                  />
+                  <Link
+                    href={authorityViewerHref(
+                      authority.authority_document_id,
+                      "/app/research/reviews",
+                    )}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+                  >
+                    <FileText className="h-3.5 w-3.5" aria-hidden />
+                    View judgment
+                  </Link>
+                </div>
                 <p className="mt-1 break-all text-xs text-[var(--color-mute)]">{authority.source_url}</p>
+              </div>
+            ) : authority.access_state === "available" ? (
+              <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+                <Link
+                  href={authorityViewerHref(
+                    authority.authority_document_id,
+                    "/app/research/reviews",
+                  )}
+                  data-testid={`review-authority-source-${authority.authority_document_id}`}
+                >
+                  <Button size="sm" variant="outline" type="button">
+                    <FileText className="h-4 w-4" aria-hidden />
+                    Source
+                  </Button>
+                </Link>
+                <span className="text-xs text-[var(--color-mute)]">
+                  Indexed in CaseOps court corpus
+                </span>
               </div>
             ) : <p className="mt-3 text-xs text-rose-700">Source cannot be opened; this authority cannot support finalization.</p>}
             <p className="mt-2 break-all text-[11px] text-[var(--color-mute-2)]">Version {authority.source_version ?? "unknown"} · {authority.content_hash ?? "hash unavailable"}</p>

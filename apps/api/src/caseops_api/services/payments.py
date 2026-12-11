@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -28,6 +29,7 @@ from caseops_api.services.capabilities import (
     membership_has_capability,
     static_capabilities_for_role,
 )
+from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matters import _append_activity
 from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
@@ -92,7 +94,16 @@ def _get_invoice(
     matter_id: str,
     invoice_id: str,
     lock_for_update: bool = False,
+    context: SessionContext | None = None,
+    required_level: Literal["view", "edit", "manage"] = "edit",
 ) -> MatterInvoice:
+    if context is not None:
+        assert_access(
+            session,
+            context=context,
+            matter_id=matter_id,
+            required_level=required_level,
+        )
     if lock_for_update:
         # Lock first, then load: the read below then sees the committed status.
         session.execute(
@@ -122,6 +133,13 @@ def _get_invoice(
     )
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if context is not None and invoice.matter_id != matter_id:
+        assert_access(
+            session,
+            context=context,
+            matter_id=invoice.matter_id,
+            required_level=required_level,
+        )
     return invoice
 
 
@@ -234,6 +252,8 @@ def create_invoice_payment_link(
         matter_id=matter_id,
         invoice_id=invoice_id,
         lock_for_update=True,
+        context=context,
+        required_level="edit",
     )
     # Never log request path values. Snapshot the resolved identifiers before a
     # provider failure can roll back and expire the ORM instances.
@@ -374,6 +394,8 @@ def sync_invoice_payment_link(
         company_id=context.company.id,
         matter_id=matter_id,
         invoice_id=invoice_id,
+        context=context,
+        required_level="edit",
     )
     # Use only the tenant-scoped identifiers resolved from the database in logs.
     canonical_company_id = context.company.id

@@ -105,16 +105,10 @@ async function newHearing(
   return hearing.id;
 }
 
-/** The day as the page prints it: the same formatter, in the browser's own locale and zone. */
-async function legalDay(page: Page, isoDate: string): Promise<string> {
-  return page.evaluate((value) => {
-    const [year, month, day] = value.split("-").map(Number);
-    return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  }, isoDate);
+/** The day as the page prints it: BUG-044 global DD-MM-YYYY legal date format. */
+async function legalDay(_page: Page, isoDate: string): Promise<string> {
+  const [year, month, day] = isoDate.split("-");
+  return `${day}-${month}-${year}`;
 }
 
 async function configureProvider(page: Page, tenant: Tenant, provider: Provider): Promise<void> {
@@ -260,11 +254,13 @@ test("UX-P1 [local-only] a hearing entered with only a date shows no time of day
     `${timedDay} · 10:30 Asia/Kolkata`,
   );
 
-  // The Hearings tab says the same thing.
+  // The Hearings tab says the same thing (with optional court label).
   await page.goto(`/app/matters/${matterId}/hearings`);
-  await expect(page.getByText(`Scheduled: ${day}`, { exact: true })).toBeVisible();
+  const untimedLine = page.getByText(`Scheduled: ${day}`, { exact: false });
+  await expect(untimedLine).toBeVisible();
+  await expect(untimedLine).not.toHaveText(/\d{1,2}:\d{2}|\b[ap]\.?m\b/i);
   await expect(
-    page.getByText(`Scheduled: ${timedDay} · 10:30 Asia/Kolkata`, { exact: true }),
+    page.getByText(`Scheduled: ${timedDay} · 10:30 Asia/Kolkata`, { exact: false }),
   ).toBeVisible();
 });
 

@@ -170,9 +170,24 @@ def test_each_snapshot_checkpoint_rechecks_dependencies_and_rejects_new_roles(
 
 
 _TEAMS_ROUTE_ENDPOINTS = [
-    "get_teams", "post_team", "patch_team", "delete_team_endpoint",
-    "post_team_member", "delete_team_member", "patch_team_member_lead", "put_team_scoping",
+    "get_teams",
+    "post_team",
+    "put_team_scoping",
+    "get_matter_shared_teams_endpoint",
+    "get_team_detail_endpoint",
+    "patch_team",
+    "put_team_leader",
     "get_team_deletion_impact_endpoint",
+    "post_team_reassign_matters",
+    "delete_team_endpoint",
+    "get_team_eligible_members_endpoint",
+    "post_team_member",
+    "delete_team_member",
+    "patch_team_member_lead",
+    "get_team_assignable_matters_endpoint",
+    "post_team_matters_bulk",
+    "patch_team_matter_access",
+    "delete_team_matter_access",
 ]
 
 
@@ -183,7 +198,7 @@ def test_the_teams_route_list_names_every_teams_route():
 
 
 @pytest.mark.parametrize("endpoint", _TEAMS_ROUTE_ENDPOINTS)
-def test_all_nine_teams_routes_are_registered_sync_db_endpoints(endpoint):
+def test_all_teams_routes_are_registered_sync_db_endpoints(endpoint):
     function = getattr(routes, endpoint)
     assert not inspect.iscoroutinefunction(function)
     assert sum(route.endpoint is function for route in routes.router.routes) == 1

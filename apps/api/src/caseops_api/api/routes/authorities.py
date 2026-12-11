@@ -18,12 +18,14 @@ from caseops_api.schemas.authorities import (
     AuthorityDocumentListResponse,
     AuthorityIngestionRequest,
     AuthorityIngestionRunRecord,
+    AuthorityPropositionTreatmentRecord,
     AuthorityResearchReportCreateRequest,
     AuthorityResearchReportListResponse,
     AuthorityResearchReportRecord,
     AuthoritySearchRequest,
     AuthoritySearchResponse,
     AuthoritySourceListResponse,
+    AuthorityStatutoryTreatmentRecord,
     AuthorityTreatmentBucketRecord,
     AuthorityTreatmentSampleRecord,
     AuthorityTreatmentSummaryResponse,
@@ -484,19 +486,21 @@ def patch_judgment_alert(
 @router.get(
     "/{authority_document_id}/treatments",
     response_model=AuthorityTreatmentSummaryResponse,
-    summary="Good-law treatment summary for one authority (PG-006)",
+    summary="Good-law and Shepard's-style citation treatment summary for one authority",
+    tags=["authorities"],
 )
 def get_authority_treatment_summary(
     authority_document_id: str,
     context: AuthoritySearcher,
     session: DbSession,
 ) -> AuthorityTreatmentSummaryResponse:
-    """Return the treatment counts + sample evidence for one authority.
+    """Return full Shepard's-style treatment counts, signal colours, and sample evidence.
 
-    PG-006 Phase 1B — reads from ``authority_citations.treatment``
-    (populated by Phase 1A's heuristic classifier). The response
-    powers the research-result badge and the per-authority "good
-    law?" panel. Permission gate is the same as authority search.
+    Reads from ``authority_citations`` and returns overall signal colour/label
+    (with ``mixed`` when positive and negative/caution coexist; ``grey`` when
+    no citations are recorded), citing court/bench hierarchy separately from
+    treatment colour, proposition-scoped treatments, and statutory provision
+    outcomes.
     """
     _ = context  # suppress unused; capability check happens via the dep
     summary = summarize_treatments(session, authority_document_id)
@@ -506,9 +510,16 @@ def get_authority_treatment_summary(
         adverse_count=summary.adverse_count,
         has_adverse_treatment=summary.has_adverse_treatment,
         worst_treatment=summary.worst_treatment,  # type: ignore[arg-type]
+        signal_color=summary.signal_color,  # type: ignore[arg-type]
+        signal_label=summary.signal_label,
+        is_mixed=summary.is_mixed,
+        present_colors=summary.present_colors,  # type: ignore[arg-type]
+        counts_by_treatment=summary.counts_by_treatment,
         buckets=[
             AuthorityTreatmentBucketRecord(
                 treatment=b.treatment,  # type: ignore[arg-type]
+                signal_color=b.signal_color,  # type: ignore[arg-type]
+                signal_label=b.signal_label,
                 count=b.count,
                 samples=[
                     AuthorityTreatmentSampleRecord(
@@ -517,13 +528,53 @@ def get_authority_treatment_summary(
                         citing_neutral_citation=s.citing_neutral_citation,
                         citation_text=s.citation_text,
                         treatment=s.treatment,  # type: ignore[arg-type]
+                        signal_color=s.signal_color,  # type: ignore[arg-type]
+                        signal_label=s.signal_label,
                         confidence=s.confidence,
                         evidence_text=s.evidence_text,
+                        citing_court_name=s.citing_court_name,
+                        citing_forum_level=s.citing_forum_level,
+                        citing_bench_name=s.citing_bench_name,
+                        citing_bench_strength=s.citing_bench_strength,
+                        citing_decision_date=s.citing_decision_date,
+                        proposition_text=s.proposition_text,
+                        paragraph_ref=s.paragraph_ref,
+                        statute_section_id=s.statute_section_id,
+                        statutory_outcome=s.statutory_outcome,
                     )
                     for s in b.samples
                 ],
             )
             for b in summary.buckets
+        ],
+        proposition_treatments=[
+            AuthorityPropositionTreatmentRecord(
+                proposition_text=p.proposition_text,
+                paragraph_ref=p.paragraph_ref,
+                signal_color=p.signal_color,  # type: ignore[arg-type]
+                signal_label=p.signal_label,
+                is_mixed=p.is_mixed,
+                present_colors=p.present_colors,  # type: ignore[arg-type]
+                treatments=p.treatments,
+                citing_count=p.citing_count,
+                sample_citing_authority_id=p.sample_citing_authority_id,
+                sample_citing_title=p.sample_citing_title,
+            )
+            for p in summary.proposition_treatments
+        ],
+        statutory_treatments=[
+            AuthorityStatutoryTreatmentRecord(
+                statute_section_id=st.statute_section_id,
+                statute_name=st.statute_name,
+                section_number=st.section_number,
+                statutory_outcome=st.statutory_outcome,
+                signal_color=st.signal_color,  # type: ignore[arg-type]
+                signal_label=st.signal_label,
+                citing_count=st.citing_count,
+                sample_citing_authority_id=st.sample_citing_authority_id,
+                sample_citing_title=st.sample_citing_title,
+            )
+            for st in summary.statutory_treatments
         ],
     )
 

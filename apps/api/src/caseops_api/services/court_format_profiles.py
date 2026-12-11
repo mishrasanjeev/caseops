@@ -795,6 +795,201 @@ _GENERIC_COURT = CourtFormatProfile(
 )
 
 
+def _hc_profile(
+    *,
+    key: str,
+    display_name: str,
+    court_header_text: str,
+) -> CourtFormatProfile:
+    return CourtFormatProfile(
+        key=key,
+        display_name=display_name,
+        category="high_court",
+        layout_rules=_HIGH_COURT_LAYOUT_RULES,
+        heading_rules=(
+            f"First page header reads {court_header_text}.",
+            "Uppercase cause title with VERSUS separator.",
+        ),
+        required_field_rules=_HIGH_COURT_REQUIRED,
+        page_format="A4",
+        margin_left_mm=25.4,
+        margin_right_mm=25.4,
+        margin_top_mm=25.4,
+        margin_bottom_mm=25.4,
+        body_font_size_pt=12,
+        body_line_height_mm=6.5,
+        heading_font_size_pt=14,
+        title_font_size_pt=16,
+        page_number_position="right",
+        page_number_format="Page {n} of {total}",
+        show_court_header_first_page=True,
+        court_header_text=court_header_text,
+        show_court_header_subsequent_pages=False,
+        cause_title_separator="VERSUS",
+        cause_title_party_case="upper",
+        cause_title_numbered=True,
+    )
+
+
+_ALLAHABAD_HIGH_COURT = _hc_profile(
+    key="allahabad_hc",
+    display_name="High Court of Judicature at Allahabad",
+    court_header_text="IN THE HIGH COURT OF JUDICATURE AT ALLAHABAD",
+)
+_ANDHRA_PRADESH_HIGH_COURT = _hc_profile(
+    key="andhra_pradesh_hc",
+    display_name="High Court of Andhra Pradesh",
+    court_header_text="IN THE HIGH COURT OF ANDHRA PRADESH AT AMARAVATI",
+)
+_CHHATTISGARH_HIGH_COURT = _hc_profile(
+    key="chhattisgarh_hc",
+    display_name="High Court of Chhattisgarh",
+    court_header_text="IN THE HIGH COURT OF CHHATTISGARH AT BILASPUR",
+)
+_GAUHATI_HIGH_COURT = _hc_profile(
+    key="gauhati_hc",
+    display_name="Gauhati High Court",
+    court_header_text="IN THE GAUHATI HIGH COURT AT GUWAHATI",
+)
+_GUJARAT_HIGH_COURT = _hc_profile(
+    key="gujarat_hc",
+    display_name="High Court of Gujarat",
+    court_header_text="IN THE HIGH COURT OF GUJARAT AT AHMEDABAD",
+)
+_HIMACHAL_PRADESH_HIGH_COURT = _hc_profile(
+    key="himachal_pradesh_hc",
+    display_name="High Court of Himachal Pradesh",
+    court_header_text="IN THE HIGH COURT OF HIMACHAL PRADESH AT SHIMLA",
+)
+_JK_LADAKH_HIGH_COURT = _hc_profile(
+    key="jk_ladakh_hc",
+    display_name="High Court of Jammu & Kashmir and Ladakh",
+    court_header_text="IN THE HIGH COURT OF JAMMU & KASHMIR AND LADAKH",
+)
+_JHARKHAND_HIGH_COURT = _hc_profile(
+    key="jharkhand_hc",
+    display_name="High Court of Jharkhand",
+    court_header_text="IN THE HIGH COURT OF JHARKHAND AT RANCHI",
+)
+_KERALA_HIGH_COURT = _hc_profile(
+    key="kerala_hc",
+    display_name="High Court of Kerala",
+    court_header_text="IN THE HIGH COURT OF KERALA AT ERNAKULAM",
+)
+_MADHYA_PRADESH_HIGH_COURT = _hc_profile(
+    key="madhya_pradesh_hc",
+    display_name="High Court of Madhya Pradesh",
+    court_header_text="IN THE HIGH COURT OF MADHYA PRADESH AT JABALPUR",
+)
+_MANIPUR_HIGH_COURT = _hc_profile(
+    key="manipur_hc",
+    display_name="High Court of Manipur",
+    court_header_text="IN THE HIGH COURT OF MANIPUR AT IMPHAL",
+)
+_MEGHALAYA_HIGH_COURT = _hc_profile(
+    key="meghalaya_hc",
+    display_name="High Court of Meghalaya",
+    court_header_text="IN THE HIGH COURT OF MEGHALAYA AT SHILLONG",
+)
+_ORISSA_HIGH_COURT = _hc_profile(
+    key="orissa_hc",
+    display_name="High Court of Orissa",
+    court_header_text="IN THE HIGH COURT OF ORISSA AT CUTTACK",
+)
+_PATNA_HIGH_COURT = _hc_profile(
+    key="patna_hc",
+    display_name="High Court of Judicature at Patna",
+    court_header_text="IN THE HIGH COURT OF JUDICATURE AT PATNA",
+)
+_PUNJAB_HARYANA_HIGH_COURT = _hc_profile(
+    key="punjab_haryana_hc",
+    display_name="High Court of Punjab & Haryana",
+    court_header_text="IN THE HIGH COURT OF PUNJAB AND HARYANA AT CHANDIGARH",
+)
+_RAJASTHAN_HIGH_COURT = _hc_profile(
+    key="rajasthan_hc",
+    display_name="High Court of Judicature for Rajasthan",
+    court_header_text="IN THE HIGH COURT OF JUDICATURE FOR RAJASTHAN",
+)
+_SIKKIM_HIGH_COURT = _hc_profile(
+    key="sikkim_hc",
+    display_name="High Court of Sikkim",
+    court_header_text="IN THE HIGH COURT OF SIKKIM AT GANGTOK",
+)
+_TELANGANA_HIGH_COURT = _hc_profile(
+    key="telangana_hc",
+    display_name="High Court for the State of Telangana",
+    court_header_text="IN THE HIGH COURT FOR THE STATE OF TELANGANA AT HYDERABAD",
+)
+_TRIPURA_HIGH_COURT = _hc_profile(
+    key="tripura_hc",
+    display_name="High Court of Tripura",
+    court_header_text="IN THE HIGH COURT OF TRIPURA AT AGARTALA",
+)
+_UTTARAKHAND_HIGH_COURT = _hc_profile(
+    key="uttarakhand_hc",
+    display_name="High Court of Uttarakhand",
+    court_header_text="IN THE HIGH COURT OF UTTARAKHAND AT NAINITAL",
+)
+
+_EXTENDED_HIGH_COURT_PROFILES: tuple[CourtFormatProfile, ...] = (
+    _ALLAHABAD_HIGH_COURT,
+    _ANDHRA_PRADESH_HIGH_COURT,
+    _CHHATTISGARH_HIGH_COURT,
+    _GAUHATI_HIGH_COURT,
+    _GUJARAT_HIGH_COURT,
+    _HIMACHAL_PRADESH_HIGH_COURT,
+    _JK_LADAKH_HIGH_COURT,
+    _JHARKHAND_HIGH_COURT,
+    _KERALA_HIGH_COURT,
+    _MADHYA_PRADESH_HIGH_COURT,
+    _MANIPUR_HIGH_COURT,
+    _MEGHALAYA_HIGH_COURT,
+    _ORISSA_HIGH_COURT,
+    _PATNA_HIGH_COURT,
+    _PUNJAB_HARYANA_HIGH_COURT,
+    _RAJASTHAN_HIGH_COURT,
+    _SIKKIM_HIGH_COURT,
+    _TELANGANA_HIGH_COURT,
+    _TRIPURA_HIGH_COURT,
+    _UTTARAKHAND_HIGH_COURT,
+)
+
+# All 25 Indian High Courts in alphabetical order after the general High Court preset.
+_ALL_HIGH_COURT_PROFILES: tuple[CourtFormatProfile, ...] = (
+    _HIGH_COURT,
+    _ALLAHABAD_HIGH_COURT,
+    _ANDHRA_PRADESH_HIGH_COURT,
+    _BOMBAY_HIGH_COURT,
+    _CALCUTTA_HIGH_COURT,
+    _CHHATTISGARH_HIGH_COURT,
+    _DELHI_HIGH_COURT,
+    _GAUHATI_HIGH_COURT,
+    _GUJARAT_HIGH_COURT,
+    _HIMACHAL_PRADESH_HIGH_COURT,
+    _JK_LADAKH_HIGH_COURT,
+    _JHARKHAND_HIGH_COURT,
+    _KARNATAKA_HIGH_COURT,
+    _KERALA_HIGH_COURT,
+    _MADHYA_PRADESH_HIGH_COURT,
+    _MADRAS_HIGH_COURT,
+    _MANIPUR_HIGH_COURT,
+    _MEGHALAYA_HIGH_COURT,
+    _ORISSA_HIGH_COURT,
+    _PATNA_HIGH_COURT,
+    _PUNJAB_HARYANA_HIGH_COURT,
+    _RAJASTHAN_HIGH_COURT,
+    _SIKKIM_HIGH_COURT,
+    _TELANGANA_HIGH_COURT,
+    _TRIPURA_HIGH_COURT,
+    _UTTARAKHAND_HIGH_COURT,
+)
+
+VALID_COURT_CATEGORIES: frozenset[str] = frozenset(
+    {"supreme_court", "high_court", "district_court", "tribunal", "generic"}
+)
+
+
 _PROFILES: dict[str, CourtFormatProfile] = {
     _SUPREME_COURT.key: _SUPREME_COURT,
     _HIGH_COURT.key: _HIGH_COURT,
@@ -803,6 +998,7 @@ _PROFILES: dict[str, CourtFormatProfile] = {
     _MADRAS_HIGH_COURT.key: _MADRAS_HIGH_COURT,
     _CALCUTTA_HIGH_COURT.key: _CALCUTTA_HIGH_COURT,
     _KARNATAKA_HIGH_COURT.key: _KARNATAKA_HIGH_COURT,
+    **{profile.key: profile for profile in _EXTENDED_HIGH_COURT_PROFILES},
     _DISTRICT_COURT.key: _DISTRICT_COURT,
     _TRIBUNAL.key: _TRIBUNAL,
     _NCLT.key: _NCLT,
@@ -835,6 +1031,51 @@ _COURT_NAME_PATTERNS: list[tuple[str, str]] = [
     ("high court of calcutta", "calcutta_hc"),
     ("karnataka high court", "karnataka_hc"),
     ("high court of karnataka", "karnataka_hc"),
+    ("allahabad high court", "allahabad_hc"),
+    ("high court of judicature at allahabad", "allahabad_hc"),
+    ("andhra pradesh high court", "andhra_pradesh_hc"),
+    ("high court of andhra pradesh", "andhra_pradesh_hc"),
+    ("chhattisgarh high court", "chhattisgarh_hc"),
+    ("high court of chhattisgarh", "chhattisgarh_hc"),
+    ("gauhati high court", "gauhati_hc"),
+    ("guwahati high court", "gauhati_hc"),
+    ("gujarat high court", "gujarat_hc"),
+    ("high court of gujarat", "gujarat_hc"),
+    ("himachal pradesh high court", "himachal_pradesh_hc"),
+    ("high court of himachal pradesh", "himachal_pradesh_hc"),
+    ("high court of jammu & kashmir", "jk_ladakh_hc"),
+    ("high court of jammu and kashmir", "jk_ladakh_hc"),
+    ("jammu & kashmir and ladakh high court", "jk_ladakh_hc"),
+    ("jharkhand high court", "jharkhand_hc"),
+    ("high court of jharkhand", "jharkhand_hc"),
+    ("kerala high court", "kerala_hc"),
+    ("high court of kerala", "kerala_hc"),
+    ("madhya pradesh high court", "madhya_pradesh_hc"),
+    ("high court of madhya pradesh", "madhya_pradesh_hc"),
+    ("manipur high court", "manipur_hc"),
+    ("high court of manipur", "manipur_hc"),
+    ("meghalaya high court", "meghalaya_hc"),
+    ("high court of meghalaya", "meghalaya_hc"),
+    ("orissa high court", "orissa_hc"),
+    ("odisha high court", "orissa_hc"),
+    ("high court of orissa", "orissa_hc"),
+    ("patna high court", "patna_hc"),
+    ("high court of judicature at patna", "patna_hc"),
+    ("punjab and haryana high court", "punjab_haryana_hc"),
+    ("punjab & haryana high court", "punjab_haryana_hc"),
+    ("high court of punjab and haryana", "punjab_haryana_hc"),
+    ("high court of punjab & haryana", "punjab_haryana_hc"),
+    ("rajasthan high court", "rajasthan_hc"),
+    ("high court of judicature for rajasthan", "rajasthan_hc"),
+    ("sikkim high court", "sikkim_hc"),
+    ("high court of sikkim", "sikkim_hc"),
+    ("telangana high court", "telangana_hc"),
+    ("high court for the state of telangana", "telangana_hc"),
+    ("high court of telangana", "telangana_hc"),
+    ("tripura high court", "tripura_hc"),
+    ("high court of tripura", "tripura_hc"),
+    ("uttarakhand high court", "uttarakhand_hc"),
+    ("high court of uttarakhand", "uttarakhand_hc"),
     ("high court", "high_court"),
     ("district court", "district_court"),
     ("sessions court", "district_court"),
@@ -890,10 +1131,48 @@ def resolve_profile(
     return _GENERIC_COURT
 
 
-def list_profiles() -> list[CourtFormatProfile]:
-    """Return all profiles for the UI selector. Order is stable:
-    SC → HC profiles (Delhi → Bombay → Madras → Calcutta → Karnataka)
-    → tribunals (NCLT → NCLAT → DRT) → generic."""
+def list_profiles(
+    *,
+    category: str | None = None,
+    include_all_high_courts: bool = False,
+) -> list[CourtFormatProfile]:
+    """Return court format profiles for the UI selector.
+
+    When ``category`` is provided, returns all profiles in that category
+    (for ``high_court``, includes the general High Court preset plus all
+    25 Indian High Courts). When ``category`` is omitted and
+    ``include_all_high_courts`` is False, returns the core ADP-16 list in
+    its historical stable order.
+    """
+    if category is not None:
+        normalized = _normalise(category)
+        if normalized not in VALID_COURT_CATEGORIES:
+            raise ValueError(
+                f"Unknown court profile category {category!r}. "
+                f"Known: {sorted(VALID_COURT_CATEGORIES)}"
+            )
+        if normalized == "high_court":
+            return list(_ALL_HIGH_COURT_PROFILES)
+        if normalized == "supreme_court":
+            return [_SUPREME_COURT]
+        if normalized == "district_court":
+            return [_DISTRICT_COURT]
+        if normalized == "tribunal":
+            return [_TRIBUNAL, _NCLT, _NCLAT, _DRT]
+        return [_GENERIC_COURT]
+
+    if include_all_high_courts:
+        return [
+            _SUPREME_COURT,
+            *_ALL_HIGH_COURT_PROFILES,
+            _DISTRICT_COURT,
+            _TRIBUNAL,
+            _NCLT,
+            _NCLAT,
+            _DRT,
+            _GENERIC_COURT,
+        ]
+
     return [
         _SUPREME_COURT,
         _HIGH_COURT,
@@ -955,6 +1234,7 @@ __all__ = [
     "CourtFormatProfile",
     "CourtRequiredFieldFinding",
     "CourtRequiredFieldRule",
+    "VALID_COURT_CATEGORIES",
     "format_cause_title",
     "list_profiles",
     "required_fields_for_profile",

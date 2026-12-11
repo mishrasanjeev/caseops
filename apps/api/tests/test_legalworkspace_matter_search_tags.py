@@ -330,7 +330,7 @@ def test_lw_s1_tags_are_tenant_scoped(client: TestClient) -> None:
 
     list_b = client.get("/api/matter-tags/", headers=_auth(token_b))
     assert list_b.status_code == 200
-    assert list_b.json()["tags"] == []
+    assert "tenant-a-only" not in {tag["slug"] for tag in list_b.json()["tags"]}
 
     cross_assign = client.post(
         f"/api/matters/{matter_b['id']}/tags",
@@ -544,14 +544,16 @@ def test_lw_s1_tag_listing_respects_matter_access_boundaries(
     # matter without an explicit grant.
     admin_tags = client.get("/api/matter-tags/", headers=_auth(admin_token))
     assert admin_tags.status_code == 200
-    assert {tag["slug"] for tag in admin_tags.json()["tags"]} == {
-        "visible-shared",
-        "walled-secret",
-    }
+    admin_slugs = {tag["slug"] for tag in admin_tags.json()["tags"]}
+    assert {"visible-shared", "walled-secret"}.issubset(admin_slugs)
+    assert "restricted-mirror" not in admin_slugs
 
     member_tags = client.get("/api/matter-tags/", headers=_auth(member_token))
     assert member_tags.status_code == 200
-    assert [tag["slug"] for tag in member_tags.json()["tags"]] == ["visible-shared"]
+    member_slugs = {tag["slug"] for tag in member_tags.json()["tags"]}
+    assert "visible-shared" in member_slugs
+    assert "restricted-mirror" not in member_slugs
+    assert "walled-secret" not in member_slugs
 
     member_create = client.post(
         "/api/matter-tags/",

@@ -38,10 +38,60 @@ from caseops_api.schemas.inbound_email import (
     InboundEmailWebhookRequest,
     InboundEmailWebhookResponse,
 )
+from caseops_api.schemas.mailbox import InboundEmailAliasDeleteResponse
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.display_dates import format_display_datetime
+from caseops_api.services.field_validation import validate_email_address
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
+
+_DOMAIN_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+
+
+def _validate_allowed_senders(values: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        item = raw.strip().lower()
+        if not item:
+            continue
+        try:
+            validated = validate_email_address(item, field_label="Allowed sender", required=True)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid allowed sender '{raw.strip()}': {exc}",
+            ) from exc
+        assert validated is not None
+        normalized = validated.lower()
+        if normalized not in seen:
+            seen.add(normalized)
+            cleaned.append(normalized)
+    return cleaned
+
+
+def _validate_allowed_domains(values: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        item = raw.strip().lower().lstrip("@")
+        if not item:
+            continue
+        if not _DOMAIN_RE.fullmatch(item):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "Enter a valid allowed domain (for example, firm.in). "
+                    f"Invalid value: '{raw.strip()}'."
+                ),
+            )
+        if item not in seen:
+            seen.add(item)
+            cleaned.append(item)
+    return cleaned
 
 
 def _now() -> datetime:
@@ -138,6 +188,8 @@ def create_inbound_email_alias(
         assert_access(session, context=context, matter=matter)
     alias_type = "matter" if matter else "tenant"
     alias_address = _matter_alias_address(context, matter)
+    allowed_senders = _validate_allowed_senders(payload.allowed_senders)
+    allowed_domains = _validate_allowed_domains(payload.allowed_domains)
     existing = session.scalar(
         select(InboundEmailAlias).where(
             InboundEmailAlias.company_id == context.company.id,
@@ -152,8 +204,8 @@ def create_inbound_email_alias(
         alias_type=alias_type,
         alias_address=alias_address,
         status=payload.status,
-        allowed_senders_json=payload.allowed_senders,
-        allowed_domains_json=payload.allowed_domains,
+        allowed_senders_json=allowed_senders,
+        allowed_domains_json=allowed_domains,
         retention_days=payload.retention_days,
         spam_security_status="provider_unverified",
         created_by_membership_id=context.membership.id,
@@ -195,9 +247,9 @@ def update_inbound_email_alias(
     if payload.status is not None:
         row.status = payload.status
     if payload.allowed_senders is not None:
-        row.allowed_senders_json = payload.allowed_senders
+        row.allowed_senders_json = _validate_allowed_senders(payload.allowed_senders)
     if payload.allowed_domains is not None:
-        row.allowed_domains_json = payload.allowed_domains
+        row.allowed_domains_json = _validate_allowed_domains(payload.allowed_domains)
     if payload.retention_days is not None:
         row.retention_days = payload.retention_days
     session.add(row)
@@ -212,6 +264,43 @@ def update_inbound_email_alias(
     )
     session.commit()
     return _alias_record(row)
+
+
+def delete_inbound_email_alias(
+    session: Session,
+    *,
+    context: SessionContext,
+    alias_id: str,
+) -> InboundEmailAliasDeleteResponse:
+    row = session.scalar(
+        select(InboundEmailAlias).where(
+            InboundEmailAlias.id == alias_id,
+            InboundEmailAlias.company_id == context.company.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Inbound email alias not found.")
+    for event in session.scalars(
+        select(InboundEmailEvent).where(
+            InboundEmailEvent.company_id == context.company.id,
+            InboundEmailEvent.alias_id == row.id,
+        )
+    ):
+        event.alias_id = None
+        session.add(event)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="inbound_email.alias.deleted",
+        target_type="inbound_email_alias",
+        target_id=row.id,
+        matter_id=row.matter_id,
+        metadata={"alias_type": row.alias_type, "alias_address": row.alias_address},
+    )
+    session.delete(row)
+    session.commit()
+    return InboundEmailAliasDeleteResponse(deleted=True, alias_id=alias_id)
 
 
 def _verify_signature(raw_body: bytes, signature: str | None) -> None:
@@ -506,7 +595,7 @@ def _default_event_note_body(event: InboundEmailEvent) -> str:
         lines.append(f"Subject: {event.subject}")
     if event.from_display:
         lines.append(f"From: {event.from_display}")
-    lines.append(f"Received: {event.received_at.isoformat()}")
+    lines.append(f"Received: {format_display_datetime(event.received_at)}")
     if event.snippet:
         lines.extend(["", event.snippet])
     return "\n".join(lines)[:4000]

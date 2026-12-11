@@ -407,6 +407,7 @@ class InvoiceStatus(StrEnum):
     ISSUED = "issued"
     PARTIALLY_PAID = "partially_paid"
     PAID = "paid"
+    REJECTED = "rejected"
     VOID = "void"
 
 
@@ -646,13 +647,26 @@ class AuthorityCitationTreatment(StrEnum):
     """
 
     FOLLOWED = "followed"
+    AFFIRMED = "affirmed"
+    APPROVED = "approved"
     DISTINGUISHED = "distinguished"
+    LIMITED = "limited"
+    CRITICISED = "criticised"
+    MODIFIED = "modified"
+    CORRECTED = "corrected"
     OVERRULED = "overruled"
-    DOUBTED = "doubted"
     REVERSED = "reversed"
+    SUPERSEDED = "superseded"
+    REVOKED = "revoked"
+    OBSOLETE = "obsolete"
+    RESCINDED = "rescinded"
+    DOUBTED = "doubted"
+    QUESTIONED = "questioned"
     DISSENTED = "dissented"
     CONSIDERED = "considered"
+    EXPLAINED = "explained"
     NEUTRAL = "neutral"
+    CITED_ONLY = "cited_only"
 
 
 class AuthorityDocumentType(StrEnum):
@@ -985,9 +999,10 @@ class AuditResult(StrEnum):
 
 
 class MatterAccessLevel(StrEnum):
-    # Single-level v1: if the grant exists, the membership gets full
-    # access to the matter. Finer gradation (read-only, billing-only,
-    # etc.) can land behind this enum without a migration.
+    VIEW = "view"
+    EDIT = "edit"
+    MANAGE = "manage"
+    # Legacy v1 value kept for backward compatibility (maps to EDIT).
     MEMBER = "member"
 
 

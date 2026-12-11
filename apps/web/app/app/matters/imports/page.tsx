@@ -36,6 +36,7 @@ import {
   type MatterImportRow,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDateTime } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import { formatClaimAmount } from "@/lib/matter-claim";
 import { forwardRowClick } from "@/lib/row-activation";
@@ -155,7 +156,13 @@ export default function BulkMatterImportPage() {
       const skipped = result.job.duplicate_rows
         ? `; ${result.job.duplicate_rows} duplicate rows skipped`
         : "";
-      const message = `${result.job.created_count} matters created${skipped}; ${result.job.failed_count} rows failed.`;
+      const conflictHoldCount = result.job.rows.filter(
+        (row) => Boolean(row.normalized?.conflict_hold),
+      ).length;
+      const heldNote = conflictHoldCount
+        ? `; ${conflictHoldCount} placed on conflict hold`
+        : "";
+      const message = `${result.job.created_count} matters created${heldNote}${skipped}; ${result.job.failed_count} rows failed.`;
       if (result.job.failed_count) toast.error(message);
       else toast.success(message);
     },
@@ -187,6 +194,8 @@ export default function BulkMatterImportPage() {
   // the rows that are ready.
   const errorRows = job?.rows.filter((row) => row.status !== "duplicate" && row.errors.length > 0) ?? [];
   const duplicateRows = job?.rows.filter((row) => row.status === "duplicate") ?? [];
+  const conflictHeldRows =
+    job?.rows.filter((row) => Boolean(row.normalized?.conflict_hold)) ?? [];
   const previewRows = job
     ? [
         ...errorRows,
@@ -286,13 +295,15 @@ export default function BulkMatterImportPage() {
                 Claim Amount is optional and uses the same rules as New Matter: major
                 units such as 12,50,000.50 or 1250000.50, at most two decimals, never
                 negative. Claim Currency is a 3-letter code that defaults to INR; Claim
-                Notes are optional.
+                Notes are optional. Tags accepts comma- or semicolon-separated tag names
+                (existing tags match case-insensitively; valid new tags are created automatically).
               </p>
               <p>
                 Forum accepts either a hierarchy or a unique Exact Court/approved alias
                 from the active catalog. Exact-court values automatically fill the full
                 hierarchy; unknown, inactive, or ambiguous values are rejected rather
-                than guessed.
+                than guessed. Rows with potential conflicts are created on conflict hold
+                for Partner/Admin/Owner review while conflict-free rows proceed normally.
               </p>
               <p>
                 Quote fields that contain the selected CSV delimiter. Matter Code and
@@ -401,6 +412,20 @@ export default function BulkMatterImportPage() {
                   </Button>
                 </div>
               </div>
+              {conflictHeldRows.length > 0 ? (
+                <div
+                  role="alert"
+                  className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+                  data-testid="matter-import-conflict-hold-summary"
+                >
+                  <strong className="font-semibold">
+                    {conflictHeldRows.length} imported matter
+                    {conflictHeldRows.length === 1 ? "" : "s"} placed on conflict hold.
+                  </strong>{" "}
+                  Conflict-free rows proceeded normally. Open each held matter to let a
+                  Partner, Admin, or Owner review and clear the conflict check.
+                </div>
+              ) : null}
               <div className="max-h-[520px] overflow-auto">
                 <table className="min-w-full divide-y divide-[var(--color-line)] text-sm">
                   <thead className="sticky top-0 bg-[var(--color-bg-2)] text-left text-xs font-semibold uppercase text-[var(--color-mute)]">
@@ -424,7 +449,9 @@ export default function BulkMatterImportPage() {
                             ? "bg-[var(--color-bg-2)]"
                             : row.errors.length
                               ? "bg-[var(--color-danger-50)]"
-                              : undefined
+                              : Boolean(row.normalized?.conflict_hold)
+                                ? "bg-amber-50/70"
+                                : undefined
                         }
                       >
                         <td className="px-3 py-2 tabular-nums">{row.row_number}</td>
@@ -437,7 +464,11 @@ export default function BulkMatterImportPage() {
                         <td className="px-3 py-2 tabular-nums" data-testid={`matter-import-claim-${row.row_number}`}>
                           {claimText(row)}
                         </td>
-                        <td className="px-3 py-2"><Badge tone={statusTone(row.status)}>{codeLabel(row.status)}</Badge></td>
+                        <td className="px-3 py-2">
+                          <Badge tone={row.normalized?.conflict_hold ? "warning" : statusTone(row.status)}>
+                            {row.normalized?.conflict_hold ? "Conflict hold" : codeLabel(row.status)}
+                          </Badge>
+                        </td>
                         <td className="max-w-md px-3 py-2">
                           {row.status === "duplicate" ? (
                             <div className="text-xs text-[var(--color-mute)]">
@@ -464,6 +495,17 @@ export default function BulkMatterImportPage() {
                                 </div>
                               ) : null}
                             </div>
+                          ) : Boolean(row.normalized?.conflict_hold) ? (
+                            <span
+                              className="text-xs font-medium text-amber-900"
+                              data-testid={`matter-import-conflict-row-${row.row_number}`}
+                            >
+                              Placed on conflict hold (
+                              {typeof row.normalized?.conflict_candidate_count === "number"
+                                ? `${row.normalized.conflict_candidate_count} match(es)`
+                                : "review required"}
+                              ) — Partner/Admin/Owner approval required.
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-xs text-[var(--color-success-600)]">
                               <CheckCircle2 className="h-3.5 w-3.5" /> Ready
@@ -549,10 +591,10 @@ export default function BulkMatterImportPage() {
                         type="button"
                         data-row-primary=""
                         className="rounded-sm text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
-                        aria-label={`Open import ${item.filename}, uploaded ${new Date(item.created_at).toLocaleString()}`}
+                        aria-label={`Open import ${item.filename}, uploaded ${formatLegalDateTime(item.created_at)}`}
                         onClick={() => historyDetailMutation.mutate(item.id)}
                       >
-                        {new Date(item.created_at).toLocaleString()}
+                        {formatLegalDateTime(item.created_at)}
                       </button>
                     </td>
                     <td className="px-4 py-3 font-medium">{item.filename}</td>

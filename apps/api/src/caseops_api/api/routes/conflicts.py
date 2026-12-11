@@ -67,8 +67,26 @@ def get_matter_conflict_checks(
     "/conflict-checks/{check_id}",
     response_model=ConflictCheckRecord,
     summary="Resolve a pending conflict check (cleared / conflicted / waived)",
+    tags=["conflicts"],
 )
 def patch_conflict_check(
+    check_id: str,
+    payload: ConflictCheckResolveRequest,
+    context: ConflictResolver,
+    session: DbSession,
+) -> ConflictCheckRecord:
+    return resolve_conflict_check(
+        session, context=context, check_id=check_id, payload=payload,
+    )
+
+
+@router.post(
+    "/conflict-checks/{check_id}/approve-hold",
+    response_model=ConflictCheckRecord,
+    summary="Approve and clear a conflict hold (Partner / Admin / Owner only)",
+    tags=["conflicts"],
+)
+def post_approve_conflict_hold(
     check_id: str,
     payload: ConflictCheckResolveRequest,
     context: ConflictResolver,

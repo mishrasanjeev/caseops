@@ -204,6 +204,7 @@ export function listAssistantSessions(
     limit?: number;
     cursor?: string | null;
     include_total?: boolean;
+    q?: string;
   } = {},
 ) {
   const params = new URLSearchParams({
@@ -219,6 +220,7 @@ export function listAssistantSessions(
   if (options.include_total !== undefined) {
     params.set("include_total", String(options.include_total));
   }
+  if (options.q?.trim()) params.set("q", options.q.trim());
   return apiRequest<AssistantSessionPage>(`/api/workspace-assistant/sessions?${params}`);
 }
 

@@ -128,6 +128,7 @@ _DOCUMENT_TABLES = re.compile(
 )
 _REVIEWED_RAW_TABLE_NAMES = {
     "db/document_rendition_models.py": "foreign key declaration",
+    "db/outside_counsel_workflow_models.py": "foreign key declaration",
     "db/models/ai_assistant.py": "foreign key declaration",
     "db/models/comms_integrations.py": "foreign key declarations",
     "db/models/matters_litigation.py": "table and foreign key declarations",
@@ -141,6 +142,7 @@ _REVIEWED_RAW_TABLE_NAMES = {
         "tenant purge inventory: it must reach deleted documents too"
     ),
     "services/matter_document_removal.py": "dependency inventory keys",
+    "services/outside_counsel_tasks.py": "documentation",
 }
 
 

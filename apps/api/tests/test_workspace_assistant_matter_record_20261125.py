@@ -861,14 +861,22 @@ def test_archived_linked_client_stays_in_the_parties_source_labelled(
             "/api/clients/", headers=headers, json={"name": name, "client_type": "corporate"}
         )
         assert created.status_code == 200, created.text
+        client_id = created.json()["id"]
+        with get_session_factory()() as session:
+            from caseops_api.db.models import Client
+
+            row = session.get(Client, client_id)
+            assert row is not None
+            row.kyc_status = "verified"
+            session.commit()
         linked = client.post(
             f"/api/matters/{matter_id}/clients",
             headers=headers,
-            json={"client_id": created.json()["id"], "role": "guarantor", "is_primary": False},
+            json={"client_id": client_id, "role": "guarantor", "is_primary": False},
         )
         assert linked.status_code == 200, linked.text
         if name.startswith("Old"):
-            archived = client.delete(f"/api/clients/{created.json()['id']}", headers=headers)
+            archived = client.delete(f"/api/clients/{client_id}", headers=headers)
             assert archived.status_code == 200, archived.text
 
     # The Matter's Clients card lists the archived link; so does the assistant.

@@ -499,7 +499,7 @@ def test_unified_communication_timeline_mixes_sources_and_redacts_payloads(
         "attachment",
     }.issubset(item_types)
     occurred = [item["occurred_at"] for item in items]
-    assert occurred == sorted(occurred)
+    assert occurred == sorted(occurred, reverse=True)
 
     imported_item = next(
         item for item in items if item["item_type"] == "imported_email"

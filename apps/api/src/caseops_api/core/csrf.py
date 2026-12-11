@@ -80,6 +80,8 @@ _EXEMPT_PATHS = frozenset({
     # Dedicated exact-body HMAC; browser/app JWTs cannot authorize this worker.
     "/api/internal/portfolio-exports/run",
     "/api/billing/trials",
+    "/api/billing/trials/otp/send",
+    "/api/billing/trials/otp/verify",
     "/api/billing/enrollments/demo-request",
     # Provider-signed webhooks. Each carries its own integrity check
     # (Pine Labs signature, Gmail Pub/Sub verification token, inbound

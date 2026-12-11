@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 875, "app-mobile": 94}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 858, "app-mobile": 84}
+APP_PROJECT_COUNTS = {"app-chromium": 890, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 873, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -405,6 +405,52 @@ UX_DEC06_DESKTOP_CASES = (
 UX_DEC06_MOBILE_CASES = (
     (UX_DEC06_FILE,
      "[mobile][local-only] on a phone the Hearings and Intake filters are behind Filters and nothing runs off the screen"),
+)
+# Bugs (6) workbook + Outside Counsel, Team Management & Shepard's Citation Rules (10 Dec 2026).
+BUGS6_DEC10_CORE_FILE = "bugs6-2026-12-10-core-workflows.spec.ts"
+BUGS6_DEC10_MODULES_FILE = "bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts"
+BUGS6_DEC10_OC_TEAMS_FILE = "bugs6-2026-12-10-oc-and-teams.spec.ts"
+BUGS6_DEC10_DESKTOP_CASES = (
+    (BUGS6_DEC10_CORE_FILE,
+     "Cause list court filters, merged court-item edit, employee dropdown, and DD-MM-YYYY preview"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Matters portfolio 47 tags dropdown, removed bulk-tag bar, New matter validation, multi-select tags, and Edit-only tag management"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Bulk upload and bulk update templates include Tags column and auto-conflict hold workflow"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Clients KYC Verification required default, unverified link block, and Add/Edit Client validation"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Portfolio independent 5-row hidden scrollbars and clickable summary cards with idle over 30d filter"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Matter overview Last Court Order source, centered Run check, Upcoming/Completed hearing split, Edit/Complete hearing, Provenance, Reminders, Court order validation, Proceeding Intelligence, Save Note toast, and Compliance Review sync"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Tasks Edit/Delete/Reassign and Notices parity, 3-row hidden scroll, and Manage notice and links edit modal"),
+    (BUGS6_DEC10_CORE_FILE,
+     "Documents mandatory upload fields, File Q&A full-width without chunk/score badges, AI Recommendations active state, Strategy title validation, and Communications descending order, Edit/Delete, and Compose attachment and email validation"),
+    (BUGS6_DEC10_MODULES_FILE,
+     "Contracts validation, no internal model names, Playbook rules severity sort, Edit, and Clause Type select, Obligation priority and Edit, Term Suggestion full Edit, and Clauses hidden scroll"),
+    (BUGS6_DEC10_MODULES_FILE,
+     "Courts details performance and judges search, Case Tracking without Court Support Matrix, Ask Workspace search and hidden scroll without model names, and Global Search direct module navigation"),
+    (BUGS6_DEC10_MODULES_FILE,
+     "Billing profile validation, individual rate rules CRUD, Usage Report 7-row hidden scrollbars, no Public Pricing button, Inbound Email alias management, and Workspace registration Email OTP step"),
+    (BUGS6_DEC10_MODULES_FILE,
+     "Drafting dynamic template prefill and validation, Compare Revision internal scroll, Pre-filing Checklist save persistence, High Court profile filtering and regeneration, Predictive Intelligence Regenerate and Matter Risk Context, and Knowledge Graph visual SVG canvas"),
+    (BUGS6_DEC10_OC_TEAMS_FILE,
+     "Outside Counsel Enhancement multi-task portal invite, permission guard, OC portal multi-file upload, single-use replace, Submit for Review, Matter Documents label, Request Changes v2, Approve, and exact task dashboard counts"),
+    (BUGS6_DEC10_OC_TEAMS_FILE,
+     "Outside Counsel Invoice Pending Claims to Issue, Approved Spend, Partial and Final Payments, Reject/Void/Revise, and Draft Invoice Edit lock after issuance"),
+    (BUGS6_DEC10_OC_TEAMS_FILE,
+     "Team Management delegated Team Leader member controls, privilege boundaries, automatic matter access inheritance, and safe removal preserving direct/other-team access"),
+)
+BUGS6_DEC10_MOBILE_CASES = (
+    (BUGS6_DEC10_CORE_FILE,
+     "Hearings dashboard hidden scroll, clean labels, and DD-MM-YYYY dates [mobile]"),
+    (BUGS6_DEC10_MODULES_FILE,
+     "Legal Research Back to matter, full-width Answer layout, clickable Source replacing Blocked, 18-language selector, Employment termination accuracy, and Shepard citation colour signals [mobile]"),
+    (BUGS6_DEC10_OC_TEAMS_FILE,
+     "Outside Counsel Active Counsel dashboard, profile detail & edit, field validation, and Active/Archive status toggle [mobile]"),
+    (BUGS6_DEC10_OC_TEAMS_FILE,
+     "Team Management Create Team Name/Slug/Duplicate validations, Team Details 6 tabs, Bulk Assign Matters, MatterTeamPicker immediate update without refresh, and Employee directory teams view [mobile]"),
 )
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
@@ -794,6 +840,9 @@ APP_REQUIRED_CASES = (
     # UX rework Dec06.
     *(("app-chromium", file, (file, title)) for file, title in UX_DEC06_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in UX_DEC06_MOBILE_CASES),
+    # Bugs (6) + OC + Teams + Shepard's Dec10.
+    *(("app-chromium", file, (file, title)) for file, title in BUGS6_DEC10_DESKTOP_CASES),
+    *(("app-mobile", file, (file, title)) for file, title in BUGS6_DEC10_MOBILE_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

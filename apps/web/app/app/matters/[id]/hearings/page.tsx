@@ -9,9 +9,11 @@ import {
   CheckCircle2,
   ClipboardList,
   Eye,
+  FilePlus,
   Gavel,
   HelpCircle,
   Loader2,
+  Pencil,
   PlayCircle,
   RefreshCw,
   ScrollText,
@@ -20,17 +22,28 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { HearingPackDialog } from "@/components/app/HearingPackDialog";
 import { MockHearingReadinessPanel } from "@/components/matters/MockHearingReadinessPanel";
 import { OrderBadges } from "@/components/matters/OrderBadges";
-import { AddCourtOrderDialog } from "@/components/matters/AddCourtOrderDialog";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CappedList } from "@/components/ui/CappedList";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/Dialog";
+import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -60,7 +73,13 @@ import {
   syncHearingToOutlook,
   updateMatterComplianceItem,
   updateMatterHearing,
+  uploadMatterAttachment,
 } from "@/lib/api/endpoints";
+import {
+  completeMatterHearing,
+  createValidatedCourtOrderAndExtract,
+  updateMatterHearingDetails,
+} from "@/lib/api/matter-workflows";
 import type {
   CalendarEventSyncRecord,
   HearingCoachFeedbackItem,
@@ -79,7 +98,14 @@ import type {
 } from "@/lib/api/schemas";
 import type { WorkspaceCourtOrder, WorkspaceHearing } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate, hearingTimeLabel } from "@/lib/dates";
+import {
+  formatLegalDate,
+  formatLegalDateTime,
+  hearingTimeLabel,
+  todayLocalDateInput,
+} from "@/lib/dates";
+import { meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
+import { externalHref, internalAppHref } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import {
   codeLabel,
@@ -88,6 +114,7 @@ import {
   HEARING_DATE_HOLD_LABELS,
   HEARING_DATE_REASON_LABELS,
   HEARING_DATE_SOURCE_LABELS,
+  NOTIFICATION_CHANNEL_LABELS,
 } from "@/lib/display-labels";
 
 /** A hearing's day, followed by its time of day only when one is recorded. */
@@ -98,14 +125,7 @@ function hearingWhen(hearing: WorkspaceHearing): string {
 }
 
 function formatDateTime(value: string | null | undefined): string {
-  // scheduled_for is a SQL Date — no time component is meaningful.
-  // Render as a calendar day in the local zone without the spurious
-  // "12:00 AM" that toLocaleString would otherwise attach.
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }
 
 // Aishwarya 2026-12-03 (US-075): proceeding signals, mock hearing questions
@@ -173,6 +193,24 @@ export default function MatterHearingsPage() {
   const [lastJob, setLastJob] = useState<MatterCourtSyncJob | null>(null);
   // Aishwarya 2026-12-03 sweep: cancelling a hearing asks first; it cannot be restored here.
   const [cancellingHearingId, setCancellingHearingId] = useState<string | null>(null);
+  const [editingHearing, setEditingHearing] = useState<WorkspaceHearing | null>(null);
+  const [editHearingForm, setEditHearingForm] = useState<{
+    hearing_on: string;
+    forum_name: string;
+    judge_name: string;
+    purpose: string;
+    status: "scheduled" | "completed" | "adjourned" | "cancelled";
+    outcome_summary: string;
+  }>({
+    hearing_on: "",
+    forum_name: "",
+    judge_name: "",
+    purpose: "",
+    status: "scheduled",
+    outcome_summary: "",
+  });
+  const [editHearingError, setEditHearingError] = useState<string | null>(null);
+  const [focusedHearingId, setFocusedHearingId] = useState<string | null>(null);
   const [orderSort, setOrderSort] = useState<"latest" | "oldest">("latest");
   const [mockResponseDraft, setMockResponseDraft] = useState("");
   const [coachAcknowledged, setCoachAcknowledged] = useState(false);
@@ -181,6 +219,25 @@ export default function MatterHearingsPage() {
   const hasSyncableHearings = Boolean(
     data?.hearings.some((hearing) => hearing.status !== "cancelled"),
   );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncQuery = () => {
+      const id = new URLSearchParams(window.location.search).get("hearing");
+      setFocusedHearingId(id || null);
+    };
+    syncQuery();
+    window.addEventListener("popstate", syncQuery);
+    return () => window.removeEventListener("popstate", syncQuery);
+  }, [matterId]);
+
+  useEffect(() => {
+    if (!focusedHearingId || !data) return;
+    const target = document.getElementById(`hearing-${focusedHearingId}`);
+    if (!target) return;
+    target.scrollIntoView?.({ block: "center" });
+    target.focus({ preventScroll: true });
+  }, [focusedHearingId, data]);
   const currentDocumentIds = useMemo(
     () => (data?.attachments ? new Set(data.attachments.map((row) => row.id)) : null),
     [data?.attachments],
@@ -397,16 +454,19 @@ export default function MatterHearingsPage() {
       sessionId,
       questionId,
       responseText,
+      elapsedSeconds,
     }: {
       sessionId: string;
       questionId: string | null;
       responseText: string;
+      elapsedSeconds?: number | null;
     }) =>
       submitMockHearingResponse({
         matterId,
         sessionId,
         questionId,
         responseText,
+        elapsedSeconds: elapsedSeconds ?? null,
       }),
     onSuccess: (session) => {
       upsertMockSession(session);
@@ -452,8 +512,12 @@ export default function MatterHearingsPage() {
       action: "confirm" | "reject" | "waive" | "complete";
     }) => updateMatterComplianceItem({ matterId, itemId, action }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "compliance"] });
-      await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "compliance"] }),
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "proceeding-intelligence"] }),
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "litigation-intelligence-review"] }),
+      ]);
       toast.success("Compliance item updated.");
     },
     onError: (err) => {
@@ -491,6 +555,14 @@ export default function MatterHearingsPage() {
       toast.error(apiErrorMessage(err, "Could not update next hearing suggestion."));
     },
   });
+  const invalidateHearingQueries = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] }),
+      queryClient.invalidateQueries({ queryKey: ["matters", matterId, "next-hearing-history"] }),
+      queryClient.invalidateQueries({ queryKey: ["matters", matterId, "reminders"] }),
+      queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] }),
+    ]);
+  };
   const cancelHearingMutation = useMutation({
     mutationFn: (hearingId: string) =>
       updateMatterHearing({
@@ -499,24 +571,85 @@ export default function MatterHearingsPage() {
         status: "cancelled",
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["matters", matterId, "workspace"],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ["matters", matterId, "reminders"],
-      });
-      await queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
+      await invalidateHearingQueries();
       toast.success("Hearing cancelled. Queued reminders and provider calendar events were removed where connected.");
     },
   });
+  const editHearingMutation = useMutation({
+    mutationFn: ({
+      hearingId,
+      form,
+    }: {
+      hearingId: string;
+      form: typeof editHearingForm;
+    }) =>
+      updateMatterHearingDetails({
+        matterId,
+        hearingId,
+        hearing_on: form.hearing_on,
+        forum_name: form.forum_name.trim(),
+        judge_name: form.judge_name.trim() || null,
+        purpose: form.purpose.trim(),
+        status: form.status,
+        outcome_summary: form.outcome_summary.trim() || null,
+      }),
+    onSuccess: async () => {
+      setEditingHearing(null);
+      setEditHearingError(null);
+      await invalidateHearingQueries();
+      toast.success("Hearing updated.");
+    },
+    onError: (err) => {
+      const msg = apiErrorMessage(err, "Could not update hearing.");
+      setEditHearingError(msg);
+      toast.error(msg);
+    },
+  });
+  const completeHearingMutation = useMutation({
+    mutationFn: (hearingId: string) =>
+      completeMatterHearing({ matterId, hearingId }),
+    onSuccess: async () => {
+      await invalidateHearingQueries();
+      toast.success("Hearing marked completed.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not mark hearing completed."));
+    },
+  });
+
+  const openEditHearing = (hearing: WorkspaceHearing) => {
+    setEditingHearing(hearing);
+    setEditHearingError(null);
+    const statusValue = (hearing.status ?? "scheduled") as
+      | "scheduled"
+      | "completed"
+      | "adjourned"
+      | "cancelled";
+    setEditHearingForm({
+      hearing_on: (hearingDate(hearing) ?? "").slice(0, 10),
+      forum_name: hearing.forum_name ?? "",
+      judge_name: hearing.judge_name ?? "",
+      purpose: hearing.purpose ?? hearing.hearing_type ?? "",
+      status: statusValue,
+      outcome_summary: hearingOutcome(hearing) ?? "",
+    });
+  };
 
   if (!data) return null;
   const isDisposedMatter = data.matter.status === "disposed";
-  const completedHearings = data.hearings.filter((hearing) => hearing.status === "completed");
+  const todayIso = todayLocalDateInput();
   const cancelledHearings = data.hearings.filter((hearing) => hearing.status === "cancelled");
-  const upcomingHearings = data.hearings.filter(
-    (hearing) => hearing.status !== "completed" && hearing.status !== "cancelled",
-  );
+  const completedHearings = data.hearings.filter((hearing) => {
+    if (hearing.status === "cancelled") return false;
+    if (hearing.status === "completed") return true;
+    const day = hearingDate(hearing)?.slice(0, 10) ?? "";
+    return Boolean(day && day < todayIso);
+  });
+  const upcomingHearings = data.hearings.filter((hearing) => {
+    if (hearing.status === "cancelled" || hearing.status === "completed") return false;
+    const day = hearingDate(hearing)?.slice(0, 10) ?? "";
+    return !day || day >= todayIso;
+  });
   const sortedOrders = sortOrders(data.court_orders, orderSort);
   const cancellingHearing = upcomingHearings.find((hearing) => hearing.id === cancellingHearingId) ?? null;
 
@@ -569,10 +702,20 @@ export default function MatterHearingsPage() {
             />
           ) : (
             <ul className="flex flex-col gap-3">
-              {upcomingHearings.map((h) => (
+              {upcomingHearings.map((h) => {
+                const isFocused = focusedHearingId === h.id;
+                return (
                 <li
                   key={h.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[var(--color-line)] bg-white p-4"
+                  id={`hearing-${h.id}`}
+                  tabIndex={isFocused ? -1 : undefined}
+                  aria-current={isFocused ? "true" : undefined}
+                  data-testid={`upcoming-hearing-${h.id}`}
+                  className={
+                    isFocused
+                      ? "flex items-start justify-between gap-3 rounded-xl border-2 border-[var(--color-brand-500)] bg-white p-4 outline-none scroll-mt-24"
+                      : "flex items-start justify-between gap-3 rounded-xl border border-[var(--color-line)] bg-white p-4"
+                  }
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-[var(--color-ink)]">
@@ -580,6 +723,8 @@ export default function MatterHearingsPage() {
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
                       Scheduled: {hearingWhen(h)}
+                      {h.forum_name ? ` · ${h.forum_name}` : ""}
+                      {h.judge_name ? ` · ${h.judge_name}` : ""}
                     </div>
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
@@ -604,35 +749,70 @@ export default function MatterHearingsPage() {
                     ) : null}
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <HearingPackDialog matterId={matterId} hearingId={h.id} />
-                      {canManageHearings ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={
-                            cancelHearingMutation.isPending &&
-                            cancelHearingMutation.variables === h.id
-                          }
-                          onClick={() => setCancellingHearingId(h.id)}
-                          data-testid={`hearing-cancel-${h.id}`}
-                        >
-                          {cancelHearingMutation.isPending &&
-                          cancelHearingMutation.variables === h.id ? (
-                            <>
-                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Cancelling
-                            </>
-                          ) : (
-                            <>
-                              <XCircle className="h-4 w-4" aria-hidden /> Cancel hearing
-                            </>
-                          )}
-                        </Button>
+                      {canManageHearings && !isDisposedMatter ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditHearing(h)}
+                            aria-label={`Edit hearing ${hearingTitle(h)}`}
+                            data-testid={`hearing-edit-${h.id}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              completeHearingMutation.isPending &&
+                              completeHearingMutation.variables === h.id
+                            }
+                            onClick={() => completeHearingMutation.mutate(h.id)}
+                            data-testid={`hearing-complete-${h.id}`}
+                          >
+                            {completeHearingMutation.isPending &&
+                            completeHearingMutation.variables === h.id ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Completing…
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Mark completed
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              cancelHearingMutation.isPending &&
+                              cancelHearingMutation.variables === h.id
+                            }
+                            onClick={() => setCancellingHearingId(h.id)}
+                            data-testid={`hearing-cancel-${h.id}`}
+                          >
+                            {cancelHearingMutation.isPending &&
+                            cancelHearingMutation.variables === h.id ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Cancelling
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="h-4 w-4" aria-hidden /> Cancel hearing
+                              </>
+                            )}
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   </div>
                   <StatusBadge status={h.status ?? "pending"} />
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -650,10 +830,20 @@ export default function MatterHearingsPage() {
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
-              {completedHearings.map((h) => (
+              {completedHearings.map((h) => {
+                const isFocused = focusedHearingId === h.id;
+                return (
                 <li
                   key={h.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4"
+                  id={`hearing-${h.id}`}
+                  tabIndex={isFocused ? -1 : undefined}
+                  aria-current={isFocused ? "true" : undefined}
+                  data-testid={`completed-hearing-${h.id}`}
+                  className={
+                    isFocused
+                      ? "flex items-start justify-between gap-3 rounded-xl border-2 border-[var(--color-brand-500)] bg-[var(--color-bg)] p-4 outline-none scroll-mt-24"
+                      : "flex items-start justify-between gap-3 rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4"
+                  }
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-[var(--color-ink)]">
@@ -661,6 +851,8 @@ export default function MatterHearingsPage() {
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
                       Heard: {hearingWhen(h)}
+                      {h.forum_name ? ` · ${h.forum_name}` : ""}
+                      {h.judge_name ? ` · ${h.judge_name}` : ""}
                     </div>
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
@@ -680,10 +872,25 @@ export default function MatterHearingsPage() {
                         onSync={() => outlookSyncMutation.mutate(h.id)}
                       />
                     ) : null}
+                    {canManageHearings && !isDisposedMatter ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditHearing(h)}
+                          aria-label={`Edit hearing ${hearingTitle(h)}`}
+                          data-testid={`hearing-edit-${h.id}`}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-                  <StatusBadge status={h.status ?? "completed"} />
+                  <StatusBadge status="completed" />
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -735,7 +942,7 @@ export default function MatterHearingsPage() {
                   </dt>
                   <dd className="mt-1 text-[var(--color-ink-2)]">
                     {lastJob.started_at
-                      ? new Date(lastJob.started_at).toLocaleString()
+                      ? formatLegalDateTime(lastJob.started_at)
                       : "—"}
                   </dd>
                 </div>
@@ -789,6 +996,8 @@ export default function MatterHearingsPage() {
       ) : null}
 
       <NextHearingProvenanceSection
+        matterId={matterId}
+        orders={data.court_orders}
         response={nextHearingHistoryQuery.data}
         isLoading={nextHearingHistoryQuery.isPending}
         isError={nextHearingHistoryQuery.isError}
@@ -818,6 +1027,196 @@ export default function MatterHearingsPage() {
           retryOrderAttachmentMutation.mutate(attachmentId)
         }
       />
+
+      {editingHearing ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingHearing(null);
+              setEditHearingError(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-md" data-testid="edit-hearing-dialog">
+            <DialogHeader>
+              <DialogTitle>Edit hearing details</DialogTitle>
+              <DialogDescription>
+                Update the listing date, forum, judge, purpose, status, or outcome summary.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const dateErr = validCalendarDateError(editHearingForm.hearing_on, "Hearing date", {
+                  required: true,
+                });
+                if (dateErr) {
+                  setEditHearingError(dateErr);
+                  return;
+                }
+                const forumErr = meaningfulTextError(editHearingForm.forum_name, "Forum / bench", {
+                  required: true,
+                  minLength: 2,
+                  maxLength: 255,
+                });
+                if (forumErr) {
+                  setEditHearingError(forumErr);
+                  return;
+                }
+                const purposeErr = meaningfulTextError(editHearingForm.purpose, "Purpose / stage", {
+                  required: true,
+                  minLength: 2,
+                  maxLength: 255,
+                });
+                if (purposeErr) {
+                  setEditHearingError(purposeErr);
+                  return;
+                }
+                if (editHearingForm.judge_name.trim()) {
+                  const judgeErr = meaningfulTextError(editHearingForm.judge_name, "Judge name", {
+                    required: false,
+                    minLength: 2,
+                    maxLength: 255,
+                  });
+                  if (judgeErr) {
+                    setEditHearingError(judgeErr);
+                    return;
+                  }
+                }
+                if (editHearingForm.outcome_summary.trim()) {
+                  const outcomeErr = meaningfulTextError(
+                    editHearingForm.outcome_summary,
+                    "Outcome summary",
+                    { required: false, minLength: 2, maxLength: 4000 },
+                  );
+                  if (outcomeErr) {
+                    setEditHearingError(outcomeErr);
+                    return;
+                  }
+                }
+                setEditHearingError(null);
+                editHearingMutation.mutate({
+                  hearingId: editingHearing.id,
+                  form: editHearingForm,
+                });
+              }}
+            >
+              <div>
+                <Label htmlFor="edit-hearing-date">Hearing date</Label>
+                <Input
+                  id="edit-hearing-date"
+                  type="date"
+                  required
+                  value={editHearingForm.hearing_on}
+                  onChange={(e) =>
+                    setEditHearingForm((cur) => ({ ...cur, hearing_on: e.target.value }))
+                  }
+                  data-testid="edit-hearing-date"
+                />
+              </div>
+              <div>
+                <Label htmlFor="edit-hearing-forum">Forum / bench</Label>
+                <Input
+                  id="edit-hearing-forum"
+                  required
+                  value={editHearingForm.forum_name}
+                  onChange={(e) =>
+                    setEditHearingForm((cur) => ({ ...cur, forum_name: e.target.value }))
+                  }
+                  data-testid="edit-hearing-forum"
+                />
+              </div>
+              <div>
+                <Label htmlFor="edit-hearing-purpose">Purpose / stage</Label>
+                <Input
+                  id="edit-hearing-purpose"
+                  required
+                  value={editHearingForm.purpose}
+                  onChange={(e) =>
+                    setEditHearingForm((cur) => ({ ...cur, purpose: e.target.value }))
+                  }
+                  data-testid="edit-hearing-purpose"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="edit-hearing-judge">Judge name</Label>
+                  <Input
+                    id="edit-hearing-judge"
+                    value={editHearingForm.judge_name}
+                    onChange={(e) =>
+                      setEditHearingForm((cur) => ({ ...cur, judge_name: e.target.value }))
+                    }
+                    data-testid="edit-hearing-judge"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="edit-hearing-status">Status</Label>
+                  <select
+                    id="edit-hearing-status"
+                    className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={editHearingForm.status}
+                    onChange={(e) =>
+                      setEditHearingForm((cur) => ({
+                        ...cur,
+                        status: e.target.value as typeof editHearingForm.status,
+                      }))
+                    }
+                    data-testid="edit-hearing-status"
+                  >
+                    <option value="scheduled">Scheduled</option>
+                    <option value="adjourned">Adjourned</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="edit-hearing-outcome">Outcome summary</Label>
+                <Textarea
+                  id="edit-hearing-outcome"
+                  rows={3}
+                  value={editHearingForm.outcome_summary}
+                  onChange={(e) =>
+                    setEditHearingForm((cur) => ({ ...cur, outcome_summary: e.target.value }))
+                  }
+                  data-testid="edit-hearing-outcome"
+                />
+              </div>
+              {editHearingError ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-text)]">
+                  {editHearingError}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingHearing(null)}
+                  disabled={editHearingMutation.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={editHearingMutation.isPending}
+                  data-testid="edit-hearing-submit"
+                >
+                  {editHearingMutation.isPending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Saving…
+                    </>
+                  ) : (
+                    "Save changes"
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       {cancellingHearing ? (
         <ConfirmDialog
@@ -941,7 +1340,7 @@ export default function MatterHearingsPage() {
                         <span>{entry.bench_name ?? "—"}</span>
                       )}
                       {" · "}
-                      {entry.listing_date ?? "—"}
+                      {formatLegalDate(entry.listing_date)}
                     </div>
                   </div>
                   <StatusBadge status={entry.stage ?? "unknown"} />
@@ -981,13 +1380,14 @@ export default function MatterHearingsPage() {
         isCompleting={completeMockMutation.isPending}
         onStart={() => startMockMutation.mutate()}
         onResponseDraftChange={setMockResponseDraft}
-        onSubmit={(sessionId, questionId) => {
+        onSubmit={(sessionId, questionId, elapsedSeconds) => {
           const text = mockResponseDraft.trim();
           if (!text) return;
           submitMockResponseMutation.mutate({
             sessionId,
             questionId,
             responseText: text,
+            elapsedSeconds,
           });
         }}
         onComplete={(sessionId) => completeMockMutation.mutate(sessionId)}
@@ -1017,11 +1417,7 @@ export default function MatterHearingsPage() {
             </CardDescription>
           </div>
           <div className="flex gap-2">
-            {/* BUG-032 (Hari 2026-05-09): Add-order affordance.
-                Available in the card header AND in the empty state
-                below so a fresh matter has a clear path to its first
-                order without a court-sync. */}
-            <AddCourtOrderDialog matterId={matterId} />
+            <ValidatedAddCourtOrderDialog matterId={matterId} />
             <Button
               type="button"
               size="sm"
@@ -1046,14 +1442,15 @@ export default function MatterHearingsPage() {
               icon={ScrollText}
               title="No orders attached"
               description="Add an order manually, or run court sync to import them. Orders here also show up in the documents page Linked-order selector."
-              action={<AddCourtOrderDialog matterId={matterId} triggerLabel="Add the first order" />}
+              action={<ValidatedAddCourtOrderDialog matterId={matterId} triggerLabel="Add the first order" />}
             />
           ) : (
             <ul className="flex flex-col gap-3">
               {sortedOrders.map((order) => (
                 <li
                   key={order.id}
-                  className="rounded-xl border border-[var(--color-line)] bg-white p-4"
+                  id={`matter-court-order-${order.id}`}
+                  className="rounded-xl border border-[var(--color-line)] bg-white p-4 scroll-mt-24"
                   data-testid={`matter-court-order-${order.id}`}
                 >
                   <div className="flex items-baseline justify-between gap-3">
@@ -1061,7 +1458,7 @@ export default function MatterHearingsPage() {
                       {order.title ?? "Order"}
                     </h3>
                     <span className="text-xs text-[var(--color-mute-2)]">
-                      {order.order_date ?? "—"}
+                      {formatLegalDate(order.order_date)}
                     </span>
                   </div>
                   <div className="mt-2">
@@ -1154,20 +1551,57 @@ const PROCEEDING_SIGNAL_LABELS: Record<string, string> = {
   action_required: "Action required",
 };
 
-function sourceHref(matterId: string, order: ProceedingOrderIntelligence): string {
-  if (order.order_attachment_id) {
-    return `/app/matters/${matterId}/documents/${order.order_attachment_id}/view`;
+function provenanceSourcePath(
+  matterId: string | undefined,
+  sourceType: string | null | undefined,
+  sourceId: string | null | undefined,
+  orders: WorkspaceCourtOrder[] = [],
+): { path: string; label: string } | null {
+  if (!matterId) return null;
+  const encodedMatter = encodeURIComponent(matterId);
+  if (sourceType === "matter_court_order" && sourceId) {
+    const matched = orders.find((o) => o.id === sourceId);
+    if (matched?.order_attachment_id && !matched.order_attachment_removed) {
+      return {
+        path: `/app/matters/${encodedMatter}/documents/${encodeURIComponent(matched.order_attachment_id)}/view`,
+        label: matched.title ? `Open order: ${matched.title}` : "Open court order",
+      };
+    }
+    return {
+      path: `#matter-court-order-${encodeURIComponent(sourceId)}`,
+      label: matched?.title ? `View order: ${matched.title}` : "View court order",
+    };
   }
-  return `/app/matters/${matterId}/timeline`;
-}
-
-function signalDueText(signal: ProceedingSignal): string | null {
-  if (signal.due_on) return `Due ${formatDateTime(signal.due_on)}`;
-  if (signal.hearing_on) return `Hearing ${formatDateTime(signal.hearing_on)}`;
+  if (sourceType === "matter_hearing" && sourceId) {
+    return {
+      path: `/app/matters/${encodedMatter}/hearings?hearing=${encodeURIComponent(sourceId)}`,
+      label: "View hearing entry",
+    };
+  }
+  if ((sourceType === "matter_cause_list_entry" || sourceType === "cause_list") && sourceId) {
+    return {
+      path: `#cause-list-entry-${encodeURIComponent(sourceId)}`,
+      label: "View cause-list entry",
+    };
+  }
+  if (sourceType === "case_tracking" || sourceType === "tracked_case" || sourceType === "court_sync") {
+    return {
+      path: `/app/case-tracking?matterId=${encodedMatter}`,
+      label: "Open case tracking",
+    };
+  }
+  if (sourceType === "notice" || sourceType === "matter_attachment") {
+    return {
+      path: `/app/matters/${encodedMatter}/notices`,
+      label: "Open notices",
+    };
+  }
   return null;
 }
 
 export function NextHearingProvenanceSection({
+  matterId,
+  orders,
   response,
   isLoading,
   isError,
@@ -1177,6 +1611,8 @@ export function NextHearingProvenanceSection({
   onDecide,
   isPending,
 }: {
+  matterId?: string;
+  orders?: WorkspaceCourtOrder[];
   response: NextHearingHistoryResponse | undefined;
   isLoading: boolean;
   isError: boolean;
@@ -1231,7 +1667,14 @@ export function NextHearingProvenanceSection({
                 <p className="text-sm text-[var(--color-mute)]">No pending suggestions.</p>
               ) : (
                 <ul className="flex flex-col gap-2">
-                  {pending.map((suggestion) => (
+                  {pending.map((suggestion) => {
+                    const sourceNav = provenanceSourcePath(
+                      matterId,
+                      suggestion.source_ref_type,
+                      suggestion.source_ref_id,
+                      orders,
+                    );
+                    return (
                     <li
                       key={suggestion.id}
                       className="rounded-lg border border-[var(--color-line)] p-3"
@@ -1244,6 +1687,17 @@ export function NextHearingProvenanceSection({
                           <div className="text-xs text-[var(--color-mute)]">
                             {codeLabel(suggestion.source, HEARING_DATE_SOURCE_LABELS)} - {codeLabel(suggestion.reason, HEARING_DATE_HOLD_LABELS) || "review required"}
                           </div>
+                          {sourceNav ? (
+                            <div className="mt-1">
+                              <Link
+                                href={sourceNav.path}
+                                className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                                data-testid={`provenance-suggestion-source-${suggestion.id}`}
+                              >
+                                {sourceNav.label}
+                              </Link>
+                            </div>
+                          ) : null}
                         </div>
                         <StatusBadge status={suggestion.confidence_label} />
                       </div>
@@ -1265,7 +1719,8 @@ export function NextHearingProvenanceSection({
                         </Button>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -1287,7 +1742,14 @@ export function NextHearingProvenanceSection({
                 >
                   {(visibleHistory) => (
                 <ul className="flex max-h-64 flex-col gap-2 overflow-auto">
-                  {visibleHistory.map((row) => (
+                  {visibleHistory.map((row) => {
+                    const sourceNav = provenanceSourcePath(
+                      matterId,
+                      row.source_ref_type,
+                      row.source_ref_id,
+                      orders,
+                    );
+                    return (
                     <li
                       key={row.id}
                       className="rounded-lg bg-[var(--color-bg)] px-3 py-2 text-sm"
@@ -1301,8 +1763,20 @@ export function NextHearingProvenanceSection({
                         {codeLabel(row.source, HEARING_DATE_SOURCE_LABELS)} - {codeLabel(row.change_reason, HEARING_DATE_REASON_LABELS) || "Updated"}{" "}
                         {row.manual_lock ? "- manual lock" : ""}
                       </div>
+                      {sourceNav ? (
+                        <div className="mt-1">
+                          <Link
+                            href={sourceNav.path}
+                            className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                            data-testid={`provenance-history-source-${row.id}`}
+                          >
+                            {sourceNav.label}
+                          </Link>
+                        </div>
+                      ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
                   )}
                 </CappedList>
@@ -1401,7 +1875,7 @@ export function ComplianceReviewSection({
                       {item.source_snippet}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {item.review_status === "review_required" || item.review_status === "edited" ? (
+                      {item.review_status === "review_required" ? (
                         <>
                           <Button size="sm" onClick={() => onAction(item.id, "confirm")} disabled={isPending}>
                             Confirm
@@ -1414,7 +1888,8 @@ export function ComplianceReviewSection({
                           </Button>
                         </>
                       ) : null}
-                      {item.review_status === "confirmed" && item.status !== "completed" ? (
+                      {(item.review_status === "confirmed" || item.review_status === "edited") &&
+                      item.status !== "completed" ? (
                         <Button size="sm" variant="outline" onClick={() => onAction(item.id, "complete")} disabled={isPending}>
                           Complete
                         </Button>
@@ -1581,7 +2056,10 @@ function ProceedingIntelligenceSection({
             <p className="text-xs leading-relaxed text-[var(--color-mute)]">
               {response?.disclaimer}
             </p>
-            <div className="@container overflow-x-auto" data-testid="proceeding-signals-table">
+            <div
+              className="@container max-h-[24rem] overflow-y-auto overflow-x-auto overscroll-contain scrollbar-none"
+              data-testid="proceeding-signals-table"
+            >
               <table className="w-full border-separate border-spacing-0 text-left text-sm @min-[760px]:min-w-[760px] @max-[760px]:stacked-table">
                 <thead className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
                   <tr>
@@ -1642,6 +2120,12 @@ function ProceedingMetric({
   );
 }
 
+function signalDueText(signal: ProceedingSignal): string | null {
+  if (signal.due_on) return `Due ${formatDateTime(signal.due_on)}`;
+  if (signal.hearing_on) return `Hearing ${formatDateTime(signal.hearing_on)}`;
+  return null;
+}
+
 function ProceedingSignalRow({
   matterId,
   order,
@@ -1654,6 +2138,21 @@ function ProceedingSignalRow({
   const dueText = signalDueText(signal);
   const currentDocumentIds = useContext(CurrentDocumentIdsContext);
   const sourceRemoved = sourceDocumentRemoved(currentDocumentIds, order.order_attachment_id);
+  const attachmentPath = order.order_attachment_id
+    ? `/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(order.order_attachment_id)}/view`
+    : null;
+  const externalOrderUrl = !attachmentPath ? externalHref(order.source_reference) : null;
+  const internalOrderPath = !attachmentPath && !externalOrderUrl
+    ? internalAppHref(order.source_reference)
+    : null;
+  const caseTrackingPath =
+    !attachmentPath &&
+    !externalOrderUrl &&
+    !internalOrderPath &&
+    order.source.includes("case_tracking")
+      ? `/app/case-tracking?matterId=${encodeURIComponent(matterId)}`
+      : null;
+  const orderAnchor = `#matter-court-order-${encodeURIComponent(order.court_order_id)}`;
   return (
     <tr data-testid={`proceeding-signal-${signal.id}`}>
       <td data-label="Order" className="border-b border-[var(--color-line)] py-3 pr-3 align-top">
@@ -1684,13 +2183,41 @@ function ProceedingSignalRow({
       <td data-label="Source" className="border-b border-[var(--color-line)] py-3 pl-3 align-top">
         {sourceRemoved ? (
           <RemovedSourceNote />
-        ) : (
+        ) : attachmentPath ? (
           <Link
-            href={sourceHref(matterId, order)}
+            href={attachmentPath}
             className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
           >
             View source
           </Link>
+        ) : externalOrderUrl ? (
+          <ExternalSourceLink
+            href={order.source_reference}
+            className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
+          >
+            View source
+          </ExternalSourceLink>
+        ) : internalOrderPath ? (
+          <Link
+            href={internalOrderPath}
+            className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
+          >
+            View source
+          </Link>
+        ) : caseTrackingPath ? (
+          <Link
+            href={caseTrackingPath}
+            className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
+          >
+            View source
+          </Link>
+        ) : (
+          <a
+            href={orderAnchor}
+            className="text-sm font-medium text-[var(--color-brand-700)] hover:underline"
+          >
+            View source
+          </a>
         )}
         {signal.generated_task_id || signal.generated_deadline_id ? (
           <div className="mt-1 text-xs text-[var(--color-mute)]">
@@ -2008,7 +2535,7 @@ function MockHearingSection({
   isCompleting: boolean;
   onStart: () => void;
   onResponseDraftChange: (value: string) => void;
-  onSubmit: (sessionId: string, questionId: string | null) => void;
+  onSubmit: (sessionId: string, questionId: string | null, elapsedSeconds: number) => void;
   onComplete: (sessionId: string) => void;
 }) {
   const currentDocumentIds = useContext(CurrentDocumentIdsContext);
@@ -2017,6 +2544,13 @@ function MockHearingSection({
   const latestResponse = latestMockResponse(session);
   const scorecard = session?.scorecard;
   const ready = readiness?.ready === true;
+  const questionStartedAtRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!question?.id) return;
+    if (questionStartedAtRef.current[question.id] === undefined) {
+      questionStartedAtRef.current[question.id] = Date.now();
+    }
+  }, [question?.id]);
   const readinessPanel = readiness ? (
     <MockHearingReadinessPanel
       matterId={matterId}
@@ -2157,7 +2691,15 @@ function MockHearingSection({
                       type="button"
                       size="sm"
                       disabled={isSubmitting || responseDraft.trim().length === 0}
-                      onClick={() => onSubmit(session.id, question.id)}
+                      onClick={() => {
+                        const startedAt =
+                          questionStartedAtRef.current[question.id] ?? Date.now();
+                        const elapsedSeconds = Math.max(
+                          1,
+                          Math.round((Date.now() - startedAt) / 1000),
+                        );
+                        onSubmit(session.id, question.id, elapsedSeconds);
+                      }}
                       data-testid="mock-hearing-submit-response"
                     >
                       {isSubmitting ? (
@@ -2218,6 +2760,12 @@ function MockHearingSection({
                     label="Document gaps"
                     value={scorecard.missing_document_reference_count}
                   />
+                  {scorecard.average_response_seconds != null ? (
+                    <MockMetric
+                      label="Avg response"
+                      value={`${Math.round(scorecard.average_response_seconds)}s`}
+                    />
+                  ) : null}
                 </div>
               ) : null}
               {latestResponse ? (
@@ -2296,14 +2844,7 @@ const SYNC_FAILED = new Set(["failed", "dead_letter"]);
 function calendarSyncLine(sync: CalendarEventSyncRecord): string {
   const parts = [codeLabel(sync.sync_status, CALENDAR_SYNC_STATUS_LABELS)];
   if (sync.last_synced_at) {
-    parts.push(
-      `last synced ${new Date(sync.last_synced_at).toLocaleString(undefined, {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      })}`,
-    );
+    parts.push(`last synced ${formatLegalDateTime(sync.last_synced_at)}`);
   }
   if (sync.last_error) parts.push(sync.last_error);
   return parts.join(" · ");
@@ -2423,50 +2964,425 @@ function HearingReminderStrip({
   reminders: MatterReminderRecord[];
 }) {
   if (reminders.length === 0) return null;
-  // Sort by scheduled_for so the earliest fire is on the left.
+  // BUG-032: group reminders sharing the same timestamp + status into a single
+  // clearly labeled pill showing all channels ("Email & In-app") with DD-MM-YYYY.
   const ordered = [...reminders].sort((a, b) => {
     const aT = a.scheduled_for ?? "";
     const bT = b.scheduled_for ?? "";
     return aT.localeCompare(bT);
   });
+  type GroupedReminder = {
+    key: string;
+    when: string;
+    status: string;
+    channels: string[];
+    errors: string[];
+  };
+  const groupedMap = new Map<string, GroupedReminder>();
+  for (const r of ordered) {
+    const when = r.scheduled_for ? formatLegalDateTime(r.scheduled_for) : "—";
+    const key = `${when}|${r.status}`;
+    const existing = groupedMap.get(key);
+    const channelLabel = r.channel
+      ? codeLabel(r.channel, NOTIFICATION_CHANNEL_LABELS)
+      : "";
+    if (existing) {
+      if (channelLabel && !existing.channels.includes(channelLabel)) {
+        existing.channels.push(channelLabel);
+      }
+      if (r.last_error && !existing.errors.includes(r.last_error)) {
+        existing.errors.push(r.last_error);
+      }
+    } else {
+      groupedMap.set(key, {
+        key,
+        when,
+        status: r.status,
+        channels: channelLabel ? [channelLabel] : [],
+        errors: r.last_error ? [r.last_error] : [],
+      });
+    }
+  }
+  const grouped = Array.from(groupedMap.values());
   return (
     <div
       className="mt-3 flex flex-wrap items-center gap-2 text-xs"
       data-testid="hearing-reminder-strip"
     >
       <span className="text-[var(--color-mute)]">Reminders:</span>
-      {ordered.map((r) => (
+      {grouped.map((g) => (
         <span
-          key={r.id}
+          key={g.key}
+          data-testid="hearing-reminder-pill"
           className={
             "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 " +
-            (r.status === "delivered"
+            (g.status === "delivered"
               ? "border-[var(--color-brand-600)]/30 bg-[var(--color-brand-50,#eef2ff)] text-[var(--color-brand-700)]"
-              : r.status === "sent"
+              : g.status === "sent"
                 ? "border-[var(--color-line)] bg-[var(--color-bg)] text-[var(--color-ink-2)]"
-                : r.status === "queued"
+                : g.status === "queued"
                   ? "border-[var(--color-line)] bg-white text-[var(--color-mute)]"
                   : "border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] text-[var(--color-warn-700)]")
           }
           title={
-            r.scheduled_for
-              ? `Scheduled for ${new Date(r.scheduled_for).toLocaleString()}` +
-                (r.last_error ? ` — ${r.last_error}` : "")
-              : ""
+            `Scheduled for ${g.when}` +
+            (g.channels.length ? ` (${g.channels.join(" & ")})` : "") +
+            (g.errors.length ? ` — ${g.errors.join("; ")}` : "")
           }
         >
-          {r.scheduled_for
-            ? new Date(r.scheduled_for).toLocaleString(undefined, {
-                day: "2-digit",
-                month: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "?"}
+          {g.when}
+          {g.channels.length ? ` · ${g.channels.join(" & ")}` : ""}
           {" · "}
-          {codeLabel(r.status)}
+          {codeLabel(g.status)}
         </span>
       ))}
     </div>
+  );
+}
+
+function ValidatedAddCourtOrderDialog({
+  matterId,
+  triggerLabel = "Add order",
+  triggerSize = "sm",
+  triggerVariant = "secondary",
+}: {
+  matterId: string;
+  triggerLabel?: string;
+  triggerSize?: "sm" | "md" | "lg";
+  triggerVariant?: "primary" | "secondary" | "ghost" | "outline";
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [orderDate, setOrderDate] = useState("");
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [orderKind, setOrderKind] = useState<
+    "" | "daily_order" | "interim_order" | "stay_order" | "final_judgment" | "other"
+  >("");
+  const [isInterim, setIsInterim] = useState(false);
+  const [stayStatus, setStayStatus] = useState<
+    "" | "none" | "granted" | "continued" | "modified" | "vacated" | "unknown"
+  >("");
+  const [stayUntil, setStayUntil] = useState("");
+  const [benchName, setBenchName] = useState("");
+  const [judgeNamesRaw, setJudgeNamesRaw] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  function reset() {
+    setOrderDate("");
+    setTitle("");
+    setSummary("");
+    setOrderKind("");
+    setIsInterim(false);
+    setStayStatus("");
+    setStayUntil("");
+    setBenchName("");
+    setJudgeNamesRaw("");
+    setFile(null);
+    setFormError(null);
+  }
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      let orderAttachmentId: string | null = null;
+      if (file) {
+        const attachment = await uploadMatterAttachment({
+          matterId,
+          file,
+          documentType: "order_judgment",
+        });
+        orderAttachmentId = attachment.id;
+      }
+      const judgeNames = judgeNamesRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return createValidatedCourtOrderAndExtract({
+        matterId,
+        order_date: orderDate,
+        title: title.trim(),
+        summary: summary.trim(),
+        source: file ? "manual_upload" : "manual_remarks",
+        order_kind: orderKind || null,
+        is_interim_order: isInterim,
+        stay_status: stayStatus || null,
+        stay_effective_until: stayUntil || null,
+        bench_name: benchName.trim() || null,
+        judge_names: judgeNames.length > 0 ? judgeNames : null,
+        order_attachment_id: orderAttachmentId,
+      });
+    },
+    onSuccess: async () => {
+      setOpen(false);
+      reset();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] }),
+        queryClient.invalidateQueries({ queryKey: ["matters", matterId, "compliance"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "proceeding-intelligence"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "litigation-intelligence-review"],
+        }),
+      ]);
+      toast.success("Court order added.");
+    },
+    onError: (err) => {
+      const msg = apiErrorMessage(err, "Could not add court order.");
+      setFormError(msg);
+      toast.error(msg);
+    },
+  });
+
+  function validateOrderForm(): string | null {
+    const dateErr = validCalendarDateError(orderDate, "Order date", { required: true });
+    if (dateErr) return dateErr;
+    const titleErr = meaningfulTextError(title, "Title", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (titleErr) return titleErr;
+    const summaryErr = meaningfulTextError(summary, "Summary", {
+      required: true,
+      minLength: 2,
+      maxLength: 4000,
+    });
+    if (summaryErr) return summaryErr;
+    if (benchName.trim()) {
+      const benchErr = meaningfulTextError(benchName, "Bench", {
+        required: false,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (benchErr) return benchErr;
+    }
+    const judges = judgeNamesRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const judge of judges) {
+      const judgeErr = meaningfulTextError(judge, "Judge name", {
+        required: true,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (judgeErr) return judgeErr;
+    }
+    if (stayUntil.trim()) {
+      const stayErr = validCalendarDateError(stayUntil, "Stay effective until", {
+        required: false,
+      });
+      if (stayErr) return stayErr;
+    }
+    return null;
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setFormError(null);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          size={triggerSize}
+          variant={triggerVariant}
+          data-testid="add-court-order-open"
+        >
+          <FilePlus className="h-4 w-4" aria-hidden /> {triggerLabel}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add a court order</DialogTitle>
+          <DialogDescription>
+            Record an order from a hearing manually. A linked PDF is optional — orders are validated and immediately indexed into Proceeding Intelligence and Compliance Review.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-3"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            const err = validateOrderForm();
+            if (err) {
+              setFormError(err);
+              return;
+            }
+            setFormError(null);
+            mutation.mutate();
+          }}
+          data-testid="add-court-order-form"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="order_date">Order date</Label>
+              <Input
+                id="order_date"
+                type="date"
+                required
+                value={orderDate}
+                onChange={(e) => setOrderDate(e.target.value)}
+                data-testid="add-court-order-date"
+              />
+            </div>
+            <div>
+              <Label htmlFor="order_kind">Order kind</Label>
+              <select
+                id="order_kind"
+                value={orderKind}
+                onChange={(e) => setOrderKind(e.target.value as typeof orderKind)}
+                className="block h-9 w-full rounded-md border border-[var(--color-line-2)] bg-white px-2 text-sm"
+                data-testid="add-court-order-kind"
+              >
+                <option value="">Unspecified</option>
+                <option value="daily_order">Daily order</option>
+                <option value="interim_order">Interim order</option>
+                <option value="stay_order">Stay order</option>
+                <option value="final_judgment">Final judgment</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="title">Title</Label>
+            <Input
+              id="title"
+              required
+              minLength={2}
+              maxLength={255}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Stay continued — bail application"
+              data-testid="add-court-order-title"
+            />
+          </div>
+          <div>
+            <Label htmlFor="summary">Summary</Label>
+            <Textarea
+              id="summary"
+              required
+              minLength={2}
+              maxLength={4000}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              rows={3}
+              placeholder="Brief operative excerpt or remarks the court recorded."
+              data-testid="add-court-order-summary"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="bench_name">Bench (optional)</Label>
+              <Input
+                id="bench_name"
+                value={benchName}
+                onChange={(e) => setBenchName(e.target.value)}
+                placeholder="Division Bench"
+                data-testid="add-court-order-bench"
+              />
+            </div>
+            <div>
+              <Label htmlFor="judge_names">Judges (optional)</Label>
+              <Input
+                id="judge_names"
+                value={judgeNamesRaw}
+                onChange={(e) => setJudgeNamesRaw(e.target.value)}
+                placeholder="Comma-separated"
+                data-testid="add-court-order-judges"
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="is_interim"
+              type="checkbox"
+              checked={isInterim}
+              onChange={(e) => setIsInterim(e.target.checked)}
+              data-testid="add-court-order-interim"
+            />
+            <Label htmlFor="is_interim">Interim order</Label>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="stay_status">Stay status</Label>
+              <select
+                id="stay_status"
+                value={stayStatus}
+                onChange={(e) => setStayStatus(e.target.value as typeof stayStatus)}
+                className="block h-9 w-full rounded-md border border-[var(--color-line-2)] bg-white px-2 text-sm"
+                data-testid="add-court-order-stay"
+              >
+                <option value="">Unspecified</option>
+                <option value="none">None</option>
+                <option value="granted">Granted</option>
+                <option value="continued">Continued</option>
+                <option value="modified">Modified</option>
+                <option value="vacated">Vacated</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="stay_until">Stay effective until</Label>
+              <Input
+                id="stay_until"
+                type="date"
+                value={stayUntil}
+                onChange={(e) => setStayUntil(e.target.value)}
+                data-testid="add-court-order-stay-until"
+              />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="order_file">Attach order PDF (optional)</Label>
+            <input
+              id="order_file"
+              type="file"
+              accept="application/pdf"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-sm"
+              data-testid="add-court-order-file"
+            />
+          </div>
+          {formError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+              data-testid="add-court-order-error"
+            >
+              {formError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={mutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={mutation.isPending}
+              data-testid="add-court-order-submit"
+            >
+              {mutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Adding…
+                </>
+              ) : (
+                "Add order"
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

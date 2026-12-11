@@ -269,6 +269,9 @@ test("BUG-001 OCR tables render as tables in OCR, translation and the translated
 
   await signIn(page, { web: rt.web }, rt.credentials);
   await page.goto(`${rt.web.origin}/app/matters/${matter.id}/documents`);
+  await page.getByTestId("matter-attachment-document-type").selectOption("order_judgment");
+  await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("orders");
+  await page.locator("#upload-document-date").fill("2026-12-10");
   const uploaded = page.waitForResponse((response) => response.request().method() === "POST"
     && new URL(response.url()).pathname === `/api/matters/${matter.id}/attachments`);
   await page.getByTestId("matter-attachment-file-input").setInputFiles({

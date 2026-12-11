@@ -904,7 +904,7 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
         client,
       ),
     );
-    await waitFor(() => expect(screen.getByText(/Team/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^Team$/i)).toBeInTheDocument());
     expect(mocks.listTeams).toHaveBeenCalledTimes(1);
     t2.unmount();
 

@@ -11,7 +11,7 @@ const { fetchMatterTimelineMock, workspaceData } = vi.hoisted(() => ({
       hearings: [
         {
           id: "h-upcoming",
-          hearing_on: "2026-06-10",
+          hearing_on: "2028-06-10",
           purpose: "Arguments",
           status: "scheduled",
           forum_name: "Delhi High Court",
@@ -204,5 +204,39 @@ describe("MatterTimelinePage", () => {
         expect.objectContaining({ sort: "desc" }),
       ),
     );
+  });
+
+  it("BUG-017: auto-categorizes past non-cancelled hearings under Completed hearings with DD-MM-YYYY dates", async () => {
+    const prev = workspaceData.current;
+    workspaceData.current = {
+      ...(prev as object),
+      hearings: [
+        {
+          id: "h-past-open",
+          hearing_on: "2024-02-14",
+          purpose: "Past unclosed listing",
+          status: "scheduled",
+          forum_name: "Bombay High Court",
+          judge_name: "Justice S. Rao",
+        },
+        {
+          id: "h-cancelled-future",
+          hearing_on: "2028-09-09",
+          purpose: "Cancelled future mention",
+          status: "cancelled",
+          forum_name: "Bombay High Court",
+        },
+      ],
+    };
+    try {
+      render(withClient(<MatterTimelinePage />));
+      expect(screen.getByText("14-02-2024 - Bombay High Court · Justice S. Rao")).toBeInTheDocument();
+      expect(screen.getByText("09-09-2028 - Bombay High Court")).toBeInTheDocument();
+      expect(screen.getByText("No upcoming hearings.")).toBeInTheDocument();
+      expect(screen.getByText("Past unclosed listing")).toBeInTheDocument();
+      expect(screen.getByText("Cancelled future mention")).toBeInTheDocument();
+    } finally {
+      workspaceData.current = prev;
+    }
   });
 });
