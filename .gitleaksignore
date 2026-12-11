@@ -267,3 +267,8 @@ b86141ba2cf30ea8ab877721e8132c5d6280d1ae:apps/api/tests/test_bug016_invoice_pdf_
 # hashes are retained in docs/security/history-finding-review-2026-11-11.json.
 # No current path, rule-wide exclusion, changed span or future origin is covered.
 861aea48e506aaff41ea08739e216e90fb5b13d4:apps/api/tests/test_draft_pdf_parity_20261111.py:generic-api-key:90
+
+# Official VoyageAI 0.3.7 unchanged wheel-member SHA-256 metadata.
+# Exactly reviewed public API source-member bytes; immutable origin spans only.
+c0530de60718ab2e7a3be964ea038bffb2d55e36:apps/api/vendor/voyageai-0.3.7-1caseops1.json:generic-api-key:38
+c0530de60718ab2e7a3be964ea038bffb2d55e36:apps/api/vendor/voyageai-0.3.7-1caseops1.json:generic-api-key:39

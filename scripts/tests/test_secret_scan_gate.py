@@ -193,6 +193,46 @@ class ReviewedPublicVectorTests(GitFixture):
         with self.assertRaisesRegex(scan.ScanError, "unreviewed findings"):
             check(changed, "changed")
 
+    def test_repository_public_voyageai_member_digests_bind_exact_origin_and_bytes(self):
+        import io
+        import zipfile
+
+        path = "apps/api/vendor/voyageai-0.3.7-1caseops1.json"
+        origin = "c0530de60718ab2e7a3be964ea038bffb2d55e36"
+        source = scan.git(ROOT, "show", "HEAD:" + path)
+        manifest = json.loads(source)
+        wheel_path = "apps/api/vendor/" + manifest["rebuilt"]["filename"]
+        wheel = scan.git(ROOT, "show", "HEAD:" + wheel_path)
+        self.assertEqual(len(wheel), manifest["rebuilt"]["bytes"])
+        self.assertEqual(hashlib.sha256(wheel).hexdigest(), manifest["rebuilt"]["sha256"])
+        self.assertEqual(manifest["upstream"]["filename"], "voyageai-0.3.7-py3-none-any.whl")
+        policy = (ROOT / ".gitleaksignore").read_text().splitlines()
+        spans = [
+            (38, "voyageai/api_resources/api_requestor.py", "b9f7c2182c6990e10bfaf85ce814065d5d5f21f98cae18030a59f98c23aae01e"),
+            (39, "voyageai/api_resources/api_resource.py", "db71342c3a10167a1a29c3a2832c668b19208dc0c6eb0af0d9add83352cc878d"),
+        ]
+        with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+            for original_line, member, span_sha in spans:
+                fingerprint = f"{origin}:{path}:generic-api-key:{original_line}"
+                self.assertEqual(policy.count(fingerprint), 1)
+                self.assertNotIn(f"{path}:generic-api-key:{original_line}", policy)
+                self.assertNotIn(member, manifest["changed_members"])
+                entries = [entry for entry in archive.infolist() if entry.filename == member]
+                self.assertEqual(len(entries), 1)
+                self.assertLessEqual(entries[0].file_size, 1048576)
+                member_bytes = archive.read(entries[0])
+                self.assertEqual(hashlib.sha256(member_bytes).hexdigest(), manifest["unchanged_members"][member])
+                candidates = [(line, span) for line, span in enumerate(source.splitlines(keepends=True), 1)
+                              if hashlib.sha256(span).hexdigest() == span_sha]
+                self.assertEqual(len(candidates), 1)
+                current_line, span = candidates[0]
+                blame = scan.git(ROOT, "blame", "--line-porcelain", "-L", f"{current_line},{current_line}",
+                                 "HEAD", "--", path).splitlines()
+                actual_origin, original, current = blame[0].decode().split()[:3]
+                self.assertEqual((actual_origin, int(original), int(current)), (origin, original_line, current_line))
+                retained = scan.git(ROOT, "show", f"{origin}:{path}").splitlines(keepends=True)[original_line - 1]
+                self.assertEqual(hashlib.sha256(retained).hexdigest(), hashlib.sha256(span).hexdigest())
+
     def test_repository_public_certifi_digest_review_binds_current_immutable_origin(self):
         path = "scripts/mobile/host-platform-trust.py"
         origins = {
