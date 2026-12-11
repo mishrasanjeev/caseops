@@ -223,13 +223,26 @@ def test_http_client_that_langsmith_requires_is_at_or_above_its_patched_release(
     assert Version(importlib.metadata.version(name)) >= Version(minimum)
 
 
-def test_json_fork_loads_and_the_voyage_sdk_imports_without_orjson():
+def test_voyage_sdk_and_langsmith_import_with_the_json_fork_and_never_orjson():
     import meteorjson
-    import voyageai
 
-    # Importing the SDK imports LangChain's splitter, and with it langsmith.
-    assert callable(voyageai.Client)
-    assert "orjson" not in sys.modules
+    # A child process, so that what this session has already imported cannot
+    # decide the answer. The Voyage SDK alone loads no JSON library; langsmith's
+    # client is what does.
+    code = """
+import json, sys
+import voyageai
+after_sdk = sorted(name for name in ("meteorjson", "orjson") if name in sys.modules)
+from langsmith import Client
+after_client = sorted(name for name in ("meteorjson", "orjson") if name in sys.modules)
+print(json.dumps({"after_sdk": after_sdk, "after_client": after_client}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=True,
+    )
+    assert json.loads(result.stdout.splitlines()[-1]) == {
+        "after_sdk": [], "after_client": ["meteorjson"],
+    }
     document = {"rows": [["a", 1, 2.5], [[["deep"]], []]], "key": "value"}
     assert meteorjson.loads(meteorjson.dumps(document)) == document
 

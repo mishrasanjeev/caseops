@@ -136,9 +136,11 @@ when it is imported, which requires `langchain-core`, which requires
 `voyageai` in one place (`services/embeddings.py`, for `Client.embed` and
 `Client.tokenize`) and none of the packages behind it, uses no
 `ORJSONResponse`, and the repository sets no `LANGSMITH_*` or `LANGCHAIN_*`
-variable. No CaseOps code path is known to hand the library untrusted input.
+variable. Importing `voyageai` loads no JSON library; `langsmith`'s client
+does, and FastAPI imports orjson when it is installed, for `ORJSONResponse`
+only. No CaseOps code path is known to hand the library untrusted input.
 That lowers the exposure; it does not clear a strict audit of the installed
-tree.
+tree, and the production image installs orjson 3.11.8 today.
 
 Replacement: `langsmith` 0.16.12 (10 December). From 0.16.11 it requires
 `meteorjson` in place of orjson, and from 0.12.0 `httpx2` in place of `httpx`.
@@ -191,6 +193,12 @@ Local evidence, the CI job's commands in fresh environments
 `uv pip check` passes in all four. In the container the lock-reading and
 Voyage tests give the same results on both sides apart from the new cases;
 one existing case fails on both because the image has no `git`.
+
+The API image's dependency step (`uv export --frozen --format pylock.toml
+--no-dev --extra ocr`, then `uv pip install --system`), run in the same
+container with the Dockerfile's uv 0.13.5: on `fb668227f` 139 distributions
+with orjson 3.11.8 and the same three findings; here 142 distributions, no
+orjson and no findings. The image itself was not built.
 
 Four of the five new cases in `test_dependency_security_20261025.py` fail on
 `fb668227f` and pass here. The fifth, that CaseOps source imports none of the
