@@ -48,6 +48,8 @@ FROM runtime-base AS api
 COPY pyproject.toml uv.lock README.md ./
 COPY vendor/fastembed-0.8.0-1caseops1-py3-none-any.whl ./vendor/
 COPY vendor/fastembed-0.8.0-1caseops1.json ./vendor/
+COPY vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl ./vendor/
+COPY vendor/voyageai-0.3.7-1caseops1.json ./vendor/
 # API-only LGPL notices and the exact unmodified corresponding source archive.
 # The web/mobile JavaScript notice and exception inventories are separate.
 COPY vendor/fpdf2-2.8.9 /usr/share/doc/caseops-api/third-party/fpdf2-2.8.9

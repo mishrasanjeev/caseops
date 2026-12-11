@@ -193,12 +193,15 @@ def test_api_copies_only_reviewed_wheel_and_provenance_before_frozen_export():
     for name in (
         "fastembed-0.8.0-1caseops1-py3-none-any.whl",
         "fastembed-0.8.0-1caseops1.json",
+        "voyageai-0.3.7-1caseops1-py3-none-any.whl",
+        "voyageai-0.3.7-1caseops1.json",
     ):
         assert (DOCKERFILE.parent / "vendor" / name).is_file()
         assert source.index(f"COPY vendor/{name} ./vendor/") < export
     assert "COPY vendor/ ./vendor/" not in source
     assert "COPY vendor/*" not in source
     assert "rebuild_fastembed.py" not in source
+    assert "rebuild_voyageai.py" not in source
     assert "--frozen" in source
 
 

@@ -1,0 +1,65 @@
+{
+  "build": "1caseops1",
+  "changed_members": {
+    "voyageai-0.3.7.dist-info/METADATA": {
+      "rebuilt_sha256": "34177baa8e2ac384e126e49b1183cd88c0f11428d535c74b2bc77f67a32ab1d1",
+      "upstream_sha256": "72f5332021c4e2b53233595be84a5ebf37922044860bb37da9b422e1185c542f"
+    },
+    "voyageai-0.3.7.dist-info/RECORD": {
+      "rebuilt_sha256": "0e569ce237b07b13992ca4a2926394305c741ff9962bb244dfaa1b257f1e21bd",
+      "upstream_sha256": "35075ee3441fa460a945b0bb31763d8eed555e5dcd08ebb750a18057ca43aa12"
+    },
+    "voyageai-0.3.7.dist-info/WHEEL": {
+      "rebuilt_sha256": "48abdef34fdbacd01e2c698f9acaee4a16392683a3366101a0f75b31241ca836",
+      "upstream_sha256": "36af367bdad4027123b7df09e8c95598c0996feb7d71813622bd64a419a759fb"
+    },
+    "voyageai/chunking.py": {
+      "rebuilt_sha256": "b04a44f1ce50289ced03223df59ae18b3e0732e2ad248baf6a44b2534a393100",
+      "upstream_sha256": "d4625172ccb2c6829ac56f6a04b43e7c149ef950cf62c82c6c998f73bf2e8adf"
+    }
+  },
+  "description": "Move the default contextualized chunker's dependency to an extra.",
+  "distribution": "voyageai",
+  "license": {
+    "path": "voyageai-0.3.7.dist-info/LICENSE",
+    "sha256": "5cfd758ca16044216a8ad15aaec32f4c4fb8bae61ed4bac55eb0077251890d4e",
+    "spdx": "MIT"
+  },
+  "rebuilt": {
+    "bytes": 114007,
+    "filename": "voyageai-0.3.7-1caseops1-py3-none-any.whl",
+    "sha256": "ea0a6e5d749080c75ed4832db6617cd91ca0b6386cfba1fc0bda9e9360518720"
+  },
+  "unchanged_members": {
+    "voyageai-0.3.7.dist-info/LICENSE": "5cfd758ca16044216a8ad15aaec32f4c4fb8bae61ed4bac55eb0077251890d4e",
+    "voyageai/__init__.py": "680c23c6317e3c09f7d7f21da44f910ce6c13ca040c88536218f272d63c37f92",
+    "voyageai/_base.py": "1fbac3186606f3bf5798f360e7ef2252dcf6fb6b97af50b25c71d3ef4b4e48d2",
+    "voyageai/api_resources/__init__.py": "ad36707e6441914b5ba70d09807a7dc05194b3ced05a0be7b65e01622fb982e8",
+    "voyageai/api_resources/api_requestor.py": "0ca733cced67e1d83d88bf0badcb7403332b3b5f664e3c1fbf1987946a83812c",
+    "voyageai/api_resources/api_resource.py": "b14e8dd4ab3e24a0b445c68e9d8de5345813895537753afb42aac9afffa45b84",
+    "voyageai/api_resources/contextualized_embedding.py": "f453349519ddeeb3c1c92839191bc0772ecc80ee7043eba1ae24a74eef7e3f8e",
+    "voyageai/api_resources/embedding.py": "faab971506be69f72b91d817e16fb6eaddedee905cfdb32069a6b40648426a97",
+    "voyageai/api_resources/multimodal_embedding.py": "e7cea8def710b7608527e2590bc1fa563de0579129cd8ac509677cab4782d69c",
+    "voyageai/api_resources/reranking.py": "4ebb1c0a080338b8d72fd6ad0778ce82920a73c372ddc252bbf145ecc503e012",
+    "voyageai/api_resources/response.py": "649892a913288fe8c25bfc15c33d875a7aefc34f3303fec4ba0aca4219499a25",
+    "voyageai/client.py": "8282f170741181be6593630bcfa3f75b36e7f373abee205afccc7c78729d5bcd",
+    "voyageai/client_async.py": "7a00372318e826a876d3cf54d5a6584d67827cf8341e278deec981f42ed56c06",
+    "voyageai/embeddings_utils.py": "c979a2b706d1b5fc92df5c4debe79e858229a713644234e8c17d177bbe36869a",
+    "voyageai/error.py": "8cf7581c81f45eb174c2b22ff63c27facd5e6e040ec5cf3c5c1ab15222adcb74",
+    "voyageai/object/__init__.py": "0c4998d36294f81c0cd9680412b81810f06585d3b54a90beb32a1b654fc3afa0",
+    "voyageai/object/contextualized_embeddings.py": "3b6ad943c2ff6d656ce61ddd7d7f89ed7c0e6901150e5ddfe3f939a324c6ffea",
+    "voyageai/object/embeddings.py": "edc48a42a001bd70027f741bbd52a515cf6366a7067e483030e6ef144c279496",
+    "voyageai/object/multimodal_embeddings.py": "94a98117108fdf506637a609d6c8f0080433ce6b78792500ba5e8022141f3353",
+    "voyageai/object/reranking.py": "ce35ac02bbc2d1ac2fa91df59764d803181a2bbdb5f20d99c154da314cd3a524",
+    "voyageai/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "voyageai/util.py": "22ea93413090add7ea8ddd81a431f909089f3ed635de809a564c2be185948b3e",
+    "voyageai/version.py": "4202514d97b2b26e713607cd33d35e1659bc7f6b2f6c09e61e3ec48b577e08a7",
+    "voyageai/video_utils.py": "4359e5ddcc9f7234df6f9e17fc2e13adbeef51cfcc7e4af0e132924f0f6e64b5"
+  },
+  "upstream": {
+    "filename": "voyageai-0.3.7-py3-none-any.whl",
+    "sha256": "909f6c033001e5a3b3caf970525bf3614a1bfef9003cf3c3b68207dfdb53e86d",
+    "url": "https://files.pythonhosted.org/packages/60/64/89f6325666d6836979f94ac88b96fefc7527e02e61abc81359843585e088/voyageai-0.3.7-py3-none-any.whl"
+  },
+  "version": "0.3.7"
+}

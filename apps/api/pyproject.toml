@@ -118,6 +118,7 @@ packages = ["src/caseops_api"]
 
 [tool.uv.sources]
 fastembed = { path = "vendor/fastembed-0.8.0-1caseops1-py3-none-any.whl" }
+voyageai = { path = "vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl" }
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
