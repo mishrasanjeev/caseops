@@ -719,6 +719,16 @@ test('default Expo config retains production origins, native IDs and no QA trust
   assert.doesNotMatch(JSON.stringify(config), /BEGIN CERTIFICATE|public-ca\.pem|fingerprint256/);
 });
 
+test('Expo uses the public sign-in origin with the production API and preserves isolated single-origin overrides', () => {
+  const production = expoConfig({ EXPO_PUBLIC_API_ORIGIN: 'https://api.caseops.ai' });
+  assert.equal(production.extra.apiOrigin, 'https://api.caseops.ai');
+  assert.equal(production.extra.webOrigin, 'https://caseops.ai');
+
+  const isolated = expoConfig({ EXPO_PUBLIC_API_ORIGIN: 'https://localhost:8443' });
+  assert.equal(isolated.extra.apiOrigin, 'https://localhost:8443');
+  assert.equal(isolated.extra.webOrigin, 'https://localhost:8443');
+});
+
 function publicLinkFixture(t, syntheticDataOnly = true, { ios = true } = {}) {
   const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'caseops-native-links-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
