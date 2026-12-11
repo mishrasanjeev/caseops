@@ -1354,10 +1354,7 @@ def portal_delete_staged_task_file(
     try:
         delete_stored_document(storage_key)
     except Exception:
-        safe_file_id = "".join(
-            ch for ch in str(file_id) if ch.isprintable() and ch not in "\r\n"
-        )[:128]
-        logger.exception("Could not unlink deleted draft task file %s", safe_file_id)
+        logger.exception("Could not unlink deleted draft task file")
 
 
 def portal_download_task_file(

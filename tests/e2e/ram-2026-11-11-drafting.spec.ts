@@ -130,15 +130,16 @@ for (const phone of [false, true]) test(`BUG001 2026-11-11 ${phone ? "[mobile] p
       expect(sha256(downloaded)).toBe(sha256(pdfResponses[0].bytes));
       await expect.poll(() => pdfResponses.length).toBe(2);
       expect(sha256(pdfResponses[1].bytes)).toBe(sha256(pdfResponses[0].bytes));
-      await page.getByTestId("court-profile-select").selectOption("generic");
+      // BUG-115: High Court matters filter court-profile options to the 25 Indian High Courts.
+      await page.getByTestId("court-profile-select").selectOption("bombay_hc");
       await expect.poll(() => pdfResponses.length).toBe(3);
-      expect(new URL(pdfResponses[2].url).searchParams.get("court_profile")).toBe("generic");
+      expect(new URL(pdfResponses[2].url).searchParams.get("court_profile")).toBe("bombay_hc");
       expect(new URL(pdfResponses[2].url).searchParams.get("version_id")).toBe(fixture.version_id);
-      expect(pdfResponses[2].profile).toBe("generic");
-      await assertDraftPdfRender(page, profileFor("generic"), source, hasTouch);
+      expect(pdfResponses[2].profile).toBe("bombay_hc");
+      await assertDraftPdfRender(page, profileFor("bombay_hc"), source, hasTouch);
       const selectedDownload = page.waitForEvent("download");
       await page.getByTestId("draft-download-pdf").click();
-      const selectedPath = info.outputPath("approved-draft-generic.pdf");
+      const selectedPath = info.outputPath("approved-draft-bombay-hc.pdf");
       await (await selectedDownload).saveAs(selectedPath);
       expect(sha256(await fs.readFile(selectedPath))).toBe(sha256(pdfResponses[2].bytes));
       await expect.poll(() => pdfResponses.length).toBe(4);

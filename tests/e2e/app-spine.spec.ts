@@ -159,16 +159,16 @@ test.describe("App spine", () => {
 
     // The six daily tabs are in view; the rest sit under More.
     await expect(cockpitTabs.getByRole("link")).toHaveText([
-      "Overview", "Hearings", "Documents", "Drafts", "Tasks & Deadlines", "Billing",
+      "Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing",
     ]);
-    await (await revealMatterTab(page, "AI Recommendations")).click();
+    await (await revealMatterTab(page, "AI recommendations")).click();
     await page.waitForURL(/\/matters\/[0-9a-f-]+\/recommendations$/);
     await expect(
-      page.getByRole("heading", { name: "AI Recommendations", exact: true }),
+      page.getByRole("heading", { name: "AI recommendations", exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/No AI recommendations yet/i)).toBeVisible();
 
-    await (await revealMatterTab(page, "Matter Audit")).click();
+    await (await revealMatterTab(page, "Matter audit")).click();
     await page.waitForURL(/\/audit$/);
     await expect(page.getByRole("heading", { name: "Matter audit" })).toBeVisible();
 
@@ -279,8 +279,8 @@ test.describe("App spine", () => {
     await expect(
       page.getByRole("heading", { name: /Outside counsel & spend/ }),
     ).toBeVisible();
-    await expect(page.getByText(/No counsel on panel yet/i)).toBeVisible();
-    await expect(page.getByText("Counsel profiles")).toBeVisible();
+    await expect(page.getByText(/No active counsel on panel yet/i)).toBeVisible();
+    await expect(page.getByText("Active counsel", { exact: true })).toBeVisible();
   });
 
   test("role gates: member role hides the Admin sidebar item", async ({ page }) => {

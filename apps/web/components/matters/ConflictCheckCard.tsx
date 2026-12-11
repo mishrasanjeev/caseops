@@ -114,7 +114,7 @@ export function ConflictCheckCard({
       ...(refreshMatter
         ? [
             queryClient.invalidateQueries({
-              queryKey: ["matters", "workspace", matterId],
+              queryKey: ["matters", matterId, "workspace"],
             }),
             queryClient.invalidateQueries({
               queryKey: ["matters", "list"],
@@ -145,7 +145,7 @@ export function ConflictCheckCard({
           <RunCheckDialog
             matterId={matterId}
             defaultOpposingParty={opposingParty}
-            onSuccess={reconcileCheck}
+            onSuccess={(check) => reconcileCheck(check, true)}
           />
         </div>
       </CardHeader>

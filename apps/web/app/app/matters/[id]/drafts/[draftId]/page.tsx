@@ -452,12 +452,15 @@ function DraftBody({
     },
   });
 
+  const canAutoRegenOnProfileSwitch =
+    (status === "draft" || status === "changes_requested") && bodyView === "text";
+
   const handleCourtProfileChange = (nextKey: string) => {
     pdfCompletionEpoch.current++;
     setCourtProfileKey(nextKey);
     hydratedProfileRef.current = nextKey || null;
 
-    if (currentVersion && canRegenerate && !editing) {
+    if (currentVersion && canRegenerate && canAutoRegenOnProfileSwitch && !editing) {
       profileRegenMutation.mutate({
         courtProfile: nextKey || null,
         regenerate: true,
@@ -468,6 +471,7 @@ function DraftBody({
   const generatedProfileKey = profileStateQuery.data?.generated_court_profile_key ?? null;
   const needsProfileRegeneration =
     !isNonCourtDocument &&
+    (status === "draft" || status === "changes_requested") &&
     Boolean(currentVersion) &&
     (needsRegenRetry ||
       Boolean(profileStateQuery.data?.needs_profile_regeneration) ||

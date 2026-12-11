@@ -14,21 +14,61 @@ const { localTransportHeaders, noPaidProviderHeaders } = require("./support/cost
 /** @typedef {{ access_token: string; company: { id: string; slug: string }; membership: { id: string; role: string } }} LoginPayload */
 /** @typedef {{ id: string; matter_code: string; title: string; status: string; updated_at: string }} MatterSummary */
 
-let serialCounter = 0;
+const { randomUUID } = require("node:crypto");
 
-/** @returns {Bugs6Config} */
-function loadConfig() {
-  const webBase = (process.env.CASEOPS_WEB_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
-  const apiBase = (process.env.CASEOPS_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
-  const slug = process.env.CASEOPS_RAM_PROD_SLUG || "test-legal";
-  const email = process.env.CASEOPS_RAM_PROD_EMAIL || "ram@testfirm.com";
-  const password = process.env.CASEOPS_RAM_PROD_PASSWORD || "";
-  if (!password) {
+let serialCounter = 0;
+/** @type {Bugs6Config | null} */
+let cachedLoopbackConfig = null;
+
+/**
+ * Resolve target URLs and credentials. On non-loopback targets (staging/prod),
+ * CASEOPS_RAM_PROD_PASSWORD is strictly required. On loopback CI targets where
+ * CASEOPS_RAM_PROD_PASSWORD is unset, bootstrap one ephemeral company per worker.
+ * @param {APIRequestContext} request
+ * @returns {Promise<Bugs6Config>}
+ */
+async function loadConfig(request) {
+  const webBase = (process.env.CASEOPS_WEB_BASE_URL || "http://localhost:3100").replace(/\/$/, "");
+  const apiBase = (
+    process.env.CASEOPS_API_BASE_URL ||
+    process.env.PROD_API_BASE_URL ||
+    `http://127.0.0.1:${process.env.CASEOPS_E2E_API_PORT || "8000"}`
+  ).replace(/\/$/, "");
+  const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+  const isLoopback =
+    loopbackHosts.has(new URL(webBase).hostname) && loopbackHosts.has(new URL(apiBase).hostname);
+  const slug = (process.env.CASEOPS_RAM_PROD_SLUG || "test-legal").trim();
+  const email = (process.env.CASEOPS_RAM_PROD_EMAIL || "ram@testfirm.com").trim();
+  const password = (process.env.CASEOPS_RAM_PROD_PASSWORD || "").trim();
+  if (password) {
+    return { webBase, apiBase, slug, email, password };
+  }
+  if (!isLoopback) {
     throw new Error(
       "CASEOPS_RAM_PROD_PASSWORD is required; refusing to run without credentials from environment.",
     );
   }
-  return { webBase, apiBase, slug, email, password };
+  if (cachedLoopbackConfig && cachedLoopbackConfig.apiBase === apiBase) {
+    return cachedLoopbackConfig;
+  }
+  const nonce = randomUUID().replace(/-/g, "").slice(0, 8);
+  const ciSlug = `bugs6-core-${nonce}`;
+  const ciEmail = `owner-${ciSlug}@example.com`;
+  const ciPassword = `Bugs6Ci!${nonce}`;
+  const resp = await request.post(`${apiBase}/api/bootstrap/company`, {
+    headers: noPaidProviderHeaders,
+    data: {
+      company_name: `Bugs6 Core CI ${nonce}`,
+      company_slug: ciSlug,
+      company_type: "law_firm",
+      owner_full_name: "Ram CI Owner",
+      owner_email: ciEmail,
+      owner_password: ciPassword,
+    },
+  });
+  expect(resp.status(), `CI bootstrap failed (${await resp.text()})`).toBe(200);
+  cachedLoopbackConfig = { webBase, apiBase, slug: ciSlug, email: ciEmail, password: ciPassword };
+  return cachedLoopbackConfig;
 }
 
 /** @param {string} prefix */
@@ -146,7 +186,7 @@ async function expectNoHorizontalOverflow(page) {
  * @param {PageAndRequest} fixtures
  */
 async function causeListFiltersEditAndDates({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6CL");
   const tomorrow = isoDateOffset(1);
@@ -238,7 +278,7 @@ async function causeListFiltersEditAndDates({ page, request }) {
  * @param {PageOnly} fixtures
  */
 async function hearingsDashboardScrollAndMobile({ page }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(page.request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInThroughUi(page, cfg);
   await page.goto(`${cfg.webBase}/app/hearings`);
@@ -275,7 +315,7 @@ async function hearingsDashboardScrollAndMobile({ page }) {
  * @param {PageAndRequest} fixtures
  */
 async function mattersTagsAndValidation({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6MT");
   const customTagName = `Maritime ${stamp}`;
@@ -367,7 +407,7 @@ async function mattersTagsAndValidation({ page, request }) {
  * @param {PageAndRequest} fixtures
  */
 async function bulkUploadAndUpdateTagsConflictHold({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6BK");
   /** @type {string | null} */
@@ -393,7 +433,22 @@ async function bulkUploadAndUpdateTagsConflictHold({ page, request }) {
     const clientsRes = await request.get(`${cfg.apiBase}/api/clients/?limit=10`, { headers });
     expect(clientsRes.status()).toBe(200);
     const clientsBody = /** @type {{ clients: Array<{ name: string }> }} */ (await clientsRes.json());
-    const conflictingName = clientsBody.clients[0]?.name || "Trident Consumer Solutions Pvt Ltd";
+    let conflictingName = clientsBody.clients[0]?.name || "";
+    if (!conflictingName) {
+      conflictingName = `Trident Conflict Seed ${stamp} Pvt Ltd`;
+      const seedClientRes = await request.post(`${cfg.apiBase}/api/clients/`, {
+        headers,
+        data: {
+          name: conflictingName,
+          client_type: "corporate",
+          primary_contact_name: "Conflict Seed Contact",
+          primary_contact_email: `conflict-${stamp.toLowerCase()}@example.com`,
+          primary_contact_phone: "+91 98765 43210",
+          city: "New Delhi",
+        },
+      });
+      expect([200, 201]).toContain(seedClientRes.status());
+    }
 
     // Navigate to Bulk Upload page and validate guidance + CSV upload with Tags & conflict hold.
     await page.goto(`${cfg.webBase}/app/matters/imports`);
@@ -442,7 +497,7 @@ async function bulkUploadAndUpdateTagsConflictHold({ page, request }) {
  * @param {PageAndRequest} fixtures
  */
 async function clientsKycAndValidation({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6CLN");
   const clientName = `QA Client ${stamp} LLP`;
@@ -528,7 +583,7 @@ async function clientsKycAndValidation({ page, request }) {
  * @param {PageOnly} fixtures
  */
 async function portfolioScrollAndKpiLinks({ page }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(page.request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInThroughUi(page, cfg);
   await page.goto(`${cfg.webBase}/app/portfolio`);
@@ -568,7 +623,7 @@ async function portfolioScrollAndKpiLinks({ page }) {
  * @param {PageAndRequest} fixtures
  */
 async function matterOverviewHearingsAndCompliance({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6OV");
   const seeded = await findMatterByCode(request, cfg, headers, "MTR-2026-B6-01");
@@ -716,7 +771,7 @@ async function matterOverviewHearingsAndCompliance({ page, request }) {
  * @param {PageAndRequest} fixtures
  */
 async function tasksAndNoticesWorkflows({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6TN");
   const matter = await createSyntheticMatter(request, cfg, headers, {
@@ -818,7 +873,7 @@ async function tasksAndNoticesWorkflows({ page, request }) {
  * @param {PageAndRequest} fixtures
  */
 async function documentsRecommendationsStrategyAndComms({ page, request }) {
-  const cfg = loadConfig();
+  const cfg = await loadConfig(request);
   const { headers } = await apiAuth(request, cfg);
   const stamp = makeStamp("B6DC");
   const seeded = await findMatterByCode(request, cfg, headers, "MTR-2026-B6-01");

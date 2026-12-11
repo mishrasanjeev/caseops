@@ -160,6 +160,8 @@ function CounselFormBody({
   idPrefix: string;
 }) {
   const err = form.formState.errors;
+  const fid = (suffix: string) => (idPrefix ? `${idPrefix}-${suffix}` : suffix);
+  const nameId = idPrefix ? `${idPrefix}-name` : "counsel-name";
   return (
     <form
       className="flex flex-col gap-4"
@@ -168,12 +170,12 @@ function CounselFormBody({
       aria-label={ariaLabel}
     >
       <FormField
-        id={`${idPrefix}-name`}
+        id={nameId}
         label="Firm or individual name"
         error={err.name?.message}
       >
         <Input
-          id={`${idPrefix}-name`}
+          id={nameId}
           placeholder="Khaitan & Co."
           aria-invalid={err.name ? true : undefined}
           {...form.register("name")}
@@ -182,24 +184,24 @@ function CounselFormBody({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FormField
-          id={`${idPrefix}-contact-name`}
+          id={fid("contact-name")}
           label="Primary contact"
           error={err.primary_contact_name?.message}
         >
           <Input
-            id={`${idPrefix}-contact-name`}
+            id={fid("contact-name")}
             placeholder="Neha Bhatia"
             aria-invalid={err.primary_contact_name ? true : undefined}
             {...form.register("primary_contact_name")}
           />
         </FormField>
         <FormField
-          id={`${idPrefix}-contact-email`}
+          id={fid("contact-email")}
           label="Email"
           error={err.primary_contact_email?.message}
         >
           <Input
-            id={`${idPrefix}-contact-email`}
+            id={fid("contact-email")}
             type="email"
             placeholder="neha@firm.in"
             aria-invalid={err.primary_contact_email ? true : undefined}
@@ -210,24 +212,24 @@ function CounselFormBody({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FormField
-          id={`${idPrefix}-contact-phone`}
+          id={fid("contact-phone")}
           label="Phone"
           error={err.primary_contact_phone?.message}
         >
           <Input
-            id={`${idPrefix}-contact-phone`}
+            id={fid("contact-phone")}
             placeholder="+91 98765 43210"
             aria-invalid={err.primary_contact_phone ? true : undefined}
             {...form.register("primary_contact_phone")}
           />
         </FormField>
         <FormField
-          id={`${idPrefix}-firm-city`}
+          id={fid("firm-city")}
           label="City"
           error={err.firm_city?.message}
         >
           <Input
-            id={`${idPrefix}-firm-city`}
+            id={fid("firm-city")}
             placeholder="Mumbai"
             aria-invalid={err.firm_city ? true : undefined}
             {...form.register("firm_city")}
@@ -236,22 +238,22 @@ function CounselFormBody({
       </div>
 
       <FormField
-        id={`${idPrefix}-jurisdictions`}
+        id={fid("jurisdictions")}
         label="Jurisdictions (comma-separated)"
         error={err.jurisdictions?.message}
       >
         <Input
-          id={`${idPrefix}-jurisdictions`}
+          id={fid("jurisdictions")}
           placeholder="Delhi High Court, Bombay High Court, United Kingdom"
           aria-invalid={err.jurisdictions ? true : undefined}
           aria-describedby={
             err.jurisdictions
-              ? `${idPrefix}-jurisdictions-error ${idPrefix}-jurisdictions-hint`
-              : `${idPrefix}-jurisdictions-hint`
+              ? `${fid("jurisdictions")}-error ${fid("jurisdictions")}-hint`
+              : `${fid("jurisdictions")}-hint`
           }
           {...form.register("jurisdictions")}
         />
-        <p id={`${idPrefix}-jurisdictions-hint`} className="text-xs text-[var(--color-mute)]">
+        <p id={`${fid("jurisdictions")}-hint`} className="text-xs text-[var(--color-mute)]">
           For a foreign filing associate, list the countries or offices it
           files in, by name or code: for example United Kingdom or GB, US,
           EM (EUIPO), WO (WIPO), EP (EPO). Codes that are also Indian state
@@ -261,27 +263,27 @@ function CounselFormBody({
       </FormField>
 
       <FormField
-        id={`${idPrefix}-practice-areas`}
+        id={fid("practice-areas")}
         label="Practice areas (comma-separated)"
         error={err.practice_areas?.message}
       >
         <Input
-          id={`${idPrefix}-practice-areas`}
+          id={fid("practice-areas")}
           placeholder="Arbitration, IP, White-collar"
           aria-invalid={err.practice_areas ? true : undefined}
-          aria-describedby={err.practice_areas ? `${idPrefix}-practice-areas-error` : undefined}
+          aria-describedby={err.practice_areas ? `${fid("practice-areas")}-error` : undefined}
           {...form.register("practice_areas")}
         />
       </FormField>
 
-      <FormField id={`${idPrefix}-panel-status`} label="Panel status">
+      <FormField id={fid("panel-status")} label="Panel status">
         <Select
           value={form.watch("panel_status")}
           onValueChange={(value) =>
             form.setValue("panel_status", value as FormValues["panel_status"])
           }
         >
-          <SelectTrigger id={`${idPrefix}-panel-status`}>
+          <SelectTrigger id={fid("panel-status")}>
             <SelectValue placeholder="Pick panel status" />
           </SelectTrigger>
           <SelectContent>
@@ -292,9 +294,9 @@ function CounselFormBody({
         </Select>
       </FormField>
 
-      <FormField id={`${idPrefix}-internal-notes`} label="Internal notes (optional)">
+      <FormField id={fid("internal-notes")} label="Internal notes (optional)">
         <Textarea
-          id={`${idPrefix}-internal-notes`}
+          id={fid("internal-notes")}
           rows={3}
           {...form.register("internal_notes")}
         />
@@ -398,7 +400,7 @@ export function NewCounselDialog() {
           pendingLabel="Adding…"
           submitTestId="new-counsel-submit"
           ariaLabel="Add outside counsel"
-          idPrefix="counsel"
+          idPrefix=""
         />
       </DialogContent>
     </Dialog>

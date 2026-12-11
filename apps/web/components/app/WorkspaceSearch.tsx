@@ -451,9 +451,10 @@ export function WorkspaceSearch() {
 
   const domId = (id: string) => `${listId}-${id}`;
   const pickedShown = searching && picked !== null && optionIds.includes(picked) ? picked : null;
+  const topWorkspaceResult = results.find((entry) => entry.group !== "Authorities");
   const topAutoResultId =
-    searching && query === typed && pickedShown === null && results.length > 0
-      ? results[0].id
+    searching && query === typed && pickedShown === null && topWorkspaceResult
+      ? topWorkspaceResult.id
       : null;
 
   useEffect(() => {
@@ -515,10 +516,12 @@ export function WorkspaceSearch() {
       go(pickedResult);
       return;
     }
-    // BUG-106: navigate directly to the top matching record when results exist
-    // for the current query, rather than always redirecting to Research.
-    if (searching && query === typed && results.length > 0) {
-      go(results[0]);
+    // BUG-106: navigate directly to the top matching workspace record (Matter,
+    // Contract, Document, Client, Notice, Page, Action) when present; pure legal
+    // queries with only Authority matches still open Research on Enter unless
+    // an individual authority row is explicitly highlighted or clicked.
+    if (searching && query === typed && topWorkspaceResult) {
+      go(topWorkspaceResult);
       return;
     }
     openResearch();
@@ -674,7 +677,7 @@ export function WorkspaceSearch() {
               <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-ink)]">
                 Search judgments and statutes for “{typed}”
               </span>
-              {results.length === 0 ? (
+              {!topWorkspaceResult ? (
                 <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
                   <CornerDownLeft className="h-3 w-3" aria-hidden />
                   Enter

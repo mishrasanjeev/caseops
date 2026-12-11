@@ -794,7 +794,10 @@ describe("MatterDraftDetailPage", () => {
       },
     ]);
 
-    let latestDraft = { ...BASE_DRAFT };
+    let latestDraft: typeof BASE_DRAFT | (Omit<typeof BASE_DRAFT, "status"> & { status: "draft" }) = {
+      ...BASE_DRAFT,
+      status: "draft" as const,
+    };
     fetchDraftMock.mockImplementation(async () => latestDraft);
     fetchDraftCourtProfileStateMock.mockResolvedValue({
       draft_id: "d-1",
@@ -806,6 +809,7 @@ describe("MatterDraftDetailPage", () => {
     updateDraftCourtProfileMock.mockImplementation(async () => {
       latestDraft = {
         ...BASE_DRAFT,
+        status: "draft" as const,
         current_version_id: "v-2",
         versions: [
           ...BASE_DRAFT.versions,
@@ -848,5 +852,74 @@ describe("MatterDraftDetailPage", () => {
       ),
     );
     expect(screen.getByTestId("draft-current-revision")).toHaveTextContent("Revision 2");
+  });
+
+  it("BUG-114 regression: switching Court Profile on an approved draft in PDF preview updates export URL without mutating the draft", async () => {
+    const user = userEvent.setup();
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "bombay_hc",
+        display_name: "High Court of Bombay",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    render(withClient(<DraftDetailPage />));
+
+    await user.click(await screen.findByRole("tab", { name: "PDF preview" }));
+    expect(await screen.findByTestId("real-pdf-preview")).toBeInTheDocument();
+
+    const select = await screen.findByTestId("court-profile-select");
+    await user.selectOptions(select, "bombay_hc");
+
+    expect(updateDraftCourtProfileMock).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(draftPdfUrlMock).toHaveBeenCalledWith("m-1", "d-1", "bombay_hc"),
+    );
+    expect(screen.getByTestId("real-pdf-preview")).toBeInTheDocument();
   });
 });

@@ -307,11 +307,8 @@ test.describe.serial("October 13 court Calendar acceptance", () => {
         const hearingRow = page.getByRole("listitem").filter({ has: page.getByText(source.purpose, { exact: true }) });
         await expect(hearingRow).toHaveCount(1);
         await expect(hearingRow.getByText(source.purpose, { exact: true })).toBeVisible();
-        const displayedDate = await page.evaluate(value => {
-          const [year, month, day] = value.split("-").map(Number);
-          return new Date(year, month - 1, day).toLocaleDateString(undefined,
-            { day: "2-digit", month: "short", year: "numeric" });
-        }, source.hearing_on);
+        const [year, month, day] = source.hearing_on.split("-");
+        const displayedDate = `${day.padStart(2, "0")}-${month.padStart(2, "0")}-${year}`;
         await expect(hearingRow).toContainText(displayedDate);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await page.goto(`${web}/app/calendar`);

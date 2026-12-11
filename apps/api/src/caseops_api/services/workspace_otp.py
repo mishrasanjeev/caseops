@@ -21,14 +21,13 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from caseops_api.core.settings import get_settings
+from caseops_api.core.settings import get_settings, is_non_local_env
 from caseops_api.db.models import (
     BillingEnrollment,
     Company,
     User,
     WorkspaceRegistrationOtp,
 )
-from caseops_api.services.employees import _debug_tokens_allowed
 from caseops_api.services.field_validation import (
     validate_person_or_org_name,
     validate_team_slug,
@@ -236,7 +235,7 @@ def send_workspace_registration_otp(
     session.flush()
 
     settings = get_settings()
-    debug_allowed = _debug_tokens_allowed()
+    debug_allowed = not is_non_local_env(settings.env)
     sendgrid_ready = bool(settings.sendgrid_api_key and settings.sendgrid_sender_email)
     if sendgrid_ready:
         delivered, _, error = _send_via_sendgrid(
@@ -458,7 +457,7 @@ def enforce_trial_otp_if_required(
     """Enforce OTP verification in production/staging and whenever an OTP flow was initiated."""
 
     required = (
-        not _debug_tokens_allowed()
+        is_non_local_env(get_settings().env)
         or otp_challenge_id is not None
         or otp_code is not None
         or has_pending_workspace_otp(session, email=email, company_slug=company_slug)

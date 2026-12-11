@@ -8,7 +8,6 @@ from dataclasses import dataclass
 
 TOKEN_PATTERN = re.compile(r"[^\W_]{2,}", re.UNICODE)
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।॥۔])\s+|\n{2,}")
-_SINGLE_NEWLINE_PATTERN = re.compile(r"(?<!\n)\r?\n(?!\n)")
 # Legal abbreviations and initials that end with a period but never terminate a sentence.
 _LEGAL_ABBREVIATION_RE = re.compile(
     r"(?:^|(?<=\s))("

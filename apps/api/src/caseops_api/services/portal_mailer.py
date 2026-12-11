@@ -120,6 +120,45 @@ def _safe_attachment_slug(invoice_number: str) -> str:
     return slug or "invoice"
 
 
+def _send_via_sendgrid_with_attachments(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    subject: str,
+    body_text: str,
+    attachments: list[dict[str, str]],
+) -> tuple[bool, str | None, str | None]:
+    """SendGrid v3 dispatch for issued invoice emails carrying a PDF attachment."""
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, None, "sendgrid not configured"
+    to_block: dict[str, str] = {"email": to_email}
+    if recipient_name:
+        to_block["name"] = recipient_name
+    payload: dict[str, object] = {
+        "personalizations": [{"to": [to_block]}],
+        "from": {
+            "email": settings.sendgrid_sender_email,
+            "name": settings.sendgrid_sender_name,
+        },
+        "subject": subject,
+        "content": [{"type": "text/plain", "value": body_text}],
+        "attachments": attachments,
+    }
+    response = httpx.post(
+        "https://api.sendgrid.com/v3/mail/send",
+        headers={
+            "Authorization": f"Bearer {settings.sendgrid_api_key}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
+    )
+    if response.status_code in (200, 202):
+        return True, response.headers.get("X-Message-Id"), None
+    return False, None, f"sendgrid_http_{response.status_code}: {response.text[:240]}"
+
+
 def send_issued_invoice_email(
     *,
     to_email: str,
@@ -135,7 +174,7 @@ def send_issued_invoice_email(
     """Email an issued invoice with its PDF attached (BUG-067).
 
     Only called upon issuance — never for drafts. Formats the invoice date as
-    DD-MM-YYYY (BUG-044) and dispatches via ``sendgrid_transport._send_via_sendgrid``.
+    DD-MM-YYYY (BUG-044) and dispatches via ``_send_via_sendgrid_with_attachments``.
     """
     settings = get_settings()
     if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
@@ -167,7 +206,7 @@ def send_issued_invoice_email(
         }
     ]
     try:
-        delivered, _provider_id, error = _send_via_sendgrid(
+        delivered, _provider_id, error = _send_via_sendgrid_with_attachments(
             to_email=to_email,
             recipient_name=recipient_name,
             subject=subject,

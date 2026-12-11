@@ -829,7 +829,7 @@ def test_bug045_bug067_and_oc_workflows_12_to_15_invoices_email_pdf_payments_and
     with (
         patch("caseops_api.services.portal_mailer._delivery_enabled", return_value=True),
         patch(
-            "caseops_api.services.portal_mailer._send_via_sendgrid",
+            "caseops_api.services.portal_mailer._send_via_sendgrid_with_attachments",
             side_effect=fake_sendgrid,
         ),
         patch("caseops_api.services.portal_mailer.get_settings") as mock_settings,

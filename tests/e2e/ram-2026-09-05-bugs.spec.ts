@@ -179,7 +179,7 @@ test.describe("Ram September 05 reported workflows", () => {
       await expect(save).toBeEnabled();
       await page.getByLabel("GSTIN", { exact: true }).fill("07ABCDE1234F1Z5");
       await page.getByLabel("PAN", { exact: true }).fill("ABCDE1234F");
-      await page.getByLabel("Place of supply", { exact: true }).fill("Delhi");
+      await page.getByRole("combobox", { name: "Place of supply", exact: true }).selectOption("Delhi");
       await page.getByLabel("Default SAC/HSN", { exact: true }).fill("9982");
       const saved = page.waitForResponse((response) =>
         new URL(response.url()).pathname.startsWith("/api/admin/matter-billing")

@@ -42,28 +42,68 @@ const { disposeMatter } = require("./support/retire-records");
 const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 393, height: 851 };
 
-/** @returns {EnvConfig} */
-function readEnvConfig() {
-  const webBase = (process.env.CASEOPS_WEB_BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
-  const apiBase = (process.env.CASEOPS_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+/** @type {EnvConfig | null} */
+let cachedLoopbackEnv = null;
+
+/**
+ * @param {APIRequestContext} request
+ * @returns {Promise<EnvConfig>}
+ */
+async function readEnvConfig(request) {
+  const webBase = (process.env.CASEOPS_WEB_BASE_URL || "http://localhost:3100").replace(/\/$/, "");
+  const apiBase = (
+    process.env.CASEOPS_API_BASE_URL ||
+    process.env.PROD_API_BASE_URL ||
+    `http://127.0.0.1:${process.env.CASEOPS_E2E_API_PORT || "8000"}`
+  ).replace(/\/$/, "");
   const slug = (process.env.CASEOPS_RAM_PROD_SLUG || "test-legal").trim();
   const email = (process.env.CASEOPS_RAM_PROD_EMAIL || "ram@testfirm.com").trim();
   const password = (process.env.CASEOPS_RAM_PROD_PASSWORD || "").trim();
-  if (!password) {
-    throw new Error(
-      "CASEOPS_RAM_PROD_PASSWORD is required (never hardcode credentials in specs).",
-    );
-  }
   const webHost = new URL(webBase).hostname;
   const apiHost = new URL(apiBase).hostname;
   const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
   const isLoopback = loopbackHosts.has(webHost) && loopbackHosts.has(apiHost);
-  if (!isLoopback && slug !== "test-legal") {
+  if (password) {
+    if (!isLoopback && slug !== "test-legal") {
+      throw new Error(
+        `Refusing non-loopback E2E mutations outside test-legal workspace (got slug=${slug}).`,
+      );
+    }
+    return { webBase, apiBase, slug, email, password, isLoopback };
+  }
+  if (!isLoopback) {
     throw new Error(
-      `Refusing non-loopback E2E mutations outside test-legal workspace (got slug=${slug}).`,
+      "CASEOPS_RAM_PROD_PASSWORD is required (never hardcode credentials in specs).",
     );
   }
-  return { webBase, apiBase, slug, email, password, isLoopback };
+  if (cachedLoopbackEnv && cachedLoopbackEnv.apiBase === apiBase) {
+    return cachedLoopbackEnv;
+  }
+  const nonce = shortNonce();
+  const ciSlug = `bugs6-octeam-${nonce}`;
+  const ciEmail = `owner-${ciSlug}@example.com`;
+  const ciPassword = `Bugs6Oc!${nonce}`;
+  const resp = await request.post(`${apiBase}/api/bootstrap/company`, {
+    headers: localTransportHeaders(apiBase),
+    data: {
+      company_name: `Bugs6 OC Teams CI ${nonce}`,
+      company_slug: ciSlug,
+      company_type: "law_firm",
+      owner_full_name: "Ram CI Owner",
+      owner_email: ciEmail,
+      owner_password: ciPassword,
+    },
+  });
+  expect(resp.status(), `CI bootstrap failed (${await resp.text()})`).toBe(200);
+  cachedLoopbackEnv = {
+    webBase,
+    apiBase,
+    slug: ciSlug,
+    email: ciEmail,
+    password: ciPassword,
+    isLoopback: true,
+  };
+  return cachedLoopbackEnv;
 }
 
 /** @returns {string} */
@@ -317,7 +357,7 @@ async function cleanupTeamApi(request, cfg, headers, teamId) {
  */
 async function ocDashboardProfileEditAndArchive({ page, request }, testInfo) {
   test.setTimeout(180_000);
-  const cfg = readEnvConfig();
+  const cfg = await readEnvConfig(request);
   const nonce = shortNonce();
   const owner = await loginApi(request, cfg, cfg.email, cfg.password);
   const initialName = `QA Counsel Chambers ${nonce}`;
@@ -355,21 +395,21 @@ async function ocDashboardProfileEditAndArchive({ page, request }, testInfo) {
     await expect(createDialog).toBeVisible();
 
     await createDialog.locator("#counsel-name").fill("12345");
-    await createDialog.locator("#counsel-contact-name").fill("999999");
-    await createDialog.locator("#counsel-contact-email").fill("not-an-email");
-    await createDialog.locator("#counsel-contact-phone").fill("abc-1234567");
-    await createDialog.locator("#counsel-firm-city").fill("12345");
-    await createDialog.locator("#counsel-jurisdictions").fill("CH");
-    await createDialog.locator("#counsel-practice-areas").fill("###");
+    await createDialog.locator("#contact-name").fill("999999");
+    await createDialog.locator("#contact-email").fill("not-an-email");
+    await createDialog.locator("#contact-phone").fill("abc-1234567");
+    await createDialog.locator("#firm-city").fill("12345");
+    await createDialog.locator("#jurisdictions").fill("CH");
+    await createDialog.locator("#practice-areas").fill("###");
     await createDialog.getByTestId("new-counsel-submit").click();
 
     await expect(createDialog.locator("#counsel-name-error")).toContainText(/letters/i);
-    await expect(createDialog.locator("#counsel-contact-name-error")).toContainText(/letters/i);
-    await expect(createDialog.locator("#counsel-contact-email-error")).toContainText(/email/i);
-    await expect(createDialog.locator("#counsel-contact-phone-error")).toContainText(/letters|digits/i);
-    await expect(createDialog.locator("#counsel-firm-city-error")).toContainText(/letters/i);
-    await expect(createDialog.locator("#counsel-jurisdictions-error")).toContainText(/CH/i);
-    await expect(createDialog.locator("#counsel-practice-areas-error")).toContainText(/letters/i);
+    await expect(createDialog.locator("#contact-name-error")).toContainText(/letters/i);
+    await expect(createDialog.locator("#contact-email-error")).toContainText(/email/i);
+    await expect(createDialog.locator("#contact-phone-error")).toContainText(/letters|digits/i);
+    await expect(createDialog.locator("#firm-city-error")).toContainText(/letters/i);
+    await expect(createDialog.locator("#jurisdictions-error")).toContainText(/CH/i);
+    await expect(createDialog.locator("#practice-areas-error")).toContainText(/letters/i);
 
     // Server-side 422 enforcement mirrors client validation
     const apiBadResp = await request.post(`${cfg.apiBase}/api/outside-counsel/profiles`, {
@@ -380,13 +420,13 @@ async function ocDashboardProfileEditAndArchive({ page, request }, testInfo) {
 
     // Fill valid counsel profile and submit
     await createDialog.locator("#counsel-name").fill(initialName);
-    await createDialog.locator("#counsel-contact-name").fill("Adv. Meera Verma");
-    await createDialog.locator("#counsel-contact-email").fill(counselEmail);
-    await createDialog.locator("#counsel-contact-phone").fill("+91 98765 43210");
-    await createDialog.locator("#counsel-firm-city").fill("New Delhi");
-    await createDialog.locator("#counsel-jurisdictions").fill("Delhi High Court, Switzerland");
-    await createDialog.locator("#counsel-practice-areas").fill("Commercial Litigation, Arbitration");
-    await createDialog.locator("#counsel-internal-notes").fill("Senior High Court commercial counsel.");
+    await createDialog.locator("#contact-name").fill("Adv. Meera Verma");
+    await createDialog.locator("#contact-email").fill(counselEmail);
+    await createDialog.locator("#contact-phone").fill("+91 98765 43210");
+    await createDialog.locator("#firm-city").fill("New Delhi");
+    await createDialog.locator("#jurisdictions").fill("Delhi High Court, Switzerland");
+    await createDialog.locator("#practice-areas").fill("Commercial Litigation, Arbitration");
+    await createDialog.locator("#internal-notes").fill("Senior High Court commercial counsel.");
 
     const createRespPromise = page.waitForResponse(
       (r) =>
@@ -535,7 +575,7 @@ async function ocDashboardProfileEditAndArchive({ page, request }, testInfo) {
  */
 async function ocEnhancementMultiTaskPortalAndReview({ page, browser, request }, testInfo) {
   test.setTimeout(300_000);
-  const cfg = readEnvConfig();
+  const cfg = await readEnvConfig(request);
   const nonce = shortNonce();
   const owner = await loginApi(request, cfg, cfg.email, cfg.password);
   const counselFirm = `Verma Chambers ${nonce}`;
@@ -1182,7 +1222,7 @@ async function ocEnhancementMultiTaskPortalAndReview({ page, browser, request },
  */
 async function ocInvoiceLifecycleAndDraftEditLock({ page, browser, request }, testInfo) {
   test.setTimeout(300_000);
-  const cfg = readEnvConfig();
+  const cfg = await readEnvConfig(request);
   const nonce = shortNonce();
   const shortTag = nonce.toUpperCase();
   const owner = await loginApi(request, cfg, cfg.email, cfg.password);
@@ -1615,7 +1655,7 @@ async function ocInvoiceLifecycleAndDraftEditLock({ page, browser, request }, te
  */
 async function teamCreateDetailsBulkAssignPickerAndDirectory({ page, request }, testInfo) {
   test.setTimeout(240_000);
-  const cfg = readEnvConfig();
+  const cfg = await readEnvConfig(request);
   const nonce = shortNonce();
   const slugNonce = nonce.toLowerCase();
   const owner = await loginApi(request, cfg, cfg.email, cfg.password);
@@ -1993,7 +2033,7 @@ async function resolveSecondaryEmployee(request, cfg, ownerHeaders, spec) {
  */
 async function teamLeaderDelegationInheritanceAndSafeRemoval({ page, browser, request }, testInfo) {
   test.setTimeout(300_000);
-  const cfg = readEnvConfig();
+  const cfg = await readEnvConfig(request);
   const nonce = shortNonce();
   const slugNonce = nonce.toLowerCase();
   const owner = await loginApi(request, cfg, cfg.email, cfg.password);

@@ -113,7 +113,7 @@ test.describe("Hari 2026-06-09 bugs", () => {
     await page.goto("/app/admin/matter-billing");
     await page.getByLabel("GSTIN").fill("07ABCDE1234F1Z5");
     await page.getByLabel("PAN").fill("ABCDE1234F");
-    await page.getByLabel("Place of supply").fill("Delhi");
+    await page.getByRole("combobox", { name: "Place of supply", exact: true }).selectOption("Delhi");
     await page.getByLabel("Default SAC/HSN").fill("9982");
     await page.getByRole("button", { name: /Save default profile/i }).click();
 

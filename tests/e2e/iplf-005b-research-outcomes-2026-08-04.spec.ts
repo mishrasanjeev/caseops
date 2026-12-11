@@ -176,9 +176,12 @@ test("IPLF-UJ-16-NORMAL/EXC: typed outcomes, frozen query, report, and 360px con
   await page.getByTestId("research-mode-exact-citation").click();
   await query.fill("2026:DHC:111");
   await page.getByTestId("research-query-submit").click();
-  await expect(page.getByText("Aster Labs v Registrar of Trade Marks")).toBeVisible();
-  await expect(page.getByText(/Publisher: Delhi High Court/)).toBeVisible();
-  await expect(page.getByText(/2026:DHC:111/).first()).toBeVisible();
+  const results = page.getByTestId("research-results");
+  await expect(results.getByText("Aster Labs v Registrar of Trade Marks")).toBeVisible();
+  // BUG-083: AuthorityCard renders clean legal metadata without raw "Publisher:" prefix.
+  await expect(results.getByText("Delhi High Court", { exact: true })).toBeVisible();
+  await expect(results.getByText(/Publisher:/i)).toHaveCount(0);
+  await expect(results.getByText(/2026:DHC:111/).first()).toBeVisible();
   await expect(page.getByTestId("research-result-relevance")).toContainText("exact citation");
 
   await page.getByTestId("research-save-report").click();

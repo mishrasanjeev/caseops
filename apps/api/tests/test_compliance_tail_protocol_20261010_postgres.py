@@ -61,6 +61,7 @@ from caseops_api.services.llm import LLMCompletion, LLMProviderError
 from tests.fixtures_historical_attachments import (
     HISTORICAL_ATTACHMENT_LOAD,
     NATIVE_ATTACHMENT_COLUMN,
+    OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS,
     REMOVAL_ATTACHMENT_COLUMNS,
     historical_attachment_sessions,
     ignore_document_removal,
@@ -303,9 +304,10 @@ def _install(database, *, frozen_in_flight=False):
         for row in before["index"]:
             assert NATIVE_ATTACHMENT_COLUMN not in row
             row[NATIVE_ATTACHMENT_COLUMN] = False
-            # Matter document removal (20261203_0040) adds nullable columns;
-            # no historical row is removed by the upgrade.
-            for column in REMOVAL_ATTACHMENT_COLUMNS:
+            # Matter document removal (20261203_0040) and outside counsel
+            # linkage (20261210_0002) add nullable columns; no historical row
+            # is removed or rewritten by the upgrade.
+            for column in (*REMOVAL_ATTACHMENT_COLUMNS, *OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS):
                 assert column not in row
                 row[column] = None
     assert _snapshot(database) == before, "Installing a protocol must not rewrite historical rows"

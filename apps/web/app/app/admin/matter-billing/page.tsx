@@ -777,7 +777,7 @@ export default function AdminMatterBillingPage() {
                 errorId="matter-billing-default_place_of_supply-error"
               >
                 <select
-                  className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                  className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
                   value={placeOfSupply}
                   {...errorProps("default_place_of_supply")}
                   onChange={(event) => {
@@ -843,7 +843,7 @@ export default function AdminMatterBillingPage() {
                 errorId="matter-billing-billing_mode-error"
               >
                 <select
-                  className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                  className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
                   value={billingMode}
                   {...errorProps("billing_mode")}
                   onChange={(event) => {
@@ -975,7 +975,7 @@ export default function AdminMatterBillingPage() {
         <CardContent className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto] md:items-start">
           <Field label="Profile">
             <select
-              className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+              className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
               value={rateProfileId}
               disabled={!profiles.length}
               aria-describedby={profiles.length ? undefined : "matter-billing-rate-profile-reason"}
@@ -995,7 +995,7 @@ export default function AdminMatterBillingPage() {
           </Field>
           <Field label="Scope">
             <select
-              className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+              className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
               value={rateScope}
               onChange={(event) => {
                 setRateScope(event.target.value as EditableRateScope);
@@ -1226,7 +1226,7 @@ export default function AdminMatterBillingPage() {
           <div className="grid gap-3 py-2">
             <Field label="Scope">
               <select
-                className="h-10 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
+                className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 text-sm"
                 value={editRateScope}
                 onChange={(event) => {
                   setEditRateScope(event.target.value as EditableRateScope);
@@ -1369,8 +1369,8 @@ function Field({
   // The error sits outside the label so it describes the control
   // (aria-describedby) without becoming part of its name.
   return (
-    <div className={className ? `flex flex-col gap-1.5 ${className}` : "flex flex-col gap-1.5"}>
-      <label className="flex flex-col gap-1.5">
+    <div className={className ? `flex min-w-0 flex-col gap-1.5 ${className}` : "flex min-w-0 flex-col gap-1.5"}>
+      <label className="flex min-w-0 flex-col gap-1.5">
         <span className="text-sm font-medium text-[var(--color-ink-2)]">{label}</span>
         {children}
       </label>

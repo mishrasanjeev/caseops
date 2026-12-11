@@ -82,6 +82,7 @@ export async function batch3LocalWrite<T>(runtime: Batch3ClientRuntime, path: st
   method: "POST" | "PATCH" | "DELETE" = "POST"): Promise<T> {
   requireLocalBatch3(runtime);
   const allowed = path === "/api/clients/" || path === "/api/matters/" || path === "/api/companies/current/users"
+    || /^\/api\/clients\/[a-f0-9-]{36}\/kyc\/(?:submit|verify)$/.test(path)
     || /^\/api\/matters\/[a-f0-9-]{36}\/(?:clients|client-verification\/[a-f0-9-]{36})$/.test(path)
     || (method === "DELETE" && path === `/api/clients/${runtime.fixture?.client.id}`);
   if (!allowed) throw new Error("Operation is outside the local batch 3 fixture boundary.");
@@ -291,22 +292,24 @@ export async function batch3ClientFixture(runtime: Batch3ClientRuntime): Promise
     expect(uuid.test(matter.id) && matter.matter_code === `B3CONTACT-${runtime.run}`.toUpperCase()
       && matter.title === `Synthetic QA batch3 client matter ${runtime.run}`).toBe(true);
     matterId = matter.id;
-    await batch3LocalWrite(runtime, `/api/matters/${matterId}/clients`, { client_id: clientId, role: "QA fixture", is_primary: true });
-    const verificationPath = `/api/matters/${matterId}/client-verification/${clientId}`;
     const kycFileIds = [
       await batch3LocalKycUpload(runtime, clientId, "pan",
         { name: "synthetic-qa-stub.pdf", mimeType: "application/pdf", buffer: SYNTHETIC_PDF }),
       await batch3LocalKycUpload(runtime, clientId, "aadhaar_masked",
         { name: "synthetic-qa-stub.png", mimeType: "image/png", buffer: SYNTHETIC_PNG }),
     ];
+    // Policy A3 (BUG-013): verify the client's KYC pack before linking it to a matter.
     // Loopback synthetic state-machine acceptance only, not certification of a legal identity.
-    await batch3LocalWrite(runtime, verificationPath, { status: "submitted", documents: [{
+    await batch3LocalWrite(runtime, `/api/clients/${clientId}/kyc/submit`, { documents: [{
       name: "Synthetic QA stub only - no legal identity verified", document_type: "synthetic_qa_only",
       status: "submitted", note: "Offline UI regression fixture, not identity evidence",
-    }] }, "PATCH");
+    }] });
     for (const documentId of kycFileIds) await batch3LocalKycOpen(runtime, clientId, documentId);
-    await batch3LocalWrite(runtime, verificationPath,
-      { status: "verified", reviewed_document_ids: kycFileIds }, "PATCH");
+    await batch3LocalWrite(runtime, `/api/clients/${clientId}/kyc/verify`,
+      { reviewed_document_ids: kycFileIds });
+    await batch3LocalWrite(runtime, `/api/matters/${matterId}/clients`, { client_id: clientId, role: "QA fixture", is_primary: true });
+    const verificationPath = `/api/matters/${matterId}/client-verification/${clientId}`;
+    await batch3LocalWrite(runtime, verificationPath, { status: "verified" }, "PATCH");
   } else {
     clientId = required("CASEOPS_RAM_BATCH3_QA_CLIENT_ID");
     matterId = required("CASEOPS_RAM_BATCH3_QA_MATTER_ID");
