@@ -487,6 +487,7 @@ const uxDec05eCases = [
   ["app-chromium", "[local-only] the search box offers New matter and opens the form, also from the Matters page itself"],
   ["app-chromium", "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"],
   ["app-chromium", "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"],
+  ["app-chromium", "[local-only] a page opened by a link is on screen only once its title has arrived, and its head is never shown in part"],
   ["app-mobile", "[mobile][local-only] on a phone the matter list comes first and Filters opens above it"],
 ] as const;
 const uxDec05eKeys = new Set(uxDec05eCases.map(([project, title]) => JSON.stringify([project, [uxDec05eFile, title]])));
@@ -821,7 +822,7 @@ describe("complete independent App CI project inventory", () => {
       ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f, ...uxDec06, ...bugs6Dec10];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 889, "app-mobile": 98 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 890, "app-mobile": 98 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -957,7 +958,7 @@ describe("complete independent App CI project inventory", () => {
       .toEqual([...uxDec05eKeys].sort());
     expect(new Set(uxDec05e.map(row => row.id)).size).toBe(uxDec05eCases.length);
     expect(uxDec05e.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
-    expect(counts(uxDec05e.map(row => row.project))).toEqual({ "app-chromium": 6, "app-mobile": 1 });
+    expect(counts(uxDec05e.map(row => row.project))).toEqual({ "app-chromium": 7, "app-mobile": 1 });
   });
 
   it("requires every exact UX rework Dec05f identity outside the prior cohorts", () => {

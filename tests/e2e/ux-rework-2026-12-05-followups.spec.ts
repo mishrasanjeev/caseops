@@ -14,6 +14,8 @@
  *    header, on every matter page, and no longer on the summary card.
  *  - Admin opens on people, roles and teams; Audit trail export, Storage and
  *    Enterprise readiness have pages of their own.
+ *  - A page opened by a link is on screen only once its title has arrived,
+ *    and its head is never shown in part (11 December 2026).
  *
  * Every case creates its own tenant, so nothing here can run against
  * production; the titles say so.
@@ -199,6 +201,10 @@ async function expectAccessible(page: Page, label: string): Promise<void> {
     ]);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
+  // When a link is followed before its prefetch has come back, the router
+  // draws the new page with an empty head for a moment before the real one.
+  // The page must get its title, and it is scanned once it has it.
+  await expect(page, `${label} must have a title`).toHaveTitle(/\S/);
   const results = await new (loadAxeBuilder())({ page }).withTags(AXE_TAGS).analyze();
   const blocking = results.violations
     .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
@@ -209,6 +215,60 @@ async function expectAccessible(page: Page, label: string): Promise<void> {
     }));
   expect.soft(blocking, `${label} must have no serious or critical accessibility violation`).toEqual([]);
   expect(results.passes.length, `${label}: rules were evaluated`).toBeGreaterThan(10);
+}
+
+type HeadNote = { at: number; title: string; viewportTags: boolean; heading: string | null };
+type TitleHold = { held: number; releasedAt: number; notes: HeadNote[] };
+
+/**
+ * Answers the app's page requests as a slow connection can: a link prefetch
+ * gets no answer, and whatever follows the viewport tags in a page's answer
+ * (its title and description) arrives `holdMs` after the rest. Every change
+ * to the document is noted with what its head held at that moment.
+ */
+async function holdPageTitlesBack(page: Page, holdMs: number): Promise<void> {
+  await page.addInitScript((ms: number) => {
+    const hold: TitleHold = { held: 0, releasedAt: 0, notes: [] };
+    (window as unknown as { __titleHold: TitleHold }).__titleHold = hold;
+    const send = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (headers.get("rsc") !== "1") return send(input, init);
+      if (headers.has("next-router-prefetch")) throw new TypeError("Failed to fetch");
+      const answer = await send(input, init);
+      const text = await answer.text();
+      const viewportRow = text.indexOf('"name":"viewport"');
+      const cut = viewportRow < 0 ? 0 : text.indexOf("\n", viewportRow) + 1;
+      const titleFollows = cut > 0 && text.slice(cut).includes('["$","title"');
+      const encoder = new TextEncoder();
+      const parts = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          if (titleFollows) {
+            controller.enqueue(encoder.encode(text.slice(0, cut)));
+            hold.held += 1;
+            await new Promise((resolve) => setTimeout(resolve, ms));
+            hold.releasedAt = performance.now();
+          }
+          controller.enqueue(encoder.encode(text.slice(titleFollows ? cut : 0)));
+          controller.close();
+        },
+      });
+      // `window.Response`: this file imports Playwright's Response type under
+      // the bare name, and this function runs in the page.
+      const held = new window.Response(parts, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+      Object.defineProperty(held, "url", { value: answer.url });
+      Object.defineProperty(held, "redirected", { value: answer.redirected });
+      return held;
+    };
+    new MutationObserver(() => {
+      hold.notes.push({
+        at: performance.now(),
+        title: document.title,
+        viewportTags: document.querySelector('meta[name="viewport"]') !== null,
+        heading: document.querySelector("main h1")?.textContent ?? null,
+      });
+    }).observe(document, { childList: true, subtree: true });
+  }, holdMs);
 }
 
 test("[local-only] an ethical wall also keeps the client from the walled colleague, on Clients, in search and by address", async ({ page, browser }) => {
@@ -648,5 +708,41 @@ test("[local-only] Admin opens on people, roles and teams, and audit export, sto
     await page.goto(path);
     await expect(page.locator("main h1").first()).toBeVisible();
     await expectNothingOffScreenSideways(page.locator("main"), `${path} at 360 px`);
+  }
+});
+
+test("[local-only] a page opened by a link is on screen only once its title has arrived, and its head is never shown in part", async ({ page }) => {
+  const tenant = await freshTenant(page);
+  await page.setViewportSize(LAPTOP);
+  await signIn(page, tenant);
+  // A link followed before its prefetch has come back, on a connection that
+  // delivers the page's title a little after the page. A page drawn before
+  // its title has arrived shows the address in the browser tab, and a head
+  // drawn in part keeps the title out for a further third of a second.
+  await holdPageTitlesBack(page, 400);
+  for (const [link, heading] of [
+    ["Enterprise readiness", "Enterprise readiness"],
+    ["Storage", "Storage"],
+    ["Audit export", "Audit trail export"],
+  ] as const) {
+    await page.goto("/app/admin");
+    await expect(page.getByRole("heading", { level: 1, name: "Admin & governance" })).toBeVisible();
+    await page.evaluate(() => {
+      (window as unknown as { __titleHold: TitleHold }).__titleHold.notes.length = 0;
+    });
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(page).toHaveTitle(/^Workspace\b/);
+    const hold = await page.evaluate(() => (window as unknown as { __titleHold: TitleHold }).__titleHold);
+    expect(hold.held, `${heading}: the title was held back from one answer`).toBe(1);
+    expect(hold.releasedAt, `${heading}: the held title was let through`).toBeGreaterThan(0);
+    expect(
+      hold.notes.filter((note) => note.heading === heading && note.at < hold.releasedAt).length,
+      `${heading}: changes to the page while it was on screen and its title had not arrived`,
+    ).toBe(0);
+    expect(
+      hold.notes.filter((note) => note.viewportTags && note.title === "").length,
+      `${heading}: changes to the page while it had its viewport tags and no title`,
+    ).toBe(0);
   }
 });
