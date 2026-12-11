@@ -21,13 +21,15 @@ from caseops_api.db.models import (
     Matter,
     MatterActivity,
     MatterInvoice,
+    MatterInvoicePayment,
     MatterOutsideCounselAssignment,
-    MembershipRole,
     OutsideCounsel,
     OutsideCounselAssignmentStatus,
     OutsideCounselPanelStatus,
     OutsideCounselSpendRecord,
     OutsideCounselSpendStatus,
+    OutsideCounselTask,
+    OutsideCounselTaskStatus,
 )
 from caseops_api.schemas.outside_counsel import (
     MatterCounselContextResponse,
@@ -35,8 +37,10 @@ from caseops_api.schemas.outside_counsel import (
     OutsideCounselAssignmentCreateRequest,
     OutsideCounselAssignmentRecord,
     OutsideCounselCreateRequest,
+    OutsideCounselDetailResponse,
     OutsideCounselMatterSpendSummary,
     OutsideCounselPortfolioSummary,
+    OutsideCounselProfileInvoiceSummary,
     OutsideCounselRecommendationRecord,
     OutsideCounselRecommendationRequest,
     OutsideCounselRecommendationResponse,
@@ -51,9 +55,14 @@ from caseops_api.schemas.outside_counsel import (
     OutsideCounselSpendRecord as OutsideCounselSpendRecordResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.counsel_read_pages import counsel_page_statement, source_row_from_page
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.outside_counsel_tasks import (
+    OC_ACTIVE_TASK_STATUSES,
+    serialize_oc_tasks,
+)
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -112,9 +121,9 @@ def _decode_string_list(value: str | None) -> list[str]:
     return _normalize_string_list([str(item) for item in loaded])
 
 
-def _require_management_role(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
-        _raise_forbidden("Only owners and admins can manage outside counsel profiles.")
+def _require_management_role(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "outside_counsel:manage"):
+        _raise_forbidden("Managing outside counsel profiles requires outside_counsel:manage.")
 
 
 def _get_company_matter(session: Session, *, context: SessionContext, matter_id: str) -> Matter:
@@ -302,12 +311,24 @@ def _serialize_counsel_record(
     *,
     assignments: list[MatterOutsideCounselAssignment],
     spend_records: list[OutsideCounselSpendRecord],
+    tasks: list[OutsideCounselTask] | None = None,
+    approved_oc_invoices: list[MatterInvoice] | None = None,
 ) -> OutsideCounselRecord:
     active_assignment_statuses = {
         OutsideCounselAssignmentStatus.APPROVED,
         OutsideCounselAssignmentStatus.ACTIVE,
     }
-    approved_spend = sum(record.approved_amount_minor for record in spend_records)
+    approved_spend = sum(record.approved_amount_minor for record in spend_records) + sum(
+        inv.total_amount_minor for inv in (approved_oc_invoices or [])
+    )
+    total_spend = sum(record.amount_minor for record in spend_records) + sum(
+        inv.total_amount_minor for inv in (approved_oc_invoices or [])
+    )
+    counsel_tasks = tasks or []
+    active_tasks_count = sum(1 for t in counsel_tasks if str(t.status) in OC_ACTIVE_TASK_STATUSES)
+    submitted_tasks_count = sum(
+        1 for t in counsel_tasks if t.status == OutsideCounselTaskStatus.SUBMITTED_FOR_REVIEW
+    )
     return OutsideCounselRecord(
         id=counsel.id,
         company_id=counsel.company_id,
@@ -324,8 +345,10 @@ def _serialize_counsel_record(
         active_matters_count=sum(
             1 for item in assignments if item.status in active_assignment_statuses
         ),
-        total_spend_minor=sum(record.amount_minor for record in spend_records),
+        total_spend_minor=total_spend,
         approved_spend_minor=approved_spend,
+        active_tasks_count=active_tasks_count,
+        submitted_tasks_count=submitted_tasks_count,
         created_at=counsel.created_at,
         updated_at=counsel.updated_at,
     )
@@ -401,6 +424,32 @@ def _serialize_spend_record(
     )
 
 
+_APPROVED_OC_INVOICE_STATUSES: frozenset[str] = frozenset(
+    {
+        InvoiceStatus.ISSUED.value,
+        InvoiceStatus.PARTIALLY_PAID.value,
+        InvoiceStatus.PAID.value,
+    }
+)
+
+
+def _live_oc_invoices(invoices: list[MatterInvoice]) -> list[MatterInvoice]:
+    """Return outside-counsel invoices excluding superseded ancestors (zero double-counting)."""
+    oc_invoices = [inv for inv in invoices if inv.submitted_by_portal_user_id]
+    superseded_ids = {
+        inv.supersedes_invoice_id for inv in oc_invoices if inv.supersedes_invoice_id
+    }
+    return [inv for inv in oc_invoices if inv.id not in superseded_ids]
+
+
+def _oc_invoice_paid_minor(
+    invoice: MatterInvoice,
+    payments_by_invoice: dict[str, int],
+) -> int:
+    manual = payments_by_invoice.get(invoice.id, 0)
+    return max(manual, invoice.amount_received_minor)
+
+
 def _build_summary(
     *,
     company_id: str,
@@ -409,7 +458,15 @@ def _build_summary(
     assignments: list[MatterOutsideCounselAssignment],
     spend_records: list[OutsideCounselSpendRecord],
     invoices: list[MatterInvoice],
+    tasks: list[OutsideCounselTask],
+    payments_by_invoice: dict[str, int],
 ) -> OutsideCounselPortfolioSummary:
+    active_counsel_count = sum(
+        1 for profile in profiles if profile.panel_status != OutsideCounselPanelStatus.INACTIVE
+    )
+    inactive_counsel_count = sum(
+        1 for profile in profiles if profile.panel_status == OutsideCounselPanelStatus.INACTIVE
+    )
     preferred_panel_count = sum(
         1 for profile in profiles if profile.panel_status == OutsideCounselPanelStatus.PREFERRED
     )
@@ -422,40 +479,73 @@ def _build_summary(
             OutsideCounselAssignmentStatus.ACTIVE,
         }
     )
+    active_task_count = sum(1 for t in tasks if str(t.status) in OC_ACTIVE_TASK_STATUSES)
+    submitted_for_review_count = sum(
+        1 for t in tasks if t.status == OutsideCounselTaskStatus.SUBMITTED_FOR_REVIEW
+    )
+    completed_task_count = sum(
+        1 for t in tasks if t.status == OutsideCounselTaskStatus.COMPLETED
+    )
+    overdue_task_count = sum(
+        1
+        for t in tasks
+        if t.due_on is not None
+        and t.due_on < today
+        and str(t.status) in OC_ACTIVE_TASK_STATUSES
+    )
+
     total_budget_minor = sum(assignment.budget_amount_minor or 0 for assignment in assignments)
-    total_spend_minor = sum(record.amount_minor for record in spend_records)
-    approved_spend_minor = sum(record.approved_amount_minor for record in spend_records)
-    total_paid_minor = sum(_paid_amount_minor(record) for record in spend_records)
-    total_pending_minor = sum(_pending_amount_minor(record) for record in spend_records)
+    spend_total_minor = sum(record.amount_minor for record in spend_records)
+    spend_approved_minor = sum(record.approved_amount_minor for record in spend_records)
+    spend_paid_minor = sum(_paid_amount_minor(record) for record in spend_records)
+    spend_pending_minor = sum(_pending_amount_minor(record) for record in spend_records)
     disputed_spend_minor = sum(
         record.amount_minor
         for record in spend_records
         if record.status == OutsideCounselSpendStatus.DISPUTED
     )
-    oc_invoices = [invoice for invoice in invoices if invoice.submitted_by_portal_user_id]
-    collected_invoice_minor = sum(invoice.amount_received_minor for invoice in oc_invoices)
-    outstanding_invoice_minor = sum(invoice.balance_due_minor for invoice in oc_invoices)
+
+    live_oc = _live_oc_invoices(invoices)
+    pending_claims_minor = sum(
+        inv.total_amount_minor for inv in live_oc if inv.status == InvoiceStatus.NEEDS_REVIEW
+    )
+    approved_oc = [inv for inv in live_oc if str(inv.status) in _APPROVED_OC_INVOICE_STATUSES]
+    oc_approved_spend_minor = sum(inv.total_amount_minor for inv in approved_oc)
+    oc_paid_minor = sum(_oc_invoice_paid_minor(inv, payments_by_invoice) for inv in approved_oc)
+    oc_outstanding_minor = max(oc_approved_spend_minor - oc_paid_minor, 0)
+
+    total_spend_minor = spend_total_minor + oc_approved_spend_minor + pending_claims_minor
+    approved_spend_minor = spend_approved_minor + oc_approved_spend_minor
+    total_paid_minor = spend_paid_minor + oc_paid_minor
+    total_pending_minor = spend_pending_minor + oc_outstanding_minor
+    outstanding_minor = max(spend_approved_minor - spend_paid_minor, 0) + oc_outstanding_minor
+
+    collected_invoice_minor = oc_paid_minor
+    outstanding_invoice_minor = oc_outstanding_minor
     pending_invoice_count = sum(
         1
-        for invoice in oc_invoices
+        for invoice in live_oc
         if invoice.status
         in {InvoiceStatus.NEEDS_REVIEW, InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID}
     )
     overdue_invoice_count = sum(
         1
-        for invoice in oc_invoices
+        for invoice in live_oc
         if invoice.due_on is not None
         and invoice.due_on < today
         and invoice.balance_due_minor > 0
-        and invoice.status not in {InvoiceStatus.PAID, InvoiceStatus.VOID}
+        and invoice.status
+        not in {InvoiceStatus.PAID, InvoiceStatus.VOID, InvoiceStatus.REJECTED}
     )
     currency = assignments[0].currency if assignments else "INR"
     if not assignments and spend_records:
         currency = spend_records[0].currency
+    elif not assignments and not spend_records and live_oc:
+        currency = live_oc[0].currency
     currency_codes = _currency_codes(
         assignments=assignments,
         spend_records=spend_records,
-        invoices=oc_invoices,
+        invoices=live_oc,
     )
     return OutsideCounselPortfolioSummary(
         company_id=company_id,
@@ -465,14 +555,22 @@ def _build_summary(
         multi_currency=len(currency_codes) > 1,
         total_counsel_count=len(profiles),
         profile_count=len(profiles),
+        active_counsel_count=active_counsel_count,
+        inactive_counsel_count=inactive_counsel_count,
         preferred_panel_count=preferred_panel_count,
         active_assignment_count=active_assignment_count,
+        active_task_count=active_task_count,
+        submitted_for_review_count=submitted_for_review_count,
+        completed_task_count=completed_task_count,
+        overdue_task_count=overdue_task_count,
         total_agreed_minor=total_budget_minor,
         total_budget_minor=total_budget_minor,
         total_spend_minor=total_spend_minor,
+        pending_claims_minor=pending_claims_minor,
         approved_spend_minor=approved_spend_minor,
         total_paid_minor=total_paid_minor,
         total_pending_minor=total_pending_minor,
+        outstanding_minor=outstanding_minor,
         disputed_spend_minor=disputed_spend_minor,
         pending_invoice_count=pending_invoice_count,
         overdue_invoice_count=overdue_invoice_count,
@@ -488,9 +586,10 @@ def _build_matter_summaries(
     assignments: list[MatterOutsideCounselAssignment],
     spend_records: list[OutsideCounselSpendRecord],
     invoices: list[MatterInvoice],
+    payments_by_invoice: dict[str, int],
     today: date,
 ) -> list[OutsideCounselMatterSpendSummary]:
-    oc_invoices = [item for item in invoices if item.submitted_by_portal_user_id]
+    oc_invoices = _live_oc_invoices(invoices)
     matter_ids = {
         item.matter_id for item in assignments
     } | {item.matter_id for item in spend_records} | {item.matter_id for item in oc_invoices}
@@ -498,11 +597,7 @@ def _build_matter_summaries(
     for matter_id in sorted(matter_ids):
         matter_assignments = [item for item in assignments if item.matter_id == matter_id]
         matter_spend = [item for item in spend_records if item.matter_id == matter_id]
-        matter_invoices = [
-            item
-            for item in oc_invoices
-            if item.matter_id == matter_id
-        ]
+        matter_invoices = [item for item in oc_invoices if item.matter_id == matter_id]
         currency_codes = _currency_codes(
             assignments=matter_assignments,
             spend_records=matter_spend,
@@ -513,6 +608,20 @@ def _build_matter_summaries(
             if matter_assignments
             else (matter_spend[0].matter if matter_spend else matter_invoices[0].matter)
         )
+        m_pending_claims = sum(
+            inv.total_amount_minor
+            for inv in matter_invoices
+            if inv.status == InvoiceStatus.NEEDS_REVIEW
+        )
+        m_approved_oc = [
+            inv for inv in matter_invoices if str(inv.status) in _APPROVED_OC_INVOICE_STATUSES
+        ]
+        m_oc_approved = sum(inv.total_amount_minor for inv in m_approved_oc)
+        m_oc_paid = sum(_oc_invoice_paid_minor(inv, payments_by_invoice) for inv in m_approved_oc)
+        m_oc_outstanding = max(m_oc_approved - m_oc_paid, 0)
+        m_spend_approved = sum(item.approved_amount_minor for item in matter_spend)
+        m_spend_paid = sum(_paid_amount_minor(item) for item in matter_spend)
+        m_spend_pending = sum(_pending_amount_minor(item) for item in matter_spend)
         summaries.append(
             OutsideCounselMatterSpendSummary(
                 matter_id=matter_id,
@@ -521,7 +630,11 @@ def _build_matter_summaries(
                 currency=(
                     matter_assignments[0].currency
                     if matter_assignments
-                    else (matter_spend[0].currency if matter_spend else "INR")
+                    else (
+                        matter_spend[0].currency
+                        if matter_spend
+                        else (matter_invoices[0].currency if matter_invoices else "INR")
+                    )
                 ),
                 currency_codes=currency_codes,
                 currency_count=len(currency_codes),
@@ -544,15 +657,22 @@ def _build_matter_summaries(
                     if invoice.due_on is not None
                     and invoice.due_on < today
                     and invoice.balance_due_minor > 0
-                    and invoice.status not in {InvoiceStatus.PAID, InvoiceStatus.VOID}
+                    and invoice.status
+                    not in {InvoiceStatus.PAID, InvoiceStatus.VOID, InvoiceStatus.REJECTED}
                 ),
                 total_agreed_minor=sum(
                     item.budget_amount_minor or 0 for item in matter_assignments
                 ),
-                total_spend_minor=sum(item.amount_minor for item in matter_spend),
-                approved_spend_minor=sum(item.approved_amount_minor for item in matter_spend),
-                total_paid_minor=sum(_paid_amount_minor(item) for item in matter_spend),
-                total_pending_minor=sum(_pending_amount_minor(item) for item in matter_spend),
+                total_spend_minor=(
+                    sum(item.amount_minor for item in matter_spend)
+                    + m_oc_approved
+                    + m_pending_claims
+                ),
+                pending_claims_minor=m_pending_claims,
+                approved_spend_minor=m_spend_approved + m_oc_approved,
+                total_paid_minor=m_spend_paid + m_oc_paid,
+                total_pending_minor=m_spend_pending + m_oc_outstanding,
+                outstanding_minor=max(m_spend_approved - m_spend_paid, 0) + m_oc_outstanding,
                 payment_status_counts=_spend_status_counts(matter_spend),
             )
         )
@@ -777,6 +897,28 @@ def get_outside_counsel_workspace(
             .order_by(MatterInvoice.updated_at.desc())
         )
     )
+    tasks = list(
+        session.scalars(
+            select(OutsideCounselTask)
+            .join(Matter, Matter.id == OutsideCounselTask.matter_id)
+            .where(
+                OutsideCounselTask.company_id == context.company.id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+            .order_by(OutsideCounselTask.created_at.desc())
+        )
+    )
+    oc_invoice_ids = [inv.id for inv in invoices if inv.submitted_by_portal_user_id]
+    payments_by_invoice: dict[str, int] = defaultdict(int)
+    if oc_invoice_ids:
+        for payment in session.scalars(
+            select(MatterInvoicePayment).where(
+                MatterInvoicePayment.company_id == context.company.id,
+                MatterInvoicePayment.invoice_id.in_(oc_invoice_ids),
+            )
+        ):
+            payments_by_invoice[payment.invoice_id] += payment.amount_minor
 
     assignments_by_counsel: dict[str, list[MatterOutsideCounselAssignment]] = defaultdict(list)
     for assignment in assignments:
@@ -786,23 +928,38 @@ def get_outside_counsel_workspace(
     for record in spend_records:
         spend_by_counsel[record.counsel_id].append(record)
 
+    tasks_by_counsel: dict[str, list[OutsideCounselTask]] = defaultdict(list)
+    for task in tasks:
+        if task.outside_counsel_id:
+            tasks_by_counsel[task.outside_counsel_id].append(task)
+
+    approved_oc_by_counsel: dict[str, list[MatterInvoice]] = defaultdict(list)
+    for inv in _live_oc_invoices(invoices):
+        if inv.outside_counsel_id and str(inv.status) in _APPROVED_OC_INVOICE_STATUSES:
+            approved_oc_by_counsel[inv.outside_counsel_id].append(inv)
+
     serialized_profiles = [
         _serialize_counsel_record(
             profile,
             assignments=assignments_by_counsel.get(profile.id, []),
             spend_records=spend_by_counsel.get(profile.id, []),
+            tasks=tasks_by_counsel.get(profile.id, []),
+            approved_oc_invoices=approved_oc_by_counsel.get(profile.id, []),
         )
         for profile in profiles
     ]
+    today = company_today(context.company)
 
     return OutsideCounselWorkspaceResponse(
         summary=_build_summary(
             company_id=context.company.id,
-            today=company_today(context.company),
+            today=today,
             profiles=profiles,
             assignments=assignments,
             spend_records=spend_records,
             invoices=invoices,
+            tasks=tasks,
+            payments_by_invoice=payments_by_invoice,
         ),
         profiles=serialized_profiles,
         assignments=[_serialize_assignment_record(assignment) for assignment in assignments],
@@ -811,8 +968,127 @@ def get_outside_counsel_workspace(
             assignments=assignments,
             spend_records=spend_records,
             invoices=invoices,
-            today=company_today(context.company),
+            payments_by_invoice=payments_by_invoice,
+            today=today,
         ),
+    )
+
+
+def get_outside_counsel_profile_detail(
+    session: Session,
+    *,
+    context: SessionContext,
+    counsel_id: str,
+) -> OutsideCounselDetailResponse:
+    """Return one outside counsel profile with assignments, spend, tasks, and invoices."""
+    counsel = _get_outside_counsel_model(
+        session, company_id=context.company.id, counsel_id=counsel_id
+    )
+    assignments = list(
+        session.scalars(
+            select(MatterOutsideCounselAssignment)
+            .join(Matter, Matter.id == MatterOutsideCounselAssignment.matter_id)
+            .options(
+                joinedload(MatterOutsideCounselAssignment.matter),
+                joinedload(MatterOutsideCounselAssignment.counsel),
+                joinedload(MatterOutsideCounselAssignment.assigned_by_membership).joinedload(
+                    CompanyMembership.user
+                ),
+            )
+            .where(
+                MatterOutsideCounselAssignment.company_id == context.company.id,
+                MatterOutsideCounselAssignment.counsel_id == counsel.id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+            .order_by(MatterOutsideCounselAssignment.updated_at.desc())
+        )
+    )
+    spend_records = list(
+        session.scalars(
+            select(OutsideCounselSpendRecord)
+            .join(Matter, Matter.id == OutsideCounselSpendRecord.matter_id)
+            .options(
+                joinedload(OutsideCounselSpendRecord.matter),
+                joinedload(OutsideCounselSpendRecord.counsel),
+                joinedload(OutsideCounselSpendRecord.recorded_by_membership).joinedload(
+                    CompanyMembership.user
+                ),
+            )
+            .where(
+                OutsideCounselSpendRecord.company_id == context.company.id,
+                OutsideCounselSpendRecord.counsel_id == counsel.id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+            .order_by(OutsideCounselSpendRecord.updated_at.desc())
+        )
+    )
+    tasks = list(
+        session.scalars(
+            select(OutsideCounselTask)
+            .join(Matter, Matter.id == OutsideCounselTask.matter_id)
+            .where(
+                OutsideCounselTask.company_id == context.company.id,
+                OutsideCounselTask.outside_counsel_id == counsel.id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+            .order_by(OutsideCounselTask.created_at.desc())
+        )
+    )
+    invoices = list(
+        session.scalars(
+            select(MatterInvoice)
+            .join(Matter, Matter.id == MatterInvoice.matter_id)
+            .options(joinedload(MatterInvoice.matter))
+            .where(
+                MatterInvoice.company_id == context.company.id,
+                MatterInvoice.outside_counsel_id == counsel.id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+            .order_by(MatterInvoice.created_at.desc())
+        )
+    )
+    superseded_ids = {
+        inv.supersedes_invoice_id for inv in invoices if inv.supersedes_invoice_id
+    }
+    approved_oc = [
+        inv
+        for inv in invoices
+        if inv.id not in superseded_ids and str(inv.status) in _APPROVED_OC_INVOICE_STATUSES
+    ]
+    today = company_today(context.company)
+    return OutsideCounselDetailResponse(
+        profile=_serialize_counsel_record(
+            counsel,
+            assignments=assignments,
+            spend_records=spend_records,
+            tasks=tasks,
+            approved_oc_invoices=approved_oc,
+        ),
+        assignments=[_serialize_assignment_record(a) for a in assignments],
+        spend_records=[_serialize_spend_record(s) for s in spend_records],
+        tasks=serialize_oc_tasks(session, tasks=tasks, today=today, include_staged_files=False),
+        invoices=[
+            OutsideCounselProfileInvoiceSummary(
+                id=inv.id,
+                matter_id=inv.matter_id,
+                matter_title=inv.matter.title if inv.matter else None,
+                matter_code=inv.matter.matter_code if inv.matter else None,
+                invoice_number=inv.invoice_number,
+                status=str(inv.status),
+                currency=inv.currency,
+                total_amount_minor=inv.total_amount_minor,
+                amount_received_minor=inv.amount_received_minor,
+                balance_due_minor=inv.balance_due_minor,
+                issued_on=inv.issued_on,
+                due_on=inv.due_on,
+                is_superseded=inv.id in superseded_ids,
+            )
+            for inv in invoices
+        ],
     )
 
 
@@ -822,7 +1098,7 @@ def create_outside_counsel_profile(
     context: SessionContext,
     payload: OutsideCounselCreateRequest,
 ) -> OutsideCounselRecord:
-    _require_management_role(context)
+    _require_management_role(session, context)
     existing = session.scalar(
         select(OutsideCounsel).where(
             OutsideCounsel.company_id == context.company.id,
@@ -872,7 +1148,7 @@ def update_outside_counsel_profile(
     counsel_id: str,
     payload: OutsideCounselUpdateRequest,
 ) -> OutsideCounselRecord:
-    _require_management_role(context)
+    _require_management_role(session, context)
     counsel = _get_outside_counsel_model(
         session,
         company_id=context.company.id,
@@ -913,6 +1189,7 @@ def update_outside_counsel_profile(
         counsel.jurisdictions_json = _encode_string_list(updates["jurisdictions"] or [])
     if "practice_areas" in updates:
         counsel.practice_areas_json = _encode_string_list(updates["practice_areas"] or [])
+    previous_status = str(counsel.panel_status)
     if "panel_status" in updates and updates["panel_status"] is not None:
         counsel.panel_status = updates["panel_status"]
     if "internal_notes" in updates:
@@ -921,6 +1198,21 @@ def update_outside_counsel_profile(
         )
 
     session.add(counsel)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="outside_counsel.updated",
+        target_type="outside_counsel",
+        target_id=counsel.id,
+        metadata={
+            "name": counsel.name,
+            "previous_panel_status": previous_status,
+            "panel_status": str(counsel.panel_status),
+            "updated_fields": sorted(updates.keys()),
+        },
+        commit=False,
+    )
     session.commit()
     session.refresh(counsel)
     return _serialize_counsel_record(
@@ -1263,7 +1555,10 @@ def get_outside_counsel_recommendations(
                     OutsideCounselSpendRecord.matter_id.in_(visible_matter_ids),
                 )),
             )
-            .where(OutsideCounsel.company_id == company_id)
+            .where(
+                OutsideCounsel.company_id == company_id,
+                OutsideCounsel.panel_status != OutsideCounselPanelStatus.INACTIVE,
+            )
             .execution_options(populate_existing=True)
         )
     )

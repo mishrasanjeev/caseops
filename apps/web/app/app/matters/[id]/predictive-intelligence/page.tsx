@@ -9,12 +9,14 @@ import {
   FileText,
   Loader2,
   LockKeyhole,
+  RefreshCw,
   Scale,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -29,7 +31,7 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { isApiErrorShape } from "@/lib/api/config";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import { fetchPredictiveIntelligence } from "@/lib/api/endpoints";
 import type {
   BenchContextSummary,
@@ -42,7 +44,7 @@ import type {
   PredictiveSignal,
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -68,12 +70,29 @@ const SIGNAL_TYPE_LABELS: Record<string, string> = {
 export default function PredictiveIntelligencePage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
+  const [isRegenerating, setIsRegenerating] = useState(false);
   const query = useQuery({
     queryKey: ["matters", matterId, "predictive-intelligence"],
     queryFn: () => fetchPredictiveIntelligence(matterId),
     enabled: Boolean(matterId),
   });
   const refetchPredictiveIntelligence = query.refetch;
+
+  async function handleRegenerate() {
+    setIsRegenerating(true);
+    try {
+      const result = await refetchPredictiveIntelligence({ throwOnError: true });
+      if (result.data) {
+        toast.success("Predictive intelligence regenerated.");
+      }
+    } catch (err) {
+      toast.error(
+        apiErrorMessage(err, "Could not regenerate predictive intelligence."),
+      );
+    } finally {
+      setIsRegenerating(false);
+    }
+  }
 
   if (query.isPending) return <PredictiveLoadingState />;
 
@@ -100,15 +119,26 @@ export default function PredictiveIntelligencePage() {
     );
   }
 
-  return <PredictiveIntelligenceView data={query.data} matterId={matterId} />;
+  return (
+    <PredictiveIntelligenceView
+      data={query.data}
+      matterId={matterId}
+      isRegenerating={isRegenerating || query.isFetching}
+      onRegenerate={() => void handleRegenerate()}
+    />
+  );
 }
 
 function PredictiveIntelligenceView({
   data,
   matterId,
+  isRegenerating,
+  onRegenerate,
 }: {
   data: PredictiveIntelligenceResponse;
   matterId: string;
+  isRegenerating: boolean;
+  onRegenerate: () => void;
 }) {
   const signals = data.bench_summary.signals;
   const supportedCount = signals.filter((signal) => signal.status === "supported").length;
@@ -119,7 +149,11 @@ function PredictiveIntelligenceView({
       : "insufficient evidence";
 
   return (
-    <div className="flex flex-col gap-5" data-testid="predictive-page">
+    <div
+      className="flex flex-col gap-5"
+      data-testid="predictive-page"
+      data-run-id={data.run_id}
+    >
       <Card>
         <CardHeader className="gap-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -140,21 +174,49 @@ function PredictiveIntelligenceView({
                 judgment or order evidence. Human review remains required.
               </CardDescription>
             </div>
-            <div className="grid min-w-full grid-cols-2 gap-2 text-sm sm:min-w-[28rem] sm:grid-cols-4">
-              <SummaryMetric
-                label="Evidence quality"
-                value={titleCase(data.bench_summary.evidence_quality)}
-              />
-              <SummaryMetric label="Signal status" value={overallStatus} />
-              <SummaryMetric label="Generated" value={formatDateTime(data.generated_at)} />
-              <SummaryMetric
-                label="Bench scope"
-                value={
-                  data.bench_summary.bench_judge_ids.length > 0
-                    ? `${data.bench_summary.bench_judge_ids.length} bench ID`
-                    : "Forum aggregate"
-                }
-              />
+            <div className="flex flex-col items-stretch gap-3 sm:items-end">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <span
+                  className="font-mono text-[11px] text-[var(--color-mute)]"
+                  data-testid="predictive-run-id"
+                >
+                  Run {data.run_id}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRegenerate}
+                  disabled={isRegenerating}
+                  data-testid="predictive-regenerate-button"
+                >
+                  {isRegenerating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" aria-hidden />
+                  )}
+                  {isRegenerating ? "Regenerating…" : "Regenerate"}
+                </Button>
+              </div>
+              <div className="grid min-w-full grid-cols-2 gap-2 text-sm sm:min-w-[28rem] sm:grid-cols-4">
+                <SummaryMetric
+                  label="Evidence quality"
+                  value={titleCase(data.bench_summary.evidence_quality)}
+                />
+                <SummaryMetric label="Signal status" value={overallStatus} />
+                <SummaryMetric
+                  label="Generated"
+                  value={formatLegalDateTime(data.generated_at)}
+                />
+                <SummaryMetric
+                  label="Bench scope"
+                  value={
+                    data.bench_summary.bench_judge_ids.length > 0
+                      ? `${data.bench_summary.bench_judge_ids.length} bench ID`
+                      : "Forum aggregate"
+                  }
+                />
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -194,7 +256,7 @@ function PredictiveIntelligenceView({
         </div>
         <div className="flex flex-col gap-4">
           <MatterRiskPanel summary={data.matter_risk_summary} matterId={matterId} />
-          <HearingPrepPanel scorecard={data.hearing_prep_scorecard} />
+          <HearingPrepPanel scorecard={data.hearing_prep_scorecard} matterId={matterId} />
         </div>
       </section>
     </div>
@@ -327,25 +389,25 @@ function CalibratedSignalRow({
         {signal.evidence.length > 0 ? (
           <CappedList items={signal.evidence} cap={3} noun="sources" testId={`predictive-signal-sources-cap-${signal.signal_type}`}>
             {(visibleEvidence) => (
-          <div className="flex flex-col gap-1">
-            {visibleEvidence.map((item) => {
-              const href = sourceHref(item, matterId);
-              const label = item.source_reference || item.title || item.source_id;
-              return href ? (
-                <Link
-                  key={item.id}
-                  href={href}
-                  className="text-xs font-medium text-[var(--color-accent)] hover:underline"
-                >
-                  {label}
-                </Link>
-              ) : (
-                <span key={item.id} className="text-xs text-[var(--color-mute)]">
-                  {label}
-                </span>
-              );
-            })}
-          </div>
+              <div className="flex flex-col gap-1">
+                {visibleEvidence.map((item) => {
+                  const href = sourceHref(item, matterId);
+                  const label = item.source_reference || item.title || item.source_id;
+                  return href ? (
+                    <Link
+                      key={item.id}
+                      href={href}
+                      className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                    >
+                      {label}
+                    </Link>
+                  ) : (
+                    <span key={item.id} className="text-xs text-[var(--color-mute)]">
+                      {label}
+                    </span>
+                  );
+                })}
+              </div>
             )}
           </CappedList>
         ) : (
@@ -364,6 +426,10 @@ function BenchContextPanel({
   matterId: string;
 }) {
   const scope = context.scope;
+  const unresolvedJudgeNames =
+    (scope as BenchContextSummary["scope"] & { unresolved_judge_names?: string[] })
+      .unresolved_judge_names ?? [];
+
   return (
     <Card data-testid="predictive-bench-context">
       <CardHeader className="gap-3">
@@ -389,7 +455,10 @@ function BenchContextPanel({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-2 text-xs md:grid-cols-4">
-          <CompactMetric label="Court/forum" value={scope.court_name ?? scope.forum_level ?? "Not set"} />
+          <CompactMetric
+            label="Court/forum"
+            value={scope.court_name ?? (scope.forum_level ? codeLabel(scope.forum_level) : "Not set")}
+          />
           <CompactMetric label="Bench" value={scope.bench_name ?? "Not resolved"} />
           <CompactMetric
             label="Judge IDs"
@@ -406,6 +475,22 @@ function BenchContextPanel({
                 <span
                   key={name}
                   className="rounded-full border border-[var(--color-line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--color-ink-2)]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {unresolvedJudgeNames.length > 0 ? (
+          <div className="space-y-2" data-testid="predictive-unresolved-judges">
+            <SectionLabel>Unresolved judge names</SectionLabel>
+            <div className="flex flex-wrap gap-2">
+              {unresolvedJudgeNames.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
                 >
                   {name}
                 </span>
@@ -539,6 +624,13 @@ function MatterRiskPanel({
   summary: MatterRiskSummary;
   matterId: string;
 }) {
+  const matterRiskFeatures = summary.features.filter((feature) =>
+    feature.feature_key.startsWith("matter_risk_"),
+  );
+  const benchPatternFeatures = summary.features.filter(
+    (feature) => !feature.feature_key.startsWith("matter_risk_"),
+  );
+
   return (
     <Card data-testid="predictive-matter-risk">
       <CardHeader>
@@ -550,7 +642,9 @@ function MatterRiskPanel({
           <StatusPill status={summary.status} />
         </div>
         <CardDescription>
-          Evidence-backed factors only; no standalone score is shown.
+          Evidence-backed factors only; matter-specific risks are shown
+          independently of historical bench patterns and no standalone score is
+          invented.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -561,17 +655,46 @@ function MatterRiskPanel({
           <CompactMetric label="Review gate" value="Human review" />
         </div>
 
-        {summary.features.length > 0 ? (
-          <ul className="space-y-2">
-            {summary.features.map((feature) => (
-              <FeatureRow key={`${feature.feature_key}-${feature.label}`} feature={feature} />
-            ))}
-          </ul>
-        ) : null}
+        <div className="space-y-2" data-testid="matter-risk-specific-section">
+          <SectionLabel>Matter-specific risks</SectionLabel>
+          {matterRiskFeatures.length > 0 ? (
+            <ul className="space-y-2">
+              {matterRiskFeatures.map((feature) => (
+                <FeatureRow key={`${feature.feature_key}-${feature.label}`} feature={feature} />
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md border border-dashed border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-mute)]">
+              No overdue deadlines, pending compliance directions, stay
+              exposures, repeated adjournments, or affidavit gaps flagged in
+              matter records.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2" data-testid="matter-risk-bench-section">
+          <SectionLabel>Historical bench &amp; forum patterns</SectionLabel>
+          {benchPatternFeatures.length > 0 ? (
+            <ul className="space-y-2">
+              {benchPatternFeatures.map((feature) => (
+                <FeatureRow key={`${feature.feature_key}-${feature.label}`} feature={feature} />
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-md border border-dashed border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-mute)]">
+              Historical bench/forum outcome patterns are unavailable for this
+              matter scope.
+            </p>
+          )}
+        </div>
 
         {summary.missing_data.length > 0 ? (
           <MissingDataList items={summary.missing_data} />
         ) : null}
+
+        <p className="rounded-md bg-[var(--color-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--color-mute)]">
+          {summary.limitation_note}
+        </p>
 
         <EvidenceList evidence={summary.evidence} matterId={matterId} compact />
       </CardContent>
@@ -579,7 +702,13 @@ function MatterRiskPanel({
   );
 }
 
-function HearingPrepPanel({ scorecard }: { scorecard: HearingPrepScorecard }) {
+function HearingPrepPanel({
+  scorecard,
+  matterId,
+}: {
+  scorecard: HearingPrepScorecard;
+  matterId: string;
+}) {
   return (
     <Card data-testid="predictive-hearing-scorecard">
       <CardHeader>
@@ -595,6 +724,19 @@ function HearingPrepPanel({ scorecard }: { scorecard: HearingPrepScorecard }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <CompactMetric
+            label="Preparation band"
+            value={scorecard.overall_band ?? "Not available"}
+          />
+          <CompactMetric
+            label="Transcript turns"
+            value={String(scorecard.confidence.sample_size)}
+          />
+          <CompactMetric label="Confidence band" value={confidenceBand(scorecard)} />
+          <CompactMetric label="Method" value="Observable only" />
+        </div>
+
         {scorecard.observable_metrics.length > 0 ? (
           <ul className="space-y-2">
             {scorecard.observable_metrics.map((metric) => (
@@ -610,6 +752,12 @@ function HearingPrepPanel({ scorecard }: { scorecard: HearingPrepScorecard }) {
         )}
         {scorecard.missing_data.length > 0 ? (
           <MissingDataList items={scorecard.missing_data} />
+        ) : null}
+        <p className="rounded-md bg-[var(--color-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--color-mute)]">
+          {scorecard.limitation_note}
+        </p>
+        {scorecard.evidence.length > 0 ? (
+          <EvidenceList evidence={scorecard.evidence} matterId={matterId} compact />
         ) : null}
       </CardContent>
     </Card>
@@ -890,6 +1038,13 @@ function yearWindow(start?: number | null, end?: number | null): string {
 }
 
 function sourceHref(item: PredictiveEvidence, matterId: string): string | null {
+  const ref = item.source_reference ?? "";
+  if (ref.startsWith("mock_hearing_") || ref.startsWith("matter_hearing:")) {
+    return `/app/matters/${matterId}/hearings`;
+  }
+  if (ref.startsWith("matter_deadline:")) {
+    return `/app/matters/${matterId}/tasks`;
+  }
   switch (item.source_type) {
     case "authority_document": {
       const query = item.source_reference || item.title || item.source_id;
@@ -933,18 +1088,6 @@ function titleCase(value: string): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function formatDate(value: string): string {

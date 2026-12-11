@@ -70,16 +70,16 @@ export default function SoloLawyersPage() {
           description="Keep the matter record, hearing work, review-first drafting, research and billing in one workspace. Ask us about coverage and early-access terms for your practice."
         >
           <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard inverse value="1" label="Workspace" note="Matter, hearing, drafting and billing workflows together." />
-              <MetricCard inverse value="Matter-linked" label="Hearing pack" note="Compiled from the available matter record." />
-              <MetricCard inverse value="UAT gated" label="Payments" note="Invoice PDFs and payment tracking are live; Pine Labs is disabled until UAT." />
+            <div className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
+              <MetricCard value="1" label="Workspace" note="Matter, hearing, drafting and billing workflows together." />
+              <MetricCard value="Matter-linked" label="Hearing pack" note="Compiled from the available matter record." />
+              <MetricCard value="UAT gated" label="Payments" note="Invoice PDFs and payment tracking are live; Pine Labs is disabled until UAT." />
             </div>
-            <div className="flex flex-col gap-3 lg:items-end">
+            <div className="flex flex-col items-start gap-3 lg:items-end">
               <PersonaSwitch active="solos" />
               <a
                 href="/demo/solo-lawyers"
-                className="inline-flex items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[var(--color-ink)] transition-colors hover:bg-white/85"
+                className="inline-flex items-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-5 py-2.5 text-sm font-medium text-[var(--color-bg)] transition-colors hover:bg-[var(--color-ink-2)]"
               >
                 Start a pilot
               </a>
@@ -95,7 +95,7 @@ export default function SoloLawyersPage() {
           title="Bring a scattered practice into one matter record."
           description="A practice may use separate records for dates, documents and fees. Review which workflows CaseOps can support for your courts and working style."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={Search}
               title="Research subscriptions"
@@ -117,8 +117,8 @@ export default function SoloLawyersPage() {
               body="Tally, an Excel invoice template, or a WhatsApp 'kindly pay' reminder."
             />
           </div>
-          <div className="mt-8 rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg-2)] p-6 text-[14px] leading-relaxed text-[var(--color-ink-2)]">
-            <span className="font-semibold text-[var(--color-ink)]">Real cost:</span>{" "}
+          <div className="mt-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg-2)] p-6 text-[14px] leading-relaxed text-[var(--color-ink-2)]">
+            <span className="font-medium text-[var(--color-ink)]">Real cost:</span>{" "}
             administrative work can interrupt legal preparation. CaseOps brings supported
             matter workflows together; it does not replace the advocate or guarantee time savings.
           </div>
@@ -132,7 +132,7 @@ export default function SoloLawyersPage() {
           title="The associate you couldn't afford to hire."
           description="AI can help assemble drafts, chronologies and source candidates from available records. The advocate checks the facts, citations and final legal position before use."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-8 md:grid-cols-2 xl:grid-cols-4">
             <PitchCard
               icon={FileSignature}
               title="Review-first drafts"
@@ -155,10 +155,10 @@ export default function SoloLawyersPage() {
             />
           </div>
 
-          <div className="mt-8 rounded-2xl border border-[var(--color-line)] bg-white p-6 shadow-[var(--shadow-soft)] md:p-8">
+          <div className="mt-4 rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6 md:p-8">
             <div className="grid gap-5 md:grid-cols-[1.1fr_0.9fr] md:items-center">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand-600)]">
+                <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                   Less assembly, more review
                 </div>
                 <p className="mt-3 text-[15.5px] leading-relaxed text-[var(--color-ink-2)]">
@@ -167,8 +167,8 @@ export default function SoloLawyersPage() {
                   the practice, available source material and the advocate's review.
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-bg)] p-4 text-[13.5px] leading-relaxed text-[var(--color-mute)]">
-                <span className="font-semibold text-[var(--color-ink-2)]">Agentic help:</span>{" "}
+              <div className="border-t border-[var(--color-line)] pt-4 text-[13.5px] leading-relaxed text-[var(--color-mute)] md:border-l md:border-t-0 md:pl-6 md:pt-0">
+                <span className="font-medium text-[var(--color-ink-2)]">Agentic help:</span>{" "}
                 cause-list reconciliation is an on-demand action. Scheduled provider
                 updates depend on tenant eligibility, court coverage and configured
                 access. Source material and substantive suggestions remain reviewable.
@@ -185,7 +185,7 @@ export default function SoloLawyersPage() {
           title="Morning opens with the day already compiled."
           description="Sign in. See the week's hearings from dates you enter, court sync and eCourts case tracking. Generate a hearing pack for the matters you are arguing, with chronology and last order from the matter file; it stays marked review required until you sign it off. Bench names link to judge profiles where judge data is available."
         >
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-x-10 md:grid-cols-2 xl:grid-cols-3">
             <PitchCard
               icon={Gavel}
               title="Court sync and case tracking"
@@ -212,8 +212,8 @@ export default function SoloLawyersPage() {
           title="Prepare a first draft for review."
           description="Open a matter, choose a template and add a focus note. Drafting uses available matter context and sources to propose text, citations and placeholders. Generated facts and citations can be wrong or incomplete; verify them before use."
         >
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="grid gap-3">
+          <div className="grid gap-8 md:grid-cols-2">
+            <div className="grid content-start gap-5">
               <ReviewRow
                 icon={FileSignature}
                 title="Check each citation"
@@ -230,8 +230,8 @@ export default function SoloLawyersPage() {
                 body="Review open fact placeholders, citation coverage and statute checks before any filing decision."
               />
             </div>
-            <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg)] p-6">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand-600)]">
+            <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-6">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 A reviewable starting point
               </div>
               <p className="mt-3 text-[15px] leading-relaxed text-[var(--color-ink-2)]">
@@ -253,13 +253,13 @@ export default function SoloLawyersPage() {
           title="Bench-aware appeal preparation."
           description="When the listing's bench is resolved and relevant decisions are indexed, appeal preparation can use that source context. Limited coverage stays visible. Only source-verified statute provisions are available for attachment; catalog coverage remains incomplete."
         >
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-x-8 gap-y-6 md:grid-cols-4">
             <MetricCard value="Source-based" label="Judge references" note="Use available indexed decisions; missing history is not inferred." />
             <MetricCard value="Verified only" label="Statute citations" note="Unverified catalog entries cannot be attached as verified legal evidence." />
             <MetricCard value="Alias-aware" label="Bench matching" note="Known aliases resolve to canonical judge records; unresolved names stay visible." />
             <MetricCard value="0" label="Outcome forecasts" note="Bench-aware drafting stays on citation selection, source context, and limitation notes." />
           </div>
-          <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-10 grid gap-x-10 md:grid-cols-2 xl:grid-cols-3">
             <PitchCard
               icon={Gavel}
               title="Bench-specific authorities"
@@ -286,13 +286,13 @@ export default function SoloLawyersPage() {
           title="Judgment research."
           description="Search indexed authorities by legal issue and inspect the returned sources. Ranking supports research; it does not establish that a decision applies to your matter."
         >
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-x-8 gap-y-6 md:grid-cols-4">
             <MetricCard value="Source-linked" label="Judgment references" note="Inspect citations and available provenance." />
             <MetricCard value="Voyage" label="Embedding pipeline" note="Production retrieval uses voyage-4-large embeddings." />
             <MetricCard value="Reranked" label="Research results" note="Cross-encoder ranking supports source-based review." />
             <MetricCard value="Not certified" label="Corpus quality score" note="No representative legal-retrieval rating is claimed here." />
           </div>
-          <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-10 grid gap-x-10 md:grid-cols-2 xl:grid-cols-3">
             <PitchCard
               icon={Search}
               title="Phrase the issue"
@@ -319,32 +319,29 @@ export default function SoloLawyersPage() {
           title="The invoice goes out with payment tracking."
           description="Matter invoice PDFs, GST/TDS adjustments, partial payments, write-offs, and audit are live. Pine Labs payment collection remains disabled until UAT credentials, webhook evidence, settlement/refund/dispute proof, and founder go/no-go are complete."
         >
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="grid gap-3">
+          <div className="grid gap-8 md:grid-cols-2">
+            <div className="grid content-start gap-5">
               <ReviewRow
-                inverse
                 icon={IndianRupee}
                 title="Time → invoice → paid, without re-keying"
                 body="Log time from the matter, draft and issue the invoice, then record payments against it. Every state change is on the audit trail."
               />
               <ReviewRow
-                inverse
                 icon={Wallet}
                 title="India GST on the line item"
                 body="Firm and client GST fields, SAC/HSN, the CGST/SGST/IGST split and TDS adjustments on a server-rendered invoice PDF."
               />
               <ReviewRow
-                inverse
                 icon={BadgeCheck}
                 title="Partial payments + write-offs first-class"
                 body="Not a free-text note. Every recovery state is a real record."
               />
             </div>
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
+            <div className="rounded-2xl border border-[var(--color-line)] p-6">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 The practical win
               </div>
-              <p className="mt-3 text-[15px] leading-relaxed text-white/85">
+              <p className="mt-3 text-[15px] leading-relaxed text-[var(--color-ink-2)]">
                 Solos get a cleaner recovery workflow: invoice, payment state, write-off,
                 and audit are in the matter record. External payment links remain
                 provider-gated until UAT evidence is complete.
@@ -362,8 +359,8 @@ export default function SoloLawyersPage() {
           description="Review the current plan catalog and discuss a pilot. Scope, duration, support and any pilot pricing require separate confirmation."
         >
           <div className="grid gap-5 md:grid-cols-3">
-            <div className="rounded-2xl border-2 border-[var(--color-ink)] bg-white p-7 shadow-[var(--shadow-soft)]">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand-600)]">
+            <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-bg-2)] p-7 shadow-[inset_0_2px_0_0_var(--color-ink)]">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Solo pilot
               </div>
               <div className="mt-3 font-display text-2xl font-normal text-[var(--color-ink)]">
@@ -374,42 +371,42 @@ export default function SoloLawyersPage() {
               </p>
               <ul className="mt-5 space-y-2 text-[13.5px] text-[var(--color-ink-2)]">
                 <li className="flex gap-2">
-                  <span aria-hidden className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-500)]" />
+                  <span aria-hidden className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]" />
                   Matter, hearing, and drafting workspace
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-500)]" />
+                  <span aria-hidden className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]" />
                   Case diary; source-dependent cause-list coverage
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-500)]" />
+                  <span aria-hidden className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]" />
                   Provider-gated Pine Labs readiness, disabled until UAT
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-500)]" />
+                  <span aria-hidden className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]" />
                   Research corpus and authorities
                 </li>
               </ul>
             </div>
-            <div className="rounded-2xl border border-[var(--color-line)] bg-white p-7 md:col-span-2">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-7 md:col-span-2">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 How a pilot starts
               </div>
               <ol className="mt-4 space-y-3 text-[14px] text-[var(--color-ink-2)]">
                 <li className="flex gap-3">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] font-mono text-[11px] font-semibold text-white">
+                  <span className="tabular w-4 shrink-0 text-sm font-medium text-[var(--color-mute)]">
                     1
                   </span>
                   Request a conversation about your practice and court coverage. Scheduling is confirmed separately.
                 </li>
                 <li className="flex gap-3">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] font-mono text-[11px] font-semibold text-white">
+                  <span className="tabular w-4 shrink-0 text-sm font-medium text-[var(--color-mute)]">
                     2
                   </span>
                   Confirm court-source coverage, available templates and any setup before agreeing a pilot.
                 </li>
                 <li className="flex gap-3">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-ink)] font-mono text-[11px] font-semibold text-white">
+                  <span className="tabular w-4 shrink-0 text-sm font-medium text-[var(--color-mute)]">
                     3
                   </span>
                   Agree any pilot duration and commercial terms before using real matters. No pilot price is locked by submitting a request.
@@ -429,17 +426,17 @@ export default function SoloLawyersPage() {
           className="border-b-0"
         >
           <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-8">
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-white/55">
+            <div className="rounded-2xl border border-[var(--color-line)] p-8">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">
                 Direct contact
               </div>
               <a
                 href="/demo/solo-lawyers"
-                className="mt-4 inline-block font-display text-[2.25rem] font-normal leading-none tracking-tight text-white hover:text-white/85 md:text-[3rem]"
+                className="mt-4 inline-block font-display text-[2.25rem] font-normal leading-[1.05] tracking-[-0.022em] text-[var(--color-ink)] hover:text-[var(--color-ink-2)] md:text-[3rem]"
               >
                 Request a conversation
               </a>
-              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-white/75">
+              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-[var(--color-ink-2)]">
                 Tell us about your practice without sharing client or case details.
                 Any walkthrough, workspace setup, court coverage and pilot terms
                 require separate confirmation.

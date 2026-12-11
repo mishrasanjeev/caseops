@@ -25,6 +25,7 @@ from caseops_api.services.assignment_memberships import (
     lock_company_memberships_for_assignment,
     lock_user_for_membership_deactivation,
 )
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.employee_deactivation import (
     assert_no_operational_ip_work_before_deactivation,
     tombstone_membership_calendar_syncs_before_deactivation,
@@ -382,8 +383,8 @@ def update_company_profile(
     context: SessionContext,
     payload: CompanyProfileUpdateRequest,
 ) -> CompanyProfileResponse:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
-        _raise_forbidden("Only owners and admins can update the company profile.")
+    if not membership_has_capability(session, context.membership, "company:manage_profile"):
+        _raise_forbidden("Only authorized profile managers can update the company profile.")
 
     updates = payload.model_dump(exclude_unset=True)
     if "website_url" in updates and updates["website_url"] is not None:
@@ -417,11 +418,11 @@ def create_company_user(
     context: SessionContext,
     payload: CompanyUserCreateRequest,
 ) -> CompanyUserRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
-        _raise_forbidden("Only owners and admins can create company users.")
+    if not membership_has_capability(session, context.membership, "company:manage_users"):
+        _raise_forbidden("Only authorized user managers can create company users.")
 
-    if context.membership.role == MembershipRole.ADMIN and payload.role != MembershipRole.MEMBER:
-        _raise_forbidden("Admins can only create members.")
+    if context.membership.role != MembershipRole.OWNER and payload.role != MembershipRole.MEMBER:
+        _raise_forbidden("Only owners can create elevated company user roles.")
 
     _require_policy_compliant_password(payload.password)
     from caseops_api.services.saas_billing import assert_user_limit

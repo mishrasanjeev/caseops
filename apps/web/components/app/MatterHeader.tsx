@@ -12,14 +12,8 @@ import { pageTitleClass } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 import { formatLegalDate } from "@/lib/dates";
+import { forumLevelLabel } from "@/lib/display-labels";
 import { formatClaimAmount } from "@/lib/matter-claim";
-
-const FORUM_LABEL: Record<string, string> = {
-  lower_court: "Lower court",
-  high_court: "High Court",
-  supreme_court: "Supreme Court",
-  tribunal: "Tribunal",
-};
 
 function formatDate(value: string | null | undefined): string {
   // next_hearing_on is a SQL Date — parse local to avoid the off-by-
@@ -32,12 +26,12 @@ function formatDate(value: string | null | undefined): string {
 }
 
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
-  const forumLabel = matter.forum_level ? FORUM_LABEL[matter.forum_level] ?? matter.forum_level : null;
+  const forumLabel = forumLevelLabel(matter.forum_level);
   // Codes, dates and amounts are set in the tabular face so they line up
   // with the same values in the lists.
   const facts: { label: string; value: string; tabular?: boolean }[] = [
     { label: "Code", value: matter.matter_code, tabular: true },
-    { label: "Forum", value: forumLabel ?? "—" },
+    { label: "Forum", value: forumLabel || "—" },
     { label: "Next hearing", value: formatDate(matter.next_hearing_on), tabular: true },
     { label: "Client", value: matter.client_name ?? "—" },
     {

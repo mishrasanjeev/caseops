@@ -114,6 +114,7 @@ from caseops_api.schemas.matters import (
     MatterTaskUpdateRequest,
     MatterUpdateRequest,
     MatterWorkspaceMembership,
+    MatterWorkspaceNextAction,
     MatterWorkspaceResponse,
     ResolvedBenchMember,
     normalize_matter_code,
@@ -132,6 +133,12 @@ from caseops_api.services.calendar_projection_safety import (
     materialize_expired_calendar_sync_upsert_claim,
 )
 from caseops_api.services.case_tracking import auto_link_matter_case_tracking
+from caseops_api.services.conflict_checks import (
+    auto_run_matter_conflict_check,
+    conflict_check_record_for_context,
+    latest_conflict_check_for_matter,
+    matter_has_active_conflict_hold,
+)
 from caseops_api.services.document_jobs import (
     enqueue_processing_job,
     load_latest_processing_jobs,
@@ -166,7 +173,10 @@ from caseops_api.services.matter_operational_guard import (
     matter_is_operational,
     operational_matter_clause,
 )
-from caseops_api.services.matter_tags import slugify_tag
+from caseops_api.services.matter_tags import (
+    attach_tags_to_matter_in_tx,
+    slugify_tag,
+)
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
     require_read_only_upload_session,
@@ -217,6 +227,7 @@ DOCUMENT_TYPE_DEFAULT_LIFECYCLE: dict[str, str] = {
     "correspondence": "administrative",
     "research": "administrative",
     "billing": "administrative",
+    "outside_counsel_submission": "other",
     "other": "other",
 }
 NOTICE_REMINDER_OFFSETS = [7, 3, 1]
@@ -372,7 +383,46 @@ def _order_is_interim(order: MatterCourtOrder) -> bool:
     return bool(order.is_interim_order) or order.order_kind == "interim_order"
 
 
-def _matter_record(matter: Matter) -> MatterRecord:
+def _matter_has_stay_expr():
+    return (
+        select(MatterCourtOrder.id)
+        .where(
+            MatterCourtOrder.matter_id == Matter.id,
+            MatterCourtOrder.stay_status.in_(ACTIVE_STAY_STATUSES),
+        )
+        .exists()
+    )
+
+
+def _matter_has_interim_expr():
+    return (
+        select(MatterCourtOrder.id)
+        .where(
+            MatterCourtOrder.matter_id == Matter.id,
+            or_(
+                MatterCourtOrder.is_interim_order.is_(True),
+                MatterCourtOrder.order_kind == "interim_order",
+            ),
+        )
+        .exists()
+    )
+
+
+def _court_order_flags_loader():
+    return selectinload(Matter.court_orders).load_only(
+        MatterCourtOrder.id,
+        MatterCourtOrder.matter_id,
+        MatterCourtOrder.stay_status,
+        MatterCourtOrder.is_interim_order,
+        MatterCourtOrder.order_kind,
+    )
+
+
+def _matter_record(
+    matter: Matter,
+    *,
+    order_flags: tuple[bool, bool] | None = None,
+) -> MatterRecord:
     # Read serialization must never dirty lifecycle state. Legacy "closed"
     # rows are projected as disposed and inactive without mutating the ORM row;
     # only the lifecycle endpoint may persist a transition and its audit event.
@@ -394,9 +444,12 @@ def _matter_record(matter: Matter) -> MatterRecord:
         )
         if assignment.tag is not None
     ]
-    orders = list(getattr(matter, "court_orders", []) or [])
-    record.has_stay = any(_order_has_active_stay(order) for order in orders)
-    record.has_interim_order = any(_order_is_interim(order) for order in orders)
+    if order_flags is not None:
+        record.has_stay, record.has_interim_order = order_flags
+    else:
+        orders = list(getattr(matter, "court_orders", []) or [])
+        record.has_stay = any(_order_has_active_stay(order) for order in orders)
+        record.has_interim_order = any(_order_is_interim(order) for order in orders)
     # court_website_url stays None here: mutation responses and dashboards do
     # not render the court badge, and resolving it per record would add
     # catalogue queries to every pinned matter read. Badge read paths call
@@ -1127,6 +1180,8 @@ def _attachment_record(
     attachment: MatterAttachment,
     *,
     latest_job: DocumentProcessingJobRecord | None = None,
+    oc_task_title: str | None = None,
+    oc_counsel_name: str | None = None,
 ) -> MatterAttachmentRecord:
     reply_status, reply_days_remaining = _notice_reply_tracking_status(attachment)
     return MatterAttachmentRecord(
@@ -1184,6 +1239,21 @@ def _attachment_record(
         sequence_index=attachment.sequence_index,
         linked_court_order_id=attachment.linked_court_order_id,
         hearing_id=attachment.hearing_id,
+        outside_counsel_task_id=getattr(attachment, "outside_counsel_task_id", None),
+        outside_counsel_id=getattr(attachment, "outside_counsel_id", None),
+        oc_task_title=(
+            oc_task_title
+            if oc_task_title is not None
+            else getattr(attachment, "oc_task_title", None)
+        ),
+        oc_counsel_name=(
+            oc_counsel_name
+            if oc_counsel_name is not None
+            else getattr(attachment, "oc_counsel_name", None)
+        ),
+        oc_review_status=getattr(attachment, "oc_review_status", None),
+        oc_submission_version=getattr(attachment, "oc_submission_version", None),
+        oc_submitted_at=getattr(attachment, "oc_submitted_at", None),
         created_at=attachment.created_at,
     )
 
@@ -1361,6 +1431,65 @@ def _clean_attachment_text(value: str | None) -> str | None:
     return stripped or None
 
 
+def _load_oc_attachment_metadata(
+    session: Session,
+    attachments: list[MatterAttachment],
+) -> tuple[dict[str, tuple[str, str | None, str | None]], dict[str, str], dict[str, str]]:
+    """Batch-load Outside Counsel task titles and counsel/portal-user names for OC attachments."""
+    task_ids = {
+        att.outside_counsel_task_id
+        for att in attachments
+        if getattr(att, "outside_counsel_task_id", None)
+    }
+    direct_counsel_ids = {
+        att.outside_counsel_id
+        for att in attachments
+        if getattr(att, "outside_counsel_id", None)
+    }
+    if not task_ids and not direct_counsel_ids:
+        return {}, {}, {}
+
+    from caseops_api.db.models import OutsideCounsel, PortalUser
+    from caseops_api.db.outside_counsel_workflow_models import OutsideCounselTask
+
+    task_map: dict[str, tuple[str, str | None, str | None]] = {}
+    counsel_ids = set(direct_counsel_ids)
+    portal_user_ids: set[str] = set()
+    if task_ids:
+        rows = session.execute(
+            select(
+                OutsideCounselTask.id,
+                OutsideCounselTask.title,
+                OutsideCounselTask.outside_counsel_id,
+                OutsideCounselTask.portal_user_id,
+            ).where(OutsideCounselTask.id.in_(task_ids))
+        ).all()
+        for tid, title, cid, puid in rows:
+            task_map[tid] = (title, cid, puid)
+            if cid:
+                counsel_ids.add(cid)
+            if puid:
+                portal_user_ids.add(puid)
+
+    counsel_map: dict[str, str] = {}
+    if counsel_ids:
+        for cid, cname in session.execute(
+            select(OutsideCounsel.id, OutsideCounsel.name).where(
+                OutsideCounsel.id.in_(counsel_ids)
+            )
+        ).all():
+            counsel_map[cid] = cname
+
+    portal_user_map: dict[str, str] = {}
+    if portal_user_ids:
+        for puid, pname in session.execute(
+            select(PortalUser.id, PortalUser.full_name).where(PortalUser.id.in_(portal_user_ids))
+        ).all():
+            portal_user_map[puid] = pname
+
+    return task_map, counsel_map, portal_user_map
+
+
 def _attachment_record_map(
     session: Session,
     attachments: list[MatterAttachment],
@@ -1374,10 +1503,28 @@ def _attachment_record_map(
             target_type=DocumentProcessingTargetType.MATTER_ATTACHMENT,
             attachment_ids=[attachment.id for attachment in attachments],
         )
-        return [
-            _attachment_record(attachment, latest_job=latest_jobs.get(attachment.id))
-            for attachment in attachments
-        ]
+        task_map, counsel_map, portal_user_map = _load_oc_attachment_metadata(
+            session, attachments
+        )
+        records: list[MatterAttachmentRecord] = []
+        for attachment in attachments:
+            oc_task_id = getattr(attachment, "outside_counsel_task_id", None)
+            oc_id = getattr(attachment, "outside_counsel_id", None)
+            task_info = task_map.get(oc_task_id) if oc_task_id else None
+            task_title = task_info[0] if task_info else None
+            resolved_counsel_id = oc_id or (task_info[1] if task_info else None)
+            counsel_name = counsel_map.get(resolved_counsel_id) if resolved_counsel_id else None
+            if counsel_name is None and task_info and task_info[2]:
+                counsel_name = portal_user_map.get(task_info[2])
+            records.append(
+                _attachment_record(
+                    attachment,
+                    latest_job=latest_jobs.get(attachment.id),
+                    oc_task_title=task_title,
+                    oc_counsel_name=counsel_name,
+                )
+            )
+        return records
 
 
 def _task_sort_key(task: MatterTask) -> tuple[int, date, datetime]:
@@ -1998,6 +2145,7 @@ def _get_matter_model(
     load_locked_children: bool = True,
     include_attachment_chunks: bool = False,
     refresh_existing: bool = False,
+    required_access_level: str | None = None,
 ) -> Matter:
     if lock_for_update and lock_for_share:
         raise ValueError("Matter lock cannot be both exclusive and shared.")
@@ -2023,7 +2171,14 @@ def _get_matter_model(
         )
     if not matter:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
-    assert_access(session, context=context, matter=matter, commit_denial=commit_access_denial)
+    effective_level = required_access_level or ("edit" if lock_for_update else "view")
+    assert_access(
+        session,
+        context=context,
+        matter=matter,
+        commit_denial=commit_access_denial,
+        required_level=effective_level,
+    )
     if (lock_for_update or lock_for_share) and load_locked_children:
         # The row lock is already held. Populate relationships in a separate,
         # non-locking statement so nullable eager joins never participate in
@@ -2427,6 +2582,28 @@ def create_matter(
             is_primary=True,
             propagate_matter_change=False,
         )
+    tags_attached = False
+    if payload.tag_ids or payload.tag_names:
+        attach_tags_to_matter_in_tx(
+            session,
+            context=context,
+            matter=matter,
+            tag_ids=payload.tag_ids,
+            tag_names=payload.tag_names,
+            source="manual" if commit else "import",
+        )
+        tags_attached = True
+
+    auto_conflict_check = None
+    if matter.opposing_party or matter.client_name:
+        auto_conflict_check, _ = auto_run_matter_conflict_check(
+            session,
+            context=context,
+            matter=matter,
+            trigger="matter_create" if commit else "bulk_import",
+            previous_status=payload.status,
+        )
+
     from caseops_api.services.private_retrieval import (
         private_source_version,
         propagate_private_source_creation,
@@ -2442,19 +2619,51 @@ def create_matter(
         target_version=private_source_version(matter),
         reason_code="matter_created",
     )
+    conflict_record = (
+        conflict_check_record_for_context(
+            session,
+            context=context,
+            check=auto_conflict_check,
+        )
+        if auto_conflict_check is not None
+        else None
+    )
     if commit:
+        response_matter_id = matter.id
         session.commit()
-        session.refresh(matter)
+        if tags_attached:
+            reloaded = session.scalar(
+                select(Matter)
+                .options(
+                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+                )
+                .where(Matter.id == response_matter_id, Matter.company_id == context.company.id)
+                .execution_options(populate_existing=True)
+            )
+            if reloaded is not None:
+                matter = reloaded
+        else:
+            session.refresh(matter)
     else:
         # Bulk import owns the transaction so the matter, audit/activity rows,
         # and import-row outcome are committed atomically. A worker crash can
         # therefore never leave a created matter behind a still-valid row.
         session.flush()
-    return _matter_record(matter)
+        if tags_attached:
+            session.expire(matter, ["tag_assignments"])
+    record = _matter_record(matter)
+    if conflict_record is not None:
+        record.conflict_status = "on_hold"
+        record.conflict_check = conflict_record
+    return record
 
 
 def _created_boundary(value: date, *, end: bool = False) -> datetime:
     return datetime.combine(value, time.max if end else time.min, tzinfo=UTC)
+
+
+def _escape_like_term(value: str) -> str:
+    return value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _apply_list_filters(stmt, filters: MatterListFilters):
@@ -2471,26 +2680,46 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
     if filters.id:
         stmt = stmt.where(Matter.id == filters.id.strip())
     if filters.q:
-        needle = f"%{filters.q.strip()}%"
+        escaped_q = _escape_like_term(filters.q)
+        needle = f"%{escaped_q}%"
+        lower_needle = f"%{escaped_q.lower()}%"
         stmt = stmt.where(
             or_(
-                Matter.title.ilike(needle),
-                Matter.matter_code.ilike(needle),
-                Matter.temporary_e_case_number.ilike(needle),
-                Matter.case_number.ilike(needle),
-                Matter.cnr_number.ilike(needle),
-                Matter.filing_number.ilike(needle),
-                Matter.client_name.ilike(needle),
-                Matter.opposing_party.ilike(needle),
-                Matter.court_name.ilike(needle),
-                Matter.court_forum_number.ilike(needle),
-                Matter.practice_area.ilike(needle),
+                func.lower(Matter.title).like(lower_needle, escape="\\"),
+                func.lower(Matter.matter_code).like(lower_needle, escape="\\"),
+                Matter.temporary_e_case_number.ilike(needle, escape="\\"),
+                Matter.case_number.ilike(needle, escape="\\"),
+                Matter.cnr_number.ilike(needle, escape="\\"),
+                Matter.filing_number.ilike(needle, escape="\\"),
+                and_(
+                    Matter.client_name.is_not(None),
+                    func.lower(Matter.client_name).like(lower_needle, escape="\\"),
+                ),
+                and_(
+                    Matter.opposing_party.is_not(None),
+                    func.lower(Matter.opposing_party).like(lower_needle, escape="\\"),
+                ),
+                Matter.court_name.ilike(needle, escape="\\"),
+                Matter.court_forum_number.ilike(needle, escape="\\"),
+                Matter.practice_area.ilike(needle, escape="\\"),
             )
         )
     if filters.client_name:
-        stmt = stmt.where(Matter.client_name.ilike(f"%{filters.client_name.strip()}%"))
+        lower_client = f"%{_escape_like_term(filters.client_name).lower()}%"
+        stmt = stmt.where(
+            and_(
+                Matter.client_name.is_not(None),
+                func.lower(Matter.client_name).like(lower_client, escape="\\"),
+            )
+        )
     if filters.opposing_party:
-        stmt = stmt.where(Matter.opposing_party.ilike(f"%{filters.opposing_party.strip()}%"))
+        lower_opposing = f"%{_escape_like_term(filters.opposing_party).lower()}%"
+        stmt = stmt.where(
+            and_(
+                Matter.opposing_party.is_not(None),
+                func.lower(Matter.opposing_party).like(lower_opposing, escape="\\"),
+            )
+        )
     if filters.forum_level:
         stmt = stmt.where(Matter.forum_level == filters.forum_level)
     if filters.court_id:
@@ -2559,6 +2788,9 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
         stmt = stmt.where(Matter.claim_amount_minor >= filters.min_claim_amount_minor)
     if filters.max_claim_amount_minor is not None:
         stmt = stmt.where(Matter.claim_amount_minor <= filters.max_claim_amount_minor)
+    if filters.idle_days is not None:
+        idle_before = datetime.now(UTC) - timedelta(days=filters.idle_days)
+        stmt = stmt.where(Matter.updated_at < idle_before)
     return stmt
 
 
@@ -2586,10 +2818,13 @@ def list_matters(
     )
 
     stmt = (
-        select(Matter)
+        select(
+            Matter,
+            _matter_has_stay_expr().label("has_stay"),
+            _matter_has_interim_expr().label("has_interim_order"),
+        )
         .options(
             selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-            selectinload(Matter.court_orders),
         )
         .where(*scope)
         .order_by(Matter.updated_at.desc(), Matter.id.desc())
@@ -2615,15 +2850,21 @@ def list_matters(
             )
         )
 
-    rows = list(session.scalars(stmt.limit(page_size + 1)))
+    rows = list(session.execute(stmt.limit(page_size + 1)).all())
     has_more = len(rows) > page_size
     if has_more:
         rows = rows[:page_size]
-    next_cursor = encode_cursor(rows[-1].updated_at, rows[-1].id) if has_more and rows else None
+    next_cursor = (
+        encode_cursor(rows[-1][0].updated_at, rows[-1][0].id) if has_more and rows else None
+    )
     return MatterListResponse(
         company_id=context.company.id,
         matters=_with_court_websites(
-            session, [(matter, _matter_record(matter)) for matter in rows]
+            session,
+            [
+                (matter, _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim))))
+                for matter, has_stay, has_interim in rows
+            ],
         ),
         next_cursor=next_cursor,
         total_count=total_count,
@@ -2681,11 +2922,14 @@ def get_matter_dashboard_summary(
         )
     ) or 0
     upcoming_hearings = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(
                 tenant_filter,
@@ -2695,19 +2939,22 @@ def get_matter_dashboard_summary(
             )
             .order_by(Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc())
             .limit(upcoming_page_size)
-        )
+        ).all()
     )
     recent_matters = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(tenant_filter, visible_filter)
             .order_by(Matter.created_at.desc(), Matter.id.desc())
             .limit(recent_page_size)
-        )
+        ).all()
     )
     return MatterDashboardSummaryResponse(
         company_id=context.company.id,
@@ -2716,9 +2963,15 @@ def get_matter_dashboard_summary(
         intake_matters_count=intake_matters_count,
         hearings_next_7_days_count=hearings_next_7_days_count,
         upcoming_hearings_total_count=upcoming_hearings_total_count,
-        upcoming_hearings=[_matter_record(matter) for matter in upcoming_hearings],
+        upcoming_hearings=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in upcoming_hearings
+        ],
         upcoming_hearings_limit=upcoming_page_size,
-        recent_matters=[_matter_record(matter) for matter in recent_matters],
+        recent_matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in recent_matters
+        ],
         recent_matters_limit=recent_page_size,
     )
 
@@ -2784,16 +3037,19 @@ def get_matter_portfolio_health(
         select(func.count(Matter.id)).where(*scope, *idle_filter)
     ) or 0
     idle_active_matters = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
             .where(*scope, *idle_filter)
             .order_by(Matter.updated_at.asc(), Matter.id.asc())
             .limit(idle_page_size)
-        )
+        ).all()
     )
     return MatterPortfolioHealthResponse(
         company_id=context.company.id,
@@ -2806,9 +3062,118 @@ def get_matter_portfolio_health(
         practice_area_counts=buckets(Matter.practice_area),
         idle_after_days=PORTFOLIO_IDLE_DAYS,
         idle_active_count=idle_active_count,
-        idle_active_matters=[_matter_record(matter) for matter in idle_active_matters],
+        idle_active_matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in idle_active_matters
+        ],
         idle_active_limit=idle_page_size,
     )
+
+
+def _encode_hearing_portfolio_cursor(
+    next_hearing_on: date,
+    matter_code: str,
+    matter_id: str,
+) -> str:
+    from caseops_api.services.pagination import encode_keyset_payload
+
+    return encode_keyset_payload(
+        {"d": next_hearing_on.isoformat(), "c": matter_code, "i": matter_id}
+    )
+
+
+def _decode_hearing_portfolio_cursor(value: str) -> tuple[date, str, str]:
+    from caseops_api.services.pagination import decode_keyset_payload
+
+    detail = "Invalid hearing portfolio pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"d", "c", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_d, raw_c, raw_i = payload.get("d"), payload.get("c"), payload.get("i")
+    if (
+        type(raw_d) is not str
+        or not raw_d
+        or type(raw_c) is not str
+        or not raw_c
+        or type(raw_i) is not str
+        or not raw_i
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    try:
+        parsed_date = date.fromisoformat(raw_d)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        ) from exc
+    return parsed_date, raw_c, raw_i
+
+
+def _encode_hearing_follow_up_cursor(queue: str, matter: Matter) -> str:
+    from caseops_api.services.pagination import encode_keyset_payload
+
+    if queue == "overdue":
+        assert matter.next_hearing_on is not None
+        return encode_keyset_payload(
+            {
+                "q": "overdue",
+                "d": matter.next_hearing_on.isoformat(),
+                "c": matter.matter_code,
+                "i": matter.id,
+            }
+        )
+    return encode_keyset_payload(
+        {
+            "q": "missing_date",
+            "t": matter.created_at.isoformat(),
+            "i": matter.id,
+        }
+    )
+
+
+def _decode_hearing_follow_up_cursor(
+    value: str,
+    *,
+    expected_queue: str,
+) -> tuple[date, str, str] | tuple[datetime, str]:
+    from caseops_api.services.pagination import decode_keyset_payload
+
+    detail = "Invalid hearing follow-up pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if payload.get("q") != expected_queue:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    if expected_queue == "overdue":
+        if set(payload.keys()) != {"q", "d", "c", "i"}:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+        raw_d, raw_c, raw_i = payload.get("d"), payload.get("c"), payload.get("i")
+        if (
+            type(raw_d) is not str
+            or not raw_d
+            or type(raw_c) is not str
+            or not raw_c
+            or type(raw_i) is not str
+            or not raw_i
+        ):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+        try:
+            return date.fromisoformat(raw_d), raw_c, raw_i
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=detail,
+            ) from exc
+    if set(payload.keys()) != {"q", "t", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_t, raw_i = payload.get("t"), payload.get("i")
+    if type(raw_t) is not str or not raw_t or type(raw_i) is not str or not raw_i:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    try:
+        return datetime.fromisoformat(raw_t), raw_i
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        ) from exc
 
 
 def list_matter_hearing_portfolio(
@@ -2818,6 +3183,8 @@ def list_matter_hearing_portfolio(
     hearing_date: date | None = None,
     upcoming: bool = False,
     limit: int = 500,
+    cursor: str | None = None,
+    include_total: bool = True,
     today: date | None = None,
 ) -> MatterHearingPortfolioResponse:
     """Visible operational matters with a next-hearing date.
@@ -2829,7 +3196,9 @@ def list_matter_hearing_portfolio(
     matter exactly once. An exact ``hearing_date`` is the user's explicit
     choice and is applied as given.
     """
+    from caseops_api.services.pagination import keyset_3_asc
 
+    decoded_cursor = _decode_hearing_portfolio_cursor(cursor) if cursor is not None else None
     effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 1000))
     visible_filter = visible_matters_filter(session, context=context)
@@ -2844,25 +3213,60 @@ def list_matter_hearing_portfolio(
         filters.append(Matter.next_hearing_on == hearing_date)
     elif upcoming:
         filters.append(Matter.next_hearing_on >= effective_today)
-    total_count = session.scalar(select(func.count(Matter.id)).where(*filters)) or 0
+    total_count: int | None = (
+        int(session.scalar(select(func.count(Matter.id)).where(*filters)) or 0)
+        if include_total
+        else None
+    )
+    page_filters = list(filters)
+    if decoded_cursor is not None:
+        c_date, c_code, c_id = decoded_cursor
+        page_filters.append(
+            keyset_3_asc(
+                Matter.next_hearing_on,
+                Matter.matter_code,
+                Matter.id,
+                c_date,
+                c_code,
+                c_id,
+            )
+        )
     rows = list(
-        session.scalars(
-            select(Matter)
+        session.execute(
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
             )
-            .where(*filters)
+            .where(*page_filters)
             .order_by(Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc())
-            .limit(page_size)
+            .limit(page_size + 1)
+        ).all()
+    )
+    has_more = len(rows) > page_size
+    page_rows = rows[:page_size]
+    next_cursor = (
+        _encode_hearing_portfolio_cursor(
+            page_rows[-1][0].next_hearing_on,
+            page_rows[-1][0].matter_code,
+            page_rows[-1][0].id,
         )
+        if has_more and page_rows and page_rows[-1][0].next_hearing_on is not None
+        else None
     )
     return MatterHearingPortfolioResponse(
         company_id=context.company.id,
-        matters=[_matter_record(matter) for matter in rows],
+        matters=[
+            _matter_record(matter, order_flags=(bool(has_stay), bool(has_interim)))
+            for matter, has_stay, has_interim in page_rows
+        ],
         total_count=total_count,
         limit=page_size,
-        truncated=total_count > len(rows),
+        truncated=has_more,
+        next_cursor=next_cursor,
         today=effective_today,
     )
 
@@ -2874,11 +3278,30 @@ def list_matter_hearing_follow_up(
     today: date | None = None,
     limit: int = 200,
     offset: int = 0,
+    cursor: str | None = None,
+    include_total: bool = True,
     queue: str | None = None,
 ) -> MatterHearingFollowUpResponse:
+    from caseops_api.services.pagination import (
+        keyset_3_asc,
+        keyset_desc_desc,
+        validate_cursor_offset_exclusivity,
+    )
+
     effective_today = today or matter_calendar_today(context)
     page_size = max(1, min(limit, 500))
     offset = max(0, offset)
+    validate_cursor_offset_exclusivity(cursor=cursor, offset=offset)
+    if cursor is not None and queue not in ("overdue", "missing_date"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Specify queue ('overdue' or 'missing_date') when using cursor pagination.",
+        )
+    decoded_cursor = (
+        _decode_hearing_follow_up_cursor(cursor, expected_queue=queue)
+        if cursor is not None and queue is not None
+        else None
+    )
     visible_filter = visible_matters_filter(session, context=context)
     scope_filters = [Matter.company_id == context.company.id, visible_filter]
     # Past listing date: every operational matter (Intake and On hold too), the
@@ -2897,58 +3320,143 @@ def list_matter_hearing_follow_up(
         Matter.next_hearing_on.is_(None),
     ]
 
-    overdue_count = session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
-    missing_count = session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
-    overdue: list[Matter] = []
+    if include_total:
+        overdue_count: int | None = int(
+            session.scalar(select(func.count(Matter.id)).where(*overdue_filters)) or 0
+        )
+        missing_count: int | None = int(
+            session.scalar(select(func.count(Matter.id)).where(*missing_filters)) or 0
+        )
+    else:
+        overdue_count = None
+        missing_count = None
+
+    overdue: list[tuple[Matter, bool, bool]] = []
+    overdue_more = False
     if queue in (None, "overdue"):
-        overdue = list(
-            session.scalars(
-                select(Matter)
-                .options(
-                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                    selectinload(Matter.court_orders),
-                )
-                .where(*overdue_filters)
-                .order_by(
-                    Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc()
-                )
-                .offset(offset)
-                .limit(page_size)
+        overdue_stmt = (
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
             )
+            .options(
+                selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+            )
+            .where(*overdue_filters)
         )
-    missing: list[Matter] = []
+        if queue == "overdue" and decoded_cursor is not None:
+            c_date, c_code, c_id = decoded_cursor  # type: ignore[misc]
+            overdue_stmt = overdue_stmt.where(
+                keyset_3_asc(
+                    Matter.next_hearing_on,
+                    Matter.matter_code,
+                    Matter.id,
+                    c_date,
+                    c_code,
+                    c_id,
+                )
+            )
+        overdue_stmt = overdue_stmt.order_by(
+            Matter.next_hearing_on.asc(), Matter.matter_code.asc(), Matter.id.asc()
+        )
+        if decoded_cursor is None and offset > 0:
+            overdue_stmt = overdue_stmt.offset(offset)
+        overdue_rows = [
+            (matter, bool(has_stay), bool(has_interim))
+            for matter, has_stay, has_interim in session.execute(
+                overdue_stmt.limit(page_size + 1)
+            ).all()
+        ]
+        overdue_more = len(overdue_rows) > page_size
+        overdue = overdue_rows[:page_size]
+
+    missing: list[tuple[Matter, bool, bool]] = []
+    missing_more = False
     if queue in (None, "missing_date"):
-        missing = list(
-            session.scalars(
-                select(Matter)
-                .options(
-                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                    selectinload(Matter.court_orders),
-                )
-                .where(*missing_filters)
-                .order_by(Matter.created_at.desc(), Matter.id.desc())
-                .offset(offset)
-                .limit(page_size)
+        missing_stmt = (
+            select(
+                Matter,
+                _matter_has_stay_expr().label("has_stay"),
+                _matter_has_interim_expr().label("has_interim_order"),
             )
+            .options(
+                selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+            )
+            .where(*missing_filters)
         )
-    overdue_more = queue in (None, "overdue") and overdue_count > offset + len(overdue)
-    missing_more = queue in (None, "missing_date") and missing_count > offset + len(missing)
+        if queue == "missing_date" and decoded_cursor is not None:
+            c_created_at, c_id = decoded_cursor  # type: ignore[misc]
+            missing_stmt = missing_stmt.where(
+                keyset_desc_desc(
+                    Matter.created_at,
+                    Matter.id,
+                    c_created_at,
+                    c_id,
+                )
+            )
+        missing_stmt = missing_stmt.order_by(Matter.created_at.desc(), Matter.id.desc())
+        if decoded_cursor is None and offset > 0:
+            missing_stmt = missing_stmt.offset(offset)
+        missing_rows = [
+            (matter, bool(has_stay), bool(has_interim))
+            for matter, has_stay, has_interim in session.execute(
+                missing_stmt.limit(page_size + 1)
+            ).all()
+        ]
+        missing_more = len(missing_rows) > page_size
+        missing = missing_rows[:page_size]
+
+    next_cursor: str | None = None
+    if queue == "overdue" and overdue_more and overdue:
+        next_cursor = _encode_hearing_follow_up_cursor("overdue", overdue[-1][0])
+    elif queue == "missing_date" and missing_more and missing:
+        next_cursor = _encode_hearing_follow_up_cursor("missing_date", missing[-1][0])
+
     return MatterHearingFollowUpResponse(
         company_id=context.company.id,
-        overdue_matters=[_matter_record(matter) for matter in overdue],
-        missing_date_matters=[_matter_record(matter) for matter in missing],
+        overdue_matters=[
+            _matter_record(matter, order_flags=(has_stay, has_interim))
+            for matter, has_stay, has_interim in overdue
+        ],
+        missing_date_matters=[
+            _matter_record(matter, order_flags=(has_stay, has_interim))
+            for matter, has_stay, has_interim in missing
+        ],
         overdue_count=overdue_count,
         missing_date_count=missing_count,
         limit=page_size,
         offset=offset,
         truncated=overdue_more or missing_more,
+        next_cursor=next_cursor,
         today=effective_today,
     )
 
 
+def _with_conflict_hold_state(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    record: MatterRecord,
+) -> MatterRecord:
+    if _status_value(matter.status) != MatterStatus.ON_HOLD.value:
+        return record
+    latest = latest_conflict_check_for_matter(session, context=context, matter=matter)
+    if (
+        latest is not None
+        and latest.matter_lifecycle_version == matter.lifecycle_version
+        and latest.status in {"pending", "conflicted"}
+    ):
+        record.conflict_status = "conflicted" if latest.status == "conflicted" else "on_hold"
+        record.conflict_check = latest
+    return record
+
+
 def get_matter(session: Session, *, context: SessionContext, matter_id: str) -> MatterRecord:
     matter = _get_matter_model(session, context=context, matter_id=matter_id)
-    return _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    record = _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    return _with_conflict_hold_state(session, context=context, matter=matter, record=record)
 
 
 def list_responsible_lawyer_candidates(
@@ -3167,7 +3675,7 @@ def update_matter(
         .options(
             raiseload("*"),
             selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-            selectinload(Matter.court_orders),
+            _court_order_flags_loader(),
         )
         .where(Matter.id == matter_id, Matter.company_id == context.company.id)
         .execution_options(populate_existing=True)
@@ -3219,6 +3727,28 @@ def update_matter(
                 "an expected prior status, updated_at token, and reason."
             ),
         )
+    if (
+        status_before == MatterStatus.ON_HOLD.value
+        and requested_status is not None
+        and requested_status != MatterStatus.ON_HOLD.value
+        and matter_has_active_conflict_hold(
+            session,
+            company_id=context.company.id,
+            matter=matter,
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This matter is on conflict hold. A partner, admin, or owner must "
+                "clear or waive the pending conflict check before activating it."
+            ),
+        )
+    party_before = (
+        (matter.client_name or "").strip().casefold(),
+        (matter.opposing_party or "").strip().casefold(),
+    )
+    requested_tag_names = updates.pop("tag_names", None)
     claim_before = {
         "claim_amount_minor": matter.claim_amount_minor,
         "claim_currency": matter.claim_currency,
@@ -3504,6 +4034,31 @@ def update_matter(
     matter.is_active = _status_value(matter.status) != MatterStatus.DISPOSED.value
     session.add(matter)
     session.flush()
+    tags_attached = False
+    if requested_tag_names:
+        attach_tags_to_matter_in_tx(
+            session,
+            context=context,
+            matter=matter,
+            tag_names=requested_tag_names,
+            source="bulk" if not commit else "manual",
+        )
+        tags_attached = True
+
+    party_after = (
+        (matter.client_name or "").strip().casefold(),
+        (matter.opposing_party or "").strip().casefold(),
+    )
+    auto_conflict_check = None
+    if party_after != party_before and (matter.opposing_party or matter.client_name):
+        auto_conflict_check, _ = auto_run_matter_conflict_check(
+            session,
+            context=context,
+            matter=matter,
+            trigger="matter_update" if commit else "bulk_update",
+            previous_status=_status_value(matter.status),
+        )
+
     source_version = private_source_version(matter)
     if source_version != previous_private_source_version:
         from caseops_api.services.private_retrieval import (
@@ -3570,6 +4125,15 @@ def update_matter(
             matter_id=matter.id,
             metadata={"before": forum_before, "after": forum_after},
         )
+    conflict_record = (
+        conflict_check_record_for_context(
+            session,
+            context=context,
+            check=auto_conflict_check,
+        )
+        if auto_conflict_check is not None
+        else None
+    )
     if commit:
         # Reload the response graph without replaying the workspace's eager loaders.
         response_matter_id = matter.id
@@ -3580,7 +4144,7 @@ def update_matter(
             .options(
                 raiseload("*"),
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
-                selectinload(Matter.court_orders),
+                _court_order_flags_loader(),
             )
             .where(
                 Matter.id == response_matter_id,
@@ -3592,7 +4156,24 @@ def update_matter(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
     else:
         session.flush()
-    return _matter_record(matter)
+        if tags_attached:
+            reloaded = session.scalar(
+                select(Matter)
+                .options(
+                    raiseload("*"),
+                    selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
+                    _court_order_flags_loader(),
+                )
+                .where(Matter.id == matter.id, Matter.company_id == context.company.id)
+                .execution_options(populate_existing=True)
+            )
+            if reloaded is not None:
+                matter = reloaded
+    record = _matter_record(matter)
+    if conflict_record is not None:
+        record.conflict_status = "on_hold"
+        record.conflict_check = conflict_record
+    return record
 
 
 def _clear_disposed_matter_next_hearing(
@@ -4179,13 +4760,58 @@ def get_matter_workspace(
             .execution_options(populate_existing=refresh_existing)
         )
     )
+    memberships_by_id = {membership.id: membership for membership in memberships}
     available_assignees = [
         _membership_summary(membership)
         for membership in memberships
         if membership.is_active and membership.user.is_active
     ]
+    responsible_membership_id = (
+        matter.responsible_lawyer_membership_id or matter.assignee_membership_id
+    )
+    responsible_membership = (
+        memberships_by_id.get(responsible_membership_id)
+        if responsible_membership_id
+        else None
+    )
+    if responsible_membership is None and matter.assignee_membership is not None:
+        if not matter.responsible_lawyer_membership_id:
+            responsible_membership = matter.assignee_membership
+    responsible_lawyer_name = (
+        responsible_membership.user.full_name
+        if responsible_membership is not None and responsible_membership.user is not None
+        else None
+    )
+    responsible_lawyer_email = (
+        responsible_membership.user.email
+        if responsible_membership is not None and responsible_membership.user is not None
+        else None
+    )
+    from caseops_api.services.today_view import build_matter_next_action
+
+    next_action_item = (
+        build_matter_next_action(session, context=context, matter_id=matter.id)
+        if matter.is_active and _status_value(matter.status) not in ("closed", "disposed")
+        else None
+    )
+    next_action = (
+        MatterWorkspaceNextAction(
+            kind=next_action_item.kind,
+            label=next_action_item.label,
+            detail=next_action_item.detail,
+            severity=next_action_item.severity,
+            href=next_action_item.href,
+            due_on_iso=next_action_item.due_on_iso,
+        )
+        if next_action_item is not None
+        else None
+    )
+    matter_record = _with_court_websites(session, [(matter, _matter_record(matter))])[0]
+    matter_record = _with_conflict_hold_state(
+        session, context=context, matter=matter, record=matter_record
+    )
     return MatterWorkspaceResponse(
-        matter=_with_court_websites(session, [(matter, _matter_record(matter))])[0],
+        matter=matter_record,
         assignee=(
             _membership_summary(matter.assignee_membership) if matter.assignee_membership else None
         ),
@@ -4214,6 +4840,9 @@ def get_matter_workspace(
         ],
         hearings=[_hearing_record(hearing) for hearing in matter.hearings],
         activity=[_activity_record(activity) for activity in matter.activity_events],
+        responsible_lawyer_name=responsible_lawyer_name,
+        responsible_lawyer_email=responsible_lawyer_email,
+        next_action=next_action,
     )
 
 
@@ -6899,13 +7528,11 @@ def update_matter_attachment_metadata(
                 )
     session.commit()
     session.refresh(attachment)
-    latest_jobs = load_latest_processing_jobs(
+    return _attachment_record_map(
         session,
+        [attachment],
         company_id=context.company.id,
-        target_type=DocumentProcessingTargetType.MATTER_ATTACHMENT,
-        attachment_ids=[attachment.id],
-    )
-    return _attachment_record(attachment, latest_job=latest_jobs.get(attachment.id))
+    )[0]
 
 
 def request_matter_attachment_processing(

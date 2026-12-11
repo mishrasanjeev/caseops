@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatterHearing, fetchNotificationPreferences } from "@/lib/api/endpoints";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 type PhoneChannel = "sms" | "whatsapp";
 const PHONE_CHANNEL_LABEL: Record<PhoneChannel, string> = {
@@ -60,6 +61,7 @@ export function ScheduleHearingDialog({
   const [forumName, setForumName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [judgeName, setJudgeName] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
   // Phone channels the workspace has enabled and the provider can send on.
   // Each recipient still receives them only after their own verified opt-in.
   const preferences = useQuery({
@@ -81,8 +83,8 @@ export function ScheduleHearingDialog({
       createMatterHearing({
         matterId,
         hearing_on: hearingOn,
-        forum_name: forumName,
-        purpose,
+        forum_name: forumName.trim(),
+        purpose: purpose.trim(),
         judge_name: judgeName.trim() || null,
         ...(phoneChannels.length
           ? { reminder_channels: ["in_app", "email", ...phoneChannels] }
@@ -94,10 +96,19 @@ export function ScheduleHearingDialog({
       setForumName("");
       setPurpose("");
       setJudgeName("");
+      setFormError(null);
       setSkippedPhoneChannels([]);
-      await queryClient.invalidateQueries({
-        queryKey: ["matters", matterId, "workspace"],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "workspace"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "next-hearing-history"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "reminders"],
+        }),
+      ]);
       toast.success("Hearing scheduled.");
     },
     onError: (err) => {
@@ -130,6 +141,36 @@ export function ScheduleHearingDialog({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
+            const forumErr = meaningfulTextError(forumName, "Forum / bench", {
+              required: true,
+              minLength: 2,
+              maxLength: 255,
+            });
+            if (forumErr) {
+              setFormError(forumErr);
+              return;
+            }
+            const purposeErr = meaningfulTextError(purpose, "Purpose / stage", {
+              required: true,
+              minLength: 2,
+              maxLength: 255,
+            });
+            if (purposeErr) {
+              setFormError(purposeErr);
+              return;
+            }
+            if (judgeName.trim()) {
+              const judgeErr = meaningfulTextError(judgeName, "Judge name", {
+                required: false,
+                minLength: 2,
+                maxLength: 255,
+              });
+              if (judgeErr) {
+                setFormError(judgeErr);
+                return;
+              }
+            }
+            setFormError(null);
             mutation.mutate();
           }}
         >
@@ -218,6 +259,15 @@ export function ScheduleHearingDialog({
             hearing is saved — they'll be delivered once the workspace's
             email provider is configured.
           </p>
+          {formError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+              data-testid="schedule-hearing-error"
+            >
+              {formError}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"

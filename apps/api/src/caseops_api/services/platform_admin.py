@@ -16,6 +16,7 @@ from caseops_api.db.models import (
 from caseops_api.db.models import (
     PlatformAdminAuditEvent as PlatformAuditRow,
 )
+from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.session_context import SessionContext
 
 PLATFORM_SUPER_ADMIN_CAPABILITIES = [
@@ -255,3 +256,24 @@ def platform_admin_summary(row: PlatformAdminMembership) -> dict[str, object]:
 
 def membership_user_id(membership: CompanyMembership) -> str:
     return str(membership.user_id)
+
+
+def request_provider_event_reprocess(
+    session: Session,
+    *,
+    event_id: str,
+    reason: str,
+    context: SessionContext,
+    platform_admin: PlatformAdminMembership,
+) -> dict[str, object]:
+    record_platform_audit(
+        session,
+        context=context,
+        platform_admin=platform_admin,
+        action="platform.provider_event.reprocess_requested",
+        target_type="billing_provider_event",
+        target_id=event_id,
+        reason=reason,
+        commit=True,
+    )
+    return {"id": event_id, "status": "queued_for_manual_reprocess"}

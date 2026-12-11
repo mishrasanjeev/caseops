@@ -799,6 +799,17 @@ def review_rendition(
             "Some pages could not be read. Add a note recording how they were checked.",
         )
     rendition.review_status = payload.review_status
+    if (
+        payload.review_status == RenditionReviewStatus.REVIEWED
+        and rendition.status == RenditionStatus.REVIEW_REQUIRED
+    ):
+        rendition.status = (
+            RenditionStatus.TRANSLATION_COMPLETED
+            if rendition.kind == RenditionKind.TRANSLATION
+            else RenditionStatus.OCR_COMPLETED
+        )
+    elif payload.review_status == RenditionReviewStatus.NEEDS_CORRECTION:
+        rendition.status = RenditionStatus.REVIEW_REQUIRED
     rendition.reviewed_by_membership_id = context.membership.id
     rendition.reviewed_at = utcnow()
     rendition.review_note = (payload.note or "").strip() or None
@@ -932,6 +943,12 @@ class RenditionDownload:
         self.body = body
 
 
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
 def get_rendition_download(
     session: Session,
     *,
@@ -951,16 +968,29 @@ def get_rendition_download(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="This version has no translated PDF yet.",
         )
-    path = resolve_storage_path(rendition.output_storage_key)
+    matter_id_val = matter.id
+    attachment_id_val = attachment.id
+    original_filename = attachment.original_filename
+    rendition_id_val = rendition.id
+    output_storage_key = rendition.output_storage_key
+    target_language = rendition.target_language
+    source_language = rendition.source_language
+    version = rendition.version
+    pages_json = rendition.pages_json
+    model = rendition.model or ""
+    generated_at = rendition.completed_at or rendition.created_at
+    _release_read_only_tx_before_io(session)
+
+    path = resolve_storage_path(output_storage_key)
     if not path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The translated PDF is no longer available.",
         )
-    stem = Path(attachment.original_filename).stem or "document"
-    filename = f"{stem}.{rendition.target_language}.translation-v{rendition.version}.pdf"
+    stem = Path(original_filename).stem or "document"
+    filename = f"{stem}.{target_language}.translation-v{version}.pdf"
     try:
-        stored_pages = json.loads(rendition.pages_json or "[]")
+        stored_pages = json.loads(pages_json or "[]")
     except ValueError:
         stored_pages = []
     # BUG-001 (2026-12-02): a translation finished before the markup fix stored
@@ -976,16 +1006,16 @@ def get_rendition_download(
         from caseops_api.services.rendition_pdf import render_translation_pdf
 
         body = render_translation_pdf(
-            title=attachment.original_filename,
+            title=original_filename,
             source_language=LANGUAGE_NAMES.get(
-                rendition.source_language or "", rendition.source_language or ""
+                source_language or "", source_language or ""
             ),
             target_language=LANGUAGE_NAMES.get(
-                rendition.target_language or "", rendition.target_language or ""
+                target_language or "", target_language or ""
             ),
-            model=rendition.model or "",
-            version=rendition.version,
-            generated_at=rendition.completed_at or rendition.created_at,
+            model=model,
+            version=version,
+            generated_at=generated_at,
             pages=stored_pages,
         )
     record_from_context(
@@ -993,11 +1023,11 @@ def get_rendition_download(
         context,
         action="matter_attachment.translation_downloaded",
         target_type="matter_attachment_rendition",
-        target_id=rendition.id,
-        matter_id=matter.id,
+        target_id=rendition_id_val,
+        matter_id=matter_id_val,
         metadata={
-            "attachment_id": attachment.id,
-            "version": rendition.version,
+            "attachment_id": attachment_id_val,
+            "version": version,
             "redrawn_from_stored_translation": redrawn,
         },
     )

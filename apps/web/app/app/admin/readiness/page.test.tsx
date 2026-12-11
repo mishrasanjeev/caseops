@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { capabilityMock } = vi.hoisted(() => ({ capabilityMock: vi.fn() }));
@@ -274,5 +274,84 @@ describe("Enterprise readiness page", () => {
     );
     expect(screen.queryByText("SSO / SCIM")).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/admin/enterprise-readiness"))).toBe(false);
+  });
+
+  it("shows a loading indicator while pending instead of fallback readiness values", async () => {
+    let resolveReadiness!: (res: Response) => void;
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/admin/enterprise-readiness")) {
+        return new Promise<Response>((resolve) => {
+          resolveReadiness = resolve;
+        });
+      }
+      return baseImpl(input, init);
+    });
+
+    renderWithQuery(<EnterpriseReadinessPage />);
+    expect(screen.getByRole("status", { name: "Loading enterprise readiness" })).toBeInTheDocument();
+    expect(screen.queryByText("SSO / SCIM")).not.toBeInTheDocument();
+
+    resolveReadiness(
+      jsonResponse({
+        enterprise_identity: {
+          provider: "enterprise_identity",
+          readiness_classification: "planned",
+          oidc_status: "disabled",
+          saml_status: "planned",
+          scim_status: "planned",
+          sso_enforcement_status: "disabled",
+          enabled: false,
+          not_enabled_reason: "Pending UAT.",
+          last_test_status: "not_run",
+          last_tested_at: null,
+          required_evidence: [],
+        },
+        agent_trust_plane: {
+          provider: "agent_trust_plane",
+          readiness_classification: "planned",
+          autonomous_execution_enabled: false,
+          grant_count: 1,
+          active_grant_count: 0,
+          execution_count: 2,
+          blocked_execution_count: 0,
+          not_enabled_reason: "Autonomous scoped-agent execution is not live.",
+        },
+        ai_governance: {
+          provider: "ai_governance",
+          readiness_classification: "review-first",
+          approved_policy_count: 3,
+          pending_policy_count: 0,
+          blocked_policy_count: 0,
+          legal_disclaimer_required: true,
+          regression_gates_required: true,
+        },
+      }),
+    );
+
+    expect(await screen.findByText("SSO / SCIM")).toBeInTheDocument();
+    expect(screen.getByText(/Approved 3/)).toBeInTheDocument();
+  });
+
+  it("renders an explicit error alert with retry on fetch failure instead of fallback zeros", async () => {
+    const baseImpl = fetchMock.getMockImplementation()!;
+    let attempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/api/admin/enterprise-readiness")) {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.resolve(jsonResponse({ detail: "Readiness backend down." }, 500));
+        }
+      }
+      return baseImpl(input, init);
+    });
+
+    renderWithQuery(<EnterpriseReadinessPage />);
+    expect(await screen.findByText("Could not load enterprise readiness")).toBeInTheDocument();
+    expect(screen.getByText("Readiness backend down.")).toBeInTheDocument();
+    expect(screen.queryByText("SSO / SCIM")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("query-error-retry"));
+    expect(await screen.findByText("SSO / SCIM")).toBeInTheDocument();
   });
 });

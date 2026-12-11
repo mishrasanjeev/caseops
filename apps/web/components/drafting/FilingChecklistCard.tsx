@@ -1,9 +1,19 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ClipboardList, Clock, Coins } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Coins,
+  Loader2,
+  Save,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
+import { Button } from "@/components/ui/Button";
 import {
   Card,
   CardContent,
@@ -12,11 +22,14 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
-  type FilingChecklistItem,
-  type FilingChecklistResponse,
-  fetchFilingChecklist,
-} from "@/lib/api/endpoints";
+  fetchPersistedFilingChecklist,
+  saveFilingChecklist,
+  type PersistedFilingChecklistItem,
+  type PersistedFilingChecklistResponse,
+} from "@/lib/api/drafting-enhancements";
+import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
 
 type Props = {
@@ -25,20 +38,37 @@ type Props = {
   courtProfile?: string;
 };
 
+function buildInitialTicks(
+  data: PersistedFilingChecklistResponse,
+): Record<string, boolean> {
+  const ticks: Record<string, boolean> = {};
+  for (const item of data.items) {
+    if (item.auto_satisfied) continue;
+    const fromItem = typeof item.checked === "boolean" ? item.checked : undefined;
+    const fromMap = data.checked_items?.[item.id];
+    ticks[item.id] = Boolean(fromItem ?? fromMap ?? false);
+  }
+  return ticks;
+}
+
 /**
- * PG-005 Sprint 8 (2026-05-01) — pre-filing checklist.
+ * Pre-filing checklist (PG-005 Sprint 8 + BUG-095 persistence).
  *
- * Renders the per-court / per-template checklist items the lawyer
- * must assemble before filing. Items the system can auto-verify
- * (vakalat draft exists, attachments uploaded) ship pre-ticked with a
- * one-line reason. Manually-tickable items track the lawyer's local
- * progress in component state — no server round-trip on tick (the
- * checklist is descriptive, not gating).
+ * Hydrates persisted ticks from the server, lets the lawyer toggle
+ * manual items, and saves them explicitly via the Save checklist CTA.
  */
 export function FilingChecklistCard({ matterId, draftId, courtProfile }: Props) {
+  const queryKey = [
+    "filing-checklist",
+    matterId,
+    draftId,
+    courtProfile ?? "auto",
+  ] as const;
+
   const query = useQuery({
-    queryKey: ["filing-checklist", matterId, draftId, courtProfile ?? "auto"],
-    queryFn: () => fetchFilingChecklist({ matterId, draftId, courtProfile }),
+    queryKey,
+    queryFn: () =>
+      fetchPersistedFilingChecklist({ matterId, draftId, courtProfile }),
   });
 
   return (
@@ -63,18 +93,86 @@ export function FilingChecklistCard({ matterId, draftId, courtProfile }: Props) 
             Failed to load checklist: {String(query.error)}
           </p>
         ) : query.data ? (
-          <ChecklistBody data={query.data} />
+          <ChecklistBody
+            matterId={matterId}
+            draftId={draftId}
+            courtProfile={courtProfile}
+            data={query.data}
+            queryKey={queryKey}
+          />
         ) : null}
       </CardContent>
     </Card>
   );
 }
 
-function ChecklistBody({ data }: { data: FilingChecklistResponse }) {
-  const [manuallyTicked, setManuallyTicked] = useState<Record<string, boolean>>({});
+function ChecklistBody({
+  matterId,
+  draftId,
+  courtProfile,
+  data,
+  queryKey,
+}: {
+  matterId: string;
+  draftId: string;
+  courtProfile?: string;
+  data: PersistedFilingChecklistResponse;
+  queryKey: readonly [string, string, string, string];
+}) {
+  const queryClient = useQueryClient();
+  const canEditDraft = useCapability("drafts:edit");
+  const [manuallyTicked, setManuallyTicked] = useState<Record<string, boolean>>(
+    () => buildInitialTicks(data),
+  );
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  // Hydrate persisted server ticks whenever data refreshes (unless user has unsaved edits).
+  const serverSignature = useMemo(
+    () =>
+      JSON.stringify(
+        data.items.map((it) => [it.id, Boolean(it.auto_satisfied), Boolean(it.checked)]),
+      ),
+    [data.items],
+  );
+  useEffect(() => {
+    setManuallyTicked(buildInitialTicks(data));
+    setHasUnsavedChanges(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.court_profile_key, serverSignature]);
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload: Record<string, boolean> = {};
+      for (const item of data.items) {
+        if (!item.auto_satisfied) {
+          payload[item.id] = manuallyTicked[item.id] === true;
+        }
+      }
+      return saveFilingChecklist({
+        matterId,
+        draftId,
+        items: payload,
+        courtProfile,
+      });
+    },
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(queryKey, updated);
+      setManuallyTicked(buildInitialTicks(updated));
+      setHasUnsavedChanges(false);
+      setJustSaved(true);
+      await queryClient.invalidateQueries({
+        queryKey: ["filing-checklist", matterId, draftId],
+      });
+      toast.success("Pre-filing checklist saved.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not save pre-filing checklist."));
+    },
+  });
 
   const grouped = useMemo(() => {
-    const groups: Record<string, FilingChecklistItem[]> = {
+    const groups: Record<string, PersistedFilingChecklistItem[]> = {
       document: [],
       fee: [],
       procedure: [],
@@ -185,13 +283,15 @@ function ChecklistBody({ data }: { data: FilingChecklistResponse }) {
                       type="checkbox"
                       className="mt-1 h-4 w-4 shrink-0"
                       checked={ticked}
-                      disabled={item.auto_satisfied}
-                      onChange={(e) =>
+                      disabled={item.auto_satisfied || !canEditDraft || saveMutation.isPending}
+                      onChange={(e) => {
                         setManuallyTicked((prev) => ({
                           ...prev,
                           [item.id]: e.target.checked,
-                        }))
-                      }
+                        }));
+                        setHasUnsavedChanges(true);
+                        setJustSaved(false);
+                      }}
                       aria-label={item.label}
                     />
                     <div className="flex-1">
@@ -234,6 +334,42 @@ function ChecklistBody({ data }: { data: FilingChecklistResponse }) {
         <Coins className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         <span>{data.court_fee_note}</span>
       </div>
+
+      {canEditDraft ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-line)] pt-3">
+          <div className="text-xs text-[var(--color-mute)]">
+            {hasUnsavedChanges ? (
+              <span data-testid="filing-checklist-unsaved">Unsaved checklist changes</span>
+            ) : justSaved ? (
+              <span
+                className="inline-flex items-center gap-1 text-emerald-700"
+                data-testid="filing-checklist-saved-status"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Checklist saved
+              </span>
+            ) : (
+              <span>Save selections to keep them across refreshes.</span>
+            )}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending}
+            data-testid="filing-checklist-save"
+          >
+            {saveMutation.isPending ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Saving…
+              </>
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" aria-hidden /> Save checklist
+              </>
+            )}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

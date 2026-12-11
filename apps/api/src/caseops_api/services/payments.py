@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -15,7 +16,6 @@ from caseops_api.db.models import (
     Matter,
     MatterInvoice,
     MatterInvoicePaymentAttempt,
-    MembershipRole,
     PaymentAttemptStatus,
     PaymentWebhookEvent,
 )
@@ -25,6 +25,11 @@ from caseops_api.schemas.billing import (
     PaymentWebhookAckResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.capabilities import (
+    membership_has_capability,
+    static_capabilities_for_role,
+)
+from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matters import _append_activity
 from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
@@ -89,7 +94,16 @@ def _get_invoice(
     matter_id: str,
     invoice_id: str,
     lock_for_update: bool = False,
+    context: SessionContext | None = None,
+    required_level: Literal["view", "edit", "manage"] = "edit",
 ) -> MatterInvoice:
+    if context is not None:
+        assert_access(
+            session,
+            context=context,
+            matter_id=matter_id,
+            required_level=required_level,
+        )
     if lock_for_update:
         # Lock first, then load: the read below then sees the committed status.
         session.execute(
@@ -119,6 +133,13 @@ def _get_invoice(
     )
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if context is not None and invoice.matter_id != matter_id:
+        assert_access(
+            session,
+            context=context,
+            matter_id=invoice.matter_id,
+            required_level=required_level,
+        )
     return invoice
 
 
@@ -196,6 +217,16 @@ def recalculate_invoice_collection(invoice: MatterInvoice) -> None:
         invoice.status = "issued"
 
 
+def _has_payment_capability(
+    session: Session,
+    membership: CompanyMembership,
+    capability: str,
+) -> bool:
+    if isinstance(membership, CompanyMembership):
+        return membership_has_capability(session, membership, capability)
+    return capability in static_capabilities_for_role(getattr(membership, "role", ""))
+
+
 def create_invoice_payment_link(
     session: Session,
     *,
@@ -205,10 +236,10 @@ def create_invoice_payment_link(
     payload: PaymentLinkCreateRequest,
     webhook_url: str,
 ) -> InvoicePaymentAttemptRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    if not _has_payment_capability(session, context.membership, "invoices:send_payment_link"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can start Pine Labs payment collection.",
+            detail="Starting Pine Labs payment collection requires invoices:send_payment_link.",
         )
 
     # BUG-016: a draft can now be voided. The invoice row stays locked through
@@ -221,6 +252,8 @@ def create_invoice_payment_link(
         matter_id=matter_id,
         invoice_id=invoice_id,
         lock_for_update=True,
+        context=context,
+        required_level="edit",
     )
     # Never log request path values. Snapshot the resolved identifiers before a
     # provider failure can roll back and expire the ORM instances.
@@ -350,10 +383,10 @@ def sync_invoice_payment_link(
     matter_id: str,
     invoice_id: str,
 ) -> InvoicePaymentAttemptRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    if not _has_payment_capability(session, context.membership, "payments:sync"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can sync Pine Labs payment status.",
+            detail="Syncing Pine Labs payment status requires the payments:sync capability.",
         )
 
     invoice = _get_invoice(
@@ -361,6 +394,8 @@ def sync_invoice_payment_link(
         company_id=context.company.id,
         matter_id=matter_id,
         invoice_id=invoice_id,
+        context=context,
+        required_level="edit",
     )
     # Use only the tenant-scoped identifiers resolved from the database in logs.
     canonical_company_id = context.company.id

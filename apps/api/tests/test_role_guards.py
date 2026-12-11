@@ -73,16 +73,6 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/payments/pine-labs/webhook"),
     # Demo-request form on the marketing site; rate-limited, emails out.
     ("POST", "/api/demo-request"),
-    # Compute-only recompute of an existing matter summary; the only
-    # effect is an LLM call whose response is returned to the caller.
-    # No tenant data is mutated. Access is already scoped by the
-    # tenancy check inside generate_matter_summary.
-    ("POST", "/api/matters/{matter_id}/summary/regenerate"),
-    # Sprint R4 stepper preview — pure compute, no persistence, no
-    # tenant data mutated. The route reads only ``template_type``
-    # (global catalogue) and user-provided ``facts`` (not stored).
-    # The session context is consumed for auth only.
-    ("POST", "/api/drafting/preview"),
     # SendGrid event webhook (BUG-013) — signed by SendGrid's own
     # ECDSA key, verified server-side via _verify_sendgrid_signature
     # against ``CASEOPS_SENDGRID_WEBHOOK_PUBLIC_KEY``. Tenancy is
@@ -148,6 +138,17 @@ PUBLIC_MUTATING_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/portal/oc/matters/{matter_id}/work-product"),
     ("POST", "/api/portal/oc/matters/{matter_id}/invoices"),
     ("POST", "/api/portal/oc/matters/{matter_id}/time-entries"),
+    # Outside Counsel Enhancement (2026-12-10) — OC portal task workflow and
+    # file mutations use the exact same get_current_portal_user + active
+    # outside_counsel MatterPortalGrant + task assignee fence in
+    # services/outside_counsel_tasks.py (tested in
+    # tests/test_bugs6_outside_counsel_and_invoices.py).
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/start"),
+    ("PATCH", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/status"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/replace"),
+    ("DELETE", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}"),
+    ("POST", "/api/portal/oc/matters/{matter_id}/tasks/{task_id}/submit"),
 }
 
 

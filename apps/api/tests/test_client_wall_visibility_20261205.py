@@ -486,6 +486,11 @@ CLIENT_READERS: dict[str, str] = {
     # The scan compares against every client of the firm on purpose; the rule
     # is applied to what a reader is shown (see the conflict-check test above).
     "services/conflict_checks.py": "filtered",
+    "services/drafting_prefill.py": "filtered",
+    "services/next_hearing.py": (
+        "Reads only clients explicitly linked to the updated Matter within the same "
+        "company to queue automatic next-hearing emails; never exposes Client rows to firm readers."
+    ),
     "services/portal_matters.py": (
         "Read for an external portal user, who is scoped by a grant on one Matter, "
         "not by firm membership or walls."
@@ -539,6 +544,7 @@ RULE_USES: dict[str, int] = {
     "services/client_access.py": 1,
     "services/clients.py": 4,
     "services/conflict_checks.py": 1,
+    "services/drafting_prefill.py": 2,
     "services/ip_patent_families.py": 1,
     "services/ip_specialist.py": 1,
     "services/matter_tags.py": 1,

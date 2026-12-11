@@ -24,6 +24,8 @@ import {
   type AITokenGovernanceSummary,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
+import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
@@ -72,7 +74,13 @@ function parseWarningThreshold(value: string): number {
   return parsed;
 }
 
-export function TenantAIPolicyCard(): React.JSX.Element | null {
+export function TenantAIPolicyCard({
+  loadEnabled = true,
+  onLoadSettled,
+}: {
+  loadEnabled?: boolean;
+  onLoadSettled?: () => void;
+} = {}): React.JSX.Element | null {
   const canAdmin = useCapability("workspace:admin");
   const queryClient = useQueryClient();
   const [firmQuotaTokens, setFirmQuotaTokens] = useState("");
@@ -82,13 +90,20 @@ export function TenantAIPolicyCard(): React.JSX.Element | null {
   const policyQuery = useQuery({
     queryKey: ["admin", "tenant-ai-policy"],
     queryFn: getTenantAIPolicy,
-    enabled: canAdmin,
+    enabled: canAdmin && loadEnabled,
   });
 
   const tokenQuery = useQuery({
     queryKey: ["admin", "ai-token-governance"],
     queryFn: () => getAITokenGovernance(),
-    enabled: canAdmin,
+    enabled: canAdmin && loadEnabled && policyQuery.isFetched,
+  });
+
+  useSequencedQuerySettled({
+    enabled: loadEnabled,
+    identity: canAdmin ? "tenant-ai-policy:admin" : "tenant-ai-policy:readonly",
+    settled: !canAdmin || (policyQuery.isFetched && tokenQuery.isFetched),
+    onSettled: onLoadSettled,
   });
 
   useEffect(() => {
@@ -410,7 +425,7 @@ export function TenantAIPolicyCard(): React.JSX.Element | null {
                         className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
                       >
                         <span className="min-w-0 truncate">
-                          {row.purpose} - {row.model}
+                          {codeLabel(row.purpose)}
                         </span>
                         <span className="shrink-0 text-[var(--color-mute)]">
                           {humanTokens(row.used_tokens)}

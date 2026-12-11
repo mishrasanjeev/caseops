@@ -19,7 +19,6 @@ from caseops_api.db.models import (
     MatterInvoice,
     MatterInvoiceExport,
     MatterOutsideCounselAssignment,
-    MembershipRole,
     OutsideCounsel,
     PortalUser,
 )
@@ -29,7 +28,9 @@ from caseops_api.schemas.matter_billing import (
     MatterBillingProfileRecord,
     MatterBillingProfileUpdateRequest,
     MatterBillingRateCreateRequest,
+    MatterBillingRateDeleteResponse,
     MatterBillingRateRecord,
+    MatterBillingRateUpdateRequest,
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.billing_document_layout import (
@@ -45,6 +46,8 @@ from caseops_api.services.billing_document_verification import (
     issue_verification,
     record_pdf_fingerprint,
 )
+from caseops_api.services.capabilities import membership_has_capability
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.document_branding import (
     effective_watermark,
     letterhead_lines,
@@ -128,8 +131,8 @@ def _rate_record(rate: MatterBillingRate) -> MatterBillingRateRecord:
     )
 
 
-def _admin_required(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+def _admin_required(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "workspace:admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Matter billing configuration requires workspace admin access.",
@@ -158,7 +161,7 @@ def list_billing_profiles(
     *,
     context: SessionContext,
 ) -> list[MatterBillingProfileRecord]:
-    _admin_required(context)
+    _admin_required(session, context)
     profiles = list(
         session.scalars(
             select(MatterBillingProfile)
@@ -176,7 +179,7 @@ def create_billing_profile(
     context: SessionContext,
     payload: MatterBillingProfileCreateRequest,
 ) -> MatterBillingProfileRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = MatterBillingProfile(
         company_id=context.company.id,
         name=payload.name.strip(),
@@ -232,7 +235,7 @@ def update_billing_profile(
     profile_id: str,
     payload: MatterBillingProfileUpdateRequest,
 ) -> MatterBillingProfileRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = session.scalar(
         select(MatterBillingProfile)
         .options(selectinload(MatterBillingProfile.rates))
@@ -254,6 +257,23 @@ def update_billing_profile(
         if field_name == "currency" and isinstance(value, str):
             value = value.strip().upper()
         setattr(profile, field_name, value)
+    if profile.firm_gstin and profile.firm_pan:
+        try:
+            normalise_pan(profile.firm_pan, gstin=profile.firm_gstin)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+    if (
+        profile.firm_gstin
+        and profile.gstin_state_code
+        and profile.firm_gstin[:2] != profile.gstin_state_code
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="GST state code must match the first two digits of the GSTIN.",
+        )
     session.add(profile)
     session.flush()
     if profile.is_default:
@@ -313,7 +333,7 @@ def add_billing_rate(
     profile_id: str,
     payload: MatterBillingRateCreateRequest,
 ) -> MatterBillingRateRecord:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = session.scalar(
         select(MatterBillingProfile).where(
             MatterBillingProfile.id == profile_id,
@@ -362,6 +382,135 @@ def add_billing_rate(
     return _rate_record(rate)
 
 
+def update_billing_rate(
+    session: Session,
+    *,
+    context: SessionContext,
+    profile_id: str,
+    rate_id: str,
+    payload: MatterBillingRateUpdateRequest,
+) -> MatterBillingRateRecord:
+    _admin_required(session, context)
+    rate = session.scalar(
+        select(MatterBillingRate).where(
+            MatterBillingRate.id == rate_id,
+            MatterBillingRate.billing_profile_id == profile_id,
+            MatterBillingRate.company_id == context.company.id,
+        )
+    )
+    if rate is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Billing rate rule not found.",
+        )
+    before = _rate_record(rate).model_dump(mode="json")
+    updates = payload.model_dump(exclude_unset=True)
+    if "membership_id" in updates:
+        updates["membership_id"] = _rate_membership_id(
+            session, context=context, membership_id=updates["membership_id"]
+        )
+    next_scope = updates.get("rate_scope", rate.rate_scope)
+    if "rate_scope" in updates:
+        if next_scope == MatterBillingRateScope.DEFAULT:
+            updates["role"] = None
+            updates["practice_area"] = None
+            updates["membership_id"] = None
+        elif next_scope == MatterBillingRateScope.ROLE:
+            updates["practice_area"] = None
+            updates["membership_id"] = None
+        elif next_scope == MatterBillingRateScope.PRACTICE_AREA:
+            updates["role"] = None
+            updates["membership_id"] = None
+        elif next_scope == MatterBillingRateScope.USER:
+            updates["role"] = None
+            updates["practice_area"] = None
+    for field_name, value in updates.items():
+        if field_name == "currency" and isinstance(value, str):
+            value = value.strip().upper()
+        setattr(rate, field_name, value)
+    if (
+        rate.effective_from is not None
+        and rate.effective_to is not None
+        and rate.effective_to < rate.effective_from
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Rate end date cannot be earlier than its start date.",
+        )
+    if rate.rate_scope == MatterBillingRateScope.ROLE and not rate.role:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Role is required when scope is Role.",
+        )
+    if rate.rate_scope == MatterBillingRateScope.PRACTICE_AREA and not rate.practice_area:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Practice area is required when scope is Practice area.",
+        )
+    session.add(rate)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="matter_billing.rate.updated",
+        target_type="matter_billing_rate",
+        target_id=rate.id,
+        metadata={
+            "profile_id": profile_id,
+            "before": before,
+            "after": _rate_record(rate).model_dump(mode="json"),
+        },
+    )
+    session.commit()
+    session.refresh(rate)
+    return _rate_record(rate)
+
+
+def delete_billing_rate(
+    session: Session,
+    *,
+    context: SessionContext,
+    profile_id: str,
+    rate_id: str,
+) -> MatterBillingRateDeleteResponse:
+    _admin_required(session, context)
+    rate = session.scalar(
+        select(MatterBillingRate).where(
+            MatterBillingRate.id == rate_id,
+            MatterBillingRate.billing_profile_id == profile_id,
+            MatterBillingRate.company_id == context.company.id,
+        )
+    )
+    if rate is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Billing rate rule not found.",
+        )
+    snapshot = {
+        "profile_id": profile_id,
+        "rate_scope": rate.rate_scope,
+        "membership_id": rate.membership_id,
+        "role": rate.role,
+        "practice_area": rate.practice_area,
+        "amount_minor_per_hour": rate.amount_minor_per_hour,
+    }
+    record_from_context(
+        session,
+        context,
+        action="matter_billing.rate.deleted",
+        target_type="matter_billing_rate",
+        target_id=rate.id,
+        metadata=snapshot,
+    )
+    session.delete(rate)
+    session.commit()
+    return MatterBillingRateDeleteResponse(
+        deleted=True,
+        rate_id=rate_id,
+        billing_profile_id=profile_id,
+    )
+
+
 def _default_profile(
     session: Session,
     *,
@@ -395,7 +544,7 @@ def preview_invoice_number(
     context: SessionContext,
     profile_id: str | None = None,
 ) -> InvoiceNumberPreviewResponse:
-    _admin_required(context)
+    _admin_required(session, context)
     profile = None
     if profile_id:
         profile = session.scalar(
@@ -550,6 +699,8 @@ _GST_STATE_ALIASES: dict[str, str] = {
     "orissa": "21",
     "pondicherry": "34",
     "uttaranchal": "05",
+    "other territory": "97",
+    "centre jurisdiction": "99",
 }
 
 
@@ -1141,13 +1292,14 @@ def _draw_invoice_body(
     # to the left margin. multi_cell() otherwise leaves the cursor at the right
     # edge, which drew the following Matter line off the page (BUG-033 audit).
     lines = {"new_x": "LMARGIN", "new_y": "NEXT"}
-    due_label = invoice.due_on.isoformat() if invoice.due_on else "Not available"
+    due_label = format_display_date(invoice.due_on, fallback="Not available")
+    issued_label = format_display_date(invoice.issued_on, fallback="Not available")
     write_wrapped_pairs(
         pdf,
         [
             (
                 f"Invoice No: {invoice.invoice_number}",
-                f"Invoice Date: {invoice.issued_on.isoformat()}",
+                f"Invoice Date: {issued_label}",
             ),
             (
                 f"Status: {_INVOICE_STATUS_LABELS.get(invoice.status, invoice.status)}",

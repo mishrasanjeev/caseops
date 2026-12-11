@@ -494,7 +494,7 @@ def test_active_to_active_update_is_independent_of_conflict_check_status(
     assert update.json()["court_name"] == "Bombay High Court"
 
 
-def test_pending_conflict_check_does_not_block_intake_activation(
+def test_pending_conflict_check_blocks_activation_under_policy_a2(
     client: TestClient,
 ) -> None:
     token = str(bootstrap_company(client)["access_token"])
@@ -514,6 +514,8 @@ def test_pending_conflict_check_does_not_block_intake_activation(
         opposing="Acme Pvt Ltd",
         status="intake",
     )
+    # Policy A2 (BUG-019): matching existing client auto-places matter on hold.
+    assert _matter_status(matter_id) == "on_hold"
     check = _run_check(
         client,
         token=token,
@@ -523,10 +525,8 @@ def test_pending_conflict_check_does_not_block_intake_activation(
     assert check["status"] == "pending"
 
     activate = _activate_matter(client, token=token, matter_id=matter_id)
-
-    assert activate.status_code == 200, activate.text
-    assert activate.json()["status"] == "active"
-    assert _matter_status(matter_id) == "active"
+    assert activate.status_code == 409, activate.text
+    assert _matter_status(matter_id) == "on_hold"
     recorded = client.get(
         f"/api/matters/{matter_id}/conflict-checks",
         headers=auth_headers(token),
@@ -733,7 +733,7 @@ def test_cross_tenant_conflict_check_access_isolated_without_gating_activation(
     assert _matter_status(matter_a) == "active"
 
 
-def test_conflicted_and_waived_checks_are_advisory_for_activation(
+def test_conflicted_blocks_and_waived_lifts_hold_under_policy_a2(
     client: TestClient,
 ) -> None:
     token = str(bootstrap_company(client)["access_token"])
@@ -753,6 +753,7 @@ def test_conflicted_and_waived_checks_are_advisory_for_activation(
         opposing="Acme Pvt Ltd",
         status="intake",
     )
+    assert _matter_status(conflicted_matter) == "on_hold"
     conflicted_check = _run_check(
         client,
         token=token,
@@ -772,9 +773,8 @@ def test_conflicted_and_waived_checks_are_advisory_for_activation(
         token=token,
         matter_id=conflicted_matter,
     )
-
-    assert conflicted_activation.status_code == 200, conflicted_activation.text
-    assert conflicted_activation.json()["status"] == "active"
+    assert conflicted_activation.status_code == 409, conflicted_activation.text
+    assert _matter_status(conflicted_matter) == "on_hold"
 
     waived_matter = _new_matter(
         client,
@@ -785,6 +785,7 @@ def test_conflicted_and_waived_checks_are_advisory_for_activation(
         opposing="Acme Pvt Ltd",
         status="intake",
     )
+    assert _matter_status(waived_matter) == "on_hold"
     waived_check = _run_check(
         client,
         token=token,
@@ -798,11 +799,9 @@ def test_conflicted_and_waived_checks_are_advisory_for_activation(
         status="waived",
         note="Partner waiver recorded outside this audit payload.",
     )
+    # Policy A2: partner/owner waiver lifts the conflict hold to active.
+    assert _matter_status(waived_matter) == "active"
 
-    allowed = _activate_matter(client, token=token, matter_id=waived_matter)
-
-    assert allowed.status_code == 200, allowed.text
-    assert allowed.json()["status"] == "active"
     conflicted_record = client.get(
         f"/api/matters/{conflicted_matter}/conflict-checks",
         headers=auth_headers(token),
@@ -820,16 +819,15 @@ def test_conflicted_and_waived_checks_are_advisory_for_activation(
         event = session.scalar(
             select(AuditEvent)
             .where(
-                AuditEvent.action == "matter.status_transition.completed",
+                AuditEvent.action == "conflict_hold.cleared",
                 AuditEvent.matter_id == waived_matter,
             )
             .order_by(AuditEvent.created_at.desc())
         )
         assert event is not None
         metadata = json.loads(event.metadata_json or "{}")
-        assert metadata["from_status"] == "intake"
+        assert metadata["from_status"] == "on_hold"
         assert metadata["to_status"] == "active"
-        assert "conflict_gate" not in metadata
 
 
 def test_status_activation_respects_tenant_restricted_wall_and_team_scoping(
@@ -992,14 +990,13 @@ def test_status_activation_respects_tenant_restricted_wall_and_team_scoping(
     assert cross.status_code == 404
 
 
-def test_pg001_contract_keeps_conflict_review_advisory_and_nonblocking() -> None:
+def test_pg001_contract_documents_automatic_conflict_hold_policy_a2() -> None:
     module_contract = " ".join((conflict_check_service.__doc__ or "").lower().split())
-    model_contract = " ".join((MatterConflictCheck.__doc__ or "").lower().split())
 
-    assert "advisory review workflow" in module_contract
-    assert "do not block matter status changes" in module_contract
-    assert "does not control the matter lifecycle" in model_contract
-    assert not hasattr(conflict_check_service, "evaluate_matter_opening_gate")
+    assert "conflict hold" in module_contract
+    assert "policy a2" in module_contract
+    assert hasattr(conflict_check_service, "auto_run_matter_conflict_check")
+    assert hasattr(conflict_check_service, "matter_has_active_conflict_hold")
 
 
 def test_resolve_conflict_check_records_partner_decision(

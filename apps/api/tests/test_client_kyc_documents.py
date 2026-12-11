@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -654,7 +655,21 @@ def test_create_and_generic_update_cannot_set_workflow_statuses(
     )
     assert patched.status_code in {400, 409}, patched.text
     with get_session_factory()() as session:
-        assert session.get(Client, cid).kyc_status == "not_required"
+        assert session.get(Client, cid).kyc_status == "required"
+
+
+def _seed_grandfathered_link(matter_id: str, client_id: str) -> None:
+    from caseops_api.db.models import MatterClientAssignment
+
+    with get_session_factory()() as session:
+        session.add(
+            MatterClientAssignment(
+                matter_id=matter_id,
+                client_id=client_id,
+                is_primary=True,
+            )
+        )
+        session.commit()
 
 
 def test_matter_verification_patch_follows_the_same_pack_rules(client: TestClient) -> None:
@@ -663,10 +678,7 @@ def test_matter_verification_patch_follows_the_same_pack_rules(client: TestClien
     token = _owner(client, "kyc-matter")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-MV-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
 
     no_files = client.patch(path, headers=auth_headers(token), json={"status": "submitted"})
@@ -936,6 +948,24 @@ def test_only_this_reviewers_own_opens_after_upload_count(client: TestClient) ->
     # Audit rows that are not this reviewer's successful open, after upload,
     # in this workspace, do not count either.
     other = _owner(client, "kyc-opened-other")
+    # Composite tenant FK fk_audit_events_actor_membership_company blocks
+    # recording this firm's reviewer membership under another tenant's company_id.
+    with get_session_factory()() as bad_session:
+        bad_session.add(
+            AuditEvent(
+                company_id=other["company"]["id"],
+                action="client.kyc_document_viewed",
+                target_type="client",
+                target_id=cid,
+                actor_type="human",
+                actor_membership_id=reviewer_id,
+                result="success",
+                metadata_json=json.dumps({"document_id": pan_id}),
+            )
+        )
+        with pytest.raises(IntegrityError):
+            bad_session.commit()
+        bad_session.rollback()
     with get_session_factory()() as session:
         aadhaar = session.get(ClientKycDocument, aadhaar_id)
         before_upload = aadhaar.created_at - timedelta(minutes=5)
@@ -945,8 +975,14 @@ def test_only_this_reviewers_own_opens_after_upload_count(client: TestClient) ->
         )
         session.add_all([
             AuditEvent(  # another tenant's row naming this client and file
-                company_id=other["company"]["id"], result="success",
-                metadata_json=json.dumps({"document_id": pan_id}), **common,
+                company_id=other["company"]["id"],
+                action="client.kyc_document_viewed",
+                target_type="client",
+                target_id=cid,
+                actor_type="human",
+                actor_membership_id=other["membership"]["id"],
+                result="success",
+                metadata_json=json.dumps({"document_id": pan_id}),
             ),
             AuditEvent(  # recorded before the file was uploaded
                 company_id=boot["company"]["id"], result="success",
@@ -1013,10 +1049,7 @@ def test_matter_verification_patch_requires_opened_documents_to_approve_or_rejec
     token = _owner(client, "kyc-matter-open")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-MO-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     ids = upload_complete_kyc_pack(client, token, cid)
     assert client.patch(
@@ -1058,10 +1091,7 @@ def test_matter_patch_cannot_move_an_incomplete_pack_under_review(client: TestCl
     token = _owner(client, "kyc-under-review")["access_token"]
     cid = _client(client, token)
     matter = _mk_matter(client, token, code="KYC-UR-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     assert client.patch(
         path, headers=auth_headers(token), json={"status": "requested"},
@@ -1234,10 +1264,7 @@ def test_full_aadhaar_is_refused_in_the_rejection_reason_on_every_reject_path(
     assert "full Aadhaar" in internal.text
 
     matter = _mk_matter(client, token, code="KYC-AR-1")
-    assert client.post(
-        f"/api/matters/{matter['id']}/clients", headers=auth_headers(token),
-        json={"client_id": cid},
-    ).status_code == 200
+    _seed_grandfathered_link(matter["id"], cid)
     path = f"/api/matters/{matter['id']}/client-verification/{cid}"
     patched = client.patch(
         path, headers=auth_headers(token),

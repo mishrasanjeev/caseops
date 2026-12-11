@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
@@ -41,6 +41,32 @@ PaymentLinkIssuer = Annotated[
     SessionContext, Depends(require_capability("invoices:send_payment_link"))
 ]
 PaymentSyncer = Annotated[SessionContext, Depends(require_capability('payments:sync'))]
+
+MAX_WEBHOOK_BODY_BYTES = 1_048_576  # 1 MiB bounded webhook payload cap
+
+
+async def _read_bounded_webhook_body(
+    request: Request,
+    *,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        stripped = content_length.strip()
+        if stripped.isdigit() and int(stripped) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+        body.extend(chunk)
+    return bytes(body)
 
 
 @router.post(
@@ -114,7 +140,7 @@ async def pine_labs_webhook(
     request: Request,
     session: DbSession,
 ) -> PaymentWebhookAckResponse:
-    raw_body = await request.body()
+    raw_body = await _read_bounded_webhook_body(request)
     return await run_in_threadpool(
         handle_pine_labs_webhook, session, raw_body=raw_body, headers=request.headers,
     )

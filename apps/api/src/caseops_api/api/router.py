@@ -36,21 +36,27 @@ from caseops_api.api.routes import (
     ip_nice_classes,
     ip_official_search,
     ip_operations,
+    ip_patent_proceedings,
+    ip_patents,
     ip_recordals,
     ip_registry,
     ip_specialist,
+    ip_specialist_workflows,
     ip_watch,
     judge_mapping,
     machine_readiness,
     mailbox,
     matter_billing,
     matter_document_renditions,
+    matter_invoices_ext,
     matter_readthrough,
     matter_tags,
     matter_work_queue,
+    matter_workflows,
     matters,
     me,
     meta,
+    native_auth,
     notices,
     notifications,
     outside_counsel,
@@ -108,6 +114,9 @@ def register_api_routes(application: FastAPI) -> None:
         tags=["machine-readiness"],
     )
     application.include_router(bootstrap.router, prefix="/api/bootstrap", tags=["bootstrap"])
+    application.include_router(
+        native_auth.router, prefix="/api/auth/native", tags=["auth"]
+    )
     application.include_router(auth.router, prefix="/api/auth", tags=["auth"])
     application.include_router(
         platform_console.router, prefix="/api/platform-console", tags=["platform-console"]
@@ -121,10 +130,21 @@ def register_api_routes(application: FastAPI) -> None:
         tags=["ip-foreign-associates"],
     )
     application.include_router(ip_international.router, prefix="/api/ip", tags=["ip-international"])
-    application.include_router(ip_specialist.router, prefix="/api/ip", tags=["ip-specialist"])
+    application.include_router(
+        ip_specialist_workflows.router,
+        prefix="/api/ip/specialist",
+        tags=["ip-specialist"],
+    )
+    application.include_router(ip_specialist.router, prefix="/api/ip")
     application.include_router(
         ip_nice_classes.router, prefix="/api/ip", tags=["ip-nice-classes"]
     )
+    application.include_router(
+        ip_patent_proceedings.router,
+        prefix="/api/ip/patents",
+        tags=["ip-operations", "patents"],
+    )
+    application.include_router(ip_patents.router, prefix="/api/ip", tags=["ip-operations"])
     application.include_router(ip_operations.router, prefix="/api/ip", tags=["ip-operations"])
     application.include_router(ip_recordals.router, prefix="/api/ip", tags=["ip-recordals"])
     application.include_router(ip_registry.router, prefix="/api/ip", tags=["ip-registry"])
@@ -140,6 +160,16 @@ def register_api_routes(application: FastAPI) -> None:
         matter_document_renditions.router,
         prefix="/api/matters",
         tags=["matter-document-renditions"],
+    )
+    application.include_router(
+        matter_workflows.router,
+        prefix="/api/matters",
+        tags=["matter-workflows"],
+    )
+    application.include_router(
+        matter_invoices_ext.router,
+        prefix="/api/matters",
+        tags=["matter-invoices"],
     )
     application.include_router(notices.router, prefix="/api/notices", tags=["notices"])
     application.include_router(matter_tags.router, prefix="/api/matter-tags", tags=["matter-tags"])

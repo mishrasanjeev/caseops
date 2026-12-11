@@ -1,12 +1,22 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ClipboardList, Plus, RotateCcw, TimerReset } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Loader2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  TimerReset,
+  Trash2,
+} from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import {
   Card,
   CardContent,
@@ -14,21 +24,38 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Textarea } from "@/components/ui/Textarea";
 import {
   createMatterDeadline,
   createMatterTask,
   listMatterDeadlines,
-  listMatterTasks,
   updateMatterDeadline,
   updateMatterTask,
   type MatterDeadlineRecord,
   type MatterTaskRecord,
 } from "@/lib/api/endpoints";
+import {
+  deleteMatterTask,
+  listCurrentCompanyUsers,
+  listManagedMatterTasks,
+  manageMatterTask,
+} from "@/lib/api/matter-workflows";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { codeLabel } from "@/lib/display-labels";
 
@@ -39,11 +66,26 @@ type TaskForm = {
   owner_membership_id: string;
 };
 
+type TaskEditForm = {
+  title: string;
+  description: string;
+  due_on: string;
+  priority: MatterTaskRecord["priority"];
+  status: MatterTaskRecord["status"];
+  owner_membership_id: string;
+};
+
 type DeadlineForm = {
   title: string;
   due_on: string;
   kind: string;
   assignee_membership_id: string;
+};
+
+type EmployeeOption = {
+  membership_id: string;
+  full_name: string;
+  email: string;
 };
 
 const EMPTY_TASK: TaskForm = {
@@ -62,15 +104,7 @@ const EMPTY_DEADLINE: DeadlineForm = {
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "No date";
-  try {
-    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return value;
-  }
+  return formatLegalDate(value);
 }
 
 function sourceLabel(item: MatterTaskRecord | MatterDeadlineRecord): string {
@@ -96,17 +130,55 @@ export default function MatterTasksPage() {
   const { data: workspace } = useMatterWorkspace(matterId);
   const [taskForm, setTaskForm] = useState<TaskForm>(EMPTY_TASK);
   const [deadlineForm, setDeadlineForm] = useState<DeadlineForm>(EMPTY_DEADLINE);
+  const [editingTask, setEditingTask] = useState<MatterTaskRecord | null>(null);
+  const [editForm, setEditForm] = useState<TaskEditForm>({
+    title: "",
+    description: "",
+    due_on: "",
+    priority: "medium",
+    status: "todo",
+    owner_membership_id: "",
+  });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [deletingTask, setDeletingTask] = useState<MatterTaskRecord | null>(null);
 
   const assignees = workspace?.available_assignees ?? [];
   const isDisposed = workspace?.matter.status === "disposed";
-  const assigneeOptions = useMemo(
-    () => assignees.filter((member) => member.is_active),
-    [assignees],
-  );
+
+  const companyUsersQuery = useQuery({
+    queryKey: ["companies", "current", "users"],
+    queryFn: () => listCurrentCompanyUsers(),
+    enabled: Boolean(matterId) && !isDisposed,
+  });
+
+  const assigneeOptions = useMemo<EmployeeOption[]>(() => {
+    const byId = new Map<string, EmployeeOption>();
+    for (const member of assignees) {
+      if (member.is_active) {
+        byId.set(member.membership_id, {
+          membership_id: member.membership_id,
+          full_name: member.full_name,
+          email: member.email,
+        });
+      }
+    }
+    for (const user of companyUsersQuery.data?.users ?? []) {
+      if (user.membership_active && user.user_active && !byId.has(user.membership_id)) {
+        byId.set(user.membership_id, {
+          membership_id: user.membership_id,
+          full_name: user.full_name,
+          email: user.email,
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      a.full_name.localeCompare(b.full_name),
+    );
+  }, [assignees, companyUsersQuery.data?.users]);
 
   const tasksQuery = useQuery({
     queryKey: ["matters", matterId, "tasks"],
-    queryFn: () => listMatterTasks(matterId),
+    queryFn: () => listManagedMatterTasks(matterId),
     enabled: Boolean(matterId),
   });
   const deadlinesQuery = useQuery({
@@ -152,6 +224,41 @@ export default function MatterTasksPage() {
     onError: (err) => toast.error(apiErrorMessage(err, "Could not update task.")),
   });
 
+  const editTaskMutation = useMutation({
+    mutationFn: (input: { taskId: string; form: TaskEditForm }) =>
+      manageMatterTask(matterId, input.taskId, {
+        title: input.form.title.trim(),
+        description: input.form.description.trim() || null,
+        due_on: input.form.due_on || null,
+        priority: input.form.priority,
+        status: input.form.status,
+        owner_membership_id: input.form.owner_membership_id || null,
+      }),
+    onSuccess: async () => {
+      setEditingTask(null);
+      setEditError(null);
+      await refresh();
+      toast.success("Task updated.");
+    },
+    onError: (err) => {
+      const msg = apiErrorMessage(err, "Could not update task.");
+      setEditError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const reassignTaskMutation = useMutation({
+    mutationFn: (input: { taskId: string; ownerMembershipId: string | null }) =>
+      manageMatterTask(matterId, input.taskId, {
+        owner_membership_id: input.ownerMembershipId,
+      }),
+    onSuccess: async () => {
+      await refresh();
+      toast.success("Task reassigned.");
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Could not reassign task.")),
+  });
+
   const createDeadlineMutation = useMutation({
     mutationFn: (form: DeadlineForm) => {
       const payload = cleanPayload(form);
@@ -182,7 +289,56 @@ export default function MatterTasksPage() {
 
   function submitTask(event: FormEvent) {
     event.preventDefault();
+    const titleError = meaningfulTextError(taskForm.title, "Task title", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (titleError) {
+      toast.error(titleError);
+      return;
+    }
     createTaskMutation.mutate(taskForm);
+  }
+
+  function submitEditTask(event: FormEvent) {
+    event.preventDefault();
+    if (!editingTask) return;
+    const titleError = meaningfulTextError(editForm.title, "Task title", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (titleError) {
+      setEditError(titleError);
+      return;
+    }
+    if (editForm.description.trim()) {
+      const descError = meaningfulTextError(editForm.description, "Description", {
+        required: false,
+        minLength: 2,
+        maxLength: 4000,
+      });
+      if (descError) {
+        setEditError(descError);
+        return;
+      }
+    }
+    setEditError(null);
+    editTaskMutation.mutate({ taskId: editingTask.id, form: editForm });
+  }
+
+  function openEditDialog(task: MatterTaskRecord) {
+    setEditingTask(task);
+    setEditError(null);
+    setEditForm({
+      title: task.title,
+      description: task.description ?? "",
+      due_on: task.due_on ?? "",
+      priority: task.priority,
+      status: task.status,
+      owner_membership_id: task.owner_membership_id ?? "",
+    });
   }
 
   function submitDeadline(event: FormEvent) {
@@ -192,6 +348,7 @@ export default function MatterTasksPage() {
 
   const tasks = tasksQuery.data?.tasks ?? [];
   const deadlines = deadlinesQuery.data?.deadlines ?? [];
+  const todayIso = todayLocalDateInput();
 
   // ?task=<id> / ?deadline=<id> come from Today and the cockpit "Next action"
   // Open link: scroll to the item, focus it and mark it (Nov 24 workbook row 2).
@@ -322,6 +479,9 @@ export default function MatterTasksPage() {
                 <TaskRow
                   key={task.id}
                   task={task}
+                  todayIso={todayIso}
+                  isDisposed={isDisposed}
+                  assigneeOptions={assigneeOptions}
                   focused={focusKind === "task" && task.id === focusItemId}
                   onToggle={() =>
                     updateTaskMutation.mutate({
@@ -329,7 +489,18 @@ export default function MatterTasksPage() {
                       status: task.status === "completed" ? "todo" : "completed",
                     })
                   }
-                  busy={updateTaskMutation.isPending}
+                  onEdit={() => openEditDialog(task)}
+                  onDelete={() => setDeletingTask(task)}
+                  onReassign={(ownerMembershipId) =>
+                    reassignTaskMutation.mutate({
+                      taskId: task.id,
+                      ownerMembershipId,
+                    })
+                  }
+                  busy={
+                    updateTaskMutation.isPending ||
+                    reassignTaskMutation.isPending
+                  }
                 />
               ))}
             </ul>
@@ -450,6 +621,182 @@ export default function MatterTasksPage() {
           )}
         </CardContent>
       </Card>
+
+      {editingTask ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingTask(null);
+              setEditError(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-md" data-testid="edit-task-dialog">
+            <DialogHeader>
+              <DialogTitle>Edit task</DialogTitle>
+              <DialogDescription>
+                Update task details, due date, priority, status, or assigned employee.
+              </DialogDescription>
+            </DialogHeader>
+            <form className="flex flex-col gap-3" onSubmit={submitEditTask}>
+              <div>
+                <Label htmlFor="edit-task-title">Title</Label>
+                <Input
+                  id="edit-task-title"
+                  value={editForm.title}
+                  onChange={(event) =>
+                    setEditForm((current) => ({ ...current, title: event.target.value }))
+                  }
+                  required
+                  data-testid="edit-task-title"
+                />
+              </div>
+              <div>
+                <Label htmlFor="edit-task-description">Description</Label>
+                <Textarea
+                  id="edit-task-description"
+                  rows={3}
+                  value={editForm.description}
+                  onChange={(event) =>
+                    setEditForm((current) => ({
+                      ...current,
+                      description: event.target.value,
+                    }))
+                  }
+                  data-testid="edit-task-description"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="edit-task-due">Due date</Label>
+                  <Input
+                    id="edit-task-due"
+                    type="date"
+                    value={editForm.due_on}
+                    onChange={(event) =>
+                      setEditForm((current) => ({ ...current, due_on: event.target.value }))
+                    }
+                    data-testid="edit-task-due"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="edit-task-priority">Priority</Label>
+                  <select
+                    id="edit-task-priority"
+                    className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={editForm.priority}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        priority: event.target.value as MatterTaskRecord["priority"],
+                      }))
+                    }
+                    data-testid="edit-task-priority"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="edit-task-status">Status</Label>
+                  <select
+                    id="edit-task-status"
+                    className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={editForm.status}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        status: event.target.value as MatterTaskRecord["status"],
+                      }))
+                    }
+                    data-testid="edit-task-status"
+                  >
+                    <option value="todo">To do</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="blocked">Blocked</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="edit-task-assignee">Assignee</Label>
+                  <select
+                    id="edit-task-assignee"
+                    className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={editForm.owner_membership_id}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        owner_membership_id: event.target.value,
+                      }))
+                    }
+                    data-testid="edit-task-assignee"
+                  >
+                    <option value="">Unassigned</option>
+                    {assigneeOptions.map((member) => (
+                      <option key={member.membership_id} value={member.membership_id}>
+                        {member.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {editError ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-text)]">
+                  {editError}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingTask(null)}
+                  disabled={editTaskMutation.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={editTaskMutation.isPending}
+                  data-testid="edit-task-submit"
+                >
+                  {editTaskMutation.isPending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Saving…
+                    </>
+                  ) : (
+                    "Save changes"
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {deletingTask ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingTask(null);
+          }}
+          title={`Delete task "${deletingTask.title}"?`}
+          description="This permanently removes the task from the matter. This action cannot be undone."
+          confirmLabel="Delete task"
+          pendingLabel="Deleting…"
+          onConfirm={async () => {
+            await deleteMatterTask(matterId, deletingTask.id);
+            await refresh();
+            toast.success("Task deleted.");
+          }}
+          errorFallback="Could not delete task."
+          testId="matter-task-delete-dialog"
+        />
+      ) : null}
     </div>
   );
 }
@@ -473,17 +820,39 @@ function Field({
 
 function TaskRow({
   task,
+  todayIso,
+  isDisposed,
+  assigneeOptions,
   onToggle,
+  onEdit,
+  onDelete,
+  onReassign,
   busy,
   focused,
 }: {
   task: MatterTaskRecord;
+  todayIso: string;
+  isDisposed: boolean;
+  assigneeOptions: EmployeeOption[];
   onToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReassign: (ownerMembershipId: string | null) => void;
   busy: boolean;
   focused?: boolean;
 }) {
   const completed = task.status === "completed";
   const cancelled = task.status === "cancelled";
+  const isUserCreated = task.source_type !== "proceeding_intelligence";
+  const dueDateReached = Boolean(task.due_on && task.due_on.slice(0, 10) <= todayIso);
+  const returnedToCreator =
+    dueDateReached &&
+    isUserCreated &&
+    !completed &&
+    !cancelled &&
+    Boolean(task.created_by_membership_id) &&
+    task.owner_membership_id === task.created_by_membership_id;
+
   return (
     <li
       id={`task-${task.id}`}
@@ -493,7 +862,7 @@ function TaskRow({
       className={focusedRowClass(focused)}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-[var(--color-ink)]">{task.title}</h3>
             <StatusBadge status={task.status} />
@@ -506,16 +875,73 @@ function TaskRow({
             {sourceLabel(task)}
             {task.source_label ? ` - ${task.source_label.replaceAll("_", " ")}` : ""}
           </p>
+          {!isDisposed && !cancelled && !completed && isUserCreated ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="text-xs font-medium text-[var(--color-mute)]">
+                Reassign:
+                <select
+                  aria-label={`Reassign task ${task.title}`}
+                  data-testid={`matter-task-reassign-${task.id}`}
+                  className="ml-1.5 h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+                  value={task.owner_membership_id ?? ""}
+                  disabled={busy || dueDateReached}
+                  onChange={(event) => onReassign(event.target.value || null)}
+                >
+                  <option value="">Unassigned</option>
+                  {assigneeOptions.map((member) => (
+                    <option key={member.membership_id} value={member.membership_id}>
+                      {member.full_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {dueDateReached ? (
+                <span
+                  className="text-xs text-amber-800"
+                  data-testid={`matter-task-due-reassigned-${task.id}`}
+                >
+                  {returnedToCreator && task.created_by_name
+                    ? `Due date reached — assigned back to creator (${task.created_by_name}).`
+                    : "Due date reached — update due date to reassign."}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-        {!cancelled ? (
-        <Button size="sm" variant="outline" onClick={onToggle} disabled={busy}>
-          {completed ? (
-            <RotateCcw className="h-4 w-4" aria-hidden />
-          ) : (
-            <CheckCircle2 className="h-4 w-4" aria-hidden />
-          )}
-          {completed ? "Reopen" : "Complete"}
-        </Button>
+        {!cancelled && !isDisposed ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <IconButton
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onEdit}
+              disabled={busy}
+              label={`Edit task ${task.title}`}
+              data-testid={`matter-task-edit-${task.id}`}
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden />
+            </IconButton>
+            <IconButton
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onDelete}
+              disabled={busy}
+              label={`Delete task ${task.title}`}
+              className="border-red-200 text-red-700 hover:border-red-300 hover:text-red-800"
+              data-testid={`matter-task-delete-${task.id}`}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+            </IconButton>
+            <Button size="sm" variant="outline" onClick={onToggle} disabled={busy}>
+              {completed ? (
+                <RotateCcw className="h-4 w-4" aria-hidden />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" aria-hidden />
+              )}
+              {completed ? "Reopen" : "Complete"}
+            </Button>
+          </div>
         ) : null}
       </div>
     </li>

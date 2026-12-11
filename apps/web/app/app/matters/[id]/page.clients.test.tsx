@@ -113,6 +113,7 @@ function activeClient(id: string, name: string) {
     primary_contact_email: null,
     pan: null,
     gstin: null,
+    kyc_status: "verified",
     is_active: true,
   };
 }

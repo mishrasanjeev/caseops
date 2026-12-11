@@ -43,7 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
@@ -586,15 +586,27 @@ def _resolve_bench_specific_authorities(
             "(stale resolution). Re-run the bench resolver."
         )
 
-    # Build the OR filter — any authority whose judges_json or
-    # bench_name mentions any of the bench's judges.
+    # Build the index-aligned OR filter matching ix_authority_documents_judge_trgm
+    # alongside the exact judges_json / bench_name refinement predicates.
+    judge_text = _judge_indexed_search_text()
+    index_filters = []
     name_filters = []
     for j in judges:
         stripped = _strip_honorific(j.full_name)
+        if not stripped:
+            continue
         json_pattern = f'%"{stripped}%'
         bench_pattern = f"%{stripped}%"
+        index_filters.append(judge_text.ilike(bench_pattern))
         name_filters.append(AuthorityDocument.judges_json.ilike(json_pattern))
         name_filters.append(AuthorityDocument.bench_name.ilike(bench_pattern))
+    if not index_filters:
+        return [], (
+            "The bench has no indexed authorities in the corpus yet — "
+            "the appellate draft must rely on court-scoped citations "
+            "instead. This is a corpus coverage gap, not a drafting "
+            "failure."
+        )
     rows = list(
         session.execute(
             select(
@@ -608,6 +620,7 @@ def _resolve_bench_specific_authorities(
                 AuthorityDocument.judges_json,
                 AuthorityDocument.forum_level,
             )
+            .where(or_(*index_filters))
             .where(or_(*name_filters))
             .order_by(AuthorityDocument.decision_date.desc().nulls_last())
             # Pull a generous candidate set so advocate-bias has
@@ -680,6 +693,58 @@ def _resolve_bench_specific_authorities(
 # ---------- internal helpers ----------
 
 
+def _judge_indexed_search_text():
+    """Match the immutable expression used by ix_authority_documents_judge_trgm."""
+    empty = literal("", literal_execute=True)
+    separator = literal(" ", literal_execute=True)
+    return (
+        func.coalesce(AuthorityDocument.bench_name, empty)
+        + separator
+        + func.coalesce(AuthorityDocument.judges_json, empty)
+    )
+
+
+def _judge_authority_counts_batch(
+    session: Session,
+    stripped_names: list[str],
+) -> dict[str, tuple[int, int]]:
+    """Count structured and fallback authorities for candidate judges in one
+    ``ix_authority_documents_judge_trgm``-indexed query."""
+    unique_names = [name for name in dict.fromkeys(stripped_names) if name]
+    if not unique_names:
+        return {}
+    judge_text = _judge_indexed_search_text()
+    index_filters = []
+    columns = []
+    for idx, stripped in enumerate(unique_names):
+        json_pattern = f'%"{stripped}%'
+        bench_pattern = f"%{stripped}%"
+        index_filters.append(judge_text.ilike(bench_pattern))
+        is_structured = AuthorityDocument.judges_json.ilike(json_pattern)
+        is_fallback = and_(
+            AuthorityDocument.bench_name.ilike(bench_pattern),
+            or_(AuthorityDocument.judges_json.is_(None), ~is_structured),
+        )
+        columns.append(
+            func.coalesce(
+                func.sum(case((is_structured, 1), else_=0)), 0
+            ).label(f"struct_{idx}")
+        )
+        columns.append(
+            func.coalesce(
+                func.sum(case((is_fallback, 1), else_=0)), 0
+            ).label(f"fallback_{idx}")
+        )
+    row = session.execute(select(*columns).where(or_(*index_filters))).one()
+    return {
+        stripped: (
+            int(getattr(row, f"struct_{idx}") or 0),
+            int(getattr(row, f"fallback_{idx}") or 0),
+        )
+        for idx, stripped in enumerate(unique_names)
+    }
+
+
 def _resolve_judge_candidates(
     *, session: Session, matter: Matter, judge_limit: int,
 ) -> tuple[list[JudgeCandidate], str | None]:
@@ -691,17 +756,9 @@ def _resolve_judge_candidates(
     # Exact judge_name on the matter — best signal.
     if matter.judge_name:
         stripped = _strip_honorific(matter.judge_name)
-        json_pattern = f'%"{stripped}%'
-        bench_pattern = f"%{stripped}%"
-        struct_count = int(session.scalar(
-            select(_count_distinct_doc_id())
-            .where(AuthorityDocument.judges_json.ilike(json_pattern))
-        ) or 0)
-        fallback_count = int(session.scalar(
-            select(_count_distinct_doc_id())
-            .where(AuthorityDocument.bench_name.ilike(bench_pattern))
-            .where(~AuthorityDocument.judges_json.ilike(json_pattern))
-        ) or 0)
+        struct_count, fallback_count = _judge_authority_counts_batch(
+            session, [stripped]
+        ).get(stripped, (0, 0))
         # Try to resolve the Judge row by full_name match for downstream
         # callers that want a deep link. Doesn't affect the count.
         judge_row = session.scalar(
@@ -726,19 +783,12 @@ def _resolve_judge_candidates(
             .order_by(Judge.full_name)
             .limit(judge_limit)
         ))
+        counts_by_name = _judge_authority_counts_batch(
+            session, [_strip_honorific(j.full_name) for j in sitting]
+        )
         for j in sitting:
             stripped = _strip_honorific(j.full_name)
-            json_pattern = f'%"{stripped}%'
-            bench_pattern = f"%{stripped}%"
-            struct_count = int(session.scalar(
-                select(_count_distinct_doc_id())
-                .where(AuthorityDocument.judges_json.ilike(json_pattern))
-            ) or 0)
-            fallback_count = int(session.scalar(
-                select(_count_distinct_doc_id())
-                .where(AuthorityDocument.bench_name.ilike(bench_pattern))
-                .where(~AuthorityDocument.judges_json.ilike(json_pattern))
-            ) or 0)
+            struct_count, fallback_count = counts_by_name.get(stripped, (0, 0))
             candidates.append(JudgeCandidate(
                 judge_id=j.id,
                 full_name=j.full_name,
@@ -750,12 +800,6 @@ def _resolve_judge_candidates(
             court_name = court.name
 
     return candidates, court_name
-
-
-def _count_distinct_doc_id():
-    from sqlalchemy import func as _func
-
-    return _func.count(AuthorityDocument.id.distinct())
 
 
 def _collect_authorities(
@@ -774,19 +818,22 @@ def _collect_authorities(
     if not candidates:
         return [], 0, 0
 
+    judge_text = _judge_indexed_search_text()
+    index_filters = []
     structured_filters = []
     fallback_filters = []
     for c in candidates:
         stripped = _strip_honorific(c.full_name)
         if not stripped:
             continue
+        index_filters.append(judge_text.ilike(f"%{stripped}%"))
         structured_filters.append(
             AuthorityDocument.judges_json.ilike(f'%"{stripped}%')
         )
         fallback_filters.append(
             AuthorityDocument.bench_name.ilike(f"%{stripped}%")
         )
-    if not structured_filters and not fallback_filters:
+    if not index_filters:
         return [], 0, 0
 
     combined = or_(*structured_filters, *fallback_filters)
@@ -801,6 +848,7 @@ def _collect_authorities(
             AuthorityDocument.forum_level,
             AuthorityDocument.judges_json,
         )
+        .where(or_(*index_filters))
         .where(combined)
         .order_by(AuthorityDocument.decision_date.desc().nulls_last())
         .limit(limit * 2)  # over-fetch so the citable filter has room

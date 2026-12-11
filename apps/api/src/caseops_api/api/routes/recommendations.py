@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from starlette.concurrency import run_in_threadpool
 
 from caseops_api.api.dependencies import DbSession, get_current_context, require_capability
 from caseops_api.core.rate_limit import (
@@ -266,7 +265,7 @@ def delete_matter_strategy_entry(
     summary="Generate a recommendation for a matter",
 )
 @limiter.limit(ai_route_rate_limit, key_func=tenant_aware_key)
-async def create_recommendation(
+def create_recommendation(
     request: Request,
     matter_id: str,
     payload: RecommendationGenerateRequest,
@@ -280,18 +279,15 @@ async def create_recommendation(
     # ``junior partner``) gains ``recommendations:generate`` but NOT
     # ``strategy:generate``, the request still fails here.
     if payload.type == "litigation_strategy":
-        await run_in_threadpool(
-            _require_capability_inline, session, context, "strategy:generate",
-        )
+        _require_capability_inline(session, context, "strategy:generate")
 
-    # Retrieval, strict-schema model generation, verification, and persistence
-    # are synchronous. Running them directly in this async handler pins the
-    # sole Uvicorn event loop for the whole provider deadline; on a
-    # concurrency-one Cloud Run instance that also prevents an unrelated
-    # health/read request from making progress. Keep the request session on
-    # one worker thread for the complete synchronous service call.
-    recommendation = await run_in_threadpool(
-        generate_recommendation,
+    # Plain sync ``def`` lets FastAPI dispatch the entire handler — capability
+    # check, retrieval, strict-schema model generation, verification,
+    # persistence, and response serialization — on one worker thread. That
+    # keeps the sole Uvicorn event loop responsive for health/read requests
+    # without hopping the SQLAlchemy session across threads or touching ORM
+    # relationships on the event loop.
+    recommendation = generate_recommendation(
         session,
         context=context,
         matter_id=matter_id,

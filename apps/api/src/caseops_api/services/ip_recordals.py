@@ -41,7 +41,7 @@ from caseops_api.services.ip_deadline_workflow import deadline_workspace
 from caseops_api.services.ip_docket_access import _docket_or_404
 from caseops_api.services.ip_document_citations import citable_ip_document_ids
 from caseops_api.services.ip_document_workflow import (
-    _serialize_document,
+    _serialize_documents_batch,
     docket_scoped_document_links,
     get_accessible_ip_document_ids,
     get_ip_document,
@@ -242,10 +242,11 @@ def list_recordal_instruments(
         offset += page_size
     return IpRecordalInstrumentOptionsResponse(
         docket_id=docket_id,
-        items=[
-            _serialize_document(session, context=context, document=row)
-            for row in citable[:RECORDAL_INSTRUMENT_LIMIT]
-        ],
+        items=_serialize_documents_batch(
+            session,
+            context=context,
+            documents=citable[:RECORDAL_INSTRUMENT_LIMIT],
+        ),
         truncated=len(citable) > RECORDAL_INSTRUMENT_LIMIT,
     )
 

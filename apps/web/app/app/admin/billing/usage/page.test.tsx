@@ -155,4 +155,52 @@ describe("TenantBillingUsagePage", () => {
     expect(screen.queryByText("No usage in this period.")).not.toBeInTheDocument();
     expect(screen.queryByText("No active quota warnings.")).not.toBeInTheDocument();
   });
+
+  it("BUG-090 gives each usage section an independent bounded hidden-scrollbar container with all rows intact", async () => {
+    const manyRows = Array.from({ length: 12 }, (_, idx) => ({
+      key: `k-${idx}`,
+      label: `Usage item ${idx + 1}`,
+      quantity: idx + 1,
+      credits: (idx + 1) * 2,
+    }));
+    const delegate = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input), "http://localhost").pathname === "/api/billing/reports/spend") {
+        return Promise.resolve(jsonResponse({
+          ...usageReport,
+          by_feature: manyRows,
+          by_user: manyRows,
+          by_matter: manyRows,
+          by_tracked_case: manyRows,
+          daily: manyRows,
+          blocked_events: manyRows,
+        }));
+      }
+      return delegate(input, init);
+    });
+
+    renderWithQuery(<TenantBillingUsagePage />);
+    await screen.findByTestId("provider-spend-by-account");
+
+    const sectionTestIds = [
+      "usage-section-scroll-paid-legal-data-providers",
+      "usage-section-scroll-by-feature",
+      "usage-section-scroll-by-user",
+      "usage-section-scroll-by-matter",
+      "usage-section-scroll-by-tracked-case",
+      "usage-section-scroll-daily",
+      "usage-section-scroll-blocked-events",
+    ];
+    for (const testId of sectionTestIds) {
+      const container = screen.getByTestId(testId);
+      expect(container).toHaveClass("max-h-[21rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none");
+      const thead = container.querySelector("thead");
+      expect(thead).toHaveClass("sticky", "top-0");
+    }
+
+    // All 12 rows remain in the DOM (no silent .slice(0, 7) cap)
+    const featureSection = screen.getByTestId("usage-section-scroll-by-feature");
+    expect(within(featureSection).getByText("Usage item 1")).toBeInTheDocument();
+    expect(within(featureSection).getByText("Usage item 12")).toBeInTheDocument();
+  });
 });

@@ -13,6 +13,7 @@ from caseops_api.services.ip_portfolio_workflow import (
     list_recoverable_portfolio_exports,
     run_portfolio_export_job,
 )
+from caseops_api.workers._common import bootstrap_worker_logging
 
 
 def legacy_unresolved_exports() -> tuple[int, bool]:
@@ -54,6 +55,7 @@ def run_once(*, limit: int) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    bootstrap_worker_logging()
     parser = argparse.ArgumentParser(
         description="Recover at most five protocol1 portfolio exports."
     )

@@ -363,34 +363,38 @@ async function watchJourney(page: Page, request: APIRequestContext, rt: TesterRu
 
 const FOLLOW_UP_PAGE = 50;
 type FollowUpPage = {
-  overdue_count: number; missing_date_count: number; offset: number; limit: number;
-  missing_date_matters: MatterRow[]; truncated: boolean;
+  overdue_count: number | null; missing_date_count: number | null; offset: number; limit: number;
+  missing_date_matters: MatterRow[]; truncated: boolean; next_cursor?: string | null;
 };
 
 /** Loads the next page of the missing-date queue and holds the count to the server. */
 async function followUpJourney(page: Page, rt: TesterRuntime, first: FollowUpPage, mobile: boolean) {
-  const card = page.getByRole("heading", { name: `Missing hearing date (${first.missing_date_count})`, exact: true })
+  const totalMissing = first.missing_date_count ?? 0;
+  const card = page.getByRole("heading", { name: `Missing hearing date (${totalMissing})`, exact: true })
     .locator("xpath=ancestor::*[.//ul][1]");
   await expectOnScreen(card.getByRole("heading"), "The missing-date queue is on screen");
   expect(first.limit).toBe(FOLLOW_UP_PAGE);
   const loadMore = card.getByRole("button", { name: "Load more matters missing a date", exact: true });
   const status = card.getByRole("status");
   await expect(card.getByRole("link", { name: "open the matter list" })).toHaveCount(0);
-  if (first.missing_date_matters.length >= first.missing_date_count) {
+  if (first.missing_date_matters.length >= totalMissing) {
     await expect(loadMore).toHaveCount(0);
     await expect(status).toHaveCount(0);
     return;
   }
-  await expect(status).toHaveText(`Showing ${first.missing_date_matters.length} of ${first.missing_date_count}.`);
+  await expect(status).toHaveText(`Showing ${first.missing_date_matters.length} of ${totalMissing}.`);
+  expect(first.next_cursor, "First page exposes a keyset continuation cursor").toBeTruthy();
   const nextRead = apiRead(page, rt, "/api/matters/hearing-follow-up",
-    (url) => url.searchParams.get("queue") === "missing_date" && url.searchParams.get("offset") === String(first.missing_date_matters.length));
+    (url) => url.searchParams.get("queue") === "missing_date"
+      && url.searchParams.get("cursor") === first.next_cursor
+      && url.searchParams.get("include_total") === "false");
   await loadMore.click();
   const next = await uiJson<FollowUpPage>(nextRead, "Missing hearing date queue next page");
-  expect(next.offset).toBe(first.missing_date_matters.length);
+  expect(next.missing_date_count).toBeNull();
   const loaded = new Set([...first.missing_date_matters, ...next.missing_date_matters].map((row) => row.id)).size;
   for (const row of next.missing_date_matters) await expect(card.locator(`a[href="/app/matters/${row.id}/hearings"]`)).toHaveCount(1);
-  await expect(status).toHaveCount(loaded < next.missing_date_count ? 1 : 0);
-  await expect(loadMore).toHaveCount(loaded < next.missing_date_count ? 1 : 0);
+  await expect(status).toHaveCount(loaded < totalMissing ? 1 : 0);
+  await expect(loadMore).toHaveCount(loaded < totalMissing ? 1 : 0);
   if (mobile) await expectNoPageOverflow(page);
 }
 
@@ -483,7 +487,8 @@ async function matterListsJourney(page: Page, request: APIRequestContext, rt: Te
 
   // Hearing follow-up: each queue pages to its last Matter in place.
   const missingRead = apiRead(page, rt, "/api/matters/hearing-follow-up",
-    (url) => url.searchParams.get("queue") === "missing_date" && !url.searchParams.has("offset"));
+    (url) => url.searchParams.get("queue") === "missing_date"
+      && !url.searchParams.has("offset") && !url.searchParams.has("cursor"));
   await page.goto(`${rt.web.origin}/app/hearings`);
   const missing = await uiJson<FollowUpPage>(missingRead, "Missing hearing date queue first page");
   if (rt.local) expect(missing.missing_date_count, "Locally the queue is longer than one page").toBeGreaterThan(FOLLOW_UP_PAGE);

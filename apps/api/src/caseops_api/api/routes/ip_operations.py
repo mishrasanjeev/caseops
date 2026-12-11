@@ -28,7 +28,6 @@ from caseops_api.api.dependencies import (
     require_any_capability,
     require_capability,
 )
-from caseops_api.api.routes.ip_patents import router as patent_router
 from caseops_api.core.settings import get_settings
 from caseops_api.schemas.audit import IpDocketAuditListResponse
 from caseops_api.schemas.drafts import (
@@ -536,7 +535,6 @@ from caseops_api.services.shared_work import (
 )
 
 router = APIRouter()
-router.include_router(patent_router)
 IpViewer = Annotated[SessionContext, Depends(require_capability("ip:read"))]
 IpWriter = Annotated[SessionContext, Depends(require_capability("ip:write"))]
 IpFilingPreparer = Annotated[
@@ -1013,9 +1011,18 @@ def get_ip_documents(
     session: DbSession,
     docket_id: Annotated[str | None, Query(max_length=36)] = None,
     include_history: Annotated[bool, Query()] = False,
+    limit: Annotated[int | None, Query(ge=1, le=500)] = None,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: Annotated[bool, Query()] = True,
 ) -> IpDocumentListResponse:
     return list_ip_documents(
-        session, context=context, docket_id=docket_id, include_history=include_history
+        session,
+        context=context,
+        docket_id=docket_id,
+        include_history=include_history,
+        limit=limit,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -1212,13 +1219,19 @@ def get_ip_document_download(
         document_id=document_id,
         version_number=version_number,
     )
-    storage_path = resolve_storage_path(version.storage_key)
+    storage_key = version.storage_key
+    filename = version.original_filename
+    media_type = version.content_type or "application/octet-stream"
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+    storage_path = resolve_storage_path(storage_key)
     if not storage_path.exists():
         raise HTTPException(status_code=404, detail="Document file is no longer available.")
     return FileResponse(
         storage_path,
-        filename=version.original_filename,
-        media_type=version.content_type or "application/octet-stream",
+        filename=filename,
+        media_type=media_type,
     )
 
 
@@ -2446,6 +2459,7 @@ def get_ip_portfolio(
     renewal_tracker_state: Annotated[list[TrackerCategory] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: str | None = None,
+    include_total: bool = True,
 ) -> IpPortfolioListResponse:
     filters = IpPortfolioFilters(
         query=query,
@@ -2476,6 +2490,7 @@ def get_ip_portfolio(
         filters=filters,
         limit=limit,
         cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -2597,6 +2612,8 @@ def get_ip_docket_audit(
     session: DbSession,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
 ) -> IpDocketAuditListResponse:
     return list_ip_docket_audit_events(
         session,
@@ -2604,6 +2621,8 @@ def get_ip_docket_audit(
         docket_id=docket_id,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 

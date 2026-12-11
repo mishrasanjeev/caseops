@@ -19,7 +19,7 @@ export function DemoRequestForm({ source, segment = "solo", intent = "demo", sel
   const [chosenSegment, setChosenSegment] = useState(segment);
   const snapshot = useRef<z.infer<typeof demoAdmissionSchema> | null>(null);
   useEffect(() => { if (!snapshot.current) setChosenSegment(segment); }, [segment]);
-  const fieldClass = "min-w-0 w-full rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]";
+  const fieldClass = "min-w-0 w-full rounded-md border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm font-normal text-[var(--color-ink)]";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -61,7 +61,7 @@ export function DemoRequestForm({ source, segment = "solo", intent = "demo", sel
   }
 
   return <form aria-label="Request a demo" onSubmit={submit} className="grid min-w-0 gap-4 text-[var(--color-ink)]">
-    <fieldset disabled={state !== "idle"} className="grid min-w-0 gap-4 disabled:opacity-80">
+    <fieldset disabled={state !== "idle"} className="grid min-w-0 gap-4 font-medium disabled:opacity-80">
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <label className="grid min-w-0 gap-1.5 text-sm">Full name
           <input name="contact_name" autoComplete="name" minLength={2} maxLength={255} required className={fieldClass} />
@@ -95,7 +95,7 @@ export function DemoRequestForm({ source, segment = "solo", intent = "demo", sel
     </p>
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
     {state === "saved" ? <p role="status" className="break-all text-sm">Request saved. Reference: {savedId}. Scheduling, scope and commercial terms will be confirmed separately.</p> : null}
-    <Button type="submit" disabled={state === "saving" || state === "saved"} className="w-full sm:w-auto">
+    <Button type="submit" disabled={state === "saving" || state === "saved"} className="w-full">
       {state === "saving" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
       {state === "saving" ? "Saving request..." : state === "unconfirmed" ? "Retry the same request" : "Request a conversation"}
     </Button>

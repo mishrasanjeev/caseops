@@ -18,7 +18,7 @@ import { expectNothingOffScreenSideways } from "./support/overflow";
 
 type Tenant = { slug: string; email: string; password: string; headers: Record<string, string> };
 
-const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & Deadlines", "Billing"];
+const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing"];
 /** Every page a matter had a tab for before this change, by its address. */
 const TAB_PATHS = [
   "", "/hearings", "/documents", "/drafts", "/tasks", "/billing", "/notices", "/communications",
@@ -147,10 +147,10 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
     "Notices", "Communications",
   ]);
   await expect(panel.getByRole("group", { name: "Analysis" }).getByRole("link")).toHaveText([
-    "AI Recommendations", "Strategy Plan", "Predictive Intelligence", "Intelligence Review", "Knowledge Graph",
+    "AI recommendations", "Strategy plan", "Predictive intelligence", "Intelligence review", "Knowledge graph",
   ]);
   await expect(panel.getByRole("group", { name: "Record" }).getByRole("link")).toHaveText([
-    "Timeline", "Statutes", "Research", "Matter Audit",
+    "Timeline", "Statutes", "Research", "Matter audit",
   ]);
   await expectNothingOffScreenSideways(panel, "The open More panel stays inside the window");
   await more.click();
@@ -158,14 +158,14 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
 
   // Opening one of its pages closes More again, so the page is not pushed
   // down, and that page shows as a seventh tab marked as the current page.
-  await (await revealMatterTab(page, "Matter Audit")).click();
+  await (await revealMatterTab(page, "Matter audit")).click();
   await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/audit$`));
   await expect(page.getByRole("heading", { name: "Matter audit" })).toBeVisible();
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await expect(panel).toBeHidden();
-  await expect(nav.getByRole("link")).toHaveText([...DAILY, "Matter Audit"]);
+  await expect(nav.getByRole("link")).toHaveText([...DAILY, "Matter audit"]);
   await expect(nav.getByTestId("matter-tabs-current")).toHaveAttribute("aria-current", "page");
-  await expect(nav.locator('a[aria-current="page"]').filter({ visible: true })).toHaveText(["Matter Audit"]);
+  await expect(nav.locator('a[aria-current="page"]').filter({ visible: true })).toHaveText(["Matter audit"]);
   // Going back to a daily tab drops the seventh tab.
   await nav.getByRole("link", { name: "Hearings", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/app/matters/${matterId}/hearings$`));

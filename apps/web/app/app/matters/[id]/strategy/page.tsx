@@ -85,7 +85,28 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
+import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+
+const STRATEGY_TITLE_ALLOWED_RE = /^[A-Za-z0-9\s.\-]+$/;
+const STRATEGY_TITLE_LETTER_RE = /[A-Za-z]/;
+
+function validateStrategyPlanTitle(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length < 8) {
+    return "Strategy plan title must be at least 8 characters.";
+  }
+  if (trimmed.length > 255) {
+    return "Strategy plan title must be at most 255 characters.";
+  }
+  if (!STRATEGY_TITLE_LETTER_RE.test(trimmed)) {
+    return "Strategy plan title must contain letters and cannot be only numbers or special characters.";
+  }
+  if (!STRATEGY_TITLE_ALLOWED_RE.test(trimmed)) {
+    return "Strategy plan title may contain only letters, digits, spaces, hyphens (-), and dots (.).";
+  }
+  return null;
+}
 
 const FORUM_LEVEL_LABEL: Record<string, string> = {
   lower_court: "Trial / Lower Court",
@@ -113,17 +134,7 @@ const RISK_TONE: Record<string, string> = {
 };
 
 function formatDateTime(value: string): string {
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  return formatLegalDateTime(value);
 }
 
 export default function MatterStrategyPage() {
@@ -155,6 +166,8 @@ export default function MatterStrategyPage() {
   });
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [deletingEntry, setDeletingEntry] = useState<MatterStrategyEntry | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [titleTouched, setTitleTouched] = useState(false);
 
   const query = useQuery({
     queryKey: ["matters", matterId, "recommendations"],
@@ -233,6 +246,19 @@ export default function MatterStrategyPage() {
       status: "active",
     });
     setEditingEntryId(null);
+    setTitleError(null);
+    setTitleTouched(false);
+  };
+
+  const handleSaveEntry = () => {
+    const err = validateStrategyPlanTitle(entryForm.title);
+    if (err) {
+      setTitleTouched(true);
+      setTitleError(err);
+      return;
+    }
+    setTitleError(null);
+    saveEntryMutation.mutate();
   };
 
   const saveEntryMutation = useMutation({
@@ -334,7 +360,7 @@ export default function MatterStrategyPage() {
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4">
           <div>
-            <CardTitle>Strategy Plan</CardTitle>
+            <CardTitle>Strategy plan</CardTitle>
             <CardDescription>
               Lawyer-owned work product for this matter. Entries are human-authored,
               auditable, and separate from AI recommendations.
@@ -352,15 +378,37 @@ export default function MatterStrategyPage() {
                 <Input
                   id="strategy-entry-title"
                   value={entryForm.title}
-                  onChange={(event) =>
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={titleError ? "strategy-entry-title-error" : undefined}
+                  onBlur={() => {
+                    if (entryForm.title.trim().length > 0) {
+                      setTitleTouched(true);
+                      setTitleError(validateStrategyPlanTitle(entryForm.title));
+                    }
+                  }}
+                  onChange={(event) => {
+                    const nextTitle = event.target.value;
                     setEntryForm((current) => ({
                       ...current,
-                      title: event.target.value,
-                    }))
-                  }
-                  placeholder="Decision, plan, or note title"
+                      title: nextTitle,
+                    }));
+                    if (titleTouched || titleError) {
+                      setTitleError(validateStrategyPlanTitle(nextTitle));
+                    }
+                  }}
+                  placeholder="Decision, plan, or note title (min 8 characters)"
                   data-testid="strategy-entry-title"
                 />
+                {titleError ? (
+                  <p
+                    id="strategy-entry-title-error"
+                    role="alert"
+                    data-testid="strategy-entry-title-error"
+                    className="text-xs text-[var(--color-danger-text)]"
+                  >
+                    {titleError}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="strategy-entry-type">Type</Label>
@@ -403,7 +451,7 @@ export default function MatterStrategyPage() {
               <div className="flex items-end gap-2">
                 <Button
                   size="sm"
-                  onClick={() => saveEntryMutation.mutate()}
+                  onClick={handleSaveEntry}
                   disabled={
                     saveEntryMutation.isPending ||
                     entryForm.title.trim().length === 0 ||
@@ -482,6 +530,8 @@ export default function MatterStrategyPage() {
                       entry_type: entry.entry_type,
                       status: entry.status,
                     });
+                    setTitleError(null);
+                    setTitleTouched(false);
                   }}
                   onDelete={() => setDeletingEntry(entry)}
                 />

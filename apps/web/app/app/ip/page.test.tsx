@@ -655,7 +655,7 @@ describe("IpDocketPage", () => {
       const create = screen.getByRole("button", { name: "New trademark" });
       expect(create).toBeVisible();
       fireEvent.click(create);
-      expect(screen.getByRole("heading", { name: "New trademark application" })).toBeVisible();
+      expect(await screen.findByRole("heading", { name: "New trademark application" })).toBeVisible();
       expect(screen.getByLabelText("Word mark")).toBeVisible();
       expect(screen.getByRole("button", { name: "Create application" })).toBeDisabled();
     } finally {
@@ -1713,7 +1713,7 @@ describe("IpDocketPage", () => {
     expect(screen.getByText("Not in your plan. Your workspace plan does not include it. A workspace admin can ask CaseOps to add it to the plan.")).toBeVisible();
     expect(screen.getByText("Paused by CaseOps. CaseOps has not switched this feature on yet. Nothing in your workspace needs to change.")).toBeVisible();
     expect(screen.queryByText(/owner (product-ip|integrations)/)).not.toBeInTheDocument();
-    expect(screen.getByText("Manual fallback: manual docketing")).toBeVisible();
+    expect(screen.getByText("Manual fallback: Manual docketing")).toBeVisible();
     expect(fetchIpDocketsMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "New trademark" })).not.toBeInTheDocument();
   });
@@ -1859,13 +1859,13 @@ describe("IpDocketPage", () => {
       "ipindia-registry",
     );
     expect(screen.getByTestId("ip-provider-contract")).toHaveTextContent(
-      "blocked pending provider contract",
+      "Blocked pending provider contract",
     );
     expect(screen.getByText(/unverified legal coverage/i)).toBeVisible();
-    expect(screen.getByLabelText("registry sync")).toBeDisabled();
+    expect(screen.getByLabelText("Registry sync")).toBeDisabled();
     // Deadline and notification automation follow the workspace; they have no switch.
-    expect(screen.queryByLabelText("deadline automation")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("notification automation")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Deadline automation")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Notification automation")).not.toBeInTheDocument();
     expect(screen.getByTestId("ip-default-automations")).toHaveTextContent(
       "Deadline automation and notification automation are on whenever this workspace is enabled.",
     );
@@ -1903,7 +1903,7 @@ describe("IpDocketPage", () => {
     expect(within(card).getByTestId("ip-provider-limitations")).toHaveTextContent(
       "Covers only applications advertised in the Trade Marks Journal.",
     );
-    const registrySync = within(card).getByLabelText("registry sync");
+    const registrySync = within(card).getByLabelText("Registry sync");
     expect(registrySync).toBeEnabled();
     await userEvent.click(registrySync);
     await userEvent.click(within(card).getByRole("button", { name: "Enable selected tested automations" }));

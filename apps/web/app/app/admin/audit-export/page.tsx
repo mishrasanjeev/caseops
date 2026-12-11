@@ -10,8 +10,8 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { API_BASE_URL } from "@/lib/api/config";
-import { fetchBlobWithTimeout } from "@/lib/api/client";
+import { isApiErrorShape, NetworkError } from "@/lib/api/config";
+import { apiDownloadRequest } from "@/lib/api/client";
 import { useCapability } from "@/lib/capabilities";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 
@@ -58,38 +58,31 @@ export default function AuditExportPage() {
       if (untilIso) params.set("until", untilIso);
       if (action.trim()) params.set("action", action.trim());
       if (format !== "jsonl") params.set("format", format);
-      const url =
-        `${API_BASE_URL}/api/admin/audit/export` +
+      const path =
+        "/api/admin/audit/export" +
         (params.toString() ? `?${params.toString()}` : "");
-      const resp = await fetchBlobWithTimeout(url, {
-        credentials: "include",
-        headers: { Accept: "*/*" },
-      });
-      if (resp.status === 401) {
-        throw new Error("Sign in again to export the audit trail.");
-      }
-      if (resp.status === 403) {
-        throw new Error(
-          "Your role cannot export the audit trail. Ask the workspace owner.",
-        );
-      }
-      if (!resp.ok) {
-        let detail = "Could not export the audit trail.";
-        try {
-          const body = JSON.parse(await resp.blob.text());
-          if (body?.detail) detail = body.detail;
-        } catch {
-          /* ignore */
-        }
-        throw new Error(detail);
-      }
+      const resp = await apiDownloadRequest(path);
       saveBlob(
         resp.blob,
         fileNameFromDisposition(resp.headers.get("content-disposition"), `audit-export.${format}`),
       );
       toast.success("Audit trail downloaded.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Download failed.");
+      if (isApiErrorShape(err)) {
+        if (err.status === 401) {
+          toast.error("Sign in again to export the audit trail.");
+        } else if (err.status === 403) {
+          toast.error(
+            "Your role cannot export the audit trail. Ask the workspace owner.",
+          );
+        } else {
+          toast.error(err.detail || "Could not export the audit trail.");
+        }
+      } else if (err instanceof NetworkError && !err.message.includes("did not respond")) {
+        toast.error("The download was interrupted. Try again.");
+      } else {
+        toast.error(err instanceof Error ? err.message : "Download failed.");
+      }
     } finally {
       setBusy(false);
     }

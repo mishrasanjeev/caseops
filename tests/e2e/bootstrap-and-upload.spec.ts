@@ -32,7 +32,24 @@ test.describe("New cockpit — bootstrap + document upload", () => {
     await page.getByLabel(/Your full name/i).fill("Asha Partner");
     await page.getByLabel(/Your work email/i).fill(email);
     await page.getByLabel(/^Password$/i).fill(password);
+    const otpSent = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/billing/trials/otp/send" &&
+        r.request().method() === "POST",
+    );
     await page.getByTestId("new-workspace-submit").click();
+    const otpSentResp = await otpSent;
+    expect(otpSentResp.status(), await otpSentResp.text()).toBe(200);
+    const { debug_otp: otpCode } = (await otpSentResp.json()) as {
+      debug_otp?: string | null;
+    };
+    expect(
+      otpCode,
+      "Expected 6-digit debug_otp from /api/billing/trials/otp/send in non-prod env",
+    ).toMatch(/^\d{6}$/);
+    await expect(page.getByTestId("workspace-otp-step")).toBeVisible();
+    await page.getByTestId("workspace-otp-input").fill(otpCode!);
+    await page.getByTestId("workspace-otp-verify").click();
 
     // Land on the dashboard.
     await page.waitForURL("**/app");
@@ -65,6 +82,9 @@ test.describe("New cockpit — bootstrap + document upload", () => {
       `bg013-${suffix}.txt`,
       "Trial order dated 2024-07-18. Sample document body.",
     );
+    await page.getByTestId("matter-attachment-document-type").selectOption("other");
+    await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("other");
+    await page.locator("#upload-document-date").fill("2026-12-10");
     await page.setInputFiles(
       '[data-testid="matter-attachment-file-input"]',
       filePath,

@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -222,7 +223,10 @@ class IpJournalFeedSetting(Base):
         ForeignKey("companies.id", name="fk_ip_journal_feed_setting_company", ondelete="RESTRICT"),
         primary_key=True,
     )
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        server_default=false(),
+    )
     run_as_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     updated_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

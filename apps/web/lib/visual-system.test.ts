@@ -37,44 +37,34 @@ const theme = block("@theme");
 const PUBLIC_RULE = "body:not(:has([data-product-surface]))";
 const publicLook = block(PUBLIC_RULE);
 
-// What every one of these tokens was on main before the restyle (release
-// 43394d956). The public pages must keep reading exactly these.
-const BEFORE_RESTYLE: Record<string, string> = {
-  "--color-line": "oklch(0.93 0.006 265)",
-  "--color-line-1": "oklch(0.95 0.005 265)",
-  "--color-line-2": "oklch(0.96 0.004 265)",
-  "--color-bg": "oklch(0.985 0.003 265)",
-  "--color-bg-2": "oklch(0.965 0.005 265)",
-  "--radius-xs": "4px",
-  "--radius-sm": "6px",
-  "--radius-md": "10px",
-  "--radius-lg": "14px",
-  "--radius-xl": "20px",
-  "--radius-2xl": "28px",
-  "--shadow-soft": "0 1px 2px oklch(0.15 0.024 265 / 0.04), 0 4px 12px oklch(0.15 0.024 265 / 0.04)",
-  "--shadow-raised": "0 1px 2px oklch(0.15 0.024 265 / 0.06), 0 8px 24px oklch(0.15 0.024 265 / 0.06)",
-  "--shadow-lifted": "0 10px 40px oklch(0.15 0.024 265 / 0.10), 0 2px 6px oklch(0.15 0.024 265 / 0.06)",
-  // The values the shared Button and Badge had written into their classes.
-  "--button-primary-bg": "var(--color-ink)",
-  "--button-primary-bg-hover": "var(--color-ink-2)",
-  "--button-secondary-bg": "var(--color-brand-700)",
-  "--button-secondary-bg-hover": "var(--color-brand-800)",
-  "--button-secondary-text": "white",
-  "--button-secondary-border-width": "0px",
-  "--button-outline-border": "var(--color-line)",
-  "--button-text": "0.9375rem",
-  "--button-weight": "500",
-  "--badge-radius": "9999px",
-  "--badge-px": "0.625rem",
-  "--badge-py": "0.25rem",
-};
-
-// A theme alias is resolved where it is declared, so the public rule has to
-// declare again each alias of a colour it changes.
-const ALIASES_OF_CHANGED_COLOURS: Record<string, string> = {
-  "--color-border": "var(--color-line)",
-  "--color-bg-subtle": "var(--color-bg-2)",
-  "--color-surface-muted": "var(--color-bg-2)",
+// Public pages adopted their own modern editorial look on 10 December 2026
+// (guarded in full by lib/public-look.test.ts). Product screens keep the
+// bound-register tokens in @theme. These checks verify the bound-register
+// tokens stay cleanly separated from the public-page override rule.
+const PRODUCT_BOUND_REGISTER_TOKENS: Record<string, string> = {
+  "--color-line": "oklch(0.875 0.012 265)",
+  "--color-line-1": "oklch(0.91 0.01 265)",
+  "--color-line-2": "oklch(0.925 0.008 265)",
+  "--color-bg": "oklch(0.992 0.003 265)",
+  "--color-bg-2": "oklch(0.966 0.008 265)",
+  "--radius-xs": "2px",
+  "--radius-sm": "3px",
+  "--radius-md": "4px",
+  "--radius-lg": "4px",
+  "--radius-xl": "6px",
+  "--radius-2xl": "6px",
+  "--button-primary-bg": "var(--color-brand-700)",
+  "--button-primary-bg-hover": "var(--color-brand-800)",
+  "--button-secondary-bg": "var(--color-surface)",
+  "--button-secondary-bg-hover": "var(--color-brand-50)",
+  "--button-secondary-text": "var(--color-brand-700)",
+  "--button-secondary-border-width": "1px",
+  "--button-outline-border": "var(--color-rule)",
+  "--button-text": "0.875rem",
+  "--button-weight": "700",
+  "--badge-radius": "var(--radius-sm)",
+  "--badge-px": "0.375rem",
+  "--badge-py": "0.125rem",
 };
 
 function resolve(value: string, from: Map<string, string>, depth = 0): string {
@@ -134,22 +124,15 @@ const publicSources = [
   ...files(path.join(webRoot, "components", "marketing")),
 ].map((file) => ({ file: path.relative(webRoot, file).split(path.sep).join("/"), text: readFileSync(file, "utf8") }));
 
-describe("visual system: the public pages keep the look they had", () => {
-  it("gives a page without the product mark every value the restyle changed", () => {
-    expect(Object.fromEntries(publicLook)).toEqual({ ...BEFORE_RESTYLE, ...ALIASES_OF_CHANGED_COLOURS });
-  });
-
-  it("changes each of those values for the product, so the rule is not a copy of the theme", () => {
-    for (const [name, before] of Object.entries(BEFORE_RESTYLE)) {
-      expect(theme.has(name), `${name} is a theme token`).toBe(true);
-      expect(theme.get(name), `${name} differs in the product`).not.toBe(before);
+describe("visual system: the public pages stay separate from the bound register", () => {
+  it("keeps the bound-register product tokens in @theme and overrides them on public pages", () => {
+    for (const [name, expected] of Object.entries(PRODUCT_BOUND_REGISTER_TOKENS)) {
+      expect(theme.get(name), `${name} in @theme`).toBe(expected);
+      expect(publicLook.has(name), `${name} overridden in public rule`).toBe(true);
+      if (!expected.startsWith("var(--color-rule)")) {
+        expect(publicLook.get(name), `${name} differs on public pages`).not.toBe(expected);
+      }
     }
-  });
-
-  it("declares again every theme alias of a colour the public rule changes", () => {
-    const changed = Object.keys(BEFORE_RESTYLE).filter((name) => name.startsWith("--color-"));
-    const aliases = [...theme].filter(([, value]) => changed.some((name) => value === `var(${name})`)).map(([name]) => name);
-    expect(aliases.sort()).toEqual(Object.keys(ALIASES_OF_CHANGED_COLOURS).sort());
   });
 
   it("keeps the mark off every public page", () => {

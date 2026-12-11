@@ -29,7 +29,11 @@ from caseops_api.db.models import (
 )
 from caseops_api.services.audit import record_audit
 from caseops_api.services.data_governance import resolve_hold_for_target
-from caseops_api.services.private_retrieval import propagate_private_projection_change
+from caseops_api.services.private_retrieval import (
+    has_private_projection_pgvector,
+    private_projection_pgvector_column,
+    propagate_private_projection_change,
+)
 
 PRIVATE_INDEX_SUBSYSTEM = "private_index"
 PROVIDER_SUBSYSTEM_PREFIX = "provider_embedding:"
@@ -68,7 +72,9 @@ def _approved_private_operation(
     if company_id is None:
         raise DataDispositionInvariantError("Approved data operation does not exist.")
     # Preservation and disposition share this tenant-first serialization point.
-    session.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
+    session.scalar(
+        select(Company.id).where(Company.id == company_id).with_for_update(key_share=True)
+    )
     operation = session.scalar(
         select(TenantDataOperation).where(TenantDataOperation.id == operation_id).with_for_update()
         .execution_options(populate_existing=True)
@@ -294,15 +300,18 @@ def execute_private_retrieval_disposition(
         target_version=operation.manifest_hash,
         reason_code="approved_tenant_data_disposition",
     )
+    unsafe_checks = [
+        PrivateIndexProjection.is_tombstoned.is_(False),
+        PrivateIndexProjection.content_text != "",
+        PrivateIndexProjection.embedding_json.is_not(None),
+    ]
+    if has_private_projection_pgvector(session):
+        unsafe_checks.append(private_projection_pgvector_column().is_not(None))
     unsafe_count = int(
         session.scalar(
             select(func.count(PrivateIndexProjection.id)).where(
                 PrivateIndexProjection.company_id == operation.company_id,
-                or_(
-                    PrivateIndexProjection.is_tombstoned.is_(False),
-                    PrivateIndexProjection.content_text != "",
-                    PrivateIndexProjection.embedding_json.is_not(None),
-                ),
+                or_(*unsafe_checks),
             )
         )
         or 0

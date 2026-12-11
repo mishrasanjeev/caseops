@@ -6,10 +6,13 @@ route is token-verified and stores only hashed provider references.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import json
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from caseops_api.api.dependencies import DbSession, require_capability
@@ -26,6 +29,7 @@ from caseops_api.schemas.inbound_email import (
     InboundEmailWebhookResponse,
 )
 from caseops_api.schemas.mailbox import (
+    InboundEmailAliasDeleteResponse,
     MailboxAttachmentCandidateListResponse,
     MailboxAttachmentCandidateReviewRequest,
     MailboxAttachmentCandidateReviewResponse,
@@ -35,6 +39,7 @@ from caseops_api.schemas.mailbox import (
     MailboxImportRequest,
     MailboxImportResponse,
     MailboxMessageImportRecord,
+    MailboxMessagePreviewResponse,
     MailboxMessageReviewRequest,
     MailboxMessageReviewResponse,
     MailboxStatusResponse,
@@ -51,6 +56,7 @@ from caseops_api.services.gmail_sync import (
     list_attachment_candidates,
     list_gmail_status,
     list_message_imports,
+    preview_message_import,
     review_attachment_candidate,
     review_message_import,
     revoke_gmail_connection,
@@ -59,6 +65,7 @@ from caseops_api.services.gmail_sync import (
 )
 from caseops_api.services.inbound_email import (
     create_inbound_email_alias,
+    delete_inbound_email_alias,
     ingest_inbound_email_webhook,
     list_inbound_email_aliases,
     list_inbound_email_events,
@@ -72,6 +79,32 @@ router = APIRouter(route_class=OAuthCallbackRoute)
 MailboxViewer = Annotated[SessionContext, Depends(require_capability("calendar:view"))]
 MailboxOperator = Annotated[SessionContext, Depends(require_capability("calendar:sync"))]
 WorkspaceAdmin = Annotated[SessionContext, Depends(require_capability("workspace:admin"))]
+
+MAX_WEBHOOK_BODY_BYTES = 1_048_576  # 1 MiB bounded webhook payload cap
+
+
+async def _read_bounded_webhook_body(
+    request: Request,
+    *,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        stripped = content_length.strip()
+        if stripped.isdigit() and int(stripped) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Webhook payload exceeds maximum allowed size.",
+            )
+        body.extend(chunk)
+    return bytes(body)
 
 
 @router.get(
@@ -174,12 +207,26 @@ def watch_gmail(
     response_model=MailboxWebhookIngestResponse,
     summary="Ingest a token-verified Gmail Pub/Sub webhook.",
 )
-def gmail_webhook(
+async def gmail_webhook(
+    request: Request,
     session: DbSession,
-    payload: dict[str, Any],
     token: str | None = Query(default=None),
 ) -> MailboxWebhookIngestResponse:
-    return ingest_gmail_webhook(
+    raw_body = await _read_bounded_webhook_body(request)
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Malformed Gmail webhook JSON payload.",
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Expected a JSON object.",
+        )
+    return await run_in_threadpool(
+        ingest_gmail_webhook,
         session,
         verification_token=token,
         payload=payload,
@@ -227,6 +274,24 @@ def patch_message_import(
         context=context,
         import_id=import_id,
         payload=payload,
+    )
+
+
+@router.get(
+    "/messages/{message_id}/preview",
+    response_model=MailboxMessagePreviewResponse,
+    summary="Preview complete email content and attachments without persisting raw bodies.",
+    tags=["mailbox"],
+)
+def get_mailbox_message_preview(
+    message_id: str,
+    context: MailboxViewer,
+    session: DbSession,
+) -> MailboxMessagePreviewResponse:
+    return preview_message_import(
+        session,
+        context=context,
+        message_id=message_id,
     )
 
 
@@ -319,6 +384,24 @@ def patch_inbound_email_alias(
     )
 
 
+@router.delete(
+    "/inbound-aliases/{alias_id}",
+    response_model=InboundEmailAliasDeleteResponse,
+    summary="Delete an inbound email alias.",
+    tags=["mailbox"],
+)
+def remove_inbound_email_alias(
+    alias_id: str,
+    context: WorkspaceAdmin,
+    session: DbSession,
+) -> InboundEmailAliasDeleteResponse:
+    return delete_inbound_email_alias(
+        session,
+        context=context,
+        alias_id=alias_id,
+    )
+
+
 @router.post(
     "/inbound/webhook",
     response_model=InboundEmailWebhookResponse,
@@ -326,11 +409,14 @@ def patch_inbound_email_alias(
 )
 async def post_inbound_email_webhook(
     request: Request,
-    payload: InboundEmailWebhookRequest,
     session: DbSession,
     signature: str | None = Header(default=None, alias="X-CaseOps-Inbound-Signature"),
 ) -> InboundEmailWebhookResponse:
-    raw_body = await request.body()
+    raw_body = await _read_bounded_webhook_body(request)
+    try:
+        payload = InboundEmailWebhookRequest.model_validate_json(raw_body)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
     return await run_in_threadpool(
         ingest_inbound_email_webhook,
         session,

@@ -50,7 +50,7 @@ def test_blocked_team_removal_keeps_build_responsive_on_the_same_client_portal(
     original_remove = team_routes.remove_team_member
 
     def blocked_remove(
-        session, *, context, team_id, membership_id, expected_team_membership_id=None,
+        session, *, context, team_id, membership_id, expected_team_membership_id=None, commit=False,
     ):
         assert client.portal is portal
         assert session.get_bind().dialect.name == "sqlite"
@@ -64,7 +64,7 @@ def test_blocked_team_removal_keeps_build_responsive_on_the_same_client_portal(
         delegated.set()
         return original_remove(
             session, context=context, team_id=team_id, membership_id=membership_id,
-            expected_team_membership_id=expected_team_membership_id,
+            expected_team_membership_id=expected_team_membership_id, commit=commit,
         )
 
     monkeypatch.setattr(team_routes, "remove_team_member", blocked_remove)

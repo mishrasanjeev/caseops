@@ -53,6 +53,7 @@ class IpJournalSearchResponse(BaseModel):
     has_more: bool
     limit: int = Field(ge=1)
     offset: int = Field(ge=0)
+    next_cursor: str | None = None
     coverage: IpJournalSearchCoverage
 
 
@@ -73,6 +74,7 @@ class IpJournalMatchResponse(BaseModel):
     has_more: bool
     limit: int = Field(ge=1)
     offset: int = Field(ge=0)
+    next_cursor: str | None = None
     # How many of the workspace's official numbers were compared.
     tracked_numbers: int = Field(ge=0)
     # True when the workspace holds more records than one pass compares.

@@ -187,7 +187,7 @@ def _existing_scope(
 ) -> tuple[Company, BillingSubscription]:
     company_query = select(Company).where(Company.id == company_id)
     if lock:
-        company_query = company_query.with_for_update()
+        company_query = company_query.with_for_update(key_share=True)
     company = session.scalar(company_query.execution_options(populate_existing=True))
     if company is None or company.slug != "test-legal" or company.is_active is not True:
         raise QaManualIpGrantError("tenant_identity_mismatch")

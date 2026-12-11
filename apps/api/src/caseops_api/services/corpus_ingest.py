@@ -451,8 +451,12 @@ def persist_judgment(
     if embed_result is None:
         return document, []
 
+    is_pg = _postgres_backend(session)
     chunk_rows: list[AuthorityDocumentChunk] = []
+    pgvector_chunks: list[AuthorityDocumentChunk] = []
+    pgvector_vectors: list[list[float]] = []
     for idx, (content, vector) in enumerate(zip(chunks_text, embed_result.vectors, strict=False)):
+        use_pgvector = is_pg and len(vector) == PGVECTOR_DIMENSIONS
         chunk = AuthorityDocumentChunk(
             authority_document_id=document.id,
             chunk_index=idx,
@@ -460,18 +464,21 @@ def persist_judgment(
             token_count=len(content.split()),
             embedding_model=embed_result.model,
             embedding_dimensions=embed_result.dimensions,
-            embedding_json=_encode_vector(vector),
+            embedding_json=None if use_pgvector else _encode_vector(vector),
             embedded_at=datetime.now(UTC),
             chunk_role="metadata" if has_header and idx == 0 else None,
         )
         session.add(chunk)
         chunk_rows.append(chunk)
+        if use_pgvector:
+            pgvector_chunks.append(chunk)
+            pgvector_vectors.append(vector)
 
-    # Best-effort pgvector sync. SQLite tests skip this block. Flush first so
-    # the chunk rows actually exist when the UPDATE runs.
-    if _postgres_backend(session):
+    # Best-effort pgvector sync. SQLite tests and non-1024 synthetic vectors
+    # keep embedding_json and skip the fixed-width pgvector column update.
+    if pgvector_chunks:
         session.flush()
-        _apply_pgvector_batch(session, chunks=chunk_rows, vectors=embed_result.vectors)
+        _apply_pgvector_batch(session, chunks=pgvector_chunks, vectors=pgvector_vectors)
     return document, chunk_rows
 
 
@@ -504,6 +511,9 @@ def _build_title_header(parsed: ParsedJudgment) -> str:
         parsed.decision_date.isoformat() if parsed.decision_date else None,
     ]
     return "\n".join(p.strip() for p in parts if p and p.strip())
+
+
+PGVECTOR_DIMENSIONS = 1024
 
 
 def _encode_vector(vector: list[float]) -> str:
@@ -1351,17 +1361,23 @@ def reembed_corpus(
             )
             continue
 
+        pgvector_chunks: list[AuthorityDocumentChunk] = []
+        pgvector_vectors: list[list[float]] = []
         for chunk, vector in zip(chunks, embed_result.vectors, strict=False):
+            use_pgvector = is_pg and len(vector) == PGVECTOR_DIMENSIONS
             chunk.embedding_model = embed_result.model
             chunk.embedding_dimensions = embed_result.dimensions
-            chunk.embedding_json = _encode_vector(vector)
+            chunk.embedding_json = None if use_pgvector else _encode_vector(vector)
             chunk.embedded_at = datetime.now(UTC)
             session.add(chunk)
             summary.reembedded_chunks += 1
+            if use_pgvector:
+                pgvector_chunks.append(chunk)
+                pgvector_vectors.append(vector)
 
         session.flush()
-        if is_pg:
-            _apply_pgvector_batch(session, chunks=chunks, vectors=embed_result.vectors)
+        if pgvector_chunks:
+            _apply_pgvector_batch(session, chunks=pgvector_chunks, vectors=pgvector_vectors)
         session.commit()
 
     return summary

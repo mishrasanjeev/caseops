@@ -617,13 +617,24 @@ def list_portfolio_exports(
     return [_export_record(row) for row in rows]
 
 
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
 def read_portfolio_export(
     session: Session, *, context: SessionContext, job_id: str
 ) -> tuple[IpPortfolioExportJob, Iterator[bytes]]:
     row = _get_export_job(session, context=context, job_id=job_id)
     if row.status != "completed" or not row.storage_key:
         raise HTTPException(status_code=409, detail="The portfolio export is not ready.")
-    path = resolve_storage_path(row.storage_key)
+    row_id = row.id
+    storage_key = row.storage_key
+    row_count = row.row_count
+    size_bytes = row.size_bytes
+    _release_read_only_tx_before_io(session)
+    path = resolve_storage_path(storage_key)
     if not Path(path).exists():
         raise HTTPException(status_code=404, detail="Portfolio export artifact is missing.")
     record_from_context(
@@ -631,8 +642,8 @@ def read_portfolio_export(
         context,
         action="ip_portfolio.export.downloaded",
         target_type="ip_portfolio_export_job",
-        target_id=row.id,
-        metadata={"row_count": row.row_count, "size_bytes": row.size_bytes},
+        target_id=row_id,
+        metadata={"row_count": row_count, "size_bytes": size_bytes},
     )
     session.commit()
 
@@ -757,7 +768,7 @@ def _lock_export_company(session: Session, *, company_id: str) -> Company | None
     if session.get_bind().dialect.name == "sqlite":
         session.serialize_sqlite_writer()
     return session.scalar(
-        select(Company).where(Company.id == company_id).with_for_update()
+        select(Company).where(Company.id == company_id).with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
 

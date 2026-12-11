@@ -33,7 +33,7 @@ const flows = [
 
 export function Workflows() {
   return (
-    <section id="workflows" className="bg-[var(--color-bg-2)] py-20 md:py-28">
+    <section id="workflows" className="border-t border-[var(--color-line-2)] py-20 md:py-28">
       <Container>
         <SectionHeader
           eyebrow="Workflows"
@@ -41,21 +41,18 @@ export function Workflows() {
           description="Pick the shape that fits your practice. The same matter graph powers all of them."
         />
 
-        <div className="mt-16 grid gap-6 lg:grid-cols-3">
+        {/* Three ruled columns from a laptop up, a ruled stack below it. */}
+        <div className="mt-12 grid border-t border-[var(--color-line)] lg:grid-cols-3">
           {flows.map((flow, idx) => (
             <article
               key={flow.persona}
-              className="relative flex flex-col rounded-2xl border border-[var(--color-line)] bg-white p-7 shadow-[var(--shadow-soft)]"
+              className="border-b border-[var(--color-line)] py-7 lg:border-b-0 lg:border-l lg:px-7 lg:first:border-l-0 lg:first:pl-0 lg:last:pr-0"
             >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-ink)] text-xs font-semibold text-white">
-                  {idx + 1}
-                </span>
-                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--color-mute-2)]">
-                  {flow.persona}
-                </span>
+              <div className="flex items-center gap-3 text-[0.8125rem] font-medium text-[var(--color-mute)]">
+                <span className="tabular">{idx + 1}</span>
+                <span>{flow.persona}</span>
               </div>
-              <h3 className="mt-4 text-xl font-semibold tracking-tight text-[var(--color-ink)]">
+              <h3 className="font-display mt-4 text-[1.625rem] font-normal leading-[1.15] tracking-[-0.018em] text-[var(--color-ink)]">
                 {flow.headline}
               </h3>
               <ul className="mt-5 space-y-3 text-sm text-[var(--color-ink-2)]">
@@ -63,7 +60,7 @@ export function Workflows() {
                   <li key={b} className="flex gap-3">
                     <span
                       aria-hidden
-                      className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-brand-500)]"
+                      className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-[var(--color-ink-3)]"
                     />
                     <span className="leading-relaxed">{b}</span>
                   </li>

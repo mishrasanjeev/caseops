@@ -4,7 +4,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from caseops_api.schemas.email_templates import (
+    MatterEmailPreviewRequest,
+    MatterEmailPreviewResponse,
+)
+from caseops_api.services.field_validation import (
+    validate_meaningful_text,
+    validate_person_or_org_name,
+    validate_phone,
+)
 
 CommunicationDirection = Literal["outbound", "inbound"]
 CommunicationChannel = Literal["email", "sms", "phone", "meeting", "note"]
@@ -88,6 +98,196 @@ class CommunicationCreateRequest(BaseModel):
             "scope already comes from the URL path."
         ),
     )
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _validate_subject(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            str(value),
+            field_label="Subject",
+            required=False,
+            min_length=2,
+            max_length=400,
+        )
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _validate_body(cls, value: object) -> str:
+        validated = validate_meaningful_text(
+            "" if value is None else str(value),
+            field_label="Body",
+            required=True,
+            min_length=2,
+            max_length=20000,
+            allow_multiline=True,
+        )
+        assert validated is not None
+        return validated
+
+    @field_validator("recipient_name", mode="before")
+    @classmethod
+    def _validate_recipient_name(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            str(value),
+            field_label="Recipient",
+            required=False,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("recipient_phone", mode="before")
+    @classmethod
+    def _validate_recipient_phone(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_phone(str(value), field_label="Recipient phone", required=False)
+
+
+class CommunicationUpdateRequest(BaseModel):
+    """BUG-042: edit a manually logged communication."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    direction: CommunicationDirection | None = None
+    channel: CommunicationChannel | None = None
+    subject: str | None = Field(default=None, max_length=400)
+    body: str | None = Field(default=None, min_length=1, max_length=20000)
+    recipient_name: str | None = Field(default=None, max_length=255)
+    recipient_email: EmailStr | None = None
+    recipient_phone: str | None = Field(default=None, max_length=64)
+    occurred_at: datetime | None = None
+    client_id: str | None = None
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _validate_subject(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            str(value),
+            field_label="Subject",
+            required=False,
+            min_length=2,
+            max_length=400,
+        )
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _validate_body(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            str(value),
+            field_label="Body",
+            required=True,
+            min_length=2,
+            max_length=20000,
+            allow_multiline=True,
+        )
+
+    @field_validator("recipient_name", mode="before")
+    @classmethod
+    def _validate_recipient_name(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            str(value),
+            field_label="Recipient",
+            required=False,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("recipient_phone", mode="before")
+    @classmethod
+    def _validate_recipient_phone(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_phone(str(value), field_label="Recipient phone", required=False)
+
+
+class ComposeEmailAttachmentSummary(BaseModel):
+    """Server-verified matter attachment bound to a Compose & Send email."""
+
+    attachment_id: str
+    filename: str
+    content_type: str | None = None
+    size_bytes: int
+    sha256_hex: str
+
+
+class MatterComposeEmailPreviewRequest(MatterEmailPreviewRequest):
+    """Compose & Send preview request supporting bound matter attachments + validation."""
+
+    attachment_ids: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("attachment_ids", mode="after")
+    @classmethod
+    def _normalize_attachment_ids(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw in values:
+            item = raw.strip()
+            if not item:
+                raise ValueError("Attachment ID cannot be blank.")
+            if item not in seen:
+                seen.add(item)
+                cleaned.append(item)
+        return cleaned
+
+    @field_validator("recipient_name", mode="before")
+    @classmethod
+    def _validate_recipient_name(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            str(value),
+            field_label="Recipient name",
+            required=False,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _validate_subject(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            str(value),
+            field_label="Subject",
+            required=True,
+            min_length=2,
+            max_length=400,
+        )
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _validate_body(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            str(value),
+            field_label="Message",
+            required=True,
+            min_length=2,
+            max_length=20000,
+            allow_multiline=True,
+        )
+
+
+class MatterComposeEmailPreviewResponse(MatterEmailPreviewResponse):
+    attachments: list[ComposeEmailAttachmentSummary] = Field(default_factory=list)
+
+
+class MatterComposeEmailSendRequest(MatterComposeEmailPreviewRequest):
+    """Compose & Send delivery request requiring a bound server-issued preview token."""
+
+    preview_token: str = Field(min_length=1, max_length=256)
 
 
 class CommunicationListResponse(BaseModel):

@@ -53,7 +53,6 @@ from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     Draft,
     DraftStatus,
-    Matter,
     MatterAttachment,
 )
 from caseops_api.schemas.drafting_templates import DraftTemplateType
@@ -78,6 +77,41 @@ class FilingBundleResult:
     memorandum_filename: str
     vakalat_source: str  # "draft:<id>" | "placeholder"
     exhibit_count: int
+
+
+@dataclass(frozen=True)
+class _BundleMatterSnapshot:
+    id: str
+    title: str
+    matter_code: str
+    court_name: str | None
+    practice_area: str | None
+    forum_level: str | None
+
+
+@dataclass(frozen=True)
+class _BundleVakalatSnapshot:
+    draft_id: str
+    revision: int
+    status_label: str
+    body: str
+    review_required: bool
+    template_manifest: dict
+
+
+@dataclass(frozen=True)
+class _BundleAttachmentSnapshot:
+    id: str
+    storage_key: str
+    original_filename: str
+    content_type: str | None
+    size_bytes: int | None
+
+
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
 
 def render_filing_bundle(
@@ -165,28 +199,58 @@ def render_filing_bundle(
     except json.JSONDecodeError:
         citations = []
 
+    matter_snapshot = _BundleMatterSnapshot(
+        id=matter.id,
+        title=matter.title,
+        matter_code=matter.matter_code,
+        court_name=matter.court_name,
+        practice_area=matter.practice_area,
+        forum_level=matter.forum_level,
+    )
+    draft_title = draft.title
+    draft_type = str(draft.draft_type)
+    draft_status = str(draft.status)
+    draft_review_required = draft.review_required
+    version_revision = version.revision
+    version_body = version.body
+    version_manifest = _load_manifest(version.template_manifest_json, {})
+
+    vakalat_snapshot = _load_vakalat_snapshot(
+        session,
+        matter=matter_snapshot,
+        explicit_vakalat_draft_id=vakalat_draft_id,
+    )
+    attachment_snapshots = _load_attachment_snapshots(
+        session,
+        matter=matter_snapshot,
+        attachment_ids=attachment_ids,
+    )
+
+    # All database reads are complete; release the read-only transaction before
+    # PDF rendering, GCS object fetches, and ZIP assembly.
+    _release_read_only_tx_before_io(session)
+
     memorandum_pdf = render_pdf_bytes(
         profile=profile,
-        title=draft.title,
-        matter_title=matter.title,
-        matter_code=matter.matter_code,
-        draft_type=str(draft.draft_type),
-        revision=version.revision,
-        status_label=str(draft.status),
-        body=version.body,
+        title=draft_title,
+        matter_title=matter_snapshot.title,
+        matter_code=matter_snapshot.matter_code,
+        draft_type=draft_type,
+        revision=version_revision,
+        status_label=draft_status,
+        body=version_body,
         citations=citations,
-        review_required=draft.review_required,
-        template_manifest=_load_manifest(version.template_manifest_json, {}),
+        review_required=draft_review_required,
+        template_manifest=version_manifest,
     )
 
-    vakalat_pdf, vakalat_source = _resolve_and_render_vakalat(
-        session,
-        matter=matter,
-        explicit_vakalat_draft_id=vakalat_draft_id,
+    vakalat_pdf, vakalat_source = _render_vakalat(
+        matter=matter_snapshot,
+        vakalat=vakalat_snapshot,
         profile=profile,
     )
 
-    estamp_pdf = _render_estamp_placeholder(profile=profile, matter=matter)
+    estamp_pdf = _render_estamp_placeholder(profile=profile, matter=matter_snapshot)
 
     # A bundle is one file, so it gets the same ceiling as any file CaseOps
     # accepts (max_attachment_size_bytes, 25 MiB by default). Exhibits stop
@@ -194,24 +258,22 @@ def render_filing_bundle(
     # written at it.
     max_bytes = get_settings().max_attachment_size_bytes
     try:
-        selected_attachments = _select_attachments(
-            session,
-            matter=matter,
-            attachment_ids=attachment_ids,
+        selected_attachments = _read_attachments(
+            attachment_snapshots,
             max_bytes=max_bytes,
         )
 
         index_pdf = _render_index_pdf(
             profile=profile,
-            matter=matter,
-            draft=draft,
-            revision=version.revision,
+            matter=matter_snapshot,
+            draft_title=draft_title,
+            revision=version_revision,
             vakalat_source=vakalat_source,
             attachments=selected_attachments,
         )
 
-        safe_title = _safe_segment(draft.title)
-        memorandum_filename = f"01-memorandum-{safe_title}-r{version.revision}.pdf"
+        safe_title = _safe_segment(draft_title)
+        memorandum_filename = f"01-memorandum-{safe_title}-r{version_revision}.pdf"
 
         buf = CappedZipBuffer(max_bytes)
         with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -236,8 +298,8 @@ def render_filing_bundle(
         ) from None
 
     bundle_filename = (
-        f"{_safe_segment(matter.matter_code)}"
-        f"-{safe_title}-r{version.revision}-{profile.key}-bundle.zip"
+        f"{_safe_segment(matter_snapshot.matter_code)}"
+        f"-{safe_title}-r{version_revision}-{profile.key}-bundle.zip"
     )
 
     return FilingBundleResult(
@@ -250,19 +312,13 @@ def render_filing_bundle(
     )
 
 
-def _resolve_and_render_vakalat(
+def _load_vakalat_snapshot(
     session: Session,
     *,
-    matter: Matter,
+    matter: _BundleMatterSnapshot,
     explicit_vakalat_draft_id: str | None,
-    profile: CourtFormatProfile,
-) -> tuple[bytes, str]:
-    """Pick the vakalat to include and return ``(pdf_bytes, source_tag)``.
-
-    Source tag is ``draft:<id>`` for a real vakalat draft; ``placeholder``
-    for the auto-generated stand-in. The placeholder is deliberate — it
-    forces the lawyer to slot in the executed vakalat before filing
-    rather than letting the bundle ship without one."""
+) -> _BundleVakalatSnapshot | None:
+    """Resolve vakalatnama draft metadata while in the Phase 1 read transaction."""
     if explicit_vakalat_draft_id:
         vakalat_draft = session.scalar(
             select(Draft)
@@ -299,13 +355,38 @@ def _resolve_and_render_vakalat(
         )
 
     if vakalat_draft is None:
-        return _render_vakalat_placeholder(profile=profile, matter=matter), "placeholder"
+        return None
 
     target_version = next(
         (v for v in vakalat_draft.versions if v.id == vakalat_draft.current_version_id),
         None,
     )
     if target_version is None:
+        return None
+
+    return _BundleVakalatSnapshot(
+        draft_id=vakalat_draft.id,
+        revision=target_version.revision,
+        status_label=str(vakalat_draft.status),
+        body=target_version.body,
+        review_required=vakalat_draft.review_required,
+        template_manifest=_load_manifest(target_version.template_manifest_json, {}),
+    )
+
+
+def _render_vakalat(
+    *,
+    matter: _BundleMatterSnapshot,
+    vakalat: _BundleVakalatSnapshot | None,
+    profile: CourtFormatProfile,
+) -> tuple[bytes, str]:
+    """Render the resolved vakalatnama or a placeholder page.
+
+    Source tag is ``draft:<id>`` for a real vakalat draft; ``placeholder``
+    for the auto-generated stand-in. The placeholder is deliberate — it
+    forces the lawyer to slot in the executed vakalat before filing
+    rather than letting the bundle ship without one."""
+    if vakalat is None:
         return _render_vakalat_placeholder(profile=profile, matter=matter), "placeholder"
 
     pdf = render_pdf_bytes(
@@ -314,18 +395,18 @@ def _resolve_and_render_vakalat(
         matter_title=matter.title,
         matter_code=matter.matter_code,
         draft_type="vakalat",
-        revision=target_version.revision,
-        status_label=str(vakalat_draft.status),
-        body=target_version.body,
+        revision=vakalat.revision,
+        status_label=vakalat.status_label,
+        body=vakalat.body,
         citations=[],
-        review_required=vakalat_draft.review_required,
-        template_manifest=_load_manifest(target_version.template_manifest_json, {}),
+        review_required=vakalat.review_required,
+        template_manifest=vakalat.template_manifest,
     )
-    return pdf, f"draft:{vakalat_draft.id}"
+    return pdf, f"draft:{vakalat.draft_id}"
 
 
 def _render_vakalat_placeholder(
-    *, profile: CourtFormatProfile, matter: Matter,
+    *, profile: CourtFormatProfile, matter: _BundleMatterSnapshot,
 ) -> bytes:
     body = (
         "This page is a placeholder for the executed VAKALATNAMA.\n\n"
@@ -351,7 +432,7 @@ def _render_vakalat_placeholder(
 
 
 def _render_estamp_placeholder(
-    *, profile: CourtFormatProfile, matter: Matter,
+    *, profile: CourtFormatProfile, matter: _BundleMatterSnapshot,
 ) -> bytes:
     body = (
         "E-STAMP PLACEHOLDER\n\n"
@@ -382,19 +463,13 @@ def _render_estamp_placeholder(
     )
 
 
-def _select_attachments(
+def _load_attachment_snapshots(
     session: Session,
     *,
-    matter: Matter,
+    matter: _BundleMatterSnapshot,
     attachment_ids: list[str] | None,
-    max_bytes: int,
-) -> list[tuple[MatterAttachment, bytes]]:
-    """Read selected attachments off disk + return ``(row, bytes)`` pairs.
-
-    Defaults to all attachments on the matter when ``attachment_ids`` is
-    None. Attachments that no longer exist on disk are silently skipped
-    — the index page in the bundle records the omission so the lawyer
-    is not surprised at the bar room."""
+) -> list[_BundleAttachmentSnapshot]:
+    """Load selected attachment metadata before releasing the read transaction."""
     query = (
         select(MatterAttachment)
         .where(MatterAttachment.matter_id == matter.id)
@@ -419,9 +494,31 @@ def _select_attachments(
                 ),
             )
 
-    out: list[tuple[MatterAttachment, bytes]] = []
+    return [
+        _BundleAttachmentSnapshot(
+            id=row.id,
+            storage_key=row.storage_key,
+            original_filename=row.original_filename,
+            content_type=row.content_type,
+            size_bytes=row.size_bytes,
+        )
+        for row in rows
+    ]
+
+
+def _read_attachments(
+    snapshots: list[_BundleAttachmentSnapshot],
+    *,
+    max_bytes: int,
+) -> list[tuple[_BundleAttachmentSnapshot, bytes]]:
+    """Read selected attachments off storage + return ``(snapshot, bytes)`` pairs.
+
+    Attachments that no longer exist on storage are silently skipped — the index
+    page in the bundle records the omission so the lawyer is not surprised at
+    the bar room."""
+    out: list[tuple[_BundleAttachmentSnapshot, bytes]] = []
     total = 0
-    for row in rows:
+    for row in snapshots:
         path = resolve_storage_path(row.storage_key)
         if not path.exists():
             # Skip unreadable files; the index page will note the gap.
@@ -442,11 +539,11 @@ def _select_attachments(
 def _render_index_pdf(
     *,
     profile: CourtFormatProfile,
-    matter: Matter,
-    draft: Draft,
+    matter: _BundleMatterSnapshot,
+    draft_title: str,
     revision: int,
     vakalat_source: str,
-    attachments: list[tuple[MatterAttachment, bytes]],
+    attachments: list[tuple[_BundleAttachmentSnapshot, bytes]],
 ) -> bytes:
     lines: list[str] = []
     lines.append(f"Matter   : {matter.title}")
@@ -459,7 +556,7 @@ def _render_index_pdf(
     lines.append("Bundle contents")
     lines.append("---------------")
     lines.append("00. This index")
-    lines.append(f"01. Memorandum / petition (revision {revision}) — {draft.title}")
+    lines.append(f"01. Memorandum / petition (revision {revision}) — {draft_title}")
 
     if vakalat_source.startswith("draft:"):
         lines.append("02. Vakalatnama (executed draft)")

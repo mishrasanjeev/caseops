@@ -10,9 +10,10 @@ const base =
   "inline-flex items-center justify-center gap-2 [font-weight:var(--button-weight)] rounded-[var(--radius-md)] transition-all disabled:opacity-60 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]";
 
 const variants: Record<Variant, string> = {
-  // The one filled button: a screen has exactly one primary action.
+  // Fill and text come from tokens: on a dark band of a public page the
+  // filled button is the light one; on product screens it is brand indigo.
   primary:
-    "bg-[var(--button-primary-bg)] text-white hover:bg-[var(--button-primary-bg-hover)] shadow-[var(--shadow-soft)]",
+    "bg-[var(--button-primary-bg)] text-[var(--button-primary-text)] hover:bg-[var(--button-primary-bg-hover)] shadow-[var(--shadow-soft)]",
   // A second-rank action in the action colour: outlined, never filled, so it
   // cannot be mistaken for the primary.
   secondary:
@@ -20,11 +21,11 @@ const variants: Record<Variant, string> = {
   ghost:
     "bg-transparent text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
   outline:
-    "bg-white border border-[var(--button-outline-border)] text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] hover:text-[var(--color-ink)]",
+    "bg-[var(--button-outline-bg)] border border-[var(--button-outline-border)] text-[var(--color-ink-2)] hover:border-[var(--color-ink-3)] hover:text-[var(--color-ink)]",
   // The chosen option of a toggle. It is a state, not an action, so it is
   // filled in ink and never in the primary action colour.
   selected:
-    "bg-[var(--color-ink)] border border-[var(--color-ink)] text-white",
+    "bg-[var(--color-ink)] border border-[var(--color-ink)] text-[var(--button-primary-text)]",
 };
 
 const sizes: Record<Size, string> = {

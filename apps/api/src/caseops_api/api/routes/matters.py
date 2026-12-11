@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
+import zipfile
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
@@ -33,6 +35,7 @@ from caseops_api.core.rate_limit import (
     limiter,
     tenant_aware_key,
 )
+from caseops_api.db.models import MatterAttachment
 from caseops_api.schemas.affidavit_intelligence import AffidavitIntelligenceResponse
 from caseops_api.schemas.audit import MatterAuditListResponse
 from caseops_api.schemas.billing import (
@@ -191,6 +194,7 @@ from caseops_api.services.deadlines import (
     update_deadline,
 )
 from caseops_api.services.document_dispatch import dispatch_document_processing_job
+from caseops_api.services.document_storage import resolve_storage_path, sanitize_filename
 from caseops_api.services.draft_compare import DraftCompareResult
 from caseops_api.services.draft_pdf_export import render_version_pdf
 from caseops_api.services.drafting import (
@@ -295,6 +299,7 @@ from caseops_api.services.matter_timeline import (
     timeline_source_limit,
 )
 from caseops_api.services.matters import (
+    _get_matter_model,
     create_matter,
     create_matter_attachment,
     create_matter_court_order,
@@ -305,9 +310,6 @@ from caseops_api.services.matters import (
     create_matter_task,
     create_time_entry,
     get_matter,
-    get_matter_attachment_bulk_download,
-    get_matter_attachment_download,
-    get_matter_attachment_preview,
     get_matter_dashboard_summary,
     get_matter_invoice_pdf,
     get_matter_portfolio_health,
@@ -336,6 +338,7 @@ from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 from caseops_api.services.today_view import build_matter_next_action
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
 
@@ -351,6 +354,7 @@ MatterArchiver = Annotated[SessionContext, Depends(require_capability("matters:a
 DraftCreator = Annotated[SessionContext, Depends(require_capability("drafts:create"))]
 DraftEditor = Annotated[SessionContext, Depends(require_capability("drafts:edit"))]
 DraftGenerator = Annotated[SessionContext, Depends(require_capability("drafts:generate"))]
+AIGenerator = Annotated[SessionContext, Depends(require_capability("ai:generate"))]
 DraftReviewer = Annotated[SessionContext, Depends(require_capability("drafts:review"))]
 DraftFinalizer = Annotated[SessionContext, Depends(require_capability("drafts:finalize"))]
 HearingPackGenerator = Annotated[
@@ -439,6 +443,8 @@ def current_company_matter_hearing_portfolio(
         ),
     ),
     limit: int = Query(default=500, ge=1, le=1000),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
 ) -> MatterHearingPortfolioResponse:
     return list_matter_hearing_portfolio(
         session,
@@ -446,6 +452,8 @@ def current_company_matter_hearing_portfolio(
         hearing_date=hearing_date,
         upcoming=upcoming,
         limit=limit,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -459,11 +467,13 @@ def current_company_matter_hearing_follow_up(
     session: DbSession,
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0, le=1_000_000),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
     queue: Literal["overdue", "missing_date"] | None = Query(
         default=None,
         description=(
             "Read the rows of one queue only (the other list comes back empty). "
-            "Both counts are always returned."
+            "Both counts are returned when include_total is true."
         ),
     ),
 ) -> MatterHearingFollowUpResponse:
@@ -472,6 +482,8 @@ def current_company_matter_hearing_follow_up(
         context=context,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
         queue=queue,
     )
 
@@ -692,7 +704,8 @@ async def dry_run_current_company_matter_import(
             MATTER_IMPORT_DOCUMENT_MANIFEST_MAX_BYTES + 1
         )
         document_filenames.extend(
-            parse_matter_import_document_manifest(
+            await run_in_threadpool(
+                parse_matter_import_document_manifest,
                 filename=document_manifest.filename or "documents.txt",
                 content=manifest_content,
             )
@@ -700,7 +713,8 @@ async def dry_run_current_company_matter_import(
     if document_archive is not None:
         archive_content = await document_archive.read(MATTER_IMPORT_DOCUMENT_ARCHIVE_MAX_BYTES + 1)
         document_filenames.extend(
-            parse_matter_import_document_archive(
+            await run_in_threadpool(
+                parse_matter_import_document_archive,
                 filename=document_archive.filename or "documents.zip",
                 content_type=document_archive.content_type,
                 content=archive_content,
@@ -953,6 +967,8 @@ def get_current_company_matter_audit_events(
     keyword: str | None = Query(default=None, max_length=255),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: bool = True,
 ) -> MatterAuditListResponse:
     return list_matter_audit_events(
         session,
@@ -965,6 +981,8 @@ def get_current_company_matter_audit_events(
         keyword=keyword,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -1544,7 +1562,7 @@ def get_current_company_matter_summary(
 def post_current_company_matter_summary_regenerate(
     request: Request,
     matter_id: str,
-    context: CurrentContext,
+    context: AIGenerator,
     session: DbSession,
 ) -> MatterExecutiveSummary:
     # EG-005 (2026-04-23): the service caches on the matter row.
@@ -3074,6 +3092,41 @@ def delete_current_company_matter_attachment(
     )
 
 
+def _release_read_only_tx_before_io(session: DbSession) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
+def _load_matter_attachment_for_io(
+    session: DbSession,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    attachment_id: str,
+) -> tuple[str, str, str, str | None]:
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
+    attachment = session.scalar(
+        select(MatterAttachment).where(
+            MatterAttachment.id == attachment_id,
+            MatterAttachment.matter_id == matter.id,
+        )
+    )
+    if not attachment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found.")
+    return (
+        attachment.id,
+        attachment.storage_key,
+        attachment.original_filename,
+        attachment.content_type,
+    )
+
+
 @router.get(
     "/{matter_id}/attachments/bulk-download",
     response_class=Response,
@@ -3085,18 +3138,75 @@ def download_current_company_matter_attachments_bulk(
     session: DbSession,
     attachment_ids: Annotated[list[str], Query(min_length=1)],
 ) -> Response:
-    archive_body, filename, attachment_count = get_matter_attachment_bulk_download(
+    matter = _get_matter_model(
         session,
         context=context,
         matter_id=matter_id,
-        attachment_ids=attachment_ids,
+        load_locked_children=False,
     )
+    ordered_ids = list(dict.fromkeys([attachment_id.strip() for attachment_id in attachment_ids]))
+    ordered_ids = [attachment_id for attachment_id in ordered_ids if attachment_id]
+    if not ordered_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Select at least one attachment to download.",
+        )
+    if len(ordered_ids) > 50:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bulk download supports up to 50 attachments at a time.",
+        )
+
+    attachments = list(
+        session.scalars(
+            select(MatterAttachment).where(
+                MatterAttachment.matter_id == matter.id,
+                MatterAttachment.id.in_(ordered_ids),
+            )
+        )
+    )
+    by_id = {attachment.id: attachment for attachment in attachments}
+    if len(by_id) != len(ordered_ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or more selected attachments were not found on this matter.",
+        )
+
+    archive_name = sanitize_filename(f"{matter.matter_code or matter.id}-documents.zip")
+    items = [
+        (by_id[attachment_id].storage_key, by_id[attachment_id].original_filename or "document")
+        for attachment_id in ordered_ids
+    ]
+    _release_read_only_tx_before_io(session)
+
+    archive = io.BytesIO()
+    used_names: dict[str, int] = {}
+    with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for index, (storage_key, original_filename) in enumerate(items, start=1):
+            storage_path = resolve_storage_path(storage_key)
+            if not storage_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="One or more selected attachment files are no longer available.",
+                )
+            base_name = sanitize_filename(original_filename)
+            name_count = used_names.get(base_name, 0)
+            used_names[base_name] = name_count + 1
+            if name_count:
+                stem, dot, suffix = base_name.rpartition(".")
+                duplicate_suffix = str(name_count + 1)
+                if dot:
+                    base_name = f"{stem}-{duplicate_suffix}{dot}{suffix}"
+                else:
+                    base_name = f"{base_name}-{duplicate_suffix}"
+            zf.write(storage_path, arcname=f"{index:02d}-{base_name}")
+
     return Response(
-        content=archive_body,
+        content=archive.getvalue(),
         media_type="application/zip",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-CaseOps-Attachment-Count": str(attachment_count),
+            "Content-Disposition": f'attachment; filename="{archive_name}"',
+            "X-CaseOps-Attachment-Count": str(len(items)),
         },
     )
 
@@ -3113,14 +3223,20 @@ def download_current_company_matter_attachment(
     session: DbSession,
     inline: bool = Query(default=False),
 ) -> FileResponse:
-    attachment, storage_path = get_matter_attachment_download(
+    _att_id, storage_key, filename, content_type = _load_matter_attachment_for_io(
         session,
         context=context,
         matter_id=matter_id,
         attachment_id=attachment_id,
     )
-    media_type = attachment.content_type or "application/octet-stream"
-    filename = attachment.original_filename
+    _release_read_only_tx_before_io(session)
+    storage_path = resolve_storage_path(storage_key)
+    if not storage_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attachment file is no longer available.",
+        )
+    media_type = content_type or "application/octet-stream"
     disposition = "attachment"
     if inline:
         suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -3141,7 +3257,7 @@ def download_current_company_matter_attachment(
         media_type = expected_types[suffix]
         disposition = "inline"
     return FileResponse(
-        path=storage_path,
+        path=str(storage_path),
         media_type=media_type,
         filename=filename,
         content_disposition_type=disposition,
@@ -3164,11 +3280,80 @@ def preview_current_company_matter_attachment(
     context: CurrentContext,
     session: DbSession,
 ) -> MatterAttachmentPreviewResponse:
-    return get_matter_attachment_preview(
+    att_id, storage_key, original_filename, content_type = _load_matter_attachment_for_io(
         session,
         context=context,
         matter_id=matter_id,
         attachment_id=attachment_id,
+    )
+    _release_read_only_tx_before_io(session)
+    storage_path = resolve_storage_path(storage_key)
+    if not storage_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attachment file is no longer available.",
+        )
+    filename = original_filename or "attachment.docx"
+    if not filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Only DOCX files support inline preview.",
+        )
+    if storage_path.stat().st_size > 32 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="This document is too large for inline preview; download it instead.",
+        )
+    try:
+        from docx import Document
+
+        from caseops_api.services import matters as matters_service
+
+        matters_service._validate_docx_preview_archive(str(storage_path))
+        document = Document(io.BytesIO(storage_path.read_bytes()))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("DOCX preview failed for attachment_id=%s: %s", att_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This DOCX could not be rendered for preview; download it instead.",
+        ) from exc
+
+    paragraphs: list[str] = []
+    total_chars = 0
+    for paragraph in document.paragraphs:
+        text_value = " ".join(paragraph.text.split())
+        if not text_value:
+            continue
+        remaining = 500_000 - total_chars
+        if remaining <= 0:
+            break
+        text_value = text_value[:remaining]
+        paragraphs.append(text_value)
+        total_chars += len(text_value)
+        if len(paragraphs) >= 5_000:
+            break
+
+    table_rows: list[list[str]] = []
+    for table in document.tables:
+        for row in table.rows:
+            cells: list[str] = []
+            for cell in row.cells[:100]:
+                cell_text = " ".join(cell.text.split())[:10_000]
+                cells.append(cell_text)
+            if cells:
+                table_rows.append(cells)
+            if len(table_rows) >= 5_000:
+                break
+        if len(table_rows) >= 5_000:
+            break
+
+    return MatterAttachmentPreviewResponse(
+        attachment_id=att_id,
+        filename=filename,
+        content_type=content_type
+        or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        paragraphs=paragraphs,
+        table_rows=table_rows,
     )
 
 
@@ -3426,6 +3611,7 @@ def post_current_company_matter_draft_generate(
         draft_id=draft_id,
         focus_note=payload.focus_note,
         template_key=payload.template_key,
+        court_profile_key=payload.court_profile,
     )
     return DraftRecord.model_validate(load_draft_record(draft))
 
@@ -3656,6 +3842,7 @@ class FilingChecklistItemResponse(BaseModel):
     required: bool
     auto_satisfied: bool
     auto_satisfied_reason: str | None = None
+    checked: bool = False
 
 
 class FilingRequiredFieldFindingResponse(BaseModel):
@@ -3674,6 +3861,7 @@ class FilingChecklistResponse(BaseModel):
     court_profile_key: str
     court_display_name: str
     items: list[FilingChecklistItemResponse]
+    checked_items: dict[str, bool] = {}
     court_fee_note: str
     limitation_note: str | None = None
     copies_required: int
@@ -3736,9 +3924,11 @@ def get_current_company_matter_draft_filing_checklist(
                 required=item.required,
                 auto_satisfied=item.auto_satisfied,
                 auto_satisfied_reason=item.auto_satisfied_reason,
+                checked=item.checked,
             )
             for item in checklist.items
         ],
+        checked_items=checklist.checked_items,
         court_fee_note=checklist.court_fee_note,
         limitation_note=checklist.limitation_note,
         copies_required=checklist.copies_required,

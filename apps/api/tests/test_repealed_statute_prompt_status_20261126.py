@@ -408,6 +408,7 @@ READS_STATUTE_TEXT_WITHOUT_AN_ANSWER_PROMPT = {
     "statute_selection": "the attachable-provision predicate and the caution itself",
     "statute_source_governance": "diffs reviewed source text; no model call",
     "statute_vectors": "chunking, embedding and reranker scoring; no generated answer",
+    "statutes_catalog": "serialises statute section catalog and curator endpoints; no model call",
 }
 
 

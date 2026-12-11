@@ -158,14 +158,16 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     await statusSelect.click();
     await expect(page.getByRole("option", { name: "Dispose" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(dialog).toContainText(/not an intake gate/i);
+    await expect(dialog).toContainText(
+      /New matters start Active by default\. Potential conflicts automatically place the matter on hold/i,
+    );
 
     const code = uniqueCode("RAM715A");
     await dialog.getByLabel("Title").fill("Ram default Active matter");
     await dialog.getByLabel("Matter code").fill(code);
     await dialog.getByLabel("Practice area").fill("Commercial Litigation");
     await dialog.getByLabel("Client name").fill("Ram Regression Client");
-    await dialog.getByLabel("Opposing party").fill("Ram Regression Opponent");
+    await dialog.getByLabel("Opposing party").fill("Meridian Adverse Party");
     await expect(page.getByTestId("new-matter-forum-state")).toHaveValue("Delhi");
 
     const createResponse = page.waitForResponse(
@@ -352,7 +354,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
     // It is advisory and must not weaken any terminal-state guard.
     await runClearedConflictCheck(
       firstMatter.id,
-      "Ram Regression Opponent",
+      "Meridian Adverse Party",
       "run pre-disposal conflict check",
     );
 

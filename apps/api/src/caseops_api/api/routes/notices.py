@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
 
 from caseops_api.api.dependencies import (
@@ -17,6 +17,8 @@ from caseops_api.schemas.notices import (
     NoticeListResponse,
     NoticeOwnerOption,
     NoticeRecord,
+    NoticeSourceKind,
+    NoticeSummaryResponse,
     NoticeUpdateRequest,
 )
 from caseops_api.schemas.storage_governance import StorageUploadPolicy
@@ -24,6 +26,7 @@ from caseops_api.services.notices import (
     create_notice,
     get_notice,
     get_notice_download,
+    get_notice_summary,
     list_notice_owners,
     list_notices,
     update_notice,
@@ -74,6 +77,25 @@ def post_current_company_notice(
     session: DbSession,
 ) -> NoticeRecord:
     return create_notice(session, context=context, payload=payload)
+
+
+@router.get(
+    "/summary",
+    response_model=NoticeSummaryResponse,
+    summary="Aggregate counts for visible notices independent of pagination and filters",
+)
+def get_current_company_notice_summary(
+    context: CurrentContext,
+    session: DbSession,
+    matter_id: Annotated[str | None, Query(max_length=36)] = None,
+    source_kind: Annotated[NoticeSourceKind | None, Query()] = None,
+) -> NoticeSummaryResponse:
+    return get_notice_summary(
+        session,
+        context=context,
+        matter_id=matter_id,
+        source_kind=source_kind,
+    )
 
 
 @router.get(

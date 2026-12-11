@@ -19,12 +19,18 @@ event records the dispatch outcome explicitly.
 """
 from __future__ import annotations
 
+import base64
 import logging
+import re
+from datetime import date
 from urllib.parse import quote
 
 import httpx
 
 from caseops_api.core.settings import get_settings, is_non_local_env
+from caseops_api.services.display_dates import format_display_date
+from caseops_api.services.matter_billing import format_money_minor
+from caseops_api.services.sendgrid_transport import _send_via_sendgrid
 
 logger = logging.getLogger(__name__)
 
@@ -109,4 +115,139 @@ def send_portal_magic_link(
     return False, f"sendgrid {response.status_code}: {response.text[:200]}"
 
 
-__all__ = ["portal_verify_url", "send_portal_magic_link"]
+def _safe_attachment_slug(invoice_number: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", (invoice_number or "").strip()).strip(".-")
+    return slug or "invoice"
+
+
+def _send_via_sendgrid_with_attachments(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    subject: str,
+    body_text: str,
+    attachments: list[dict[str, str]],
+) -> tuple[bool, str | None, str | None]:
+    """SendGrid v3 dispatch for issued invoice emails carrying a PDF attachment."""
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, None, "sendgrid not configured"
+    to_block: dict[str, str] = {"email": to_email}
+    if recipient_name:
+        to_block["name"] = recipient_name
+    payload: dict[str, object] = {
+        "personalizations": [{"to": [to_block]}],
+        "from": {
+            "email": settings.sendgrid_sender_email,
+            "name": settings.sendgrid_sender_name,
+        },
+        "subject": subject,
+        "content": [{"type": "text/plain", "value": body_text}],
+        "attachments": attachments,
+    }
+    response = httpx.post(
+        "https://api.sendgrid.com/v3/mail/send",
+        headers={
+            "Authorization": f"Bearer {settings.sendgrid_api_key}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
+    )
+    if response.status_code in (200, 202):
+        return True, response.headers.get("X-Message-Id"), None
+    return False, None, f"sendgrid_http_{response.status_code}: {response.text[:240]}"
+
+
+def send_issued_invoice_email(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    company_display_name: str,
+    matter_title: str,
+    invoice_number: str,
+    issued_on: date,
+    total_amount_minor: int,
+    currency: str,
+    pdf_bytes: bytes,
+) -> tuple[bool, str | None]:
+    """Email an issued invoice with its PDF attached (BUG-067).
+
+    Only called upon issuance — never for drafts. Formats the invoice date as
+    DD-MM-YYYY (BUG-044) and dispatches via ``_send_via_sendgrid_with_attachments``.
+    """
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, "sendgrid not configured"
+    if not _delivery_enabled():
+        return False, "non-prod"
+
+    formatted_date = format_display_date(issued_on)
+    formatted_total = format_money_minor(total_amount_minor, currency)
+    greeting = f"Hi {recipient_name}," if recipient_name else "Hello,"
+    subject = f"Invoice {invoice_number} issued — {matter_title}"
+    body_text = (
+        f"{greeting}\n\n"
+        f"{company_display_name} has approved and issued invoice {invoice_number}.\n\n"
+        f"Invoice Number: {invoice_number}\n"
+        f"Matter: {matter_title}\n"
+        f"Invoice Date: {formatted_date}\n"
+        f"Total Amount: {formatted_total}\n\n"
+        "A copy of the issued invoice PDF is attached to this email.\n\n"
+        "— CaseOps"
+    )
+    attachment_filename = f"invoice-{_safe_attachment_slug(invoice_number)}.pdf"
+    attachments = [
+        {
+            "content": base64.b64encode(pdf_bytes).decode("ascii"),
+            "filename": attachment_filename,
+            "type": "application/pdf",
+            "disposition": "attachment",
+        }
+    ]
+    try:
+        delivered, _provider_id, error = _send_via_sendgrid_with_attachments(
+            to_email=to_email,
+            recipient_name=recipient_name,
+            subject=subject,
+            body_text=body_text,
+            attachments=attachments,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("portal_mailer.invoice_dispatch.failed", exc_info=exc)
+        return False, f"network: {exc!s}"
+    return delivered, error
+
+
+def send_oc_portal_notification_email(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    subject: str,
+    body_text: str,
+) -> tuple[bool, str | None]:
+    """Send a non-fatal workflow notification email to outside counsel."""
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, "sendgrid not configured"
+    if not _delivery_enabled():
+        return False, "non-prod"
+    try:
+        delivered, _provider_id, error = _send_via_sendgrid(
+            to_email=to_email,
+            recipient_name=recipient_name,
+            subject=subject,
+            body_text=body_text,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("portal_mailer.oc_notification.failed", exc_info=exc)
+        return False, f"network: {exc!s}"
+    return delivered, error
+
+
+__all__ = [
+    "portal_verify_url",
+    "send_issued_invoice_email",
+    "send_oc_portal_notification_email",
+    "send_portal_magic_link",
+]

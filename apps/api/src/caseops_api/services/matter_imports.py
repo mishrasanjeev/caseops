@@ -17,7 +17,6 @@ from xml.sax.saxutils import escape
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from fastapi import HTTPException, status
-from openpyxl.styles.numbers import builtin_format_code, is_date_format
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -64,6 +63,7 @@ from caseops_api.services.forum_catalog import (
     normalize_forum_catalog_value,
 )
 from caseops_api.services.matter_access import visible_matters_filter
+from caseops_api.services.matter_tags import parse_tag_names_cell
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
 from caseops_api.services.matters import create_matter
 from caseops_api.services.notification_delivery import enqueue_notification_delivery_intent
@@ -76,6 +76,7 @@ MATTER_IMPORT_MAX_ROWS = 500
 MATTER_IMPORT_MAX_DOCUMENT_REFERENCES = 2000
 MATTER_IMPORT_PREVIEW_TTL = timedelta(hours=24)
 MATTER_IMPORT_STALE_AFTER = timedelta(minutes=10)
+MATTER_IMPORT_COMMIT_BATCH_SIZE = 25
 MATTER_IMPORT_XLSX_MAX_ENTRIES = 1000
 MATTER_IMPORT_XLSX_MAX_ENTRY_BYTES = 16 * 1024 * 1024
 MATTER_IMPORT_XLSX_MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
@@ -117,6 +118,7 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Claim Amount",
     "Claim Currency",
     "Claim Notes",
+    "Tags",
 ]
 
 _DEFAULT_PRACTICE_AREAS = (
@@ -264,6 +266,10 @@ _FIELD_ALIASES = {
     "documentcategory": "document_category",
     "documentcategories": "document_category",
     "category": "document_category",
+    "tags": "tags",
+    "tag": "tags",
+    "mattertags": "tags",
+    "mattertag": "tags",
 }
 
 
@@ -639,6 +645,8 @@ def _xlsx_date_style_indices(archive: zipfile.ZipFile) -> frozenset[int] | None:
         )
     except (HTTPException, KeyError, ElementTree.ParseError, DefusedXmlException):
         return None
+    from openpyxl.styles.numbers import builtin_format_code, is_date_format
+
     namespace = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     custom = {
         element.attrib.get("numFmtId", ""): element.attrib.get("formatCode", "")
@@ -2247,6 +2255,8 @@ def dry_run_bulk_matter_import(
         supplied_claim_currency = row.get("claim_currency", "").strip() or None
         claim_amount_notes = row.get("claim_amount_notes", "").strip() or None
         claim_currency: str | None = None
+        parsed_tags, tag_errors = parse_tag_names_cell(row.get("tags"))
+        errors.extend(tag_errors)
 
         if title is None:
             errors.append("Matter title is required.")
@@ -2412,6 +2422,7 @@ def dry_run_bulk_matter_import(
                             else {}
                         ),
                         "claim_amount_notes": claim_amount_notes,
+                        "tag_names": parsed_tags,
                     }
                 )
                 matter_code = validated_payload.matter_code
@@ -2479,6 +2490,7 @@ def dry_run_bulk_matter_import(
                 claim_amount_minor=claim_amount_minor,
                 claim_currency=claim_currency,
                 claim_amount_notes=claim_amount_notes,
+                tags=parsed_tags,
                 forum_candidates=list(resolved_forum.candidates),
                 document_references=document_references,
                 duplicate_candidates=duplicate_candidates,
@@ -2634,6 +2646,7 @@ def _matter_template_csv_bytes() -> bytes:
             "12,50,000.50",
             "INR",
             "Principal with interest to the date of filing.",
+            "Commercial, Arbitration",
         ]
     )
     return buffer.getvalue().encode("utf-8")
@@ -2684,6 +2697,7 @@ def _matter_template_xlsx_bytes(
             "12,50,000.50",
             "INR",
             "Principal with interest to the date of filing.",
+            "Commercial, Arbitration",
         ],
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
@@ -2742,6 +2756,14 @@ def _matter_template_xlsx_bytes(
                 + "INR), for example 12,50,000.50 or 1250000.50: at most two decimals "
                 + "and never negative. Claim Currency is a 3-letter code such as INR or "
                 + "USD and defaults to INR. Claim Notes are optional."
+            ),
+        ],
+        [
+            "Tags",
+            (
+                "Optional comma- or semicolon-separated tag names (for example "
+                + "'Commercial, Arbitration'). Existing workspace tags match "
+                + "case-insensitively and valid new tags are created automatically."
             ),
         ],
         [
@@ -2994,6 +3016,11 @@ def _job_response(
         duplicate_rows=job.duplicate_rows,
         created_count=job.created_count,
         failed_count=job.failed_count,
+        conflict_hold_count=sum(
+            1
+            for row in rows
+            if isinstance(row.normalized_json, dict) and row.normalized_json.get("conflict_hold")
+        ),
         validation_error_count=job.validation_error_count,
         error_message=job.error_message,
         uploaded_by_membership_id=job.created_by_membership_id,
@@ -3270,6 +3297,7 @@ def _payload_from_normalized(normalized: dict[str, object]) -> MatterCreateReque
                 else {}
             ),
             "claim_amount_notes": normalized.get("claim_amount_notes"),
+            "tag_names": list(normalized.get("tags") or []),
         }
     )
 
@@ -3392,72 +3420,99 @@ def commit_matter_import(
     session.commit()
 
     valid_row_ids = [row.id for row in persisted_rows if row.status == MatterImportRowStatus.VALID]
-    for row_id in valid_row_ids:
-        # Each row commits independently. Reacquire before loading/flushing the
-        # next row, without extending a tenant lock across the whole import.
+    batch_size = MATTER_IMPORT_COMMIT_BATCH_SIZE
+    for batch_start in range(0, len(valid_row_ids), batch_size):
+        batch_row_ids = valid_row_ids[batch_start : batch_start + batch_size]
+        # Acquire tenant authority admission once per batch BEFORE any row
+        # savepoint, and release it at the batch commit boundary so a large
+        # import neither commits per row nor holds a tenant lock across the
+        # whole job.
         lock_matter_private_authority(session, company_id=context.company.id)
-        row = session.get(MatterBulkImportRow, row_id)
-        if row is None:
-            continue
-        row_number = row.row_number
-        try:
-            created = create_matter(
-                session,
-                context=context,
-                payload=_payload_from_normalized(row.normalized_json),
-                commit=False,
+        batch_rows = {
+            item.id: item
+            for item in session.scalars(
+                select(MatterBulkImportRow).where(
+                    MatterBulkImportRow.id.in_(batch_row_ids)
+                )
             )
-            row.status = MatterImportRowStatus.CREATED
-            row.created_matter_id = created.id
-            row.updated_at = _now()
-            heartbeat = session.get(MatterBulkImportJob, job_id)
-            if heartbeat is not None:
-                heartbeat.updated_at = row.updated_at
-            record_from_context(
-                session,
-                context,
-                action="matter.import.row_created",
-                target_type="matter_import",
-                target_id=job_id,
-                matter_id=created.id,
-                result=AuditResult.SUCCESS,
-                metadata={"row_number": row.row_number},
-            )
-            # Matter creation, its audit/activity records, the row outcome, and
-            # the heartbeat are committed as one transaction.
-            session.commit()
-        except HTTPException as exc:
-            session.rollback()
-            row = session.get(MatterBulkImportRow, row_id)
-            if row is not None:
-                row.status = MatterImportRowStatus.FAILED
-                row.errors_json = [
+        }
+        heartbeat = session.get(MatterBulkImportJob, job_id)
+        for row_id in batch_row_ids:
+            row = batch_rows.get(row_id) or session.get(MatterBulkImportRow, row_id)
+            if row is None:
+                continue
+            row_number = row.row_number
+            row_error: str | None = None
+            try:
+                with session.begin_nested():
+                    created = create_matter(
+                        session,
+                        context=context,
+                        payload=_payload_from_normalized(row.normalized_json),
+                        commit=False,
+                    )
+                    row.status = MatterImportRowStatus.CREATED
+                    row.created_matter_id = created.id
+                    if created.conflict_status == "on_hold" or created.conflict_check is not None:
+                        updated_normalized = dict(row.normalized_json or {})
+                        updated_normalized["matter_status"] = created.status
+                        updated_normalized["conflict_hold"] = True
+                        if created.conflict_check is not None:
+                            updated_normalized["conflict_check_id"] = created.conflict_check.id
+                            updated_normalized["conflict_candidate_count"] = len(
+                                created.conflict_check.candidates
+                            )
+                            updated_normalized["conflict_candidates"] = [
+                                c.model_dump() for c in created.conflict_check.candidates
+                            ]
+                        row.normalized_json = updated_normalized
+                    row.updated_at = _now()
+                    if heartbeat is not None:
+                        heartbeat.updated_at = row.updated_at
+                    record_from_context(
+                        session,
+                        context,
+                        action="matter.import.row_created",
+                        target_type="matter_import",
+                        target_id=job_id,
+                        matter_id=created.id,
+                        result=AuditResult.SUCCESS,
+                        metadata={
+                            "row_number": row.row_number,
+                            "conflict_hold": created.conflict_status == "on_hold",
+                        },
+                    )
+                    session.flush()
+            except HTTPException as exc:
+                row_error = (
                     str(exc.detail)
                     if exc.status_code in {status.HTTP_400_BAD_REQUEST, status.HTTP_409_CONFLICT}
                     else "Matter could not be created after validation."
-                ]
-                row.updated_at = _now()
-                heartbeat = session.get(MatterBulkImportJob, job_id)
-                if heartbeat is not None:
-                    heartbeat.updated_at = row.updated_at
-                session.commit()
-        except Exception:
-            safe_job_id = job_id.replace("\r", r"\r").replace("\n", r"\n")
-            logger.exception(
-                "Unexpected matter import row failure (job_id=%s, row_number=%s)",
-                safe_job_id,
-                row_number,
-            )
-            session.rollback()
-            row = session.get(MatterBulkImportRow, row_id)
-            if row is not None:
-                row.status = MatterImportRowStatus.FAILED
-                row.errors_json = ["Matter could not be created after validation."]
-                row.updated_at = _now()
-                heartbeat = session.get(MatterBulkImportJob, job_id)
-                if heartbeat is not None:
-                    heartbeat.updated_at = row.updated_at
-                session.commit()
+                )
+            except Exception:
+                safe_job_id = job_id.replace("\r", r"\r").replace("\n", r"\n")
+                logger.exception(
+                    "Unexpected matter import row failure (job_id=%s, row_number=%s)",
+                    safe_job_id,
+                    row_number,
+                )
+                row_error = "Matter could not be created after validation."
+
+            if row_error is not None:
+                # Savepoint rollback discarded only this row's partial writes
+                # while keeping all earlier rows in the batch intact.
+                failed_row = session.get(MatterBulkImportRow, row_id)
+                if failed_row is not None:
+                    failed_row.status = MatterImportRowStatus.FAILED
+                    failed_row.errors_json = [row_error]
+                    failed_row.updated_at = _now()
+                    heartbeat = session.get(MatterBulkImportJob, job_id)
+                    if heartbeat is not None:
+                        heartbeat.updated_at = failed_row.updated_at
+                    session.flush()
+        # Commit all created/failed row outcomes, audit/activity rows, and the
+        # job heartbeat for this batch as one transaction.
+        session.commit()
 
     job = _load_job(session, context=context, job_id=job_id)
     final_rows = list(

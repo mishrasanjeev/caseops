@@ -39,6 +39,7 @@ import {
   parseGstin,
   parsePan,
 } from "@/lib/client-identifiers";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 type Values = { name: string; client_type: ClientType; pan: string; gstin: string; internal_notes: string };
 
@@ -62,7 +63,12 @@ function buildPatch(initial: Values, values: Values) {
   const errors: Partial<Record<keyof Values, string>> = {};
   const name = values.name.trim();
   if (name !== initial.name.trim()) {
-    if (name.length < CLIENT_NAME_MIN_LENGTH) errors.name = "Enter a legal name of at least 2 characters.";
+    const nameErr = meaningfulTextError(name, "Legal name", {
+      required: true,
+      minLength: CLIENT_NAME_MIN_LENGTH,
+      maxLength: CLIENT_NAME_MAX_LENGTH,
+    });
+    if (nameErr) errors.name = nameErr;
     else patch.name = name;
   }
   if (values.client_type !== initial.client_type) patch.client_type = values.client_type;
@@ -76,7 +82,16 @@ function buildPatch(initial: Values, values: Values) {
     }
   }
   const notes = values.internal_notes.trim() || null;
-  if (notes !== (initial.internal_notes.trim() || null)) patch.internal_notes = notes;
+  if (notes !== (initial.internal_notes.trim() || null)) {
+    const notesErr = notes
+      ? meaningfulTextError(notes, "Internal notes", {
+          minLength: 2,
+          maxLength: CLIENT_NOTES_MAX_LENGTH,
+        })
+      : null;
+    if (notesErr) errors.internal_notes = notesErr;
+    else patch.internal_notes = notes;
+  }
   return { patch, errors };
 }
 
@@ -214,8 +229,11 @@ export function ClientIdentityEditor({ client }: { client: ClientRecord }) {
                 <Textarea
                   id={`${id}-internal_notes`} className="mt-1 min-w-0" rows={4} maxLength={CLIENT_NOTES_MAX_LENGTH}
                   value={editor.values.internal_notes}
+                  aria-invalid={Boolean(errors.internal_notes)}
+                  aria-describedby={described("internal_notes")}
                   onChange={(event) => set("internal_notes", event.target.value)}
                 />
+                {fieldError("internal_notes")}
               </div>
             </fieldset>
             {error ? <p role="alert" className="break-words text-sm text-[var(--color-danger-500)]">{error}</p> : null}

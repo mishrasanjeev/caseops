@@ -150,7 +150,10 @@ def test_native_grant_budgets_precede_tenant_lock_and_do_not_change_defaults(own
     observed = []
 
     def capture(connection, _cursor, statement, _parameters, _context, _many):
-        if "companies" in statement.lower() and "for update" in statement.lower():
+        lowered = statement.lower()
+        if "companies" in lowered and (
+            "for update" in lowered or "for no key update" in lowered
+        ):
             observed.append([connection.scalar(text(command)) for command in commands])
 
     event.listen(owned_engine, "before_cursor_execute", capture)
@@ -253,7 +256,10 @@ def _pid_recorder(engine):
     ready = Event()
 
     def capture(connection, _cursor, statement, _parameters, _context, _many):
-        if "companies" in statement.lower() and "for update" in statement.lower():
+        lowered = statement.lower()
+        if "companies" in lowered and (
+            "for update" in lowered or "for no key update" in lowered
+        ):
             pid = connection.scalar(text("SELECT pg_backend_pid()"))
             with mutex:
                 pids.append(pid)

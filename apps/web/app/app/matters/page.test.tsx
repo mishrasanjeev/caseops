@@ -175,6 +175,32 @@ describe("MattersPage", () => {
       within(statusSelect).queryByRole("option", { name: /^Disposed?$/ }),
     ).toBeNull();
     expect(screen.getByTestId("matter-dispose-trigger")).toBeInTheDocument();
+
+    // Clicking Dispose opens the hoisted page-level dialog for this row and submits disposal.
+    transitionMatterStatusMock.mockResolvedValue({
+      id: "m1",
+      matter_code: "ACME-1",
+      title: "Acme v Smith",
+      status: "disposed",
+      updated_at: "2026-04-16T00:00:00Z",
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("matter-dispose-trigger"));
+    expect(await screen.findByRole("dialog", { name: "Dispose matter" })).toBeVisible();
+    await user.type(
+      screen.getByTestId("matter-lifecycle-reason"),
+      "Disposed by consent decree on 16 April.",
+    );
+    await user.click(screen.getByTestId("matter-lifecycle-confirm"));
+    await waitFor(() =>
+      expect(transitionMatterStatusMock).toHaveBeenCalledWith({
+        matterId: "m1",
+        to_status: "disposed",
+        expected_from_status: "active",
+        expected_updated_at: "2026-04-15T00:00:00Z",
+        reason: "Disposed by consent decree on 16 April.",
+      }),
+    );
   });
 
   it("surfaces the QueryErrorState when listMatters throws", async () => {

@@ -30,6 +30,57 @@ export async function signIn(input: {
   });
 }
 
+export type WorkspaceOtpSendResponse = {
+  challenge_id: string;
+  email: string;
+  expires_in_seconds: number;
+  resend_after_seconds: number;
+  delivered: boolean;
+  debug_otp?: string | null;
+};
+
+export type WorkspaceOtpVerifyResponse = {
+  challenge_id: string;
+  verified: boolean;
+  verified_at: string;
+};
+
+export async function sendWorkspaceOtp(input: {
+  companyName: string;
+  companySlug: string;
+  companyType: "law_firm" | "corporate_legal" | "solo";
+  ownerFullName: string;
+  ownerEmail: string;
+}): Promise<WorkspaceOtpSendResponse> {
+  return apiRequest<WorkspaceOtpSendResponse>("/api/billing/trials/otp/send", {
+    method: "POST",
+    body: {
+      company_name: input.companyName,
+      company_slug: input.companySlug,
+      company_type: input.companyType,
+      owner_full_name: input.ownerFullName,
+      owner_email: input.ownerEmail,
+    },
+    token: null,
+  });
+}
+
+export async function verifyWorkspaceOtp(input: {
+  challengeId: string;
+  email: string;
+  otpCode: string;
+}): Promise<WorkspaceOtpVerifyResponse> {
+  return apiRequest<WorkspaceOtpVerifyResponse>("/api/billing/trials/otp/verify", {
+    method: "POST",
+    body: {
+      challenge_id: input.challengeId,
+      email: input.email,
+      otp_code: input.otpCode,
+    },
+    token: null,
+  });
+}
+
 /**
  * Self-serve sign-up: creates the workspace and starts its 14-day trial.
  * The API issues session cookies exactly as /api/bootstrap/company does.
@@ -41,6 +92,8 @@ export async function startTrialWorkspace(input: {
   ownerFullName: string;
   ownerEmail: string;
   ownerPassword: string;
+  otpChallengeId?: string;
+  otpCode?: string;
 }): Promise<{ session: AuthSession; trialEnd: string | null }> {
   const data = await apiRequest<{ auth: AuthSession; trial_end: string | null }>(
     "/api/billing/trials",
@@ -54,6 +107,8 @@ export async function startTrialWorkspace(input: {
         owner_email: input.ownerEmail,
         owner_password: input.ownerPassword,
         source: "sign_in",
+        ...(input.otpChallengeId ? { otp_challenge_id: input.otpChallengeId } : {}),
+        ...(input.otpCode ? { otp_code: input.otpCode } : {}),
       },
       token: null,
     },

@@ -40,6 +40,7 @@ import {
   type JudgeAuthoritiesResponse,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 
 export default function JudgeProfilePage() {
   const params = useParams<{ judge_id: string }>();
@@ -372,7 +373,7 @@ export default function JudgeProfilePage() {
                     </div>
                   </div>
                   <div className="text-xs uppercase tracking-wide text-[var(--color-mute-2)]">
-                    {appt.role.replace(/_/g, " ")}
+                    {codeLabel(appt.role)}
                   </div>
                   {appt.source_evidence_text ? (
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
@@ -555,7 +556,7 @@ export default function JudgeProfilePage() {
                       </span>
                     ) : null}
                     <span className="rounded border border-[var(--color-line)] px-1.5 py-0.5 uppercase">
-                      {authority.mapping_confidence.replace(/_/g, " ")}
+                      {codeLabel(authority.mapping_confidence)}
                     </span>
                     {!authority.analytics_eligible ? (
                       <span className="font-medium text-[var(--color-warning-700)]">

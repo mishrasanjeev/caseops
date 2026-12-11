@@ -179,7 +179,7 @@ describe("AdminNotificationsPage", () => {
     expect(screen.getByTestId("notification-self-test")).toBeInTheDocument();
     expect(screen.getByText("Recent delivery intents")).toBeInTheDocument();
     expect(screen.getByTestId("notification-intent-intent-1")).toHaveTextContent(
-      /Delivered.*notification test.*In-app.*No external destination/,
+      /Delivered.*Notification test.*In-app.*No external destination/,
     );
   });
 
@@ -246,7 +246,7 @@ describe("AdminNotificationsPage", () => {
     fireEvent.click(selfTest);
 
     expect(await screen.findByTestId("notification-intent-intent-committed")).toHaveTextContent(
-      /Delivered.*notification test.*In-app.*No external destination/,
+      /Delivered.*Notification test.*In-app.*No external destination/,
     );
     expect(screen.getByTestId("notification-kpi-delivered")).toHaveTextContent("Delivered1");
   });

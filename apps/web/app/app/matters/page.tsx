@@ -9,25 +9,27 @@ import {
 } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  Archive,
+  ArchiveRestore,
   Briefcase,
   Filter,
   Loader2,
   RotateCcw,
-  Tags,
   UploadCloud,
+  X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
-import { ManageTagsDialog } from "@/components/matters/ManageTagsDialog";
 import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -45,16 +47,16 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
-  bulkAssignMatterTag,
   listMatterTags,
   listMatters,
   updateMatter,
 } from "@/lib/api/endpoints";
+import { listMattersWithIdleDays } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
-import { codeLabel, DISPOSED_MATTER_LABEL, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
+import { DISPOSED_MATTER_LABEL, FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
 import {
   claimFilterError,
   formatClaimAmount,
@@ -69,12 +71,12 @@ const SEARCH_DEBOUNCE_MS = 300;
 // MatterListFilters.q max_length on the API.
 const SEARCH_MAX_LENGTH = 255;
 
-const FORUMS: Record<string, string> = {
-  lower_court: "Lower",
-  high_court: "High Court",
-  supreme_court: "Supreme Court",
-  tribunal: "Tribunal",
-};
+const MATTER_FORUM_LEVELS = [
+  "lower_court",
+  "high_court",
+  "supreme_court",
+  "tribunal",
+] as const;
 
 type FilterState = {
   q: string;
@@ -84,6 +86,8 @@ type FilterState = {
   tags: string[];
   min_claim_amount: string;
   max_claim_amount: string;
+  /** BUG-073: active idle-days filter from Portfolio deep link (?status=active&idle_days=30). */
+  idle_days: number | null;
 };
 
 const EMPTY_FILTERS: FilterState = {
@@ -93,7 +97,45 @@ const EMPTY_FILTERS: FilterState = {
   tags: [],
   min_claim_amount: "",
   max_claim_amount: "",
+  idle_days: null,
 };
+
+const ALLOWED_URL_STATUSES = new Set(["intake", "active", "on_hold", "disposed"]);
+
+function filtersFromSearchParams(params: URLSearchParams | null): Partial<FilterState> | null {
+  if (!params) return null;
+  const patch: Partial<FilterState> = {};
+  const rawStatus = params.get("status");
+  if (rawStatus && ALLOWED_URL_STATUSES.has(rawStatus)) {
+    patch.status = rawStatus;
+  }
+  const rawIdle = params.get("idle_days");
+  if (rawIdle) {
+    const parsed = Number.parseInt(rawIdle, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650) {
+      patch.idle_days = parsed;
+    }
+  }
+  const rawQ = params.get("q");
+  if (rawQ?.trim()) {
+    patch.q = rawQ.trim();
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function SearchParamsFilterSync({
+  onSync,
+}: {
+  onSync: (patch: Partial<FilterState> | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const key = searchParams?.toString() ?? "";
+  useEffect(() => {
+    onSync(filtersFromSearchParams(searchParams));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- synchronize strictly on URL query changes
+  }, [key, onSync]);
+  return null;
+}
 
 const MATTER_STATUSES = [
   { value: "intake", label: "Intake" },
@@ -109,13 +151,8 @@ const MATTER_STATUS_LABELS: Record<string, string> = Object.fromEntries(
 MATTER_STATUS_LABELS.disposed = DISPOSED_MATTER_LABEL;
 
 function formatDate(value: string | null | undefined): string {
-  // Legal calendar dates (next_hearing_on etc.) are SQL Date values
-  // and must never shift across timezones. See lib/dates.ts.
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  // Standardized DD-MM-YYYY (BUG-044).
+  return formatLegalDate(value);
 }
 
 /** A claim filter bound in minor units, or undefined when blank or invalid. */
@@ -161,12 +198,19 @@ export default function MattersPage() {
     setFiltersOpen(false);
     filtersToggleWrapRef.current?.querySelector("button")?.focus();
   }
-  const [bulkTagId, setBulkTagId] = useState<string>("none");
+  const syncFromUrl = useCallback((patch: Partial<FilterState> | null) => {
+    if (!patch) return;
+    setDraftFilters((prev) => ({ ...prev, ...patch }));
+    setAppliedFilters((prev) => ({ ...prev, ...patch }));
+    if (patch.q !== undefined) {
+      syncedSearchRef.current = patch.q;
+      setSearchText(patch.q);
+    }
+  }, []);
   const canCreateMatter = useCapability("matters:create");
   const canBulkImportMatters = useCapability("matters:bulk_import");
   const canEditMatters = useCapability("matters:edit");
   const canArchiveMatters = useCapability("matters:archive");
-  const canManageTags = useCapability("matter_access:manage");
   const listParams = useMemo(
     () => ({
       q: appliedFilters.q.trim() || undefined,
@@ -179,6 +223,9 @@ export default function MattersPage() {
       tags: appliedFilters.tags.length > 0 ? appliedFilters.tags : undefined,
       min_claim_amount_minor: claimFilterMinor(appliedFilters.min_claim_amount),
       max_claim_amount_minor: claimFilterMinor(appliedFilters.max_claim_amount),
+      ...(appliedFilters.idle_days !== null
+        ? { idle_days: appliedFilters.idle_days }
+        : {}),
     }),
     [appliedFilters],
   );
@@ -213,13 +260,17 @@ export default function MattersPage() {
     refetch,
   } = useInfiniteQuery({
     queryKey: ["matters", "list", listParams],
-    queryFn: ({ pageParam }) =>
-      listMatters({
+    queryFn: ({ pageParam }) => {
+      const requestParams = {
         limit: PAGE_SIZE,
         cursor: pageParam ?? null,
         include_total: pageParam === null,
         ...listParams,
-      }),
+      };
+      return appliedFilters.idle_days !== null
+        ? listMattersWithIdleDays(requestParams)
+        : listMatters(requestParams);
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
     // Keep the table (and its search box) on screen while a new search loads.
@@ -235,9 +286,13 @@ export default function MattersPage() {
   const tagQuery = useQuery({
     queryKey: ["matter-tags"],
     queryFn: listMatterTags,
+    staleTime: 5 * 60_000,
   });
   const tagData = tagQuery.data;
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [lifecycleTarget, setLifecycleTarget] = useState<Matter | null>(null);
+  const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  const lifecycleTriggerRef = useRef<HTMLButtonElement | null>(null);
   const statusMutation = useMutation({
     mutationFn: (input: { matter: Matter; status: MatterStatusValue }) => {
       if (!input.matter.updated_at) {
@@ -259,6 +314,10 @@ export default function MattersPage() {
       toast.error(apiErrorMessage(err, "Could not update matter status."));
     },
   });
+  const updateStatus = statusMutation.mutate;
+  const pendingStatusMatterId = statusMutation.isPending
+    ? (statusMutation.variables?.matter.id ?? null)
+    : null;
 
   const columns = useMemo<ColumnDef<Matter>[]>(
     () => [
@@ -293,11 +352,7 @@ export default function MattersPage() {
       {
         accessorKey: "forum_level",
         header: "Forum",
-        // A forum outside the four filter choices (advisory, arbitration)
-        // still shows its name, never the stored code.
-        cell: (ctx) =>
-          FORUMS[ctx.getValue<string>() ?? ""] ??
-          (codeLabel(ctx.getValue<string>(), FORUM_LEVEL_LABELS) || "—"),
+        cell: (ctx) => forumLevelLabel(ctx.getValue<string>(), "—"),
       },
       {
         accessorKey: "court_name",
@@ -358,9 +413,8 @@ export default function MattersPage() {
           if (!canEditMatters && !canArchiveMatters) {
             return <StatusBadge status={ctx.getValue<string>()} />;
           }
-          const rowPending =
-            statusMutation.isPending &&
-            statusMutation.variables?.matter.id === matter.id;
+          const rowPending = pendingStatusMatterId === matter.id;
+          const isReopen = matter.status === "disposed";
           return (
             <div
               className="flex items-center gap-2"
@@ -368,7 +422,7 @@ export default function MattersPage() {
               onKeyDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
             >
-              {canEditMatters && matter.status !== "disposed" ? (
+              {canEditMatters && !isReopen ? (
                 <select
                   aria-label={`Status for ${matter.matter_code}`}
                   className="h-8 w-[6.75rem] rounded-md border border-[var(--color-line)] bg-white px-1.5 text-[0.8125rem] text-[var(--color-ink)]"
@@ -377,7 +431,7 @@ export default function MattersPage() {
                   onChange={(event) => {
                     const nextStatus = event.target.value as MatterStatusValue;
                     if (nextStatus !== matter.status) {
-                      statusMutation.mutate({ matter, status: nextStatus });
+                      updateStatus({ matter, status: nextStatus });
                     }
                   }}
                 >
@@ -391,15 +445,32 @@ export default function MattersPage() {
                 <StatusBadge status={matter.status} />
               )}
               {canArchiveMatters ? (
-                <MatterLifecycleDialog
-                  matter={matter}
-                  compact
-                  onChanged={async () => {
-                    await queryClient.invalidateQueries({
-                      queryKey: ["matters"],
-                    });
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!matter.updated_at}
+                  title={
+                    matter.updated_at
+                      ? undefined
+                      : "Refresh this matter before changing its lifecycle."
+                  }
+                  data-testid={
+                    isReopen ? "matter-reopen-trigger" : "matter-dispose-trigger"
+                  }
+                  onClick={(event) => {
+                    lifecycleTriggerRef.current = event.currentTarget;
+                    setLifecycleTarget(matter);
+                    setLifecycleOpen(true);
                   }}
-                />
+                >
+                  {isReopen ? (
+                    <ArchiveRestore className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <Archive className="h-4 w-4" aria-hidden />
+                  )}
+                  {isReopen ? "Reopen" : "Dispose"}
+                </Button>
               ) : null}
               {rowPending ? (
                 <Loader2 className="h-4 w-4 animate-spin text-[var(--color-mute)]" />
@@ -409,14 +480,14 @@ export default function MattersPage() {
         },
       },
     ],
-    [canArchiveMatters, canEditMatters, queryClient, statusMutation],
+    [canArchiveMatters, canEditMatters, pendingStatusMatterId, updateStatus],
   );
 
-  // The rows on screen: the current server page. "Tag visible" acts on these.
+  // The rows on screen: the current server page.
   const matters = pager.page?.matters ?? [];
   const matterTags = tagData?.tags ?? [];
-  // A tag deleted (for example from Manage tags) leaves the filter, so the
-  // list never silently filters by a tag that no longer exists.
+  // A tag deleted leaves the filter, so the list never silently filters by a
+  // tag that no longer exists.
   useEffect(() => {
     if (!tagData) return;
     const known = new Set(tagData.tags.map((tag) => tag.id));
@@ -427,19 +498,6 @@ export default function MattersPage() {
     setDraftFilters(prune);
     setAppliedFilters(prune);
   }, [tagData]);
-  const bulkMutation = useMutation({
-    mutationFn: () =>
-      bulkAssignMatterTag({
-        matterIds: matters.map((matter) => matter.id),
-        tagId: bulkTagId,
-      }),
-    onSuccess: async (result) => {
-      await queryClient.invalidateQueries({ queryKey: ["matters"] });
-      toast.success(
-        `Tagged ${result.assigned_count} visible matter${result.assigned_count === 1 ? "" : "s"}`,
-      );
-    },
-  });
   const hasActiveFilters = Object.entries(appliedFilters).some(([key, value]) =>
     Array.isArray(value)
       ? value.length > 0
@@ -455,6 +513,7 @@ export default function MattersPage() {
     appliedFilters.tags.length > 0,
     appliedFilters.min_claim_amount.trim() !== "",
     appliedFilters.max_claim_amount.trim() !== "",
+    appliedFilters.idle_days !== null,
   ].filter(Boolean).length;
 
   function applyFilters() {
@@ -555,9 +614,9 @@ export default function MattersPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
-              {Object.entries(FORUMS).map(([value, label]) => (
+              {MATTER_FORUM_LEVELS.map((value) => (
                 <SelectItem key={value} value={value}>
-                  {label}
+                  {FORUM_LEVEL_LABELS[value]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -617,7 +676,7 @@ export default function MattersPage() {
             {claimError}
           </p>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3 xl:col-span-1">
           <Button
             type="button"
             variant="outline"
@@ -626,6 +685,27 @@ export default function MattersPage() {
           >
             <Filter className="h-4 w-4" /> Apply
           </Button>
+          {appliedFilters.idle_days !== null ? (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--color-ink-2)]"
+              data-testid="matter-idle-days-pill"
+            >
+              Idle &gt; {appliedFilters.idle_days} days
+              <Tooltip label="Clear idle days filter">
+                <button
+                  type="button"
+                  aria-label="Clear idle days filter"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                  onClick={() => {
+                    setDraftFilters((prev) => ({ ...prev, idle_days: null }));
+                    setAppliedFilters((prev) => ({ ...prev, idle_days: null }));
+                  }}
+                >
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              </Tooltip>
+            </span>
+          ) : null}
           {hasActiveFilters ? (
             <Button
               type="button"
@@ -638,48 +718,14 @@ export default function MattersPage() {
           ) : null}
         </div>
       </div>
-      {(canEditMatters && matterTags.length > 0) || canManageTags ? (
-        <div className="flex flex-wrap items-end gap-2">
-          {canEditMatters && matterTags.length > 0 ? (
-          <>
-          <div className="w-56">
-            <Label>Bulk tag visible rows</Label>
-            <Select value={bulkTagId} onValueChange={setBulkTagId}>
-              <SelectTrigger aria-label="Bulk tag">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Choose tag</SelectItem>
-                {matterTags.map((tag) => (
-                  <SelectItem key={tag.id} value={tag.id}>
-                    {tag.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              bulkTagId === "none" ||
-              matters.length === 0 ||
-              bulkMutation.isPending
-            }
-            onClick={() => bulkMutation.mutate()}
-          >
-            <Tags className="h-4 w-4" /> Tag visible
-          </Button>
-          </>
-          ) : null}
-          {canManageTags ? <ManageTagsDialog tags={matterTags} /> : null}
-        </div>
-      ) : null}
     </div>
   );
 
   return (
     <div className="flex flex-col gap-5">
+      <Suspense fallback={null}>
+        <SearchParamsFilterSync onSync={syncFromUrl} />
+      </Suspense>
       <PageHeader
         eyebrow="Matters"
         title="Matter portfolio"
@@ -797,6 +843,18 @@ export default function MattersPage() {
           }}
         />
       )}
+      {lifecycleTarget ? (
+        <MatterLifecycleDialog
+          key={`${lifecycleTarget.id}:${lifecycleTarget.updated_at ?? ""}`}
+          matter={lifecycleTarget}
+          open={lifecycleOpen}
+          returnFocusTo={lifecycleTriggerRef}
+          onOpenChange={setLifecycleOpen}
+          onChanged={async () => {
+            await queryClient.invalidateQueries({ queryKey: ["matters"] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

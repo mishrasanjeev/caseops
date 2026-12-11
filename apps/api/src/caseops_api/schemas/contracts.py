@@ -13,6 +13,27 @@ from pydantic import (
 )
 
 from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
+from caseops_api.services.field_validation import has_letter, validate_meaningful_text
+
+VALID_CONTRACT_CLAUSE_TYPES: tuple[str, ...] = (
+    "limitation_of_liability",
+    "indemnity",
+    "governing_law",
+    "arbitration",
+    "term_and_renewal",
+    "termination",
+    "payment",
+    "confidentiality",
+    "intellectual_property",
+    "data_protection",
+    "force_majeure",
+    "subcontracting",
+    "non_solicit",
+    "warranties",
+    "notices",
+    "other",
+)
+VALID_CONTRACT_CLAUSE_TYPE_SET: frozenset[str] = frozenset(VALID_CONTRACT_CLAUSE_TYPES)
 
 ContractStatusLiteral = Literal[
     "draft",
@@ -78,6 +99,66 @@ def _blank_to_none(value: object) -> object:
     return value
 
 
+def _validate_contract_code(value: str) -> str:
+    cleaned = value.strip()
+    if not has_letter(cleaned):
+        raise ValueError(
+            "Contract code must include at least one letter and cannot be only numbers or symbols."
+        )
+    return cleaned
+
+
+def _validate_clause_type(value: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned not in VALID_CONTRACT_CLAUSE_TYPE_SET:
+        raise ValueError(
+            "Clause type must match a valid extracted contract clause type."
+        )
+    return cleaned
+
+
+def _validate_optional_meaningful(
+    value: str | None,
+    *,
+    field_label: str,
+    min_length: int = 2,
+    max_length: int | None = None,
+    allow_multiline: bool = False,
+) -> str | None:
+    if value is None:
+        return None
+    return validate_meaningful_text(
+        value,
+        field_label=field_label,
+        required=False,
+        min_length=min_length,
+        max_length=max_length,
+        allow_multiline=allow_multiline,
+    )
+
+
+def _validate_term_evidence_json(
+    value: dict[str, object] | None,
+) -> dict[str, object] | None:
+    if value is None:
+        return None
+    cleaned = dict(value)
+    quote = cleaned.get("quote")
+    if isinstance(quote, str):
+        normalized = _validate_optional_meaningful(
+            quote,
+            field_label="Source evidence",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        if normalized is None:
+            cleaned.pop("quote", None)
+        else:
+            cleaned["quote"] = normalized
+    return cleaned
+
+
 class ContractCreateRequest(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     contract_code: str = Field(min_length=2, max_length=80, pattern=r"^[A-Za-z0-9-_/]+$")
@@ -97,10 +178,89 @@ class ContractCreateRequest(BaseModel):
     total_value_minor: int | None = Field(default=None, ge=0, le=MAX_CONTRACT_VALUE_MINOR)
     summary: str | None = Field(default=None, max_length=4000)
 
-    @field_validator("contract_type_key", "contract_type_notes", mode="before")
+    @field_validator(
+        "counterparty_name",
+        "jurisdiction",
+        "summary",
+        "contract_type_key",
+        "contract_type_notes",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_text(cls, value: object) -> object:
         return _blank_to_none(value)
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Contract title",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("contract_code", mode="after")
+    @classmethod
+    def validate_contract_code(cls, value: str) -> str:
+        return _validate_contract_code(value)
+
+    @field_validator("contract_type", mode="after")
+    @classmethod
+    def validate_contract_type(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Contract type",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("contract_type_notes", mode="after")
+    @classmethod
+    def validate_contract_type_notes(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Other type label",
+            min_length=2,
+            max_length=1000,
+        )
+
+    @field_validator("counterparty_name", mode="after")
+    @classmethod
+    def validate_counterparty_name(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Counterparty",
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("jurisdiction", mode="after")
+    @classmethod
+    def validate_jurisdiction(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Jurisdiction",
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("summary", mode="after")
+    @classmethod
+    def validate_summary(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Summary",
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
 
     @model_validator(mode="after")
     def expiry_not_before_effective(self) -> ContractCreateRequest:
@@ -131,7 +291,14 @@ class ContractUpdateRequest(BaseModel):
     total_value_minor: int | None = Field(default=None, ge=0, le=MAX_CONTRACT_VALUE_MINOR)
     summary: str | None = Field(default=None, max_length=4000)
 
-    @field_validator("contract_type_key", "contract_type_notes", mode="before")
+    @field_validator(
+        "counterparty_name",
+        "jurisdiction",
+        "summary",
+        "contract_type_key",
+        "contract_type_notes",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_text(cls, value: object) -> object:
         return _blank_to_none(value)
@@ -250,6 +417,82 @@ class ContractObligationCreateRequest(BaseModel):
     status: ContractObligationStatusLiteral = "pending"
     priority: ContractObligationPriorityLiteral = "medium"
 
+    @field_validator("owner_membership_id", "description", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Obligation title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("description", mode="after")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Description",
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+
+class ContractObligationUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    owner_membership_id: str | None = None
+    title: ContractObligationTitle | None = None
+    description: str | None = Field(default=None, max_length=4000)
+    due_on: date | None = None
+    status: ContractObligationStatusLiteral | None = None
+    priority: ContractObligationPriorityLiteral | None = None
+
+    @field_validator("owner_membership_id", "description", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Obligation title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("description", mode="after")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Description",
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @model_validator(mode="after")
+    def reject_null_required_fields(self) -> ContractObligationUpdateRequest:
+        for field in ("title", "status", "priority"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
 
 class ContractObligationRecord(BaseModel):
     id: str
@@ -272,6 +515,65 @@ class ContractPlaybookRuleCreateRequest(BaseModel):
     severity: ContractPlaybookSeverityLiteral = "medium"
     keyword_pattern: str | None = Field(default=None, min_length=2, max_length=255)
     fallback_text: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("keyword_pattern", "fallback_text", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("rule_name", mode="after")
+    @classmethod
+    def validate_rule_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Rule name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("clause_type", mode="after")
+    @classmethod
+    def validate_clause_type(cls, value: str) -> str:
+        return _validate_clause_type(value)
+
+    @field_validator("expected_position", mode="after")
+    @classmethod
+    def validate_expected_position(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Expected position",
+            required=True,
+            min_length=5,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("keyword_pattern", mode="after")
+    @classmethod
+    def validate_keyword_pattern(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Expected wording",
+            min_length=2,
+            max_length=255,
+            allow_multiline=True,
+        )
+
+    @field_validator("fallback_text", mode="after")
+    @classmethod
+    def validate_fallback_text(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Fallback position",
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
 
 
 class ContractPlaybookRuleRecord(BaseModel):
@@ -319,6 +621,7 @@ class ContractMetadataUpdateRequest(BaseModel):
     expected_updated_at: datetime
     title: str | None = Field(default=None, min_length=3, max_length=255)
     counterparty_name: str | None = Field(default=None, min_length=2, max_length=255)
+    jurisdiction: str | None = Field(default=None, min_length=2, max_length=255)
     summary: str | None = Field(default=None, max_length=4000)
     contract_type: str | None = Field(default=None, min_length=2, max_length=120)
     contract_type_key: ContractTypeKeyLiteral | None = None
@@ -328,17 +631,93 @@ class ContractMetadataUpdateRequest(BaseModel):
     renewal_on: date | None = None
     auto_renewal: bool | None = None
 
+    @field_validator(
+        "counterparty_name",
+        "jurisdiction",
+        "summary",
+        "contract_type_key",
+        "contract_type_notes",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Contract title",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+
+    @field_validator("contract_type", mode="after")
+    @classmethod
+    def validate_contract_type(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Contract type",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+
+    @field_validator("contract_type_notes", mode="after")
+    @classmethod
+    def validate_contract_type_notes(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Other type label",
+            min_length=2,
+            max_length=1000,
+        )
+
+    @field_validator("counterparty_name", mode="after")
+    @classmethod
+    def validate_counterparty_name(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Counterparty",
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("jurisdiction", mode="after")
+    @classmethod
+    def validate_jurisdiction(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Jurisdiction",
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("summary", mode="after")
+    @classmethod
+    def validate_summary(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Summary",
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
     @model_validator(mode="after")
     def reject_null_required_fields(self) -> ContractMetadataUpdateRequest:
         for field in ("title", "contract_type", "auto_renewal", "expected_updated_at"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null.")
+        if self.effective_on and self.expires_on and self.expires_on < self.effective_on:
+            raise ValueError("Expiry date cannot be before the effective date.")
         return self
-
-    @field_validator("contract_type_key", "contract_type_notes", mode="before")
-    @classmethod
-    def normalize_optional_text(cls, value: object) -> object:
-        return _blank_to_none(value)
 
 
 class ContractLegalReferenceCreateRequest(BaseModel):
@@ -422,13 +801,19 @@ class ContractTermSuggestionCreateRequest(BaseModel):
     suggested_effective_on: date | None = None
     suggested_expires_on: date | None = None
     suggested_renewal_on: date | None = None
-    suggested_duration_months: int | None = Field(default=None, ge=0, le=1200)
+    suggested_duration_months: int | None = Field(default=None, ge=1, le=1200)
     evidence_json: dict[str, object] = Field(default_factory=dict)
 
     @field_validator("source_attachment_id", mode="before")
     @classmethod
     def normalize_optional_text(cls, value: object) -> object:
         return _blank_to_none(value)
+
+    @field_validator("evidence_json", mode="after")
+    @classmethod
+    def validate_evidence(cls, value: dict[str, object]) -> dict[str, object]:
+        validated = _validate_term_evidence_json(value)
+        return validated if validated is not None else {}
 
     @model_validator(mode="after")
     def require_suggested_term(self) -> ContractTermSuggestionCreateRequest:
@@ -437,10 +822,27 @@ class ContractTermSuggestionCreateRequest(BaseModel):
                 self.suggested_effective_on,
                 self.suggested_expires_on,
                 self.suggested_renewal_on,
-                self.suggested_duration_months is not None,
             )
         ):
-            raise ValueError("At least one suggested contract term is required.")
+            raise ValueError(
+                "Enter at least one suggested date (effective, expiry, or renewal)."
+            )
+        if (
+            self.suggested_effective_on
+            and self.suggested_expires_on
+            and self.suggested_expires_on < self.suggested_effective_on
+        ):
+            raise ValueError(
+                "Suggested expiry date cannot be before the suggested effective date."
+            )
+        if (
+            self.suggested_effective_on
+            and self.suggested_renewal_on
+            and self.suggested_renewal_on < self.suggested_effective_on
+        ):
+            raise ValueError(
+                "Suggested renewal date cannot be before the suggested effective date."
+            )
         return self
 
 
@@ -448,10 +850,44 @@ class ContractTermSuggestionUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_updated_at: datetime
+    source_attachment_id: str | None = Field(default=None, max_length=36)
     suggested_effective_on: date | None = None
     suggested_expires_on: date | None = None
     suggested_renewal_on: date | None = None
-    suggested_duration_months: int | None = Field(default=None, ge=0, le=1200)
+    suggested_duration_months: int | None = Field(default=None, ge=1, le=1200)
+    evidence_json: dict[str, object] | None = None
+
+    @field_validator("source_attachment_id", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("evidence_json", mode="after")
+    @classmethod
+    def validate_evidence(
+        cls, value: dict[str, object] | None
+    ) -> dict[str, object] | None:
+        return _validate_term_evidence_json(value)
+
+    @model_validator(mode="after")
+    def validate_date_order(self) -> ContractTermSuggestionUpdateRequest:
+        if (
+            self.suggested_effective_on
+            and self.suggested_expires_on
+            and self.suggested_expires_on < self.suggested_effective_on
+        ):
+            raise ValueError(
+                "Suggested expiry date cannot be before the suggested effective date."
+            )
+        if (
+            self.suggested_effective_on
+            and self.suggested_renewal_on
+            and self.suggested_renewal_on < self.suggested_effective_on
+        ):
+            raise ValueError(
+                "Suggested renewal date cannot be before the suggested effective date."
+            )
+        return self
 
 
 class ContractTermReviewRequest(BaseModel):
@@ -670,6 +1106,45 @@ class TenantPlaybookCreateRequest(BaseModel):
     jurisdiction: str | None = Field(default=None, max_length=120)
     party_perspective: Literal["first", "second"] | None = None
 
+    @field_validator("description", "contract_type_key", "jurisdiction", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("name", mode="after")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Playbook name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("description", mode="after")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Description",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("jurisdiction", mode="after")
+    @classmethod
+    def validate_jurisdiction(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Jurisdiction",
+            min_length=2,
+            max_length=120,
+        )
+
 
 class TenantPlaybookUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=255)
@@ -678,6 +1153,45 @@ class TenantPlaybookUpdateRequest(BaseModel):
     jurisdiction: str | None = Field(default=None, max_length=120)
     party_perspective: Literal["first", "second"] | None = None
     is_archived: bool | None = None
+
+    @field_validator("description", "contract_type_key", "jurisdiction", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("name", mode="after")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Playbook name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("description", mode="after")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Description",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("jurisdiction", mode="after")
+    @classmethod
+    def validate_jurisdiction(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Jurisdiction",
+            min_length=2,
+            max_length=120,
+        )
 
 
 class TenantPlaybookRuleCreateRequest(BaseModel):
@@ -689,6 +1203,76 @@ class TenantPlaybookRuleCreateRequest(BaseModel):
     keyword_pattern: str | None = Field(default=None, max_length=255)
     severity: ContractPlaybookSeverityLiteral = "medium"
 
+    @field_validator("fallback_text", "rationale", "keyword_pattern", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("rule_name", mode="after")
+    @classmethod
+    def validate_rule_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Rule name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("clause_type", mode="after")
+    @classmethod
+    def validate_clause_type(cls, value: str) -> str:
+        return _validate_clause_type(value)
+
+    @field_validator("expected_position", mode="after")
+    @classmethod
+    def validate_expected_position(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Expected position",
+            required=True,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("keyword_pattern", mode="after")
+    @classmethod
+    def validate_keyword_pattern(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Expected wording",
+            min_length=2,
+            max_length=255,
+            allow_multiline=True,
+        )
+
+    @field_validator("fallback_text", mode="after")
+    @classmethod
+    def validate_fallback_text(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Fallback position",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("rationale", mode="after")
+    @classmethod
+    def validate_rationale(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Rationale",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
 
 class TenantPlaybookRuleUpdateRequest(BaseModel):
     rule_name: str | None = Field(default=None, min_length=2, max_length=255)
@@ -699,6 +1283,85 @@ class TenantPlaybookRuleUpdateRequest(BaseModel):
     keyword_pattern: str | None = Field(default=None, max_length=255)
     severity: ContractPlaybookSeverityLiteral | None = None
     is_archived: bool | None = None
+
+    @field_validator("fallback_text", "rationale", "keyword_pattern", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("rule_name", mode="after")
+    @classmethod
+    def validate_rule_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Rule name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("clause_type", mode="after")
+    @classmethod
+    def validate_clause_type(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_clause_type(value)
+
+    @field_validator("expected_position", mode="after")
+    @classmethod
+    def validate_expected_position(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Expected position",
+            required=True,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("keyword_pattern", mode="after")
+    @classmethod
+    def validate_keyword_pattern(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Expected wording",
+            min_length=2,
+            max_length=255,
+            allow_multiline=True,
+        )
+
+    @field_validator("fallback_text", mode="after")
+    @classmethod
+    def validate_fallback_text(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Fallback position",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("rationale", mode="after")
+    @classmethod
+    def validate_rationale(cls, value: str | None) -> str | None:
+        return _validate_optional_meaningful(
+            value,
+            field_label="Rationale",
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @model_validator(mode="after")
+    def reject_null_required_fields(self) -> TenantPlaybookRuleUpdateRequest:
+        for field in ("rule_name", "clause_type", "expected_position", "severity", "is_archived"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
 
 
 class TenantPlaybookRuleRecord(BaseModel):

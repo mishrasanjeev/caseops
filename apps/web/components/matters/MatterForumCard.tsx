@@ -2,16 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gavel, Loader2, Pencil, Save, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  ForumSelector,
-  isConsumerDistrictFallbackForumSelection,
-  isDistrictFallbackForumSelection,
-  isLegacyForumSelection,
-  type ForumSelection,
-} from "@/components/matters/ForumSelector";
+import type { ForumSelection } from "@/components/matters/ForumSelector";
 import { CourtName } from "@/components/matters/CourtName";
 import { Button } from "@/components/ui/Button";
 import {
@@ -24,7 +19,51 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import { fetchForumCatalog, updateMatter } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { forumLevelLabel } from "@/lib/display-labels";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
+
+const ForumSelector = dynamic(
+  () => import("@/components/matters/ForumSelector").then((m) => m.ForumSelector),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-24 animate-pulse rounded-md bg-[var(--color-bg-2)]" />
+    ),
+  },
+);
+
+function isLegacyForumSelection(value: ForumSelection): boolean {
+  return (
+    value.forum_category === "legacy" ||
+    (value.forum_category === undefined &&
+      !value.forum_catalog_entry_id &&
+      !value.court_id &&
+      Boolean(value.court_name?.trim()))
+  );
+}
+
+function isDistrictFallbackForumSelection(value: ForumSelection): boolean {
+  return (
+    value.forum_category === "district_court" &&
+    value.forum_level === "lower_court" &&
+    !value.forum_catalog_entry_id &&
+    !value.court_id
+  );
+}
+
+function isConsumerDistrictFallbackForumSelection(
+  value: ForumSelection,
+): boolean {
+  return (
+    ["consumer_forum", "district_commission"].includes(
+      value.forum_category ?? "",
+    ) &&
+    value.forum_level === "tribunal" &&
+    value.forum_consumer_level === "district" &&
+    !value.forum_catalog_entry_id &&
+    !value.court_id
+  );
+}
 
 function selectionFromMatter(matter: WorkspaceMatter): ForumSelection {
   return {
@@ -139,12 +178,7 @@ export function MatterForumCard({ matter }: { matter: WorkspaceMatter }) {
         forum_consumer_level: normalizedSelection.forum_consumer_level,
       }),
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["matters", matter.id, "workspace"],
-        }),
-        queryClient.invalidateQueries({ queryKey: ["matters"] }),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ["matters"] });
       toast.success("Forum updated.");
       setEditing(false);
       setEditBaseUpdatedAt(null);
@@ -269,7 +303,7 @@ export function MatterForumCard({ matter }: { matter: WorkspaceMatter }) {
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-[var(--color-mute)]">
               <span className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5">
-                {(matter.forum_level ?? "uncategorized").replace(/_/g, " ")}
+                {forumLevelLabel(matter.forum_level, "Uncategorized")}
               </span>
               {details ? (
                 <span className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg)] px-2 py-0.5">

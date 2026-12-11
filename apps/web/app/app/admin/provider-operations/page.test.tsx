@@ -344,10 +344,10 @@ describe("ProviderOperationsPage", () => {
       "/api/case-tracking/support-matrix",
     );
     expect(await screen.findByTestId("readiness-indian-kanoon")).toHaveTextContent(
-      "legal research",
+      "Legal research",
     );
     expect(screen.getByTestId("readiness-indian-kanoon")).toHaveTextContent(
-      "implemented default off",
+      "Implemented default off",
     );
     expect(await screen.findByTestId(`provider-operation-${operation.id}`)).toBeInTheDocument();
     expect(screen.getByText("[token-redacted] at [url-redacted]")).toBeInTheDocument();
@@ -427,7 +427,7 @@ describe("ProviderOperationsPage", () => {
     ).toHaveTextContent("INR 2.75");
     expect(
       screen.getByTestId("provider-operation-source_link_health:report-1"),
-    ).toHaveTextContent("changed content");
+    ).toHaveTextContent("Changed content");
     expect(
       screen.getByTestId("provider-operation-replay-ip_registry_sync:attempt-1"),
     ).toBeDisabled();

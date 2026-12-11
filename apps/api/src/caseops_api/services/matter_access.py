@@ -20,6 +20,7 @@ import hmac
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -69,6 +70,7 @@ from caseops_api.schemas.matter_access import (
     MatterEthicalWallDirectoryRecord,
     MatterEthicalWallDirectoryResponse,
 )
+from caseops_api.services import record_access_policy as _record_access_policy
 from caseops_api.services.assignment_memberships import (
     lock_company_memberships_for_assignment,
 )
@@ -121,6 +123,28 @@ def _propagate_private_access_change(
     )
 
 
+EffectiveMatterAccessLevel = Literal["view", "edit", "manage"]
+
+_ACCESS_LEVEL_RANK: dict[EffectiveMatterAccessLevel, int] = {
+    "view": 1,
+    "edit": 2,
+    "manage": 3,
+}
+
+
+def normalize_matter_access_level(
+    level: str | None,
+) -> EffectiveMatterAccessLevel:
+    """Map stored access_level values (including legacy 'member') to view/edit/manage."""
+
+    raw = (level or "").strip().lower()
+    if raw == MatterAccessLevel.MANAGE.value:
+        return "manage"
+    if raw in {MatterAccessLevel.EDIT.value, MatterAccessLevel.MEMBER.value}:
+        return "edit"
+    return "view"
+
+
 def can_access(
     session: Session,
     *,
@@ -146,36 +170,230 @@ def can_access(
     return visible is not None
 
 
+def effective_matter_access_level(
+    session: Session,
+    context: SessionContext,
+    matter_id: str | Matter,
+) -> EffectiveMatterAccessLevel | None:
+    """Compute the actor's effective matter access level (union / highest privilege).
+
+    Rules:
+    - Owners always receive ``"manage"``.
+    - Any live ethical wall (direct or via an active team) denies access (``None``),
+      even for admins.
+    - Non-walled Admins receive ``"manage"``.
+    - All other memberships must pass ``can_access`` and receive the highest level
+      across direct grants, active team grants, legacy primary-team membership,
+      and assignee/responsible-lawyer status.
+    """
+    if isinstance(matter_id, Matter):
+        matter = matter_id if matter_id.company_id == context.company.id else None
+    else:
+        matter = session.scalar(
+            select(Matter).where(
+                Matter.id == matter_id,
+                Matter.company_id == context.company.id,
+            )
+        )
+    if matter is None:
+        return None
+    if _is_owner(context):
+        return "manage"
+
+    now = datetime.now(UTC)
+    membership_id = context.membership.id
+    walled = session.scalar(
+        select(EthicalWall.id)
+        .where(
+            EthicalWall.matter_id == matter.id,
+            _wall_subject_filter(membership_id),
+            _record_access_policy._active_wall_window(now),
+        )
+        .limit(1)
+    )
+    if walled is not None:
+        return None
+
+    if context.membership.role == MembershipRole.ADMIN:
+        return "manage"
+
+    if not can_access(session, context=context, matter=matter):
+        return None
+
+    grant_rows = session.execute(
+        select(MatterAccessGrant.access_level, MatterAccessGrant.team_id).where(
+            MatterAccessGrant.matter_id == matter.id,
+            _grant_subject_filter(membership_id),
+            _record_access_policy._active_grant_window(now),
+        )
+    ).all()
+
+    levels: list[EffectiveMatterAccessLevel] = [
+        normalize_matter_access_level(row.access_level) for row in grant_rows
+    ]
+    granted_team_ids = {row.team_id for row in grant_rows if row.team_id is not None}
+
+    if (
+        matter.assignee_membership_id == membership_id
+        or matter.responsible_lawyer_membership_id == membership_id
+    ):
+        levels.append("edit")
+
+    if matter.team_id is not None and matter.team_id not in granted_team_ids:
+        in_primary_team = session.scalar(
+            select(TeamMembership.id)
+            .join(Team, Team.id == TeamMembership.team_id)
+            .where(
+                TeamMembership.team_id == matter.team_id,
+                TeamMembership.membership_id == membership_id,
+                Team.is_active.is_(True),
+            )
+            .limit(1)
+        )
+        if in_primary_team is not None:
+            levels.append("edit")
+
+    if levels:
+        return max(levels, key=lambda lvl: _ACCESS_LEVEL_RANK[lvl])
+
+    if context.membership.role == MembershipRole.VIEWER:
+        return "view"
+    return "edit"
+
+
 def assert_access(
     session: Session,
     *,
     context: SessionContext,
-    matter: Matter,
+    matter: Matter | None = None,
+    matter_id: str | None = None,
+    required_level: EffectiveMatterAccessLevel = "view",
     commit_denial: bool = True,
 ) -> None:
-    """Enforce access and audit denials. Called from every matter
-    service right after the company_id check."""
-    if can_access(session, context=context, matter=matter):
-        return
-    # Commit the denial audit BEFORE raising. Without the commit the
-    # request-scoped session tears down without flushing the row, and
-    # the compliance trail silently loses the denial.
-    record_from_context(
+    """Enforce visibility and optional minimum access level, auditing denials."""
+    resolved = matter
+    if resolved is None:
+        if not matter_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Matter not found.",
+            )
+        resolved = session.scalar(
+            select(Matter).where(
+                Matter.id == matter_id,
+                Matter.company_id == context.company.id,
+            )
+        )
+        if resolved is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Matter not found.",
+            )
+
+    if not can_access(session, context=context, matter=resolved):
+        # Commit the denial audit BEFORE raising. Without the commit the
+        # request-scoped session tears down without flushing the row, and
+        # the compliance trail silently loses the denial.
+        record_from_context(
+            session,
+            context,
+            action="access_denied",
+            target_type="matter",
+            target_id=resolved.id,
+            matter_id=resolved.id,
+            result="denied",
+            metadata={"reason": "matter_visibility_denied"},
+            commit=commit_denial,
+        )
+        # Pretend the matter does not exist rather than leaking that it does
+        # but the user is walled — matches the tenant-isolation 404 pattern.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Matter not found.",
+        )
+
+    if required_level != "view":
+        if _is_owner(context) or context.membership.role == MembershipRole.ADMIN:
+            return
+        actual = effective_matter_access_level(session, context, resolved)
+        if actual is None:
+            record_from_context(
+                session,
+                context,
+                action="access_denied",
+                target_type="matter",
+                target_id=resolved.id,
+                matter_id=resolved.id,
+                result="denied",
+                metadata={"reason": "matter_visibility_denied"},
+                commit=commit_denial,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Matter not found.",
+            )
+        if _ACCESS_LEVEL_RANK[actual] < _ACCESS_LEVEL_RANK[required_level]:
+            record_from_context(
+                session,
+                context,
+                action="access_denied",
+                target_type="matter",
+                target_id=resolved.id,
+                matter_id=resolved.id,
+                result="denied",
+                metadata={
+                    "reason": "matter_access_level_insufficient",
+                    "required_level": required_level,
+                    "effective_level": actual,
+                },
+                commit=commit_denial,
+            )
+            level_name = required_level.capitalize()
+            actual_name = actual.capitalize()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"This action requires {level_name} access on the matter; "
+                    f"your effective access level is {actual_name}."
+                ),
+            )
+
+
+def assert_matter_edit_access(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter | None = None,
+    matter_id: str | None = None,
+    commit_denial: bool = True,
+) -> None:
+    """Require at least Edit access on the matter."""
+    assert_access(
         session,
-        context,
-        action="access_denied",
-        target_type="matter",
-        target_id=matter.id,
-        matter_id=matter.id,
-        result="denied",
-        metadata={"reason": "matter_visibility_denied"},
-        commit=commit_denial,
+        context=context,
+        matter=matter,
+        matter_id=matter_id,
+        required_level="edit",
+        commit_denial=commit_denial,
     )
-    # Pretend the matter does not exist rather than leaking that it does
-    # but the user is walled — matches the tenant-isolation 404 pattern.
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail="Matter not found.",
+
+
+def assert_matter_manage_access(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter | None = None,
+    matter_id: str | None = None,
+    commit_denial: bool = True,
+) -> None:
+    """Require Manage access on the matter."""
+    assert_access(
+        session,
+        context=context,
+        matter=matter,
+        matter_id=matter_id,
+        required_level="manage",
+        commit_denial=commit_denial,
     )
 
 
@@ -1296,7 +1514,11 @@ def _lock_ip_access_responsibility_fence(
     docket_id: str,
     commit_denial: bool = True,
 ) -> tuple[IpDocketRecord, dict[str, CompanyMembership], set[str]]:
-    session.scalar(select(Company.id).where(Company.id == context.company.id).with_for_update())
+    session.scalar(
+        select(Company.id)
+        .where(Company.id == context.company.id)
+        .with_for_update(key_share=True)
+    )
     advisory = _load_ip_docket_for_access_management(
         session,
         context=context,
@@ -2648,7 +2870,11 @@ def _lock_matter_access_responsibility_fence(
     dict[str, CompanyMembership],
     dict[str, set[str]],
 ]:
-    session.scalar(select(Company.id).where(Company.id == context.company.id).with_for_update())
+    session.scalar(
+        select(Company.id)
+        .where(Company.id == context.company.id)
+        .with_for_update(key_share=True)
+    )
     advisory_matter = _load_matter_or_404(
         session,
         context.company.id,
@@ -2829,17 +3055,46 @@ def list_access_panel(
     grants = list(
         session.scalars(
             select(MatterAccessGrant)
-            .where(MatterAccessGrant.matter_id == matter.id)
+            .where(
+                MatterAccessGrant.matter_id == matter.id,
+                MatterAccessGrant.revoked_at.is_(None),
+            )
             .order_by(MatterAccessGrant.created_at.asc())
         )
     )
     walls = list(
         session.scalars(
             select(EthicalWall)
-            .where(EthicalWall.matter_id == matter.id)
+            .where(
+                EthicalWall.matter_id == matter.id,
+                EthicalWall.revoked_at.is_(None),
+            )
             .order_by(EthicalWall.created_at.asc())
         )
     )
+    team_ids = {
+        *(grant.team_id for grant in grants if grant.team_id is not None),
+        *(wall.excluded_team_id for wall in walls if wall.excluded_team_id is not None),
+    }
+    team_names: dict[str, str] = {}
+    if team_ids:
+        team_names = {
+            row.id: row.name
+            for row in session.execute(
+                select(Team.id, Team.name).where(
+                    Team.company_id == context.company.id,
+                    Team.id.in_(team_ids),
+                )
+            ).all()
+        }
+    for grant in grants:
+        grant.team_name = (  # type: ignore[attr-defined]
+            team_names.get(grant.team_id) if grant.team_id else None
+        )
+    for wall in walls:
+        wall.excluded_team_name = (  # type: ignore[attr-defined]
+            team_names.get(wall.excluded_team_id) if wall.excluded_team_id else None
+        )
     return matter, grants, walls
 
 
@@ -3042,9 +3297,30 @@ def add_access_grant(
         select(MatterAccessGrant).where(
             MatterAccessGrant.matter_id == matter.id,
             MatterAccessGrant.membership_id == membership_id,
+            MatterAccessGrant.revoked_at.is_(None),
         )
     )
     if existing is not None:
+        if existing.access_level != access_level:
+            existing.access_level = access_level
+            existing.record_version += 1
+            if reason is not None:
+                existing.reason = reason
+            matter.access_policy_version += 1
+            session.add(existing)
+            session.add(matter)
+            session.flush()
+            _propagate_private_access_change(
+                session,
+                context=context,
+                target_type="matter",
+                target_id=matter.id,
+                target_version=matter.access_policy_version,
+                reason_code="matter_access_grant_updated",
+                operation_id=str(uuid4()),
+            )
+            session.commit()
+            session.refresh(existing)
         return existing
     grant = MatterAccessGrant(
         company_id=context.company.id,
@@ -3297,12 +3573,16 @@ __all__ = [
     "apply_ip_access_change",
     "assert_access",
     "assert_ip_docket_access",
+    "assert_matter_edit_access",
+    "assert_matter_manage_access",
     "attach_visible_ip_dockets_filter",
     "attach_visible_matters_filter",
     "can_access",
     "can_access_ip_docket",
+    "effective_matter_access_level",
     "list_access_panel",
     "list_matter_ethical_wall_directory",
+    "normalize_matter_access_level",
     "get_ip_access_panel",
     "preview_ip_access_change",
     "remove_access_grant",

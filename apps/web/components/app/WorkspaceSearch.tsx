@@ -1,46 +1,88 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Briefcase, Contact, CornerDownLeft, LibraryBig, PanelsTopLeft, Plus, Search } from "lucide-react";
+import {
+  Bell,
+  Briefcase,
+  Contact,
+  CornerDownLeft,
+  FileSignature,
+  FileText,
+  LibraryBig,
+  PanelsTopLeft,
+  Plus,
+  Search,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/Input";
-import { listClients, listMatters } from "@/lib/api/endpoints";
+import { isApiErrorShape } from "@/lib/api/config";
+import { listClients } from "@/lib/api/endpoints-clients";
+import { listContracts } from "@/lib/api/endpoints-contracts";
+import { listMatters } from "@/lib/api/endpoints-matters";
+import { searchAuthorities } from "@/lib/api/endpoints-research";
 import { listNotices } from "@/lib/api/notices";
+import { searchAssistantScopes } from "@/lib/api/workspace-assistant";
 import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
 import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
+import { internalAppHref } from "@/lib/safe-href";
 
-// One box for finding things in the workspace: a page, a matter, a client, a
-// notice, or judgments and statutes. It adds no endpoint. Matters come from
-// the Matters list, clients from the Clients list and notices from the
-// Notices register, so this box shows a person exactly what those three pages
-// already show them and nothing more: a matter behind an
-// ethical wall or a restriction is never sent to this browser, and the client
-// list is offered only to a person who may open Clients. (The server leaves
-// out a client whose matters are all walled off from the person, on the
-// Clients page and so here.)
+// One box for finding things in the workspace: an action, a page, a matter, a
+// contract, a document, a client, a notice, or an indexed authority. Each list
+// reads the same tenant-scoped endpoint its own module uses, so a person sees
+// only what their permissions allow.
 //
-// Enter with nothing picked opens Research with the typed words, which is what
-// this box has always done. The arrow keys pick one of the listed results.
+// BUG-106: Pressing Enter opens the highlighted option, or when nothing is
+// explicitly highlighted, opens the top matching record for the current query.
+// Research is opened only when explicitly selected or when no workspace record
+// matches.
 const MIN_CHARS = 2;
 const PER_GROUP = 5;
+const CLIENT_SEARCH_LIMIT = 10;
 const RESEARCH = "research";
 
 type Result = {
   id: string;
-  group: "Actions" | "Pages" | "Matters" | "Clients" | "Notices";
+  group:
+    | "Actions"
+    | "Pages"
+    | "Matters"
+    | "Contracts"
+    | "Documents"
+    | "Clients"
+    | "Notices"
+    | "Authorities";
   label: string;
   detail: string;
   href: string;
 };
 
-const GROUPS = ["Actions", "Pages", "Matters", "Clients", "Notices"] as const;
-const GROUP_ICON = { Actions: Plus, Pages: PanelsTopLeft, Matters: Briefcase, Clients: Contact, Notices: Bell } as const;
+const GROUPS = [
+  "Actions",
+  "Pages",
+  "Matters",
+  "Contracts",
+  "Documents",
+  "Clients",
+  "Notices",
+  "Authorities",
+] as const;
+
+const GROUP_ICON = {
+  Actions: Plus,
+  Pages: PanelsTopLeft,
+  Matters: Briefcase,
+  Contracts: FileSignature,
+  Documents: FileText,
+  Clients: Contact,
+  Notices: Bell,
+  Authorities: LibraryBig,
+} as const;
 
 // Things to do, as distinct from places to go. An action is listed only when
 // the page it lands on opens its form from the link, and only to a person who
@@ -119,6 +161,17 @@ export function matchingPages(query: string, allows: (capability: Capability) =>
     .map(({ command }) => command);
 }
 
+function documentResultHref(scopeType: string, rawHref: string): string {
+  const safe = internalAppHref(rawHref);
+  if (scopeType === "matter_document") {
+    if (safe && /^\/app\/matters\/[^/?#]+$/.test(safe)) {
+      return `${safe}/documents`;
+    }
+    return safe ?? "/app/matters";
+  }
+  return safe ?? "/app/ip/documents";
+}
+
 export function WorkspaceSearch() {
   const router = useRouter();
   const pathname = usePathname();
@@ -128,8 +181,7 @@ export function WorkspaceSearch() {
   const [open, setOpen] = useState(false);
   // The picked result is remembered by its own id, never by its position:
   // matters arrive after pages and clients and are listed above clients, so a
-  // position would point at a different row once they land. Null means nothing
-  // is picked and Enter opens Research.
+  // position would point at a different row once they land.
   const [picked, setPicked] = useState<string | null>(null);
   const [shortcut, setShortcut] = useState("Ctrl K");
 
@@ -138,26 +190,49 @@ export function WorkspaceSearch() {
   // The list follows the box a fifth of a second behind, so it does not
   // flicker on every key. Whatever was picked is dropped on each change.
   const searching = open && typed.length >= MIN_CHARS && query.length >= MIN_CHARS;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
 
   const role = useRole();
   const resolved = useResolvedCapabilities();
   const canSeeClients = useCapability("clients:view");
+  const canSearchAuthorities = useCapability("authorities:search");
+  const canSearchDocuments = useCapability("ai:generate");
 
   const mattersQuery = useQuery({
     queryKey: ["workspace-search", "matters", query],
-    queryFn: () => listMatters({ q: query, limit: PER_GROUP }),
+    queryFn: ({ signal }) => listMatters({ q: query, limit: PER_GROUP }, { signal }),
     enabled: searching,
     staleTime: 30_000,
   });
-  // The Clients page keeps the same list under the same key.
+  const contractsQuery = useQuery({
+    queryKey: ["workspace-search", "contracts", query],
+    queryFn: () => listContracts({ q: query, limit: PER_GROUP }),
+    enabled: searching,
+    staleTime: 30_000,
+  });
+  const documentsQuery = useQuery({
+    queryKey: ["workspace-search", "documents", query],
+    queryFn: async () => {
+      try {
+        return await searchAssistantScopes(query, PER_GROUP * 2);
+      } catch (err) {
+        // Workspaces with assistant disabled return 403/503; treat as no document
+        // matches rather than flagging an unrelated search failure.
+        if (isApiErrorShape(err) && (err.status === 403 || err.status === 404 || err.status === 503)) {
+          return { query, items: [], truncated: false };
+        }
+        throw err;
+      }
+    },
+    enabled: searching && canSearchDocuments,
+    staleTime: 30_000,
+  });
   const clientsQuery = useQuery({
-    queryKey: ["clients", "list"],
-    queryFn: () => listClients(),
+    queryKey: ["workspace-search", "clients", query],
+    queryFn: ({ signal }) => listClients({ q: query, limit: CLIENT_SEARCH_LIMIT, signal }),
     enabled: searching && canSeeClients,
     staleTime: 60_000,
   });
-
   // The Notices page shows this person the same register, and needs no
   // capability to open.
   const noticesQuery = useQuery({
@@ -166,96 +241,221 @@ export function WorkspaceSearch() {
     enabled: searching,
     staleTime: 30_000,
   });
+  const authoritiesQuery = useQuery({
+    queryKey: ["workspace-search", "authorities", query],
+    queryFn: () => searchAuthorities({ query, mode: "keyword", limit: PER_GROUP }),
+    enabled: searching && canSearchAuthorities,
+    staleTime: 60_000,
+  });
 
   // Each group shows its first five and says so when there are more, so a
   // short list is never mistaken for the whole answer.
-  const pageMatches = searching
-    ? matchingPages(query, (capability) =>
-        resolved ? resolved.includes(capability) : can(role, capability),
-      )
-    : [];
-  const allows = (capability: Capability) =>
-    resolved ? resolved.includes(capability) : can(role, capability);
-  const actions: Result[] = searching
-    ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
-        id: `action-${action.id}`,
-        group: "Actions" as const,
-        label: action.label,
-        detail: action.detail,
-        href: action.href,
-      }))
-    : [];
-  const shownPages = pageMatches.slice(0, PER_GROUP);
-  const pages: Result[] = shownPages.map((command) => ({
-    id: `page-${command.id}`,
-    group: "Pages" as const,
-    label: command.label,
-    detail: command.summary,
-    href: command.href,
-  }));
-  // The server returns at most five matters and a cursor when more match.
-  const matterMatches = searching ? (mattersQuery.data?.matters ?? []) : [];
-  const matters: Result[] = matterMatches.map((matter) => ({
-    id: `matter-${matter.id}`,
-    group: "Matters" as const,
-    label: matter.title,
-    detail: [matter.matter_code, matter.client_name].filter(Boolean).join(" · "),
-    href: `/app/matters/${matter.id}`,
-  }));
-  const clientMatches =
-    searching && canSeeClients
-      ? (clientsQuery.data?.clients ?? []).filter((client) =>
-          matches(`${client.name} ${client.primary_contact_name ?? ""}`, words),
-        )
+  const { results, resultsByGroup, capNote, optionIds } = useMemo(() => {
+    const allows = (capability: Capability) =>
+      resolved ? resolved.includes(capability) : can(role, capability);
+    const pageMatches = searching ? matchingPages(query, allows) : [];
+    const actions: Result[] = searching
+      ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
+          id: `action-${action.id}`,
+          group: "Actions" as const,
+          label: action.label,
+          detail: action.detail,
+          href: action.href,
+        }))
       : [];
-  const shownClients = clientMatches.slice(0, PER_GROUP);
-  const clients: Result[] = shownClients.map((client) => ({
-    id: `client-${client.id}`,
-    group: "Clients" as const,
-    label: client.name,
-    detail: client.primary_contact_name ?? "",
-    href: `/app/clients/${client.id}`,
-  }));
-  // The server returns at most five notices and the number that match.
-  const noticeMatches = searching ? (noticesQuery.data?.notices ?? []) : [];
-  const notices: Result[] = noticeMatches.map((notice) => ({
-    id: `notice-${notice.id}`,
-    group: "Notices" as const,
-    label: notice.subject,
-    detail: [notice.direction === "sent" ? "Sent" : "Received", notice.matter_links[0]?.matter_code]
-      .filter(Boolean)
-      .join(" · "),
-    // By its id, never its words: a subject does not belong in an address.
-    href: `/app/notices?find=${encodeURIComponent(notice.id)}`,
-  }));
-  const firstOf = (shown: number, total: number) =>
-    total > shown ? `First ${shown} of ${total} shown` : null;
-  const capNote: Record<Result["group"], string | null> = {
-    Actions: null,
-    Pages: firstOf(shownPages.length, pageMatches.length),
-    Matters:
-      searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
-    Clients: firstOf(shownClients.length, clientMatches.length),
-    Notices: firstOf(notices.length, searching ? (noticesQuery.data?.total ?? 0) : 0),
-  };
-  const results = [...actions, ...pages, ...matters, ...clients, ...notices];
-  // The last option is always Research; it is also what Enter does unpicked.
-  const optionIds = [...results.map((result) => result.id), RESEARCH];
+    const shownPages = pageMatches.slice(0, PER_GROUP);
+    const pages: Result[] = shownPages.map((command) => ({
+      id: `page-${command.id}`,
+      group: "Pages" as const,
+      label: command.label,
+      detail: command.summary,
+      href: command.href,
+    }));
+    // The server returns at most five matters and a cursor when more match.
+    const matterMatches = searching ? (mattersQuery.data?.matters ?? []) : [];
+    const matters: Result[] = matterMatches.map((matter) => ({
+      id: `matter-${matter.id}`,
+      group: "Matters" as const,
+      label: matter.title,
+      detail: [matter.matter_code, matter.client_name].filter(Boolean).join(" · "),
+      href: `/app/matters/${matter.id}`,
+    }));
+    const contractMatches = searching ? (contractsQuery.data?.contracts ?? []) : [];
+    const contracts: Result[] = contractMatches.map((contract) => ({
+      id: `contract-${contract.id}`,
+      group: "Contracts" as const,
+      label: contract.title,
+      detail: [contract.contract_code, contract.counterparty_name].filter(Boolean).join(" · "),
+      href: `/app/contracts/${encodeURIComponent(contract.id)}`,
+    }));
+    const documentItems = searching && canSearchDocuments ? (documentsQuery.data?.items ?? []) : [];
+    const documents: Result[] = [];
+    let totalDocumentMatches = 0;
+    for (const item of documentItems) {
+      if (item.scope_type !== "matter_document" && item.scope_type !== "ip_document") continue;
+      totalDocumentMatches += 1;
+      if (documents.length < PER_GROUP) {
+        documents.push({
+          id: `document-${item.scope_type}-${item.scope_id}`,
+          group: "Documents" as const,
+          label: item.label,
+          detail: item.scope_type === "matter_document" ? "Matter document" : "IP document",
+          href: documentResultHref(item.scope_type, item.href),
+        });
+      }
+    }
+    const clientMatches =
+      searching && canSeeClients
+        ? (clientsQuery.data?.clients ?? []).filter((client) =>
+            matches(
+              [
+                client.name,
+                client.primary_contact_name,
+                client.primary_contact_email,
+                client.primary_contact_phone,
+                client.city,
+              ]
+                .filter(Boolean)
+                .join(" "),
+              words,
+            ),
+          )
+        : [];
+    const shownClients = clientMatches.slice(0, PER_GROUP);
+    const clients: Result[] = shownClients.map((client) => ({
+      id: `client-${client.id}`,
+      group: "Clients" as const,
+      label: client.name,
+      detail: client.primary_contact_name ?? "",
+      href: `/app/clients/${client.id}`,
+    }));
+    // The server returns at most five notices and the number that match.
+    const noticeMatches = searching ? (noticesQuery.data?.notices ?? []) : [];
+    const notices: Result[] = noticeMatches.map((notice) => ({
+      id: `notice-${notice.id}`,
+      group: "Notices" as const,
+      label: notice.subject,
+      detail: [notice.direction === "sent" ? "Sent" : "Received", notice.matter_links[0]?.matter_code]
+        .filter(Boolean)
+        .join(" · "),
+      // By its id, never its words: a subject does not belong in an address.
+      href: `/app/notices?find=${encodeURIComponent(notice.id)}`,
+    }));
+    const authorityMatches =
+      searching && canSearchAuthorities ? (authoritiesQuery.data?.results ?? []) : [];
+    const authorities: Result[] = authorityMatches.map((authority) => ({
+      id: `authority-${authority.authority_document_id}`,
+      group: "Authorities" as const,
+      label: authority.title,
+      detail: [authority.court_name, authority.neutral_citation ?? authority.case_reference]
+        .filter(Boolean)
+        .join(" · "),
+      href: `/app/research/authorities/${encodeURIComponent(authority.authority_document_id)}`,
+    }));
+    const firstOf = (shown: number, total: number) =>
+      total > shown ? `First ${shown} of ${total} shown` : null;
+    const nextCapNote: Record<Result["group"], string | null> = {
+      Actions: null,
+      Pages: firstOf(shownPages.length, pageMatches.length),
+      Matters:
+        searching && mattersQuery.data?.next_cursor ? `First ${matters.length} shown` : null,
+      Contracts:
+        searching && contractsQuery.data?.next_cursor ? `First ${contracts.length} shown` : null,
+      Documents:
+        searching && (documentsQuery.data?.truncated || totalDocumentMatches > documents.length)
+          ? `First ${documents.length} shown`
+          : null,
+      Clients:
+        searching && clientsQuery.data?.next_cursor
+          ? `First ${shownClients.length} shown`
+          : firstOf(shownClients.length, clientMatches.length),
+      Notices: firstOf(notices.length, searching ? (noticesQuery.data?.total ?? 0) : 0),
+      Authorities: firstOf(
+        authorities.length,
+        searching && canSearchAuthorities ? (authoritiesQuery.data?.total_after_filter ?? 0) : 0,
+      ),
+    };
+    const byGroup: Record<Result["group"], Result[]> = {
+      Actions: actions,
+      Pages: pages,
+      Matters: matters,
+      Contracts: contracts,
+      Documents: documents,
+      Clients: clients,
+      Notices: notices,
+      Authorities: authorities,
+    };
+    const merged = [
+      ...actions,
+      ...pages,
+      ...matters,
+      ...contracts,
+      ...documents,
+      ...clients,
+      ...notices,
+      ...authorities,
+    ];
+    return {
+      results: merged,
+      resultsByGroup: byGroup,
+      capNote: nextCapNote,
+      // The last option is always Research for explicit full-text research.
+      optionIds: [...merged.map((result) => result.id), RESEARCH],
+    };
+  }, [
+    authoritiesQuery.data,
+    canSearchAuthorities,
+    canSearchDocuments,
+    canSeeClients,
+    clientsQuery.data,
+    contractsQuery.data,
+    documentsQuery.data,
+    mattersQuery.data,
+    noticesQuery.data,
+    query,
+    resolved,
+    role,
+    searching,
+    words,
+  ]);
   const loading =
     searching &&
-    (mattersQuery.isFetching || noticesQuery.isFetching || (canSeeClients && clientsQuery.isPending));
+    (mattersQuery.isFetching ||
+      contractsQuery.isFetching ||
+      noticesQuery.isFetching ||
+      (canSeeClients && clientsQuery.isFetching) ||
+      (canSearchDocuments && documentsQuery.isFetching) ||
+      (canSearchAuthorities && authoritiesQuery.isFetching));
   const failed = [
     mattersQuery.isError ? "matters" : null,
+    contractsQuery.isError ? "contracts" : null,
+    canSearchDocuments && documentsQuery.isError ? "documents" : null,
     canSeeClients && clientsQuery.isError ? "clients" : null,
     noticesQuery.isError ? "notices" : null,
+    canSearchAuthorities && authoritiesQuery.isError ? "authorities" : null,
   ].filter((name): name is string => name !== null);
   const failedList =
     failed.length > 2 ? `${failed.slice(0, -1).join(", ")} or ${failed[failed.length - 1]}` : failed.join(" or ");
-  const lists = canSeeClients ? "matters, clients and notices" : "matters and notices";
-  const kinds = canSeeClients ? "page, matter, client or notice" : "page, matter or notice";
+  const searchableLists = [
+    "matters",
+    "contracts",
+    canSearchDocuments ? "documents" : null,
+    canSeeClients ? "clients" : null,
+    "notices",
+    canSearchAuthorities ? "authorities" : null,
+  ].filter((name): name is string => name !== null);
+  const lists =
+    searchableLists.length > 2
+      ? `${searchableLists.slice(0, -1).join(", ")} and ${searchableLists[searchableLists.length - 1]}`
+      : searchableLists.join(" and ");
 
   const domId = (id: string) => `${listId}-${id}`;
   const pickedShown = searching && picked !== null && optionIds.includes(picked) ? picked : null;
+  const topWorkspaceResult = results.find((entry) => entry.group !== "Authorities");
+  const topAutoResultId =
+    searching && query === typed && pickedShown === null && topWorkspaceResult
+      ? topWorkspaceResult.id
+      : null;
 
   useEffect(() => {
     if (!pickedShown) return;
@@ -301,9 +501,30 @@ export function WorkspaceSearch() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = pickedShown ? results.find((entry) => entry.id === pickedShown) : undefined;
-    if (result) go(result);
-    else openResearch();
+    if (typed.length < MIN_CHARS) {
+      toast.error("Type at least two characters to search.");
+      return;
+    }
+    if (pickedShown === RESEARCH) {
+      openResearch();
+      return;
+    }
+    const pickedResult = pickedShown
+      ? results.find((entry) => entry.id === pickedShown)
+      : undefined;
+    if (pickedResult) {
+      go(pickedResult);
+      return;
+    }
+    // BUG-106: navigate directly to the top matching workspace record (Matter,
+    // Contract, Document, Client, Notice, Page, Action) when present; pure legal
+    // queries with only Authority matches still open Research on Enter unless
+    // an individual authority row is explicitly highlighted or clicked.
+    if (searching && query === typed && topWorkspaceResult) {
+      go(topWorkspaceResult);
+      return;
+    }
+    openResearch();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -352,7 +573,7 @@ export function WorkspaceSearch() {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search matters, clients, notices, pages and judgments"
+          placeholder="Search matters, contracts, documents, clients, notices, pages and authorities"
           className="pl-8 md:pr-16"
           aria-label="Search the workspace"
           type="search"
@@ -385,7 +606,7 @@ export function WorkspaceSearch() {
         >
           <div id={listId} role="listbox" aria-label="Search results">
             {GROUPS.map((group) => {
-              const rows = results.filter((result) => result.group === group);
+              const rows = resultsByGroup[group];
               if (rows.length === 0) return null;
               const Icon = GROUP_ICON[group];
               const note = capNote[group];
@@ -430,6 +651,12 @@ export function WorkspaceSearch() {
                           </span>
                         ) : null}
                       </span>
+                      {topAutoResultId === result.id ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
+                          <CornerDownLeft className="h-3 w-3" aria-hidden />
+                          Enter
+                        </span>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -450,10 +677,12 @@ export function WorkspaceSearch() {
               <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-ink)]">
                 Search judgments and statutes for “{typed}”
               </span>
-              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
-                <CornerDownLeft className="h-3 w-3" aria-hidden />
-                Enter
-              </span>
+              {!topWorkspaceResult ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[var(--color-mute)]">
+                  <CornerDownLeft className="h-3 w-3" aria-hidden />
+                  Enter
+                </span>
+              ) : null}
             </div>
           </div>
           {/* Said to a screen reader as they change; kept outside the list,
@@ -462,7 +691,7 @@ export function WorkspaceSearch() {
             {loading
               ? `Searching ${lists}…`
               : failed.length === 0 && results.length === 0
-                ? `No ${kinds} matches “${query}”.`
+                ? `No matching records found for “${query}”.`
                 : ""}
           </p>
           {failed.length > 0 ? (

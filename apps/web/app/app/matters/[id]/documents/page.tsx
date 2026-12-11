@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { SourceAction } from "@/components/app/SourceAction";
 import { DeleteDocumentDialog } from "@/components/document/DeleteDocumentDialog";
+import { DriveFilePreviewDialog } from "@/components/document/DriveFilePreviewDialog";
 import {
   OcrTranslateDialog,
   matterRenditionsQueryKey,
@@ -63,6 +64,11 @@ import {
   updateMatterAttachmentMetadata,
   uploadMatterAttachment,
 } from "@/lib/api/endpoints";
+import {
+  ensureGoogleDriveCandidate,
+  fetchDriveCandidateContent,
+  importGoogleDriveCandidateToMatter,
+} from "@/lib/api/matter-drive-actions";
 import type {
   MatterDocumentType,
   MatterLifecycleStage,
@@ -80,7 +86,10 @@ import type {
   GoogleDriveFileRecord,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { codeLabel } from "@/lib/display-labels";
+import { nameWithExtension, saveBlob } from "@/lib/download";
+import { validCalendarDateError } from "@/lib/field-validation";
 import {
   isRenditionActive,
   isRenditionEligible,
@@ -155,7 +164,11 @@ const DEFAULT_STAGE_BY_TYPE: Record<MatterDocumentType, MatterLifecycleStage> = 
   other: "other",
 };
 
-const LIFECYCLE_SEQUENCE: Array<MatterLifecycleStage | "unclassified"> = [
+const OUTSIDE_COUNSEL_STAGE = "outside_counsel" as const;
+
+const LIFECYCLE_SEQUENCE: Array<
+  MatterLifecycleStage | typeof OUTSIDE_COUNSEL_STAGE | "unclassified"
+> = [
   "initiation",
   "pleadings",
   "interim_applications",
@@ -165,8 +178,51 @@ const LIFECYCLE_SEQUENCE: Array<MatterLifecycleStage | "unclassified"> = [
   "post_order",
   "administrative",
   "other",
+  OUTSIDE_COUNSEL_STAGE,
   "unclassified",
 ];
+
+const OC_REVIEW_STATUS_LABELS: Record<string, string> = {
+  submitted_for_review: "Submitted for review",
+  submitted: "Submitted for review",
+  changes_requested: "Changes requested",
+  approved: "Approved",
+  rejected: "Rejected",
+};
+
+type AttachmentWithOC = WorkspaceAttachment & {
+  outside_counsel_task_id?: string | null;
+  oc_task_title?: string | null;
+  oc_counsel_name?: string | null;
+  oc_review_status?: string | null;
+  oc_submission_version?: number | string | null;
+  oc_submitted_at?: string | null;
+  submitted_by_portal_user_id?: string | null;
+};
+
+function isOutsideCounselSubmission(doc: AttachmentWithOC): boolean {
+  return Boolean(
+    doc.outside_counsel_task_id ||
+      doc.oc_task_title ||
+      doc.oc_counsel_name ||
+      doc.oc_review_status,
+  );
+}
+
+function ocReviewStatusTone(
+  status: string | null | undefined,
+): "success" | "warning" | "brand" | "neutral" {
+  const key = (status ?? "").toLowerCase();
+  if (key === "approved") return "success";
+  if (key === "changes_requested" || key === "rejected") return "warning";
+  if (key === "submitted" || key === "submitted_for_review") return "brand";
+  return "neutral";
+}
+
+function ocSubmissionIsoDate(doc: AttachmentWithOC): string {
+  const raw = doc.oc_submitted_at ?? doc.document_date ?? doc.created_at ?? "";
+  return raw.slice(0, 10);
+}
 
 const RETRY_STATUSES = new Set(["failed", "needs_ocr", "pending"]);
 const REINDEX_STATUSES = new Set(["indexed"]);
@@ -205,6 +261,7 @@ const NO_LINKED_ORDER = "none";
 const NO_LINKED_HEARING = "none";
 const HEARING_FILTER_ALL = "all" as const;
 const HEARING_FILTER_NONE = "none" as const;
+const OC_FILTER_ALL = "all" as const;
 
 type MetadataDraft = {
   documentType: MatterDocumentType | typeof UNCLASSIFIED;
@@ -216,13 +273,36 @@ type MetadataDraft = {
 };
 
 type UploadMetadata = {
-  documentType: MatterDocumentType;
-  lifecycleStage: MatterLifecycleStage;
+  documentType: MatterDocumentType | "";
+  lifecycleStage: MatterLifecycleStage | "";
   documentDate: string;
   sequenceIndex: string;
   linkedCourtOrderId: string;
   hearingId: string;
 };
+
+type UploadValidationErrors = {
+  documentType?: string | null;
+  lifecycleStage?: string | null;
+  documentDate?: string | null;
+};
+
+function validateUploadMetadata(meta: UploadMetadata): UploadValidationErrors {
+  const errors: UploadValidationErrors = {};
+  if (!meta.documentType) {
+    errors.documentType = "Document type is required.";
+  }
+  if (!meta.lifecycleStage) {
+    errors.lifecycleStage = "Lifecycle is required.";
+  }
+  const dateErr = validCalendarDateError(meta.documentDate, "Document date", {
+    required: true,
+  });
+  if (dateErr) {
+    errors.documentDate = dateErr;
+  }
+  return errors;
+}
 
 function humanSize(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return "-";
@@ -251,11 +331,7 @@ function documentDate(doc: WorkspaceAttachment): string | null {
 
 function dateLabel(value: string | null | undefined): string {
   if (!value) return "-";
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }
 
 function sequenceValue(value: string): number | null {
@@ -295,11 +371,23 @@ function hearingLabel(hearing: WorkspaceHearing): string {
   return `${dateText} - ${subject}`;
 }
 
-function groupAttachments(attachments: WorkspaceAttachment[]) {
+function effectiveStage(
+  doc: AttachmentWithOC,
+): MatterLifecycleStage | typeof OUTSIDE_COUNSEL_STAGE | typeof UNCLASSIFIED {
+  if (doc.lifecycle_stage) {
+    return doc.lifecycle_stage as MatterLifecycleStage;
+  }
+  if (isOutsideCounselSubmission(doc)) {
+    return OUTSIDE_COUNSEL_STAGE;
+  }
+  return UNCLASSIFIED;
+}
+
+function groupAttachments(attachments: AttachmentWithOC[]) {
   const rank = new Map(LIFECYCLE_SEQUENCE.map((stage, index) => [stage, index]));
   const sorted = [...attachments].sort((left, right) => {
-    const leftStage = (left.lifecycle_stage ?? UNCLASSIFIED) as MatterLifecycleStage | typeof UNCLASSIFIED;
-    const rightStage = (right.lifecycle_stage ?? UNCLASSIFIED) as MatterLifecycleStage | typeof UNCLASSIFIED;
+    const leftStage = effectiveStage(left);
+    const rightStage = effectiveStage(right);
     const stageDelta = (rank.get(leftStage) ?? 99) - (rank.get(rightStage) ?? 99);
     if (stageDelta !== 0) return stageDelta;
     const leftSequence = left.sequence_index ?? Number.MAX_SAFE_INTEGER;
@@ -314,7 +402,7 @@ function groupAttachments(attachments: WorkspaceAttachment[]) {
   });
   return LIFECYCLE_SEQUENCE.map((stage) => ({
     stage,
-    documents: sorted.filter((doc) => (doc.lifecycle_stage ?? UNCLASSIFIED) === stage),
+    documents: sorted.filter((doc) => effectiveStage(doc) === stage),
   })).filter((group) => group.documents.length > 0);
 }
 
@@ -329,9 +417,14 @@ function GoogleDriveDocumentsPanel({
   files,
   message,
   isBusy,
+  busyFileId,
+  importedFileIds,
   onConnect,
   onListFiles,
   onRevoke,
+  onPreviewFile,
+  onDownloadFile,
+  onImportFile,
 }: {
   configured: boolean;
   missingConfigNames: string[];
@@ -339,9 +432,14 @@ function GoogleDriveDocumentsPanel({
   files: GoogleDriveFileRecord[];
   message: string | null;
   isBusy: boolean;
+  busyFileId: string | null;
+  importedFileIds: ReadonlySet<string>;
   onConnect: () => void;
   onListFiles: () => void;
   onRevoke: () => void;
+  onPreviewFile: (file: GoogleDriveFileRecord) => void;
+  onDownloadFile: (file: GoogleDriveFileRecord) => void;
+  onImportFile: (file: GoogleDriveFileRecord) => void;
 }) {
   return (
     <div
@@ -361,7 +459,7 @@ function GoogleDriveDocumentsPanel({
               {connectedEmail
                 ? `Connected as ${connectedEmail}`
                 : configured
-                  ? "Connect your Drive to list recent file metadata."
+                  ? "Connect your Drive to list, preview, download, or upload files into this matter."
                   : "Google Drive OAuth is not configured."}
             </p>
             {!configured && missingConfigNames.length > 0 ? (
@@ -372,7 +470,7 @@ function GoogleDriveDocumentsPanel({
           </div>
         </div>
         <Badge tone={connectedEmail ? "success" : configured ? "brand" : "warning"}>
-          {connectedEmail ? "connected" : configured ? "ready" : "blocked"}
+          {connectedEmail ? "Connected" : configured ? "Ready" : "Blocked"}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -427,19 +525,74 @@ function GoogleDriveDocumentsPanel({
       ) : null}
       {files.length > 0 ? (
         <div
-          className="mt-3 divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)]"
+          className="mt-3 max-h-[19rem] divide-y divide-[var(--color-line)] overflow-y-auto overscroll-contain scrollbar-none rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)]"
           data-testid="matter-google-drive-files"
         >
-          {files.map((file) => (
-            <div key={file.provider_file_id} className="px-3 py-2">
-              <div className="truncate text-xs font-medium text-[var(--color-ink)]">
-                {file.name}
+          {files.map((file) => {
+            const fileBusy = busyFileId === file.provider_file_id;
+            const isImported = importedFileIds.has(file.provider_file_id);
+            return (
+              <div
+                key={file.provider_file_id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                data-testid={`matter-google-drive-file-${file.provider_file_id}`}
+              >
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onPreviewFile(file)}
+                    className="block max-w-full truncate text-left text-xs font-medium text-[var(--color-ink)] hover:underline"
+                    data-testid={`matter-google-drive-open-${file.provider_file_id}`}
+                  >
+                    {file.name}
+                  </button>
+                  <div className="mt-0.5 text-xs text-[var(--color-mute)]">
+                    {file.mime_type ?? "file"} - {humanSize(file.size_bytes)}
+                    {file.modified_time ? ` · ${dateLabel(file.modified_time)}` : ""}
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={fileBusy}
+                    onClick={() => onPreviewFile(file)}
+                    data-testid={`matter-google-drive-preview-${file.provider_file_id}`}
+                  >
+                    <Eye className="h-3.5 w-3.5" aria-hidden />
+                    Preview
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={fileBusy}
+                    onClick={() => onDownloadFile(file)}
+                    data-testid={`matter-google-drive-download-${file.provider_file_id}`}
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    Download
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={fileBusy || isImported}
+                    onClick={() => onImportFile(file)}
+                    data-testid={`matter-google-drive-import-${file.provider_file_id}`}
+                  >
+                    {fileBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {isImported ? "Uploaded" : "Upload to CaseOps"}
+                  </Button>
+                </div>
               </div>
-              <div className="mt-0.5 text-xs text-[var(--color-mute)]">
-                {file.mime_type ?? "file"} - {humanSize(file.size_bytes)}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -447,9 +600,11 @@ function GoogleDriveDocumentsPanel({
 }
 
 function compactLabel(value: string): string {
-  return value
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+  const parts = value.split("_");
+  return parts
+    .map((part, index) =>
+      index === 0 ? part.charAt(0).toUpperCase() + part.slice(1) : part.toLowerCase(),
+    )
     .join(" ");
 }
 
@@ -490,17 +645,25 @@ export default function MatterDocumentsPage() {
   // hearing's evidence. Stays in sync with the upload-metadata
   // hearing selector so a user can scope-then-add.
   const [hearingFilter, setHearingFilter] = useState<string>(HEARING_FILTER_ALL);
+  const [ocCounselFilter, setOcCounselFilter] = useState<string>(OC_FILTER_ALL);
+  const [ocTaskFilter, setOcTaskFilter] = useState<string>(OC_FILTER_ALL);
+  const [ocDateFilter, setOcDateFilter] = useState<string>("");
+  const [ocStatusFilter, setOcStatusFilter] = useState<string>(OC_FILTER_ALL);
   const [uploadMetadata, setUploadMetadata] = useState<UploadMetadata>({
-    documentType: "other",
-    lifecycleStage: "other",
+    documentType: "",
+    lifecycleStage: "",
     documentDate: "",
     sequenceIndex: "",
     linkedCourtOrderId: NO_LINKED_ORDER,
     hearingId: NO_LINKED_HEARING,
   });
+  const [uploadErrors, setUploadErrors] = useState<UploadValidationErrors>({});
   const [googleDriveMessage, setGoogleDriveMessage] = useState<string | null>(null);
   const [confirmingDriveRevoke, setConfirmingDriveRevoke] = useState(false);
   const [googleDriveFiles, setGoogleDriveFiles] = useState<GoogleDriveFileRecord[]>([]);
+  const [drivePreviewFile, setDrivePreviewFile] = useState<GoogleDriveFileRecord | null>(null);
+  const [driveBusyFileId, setDriveBusyFileId] = useState<string | null>(null);
+  const [driveImportedIds, setDriveImportedIds] = useState<Set<string>>(() => new Set());
   const [ocrTarget, setOcrTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [deletedStatus, setDeletedStatus] = useState<string | null>(null);
@@ -541,8 +704,8 @@ export default function MatterDocumentsPage() {
       uploadMatterAttachment({
         matterId,
         file,
-        documentType: uploadMetadata.documentType,
-        lifecycleStage: uploadMetadata.lifecycleStage,
+        documentType: (uploadMetadata.documentType || "other") as MatterDocumentType,
+        lifecycleStage: (uploadMetadata.lifecycleStage || "other") as MatterLifecycleStage,
         documentDate: uploadMetadata.documentDate || null,
         sequenceIndex: sequenceValue(uploadMetadata.sequenceIndex),
         linkedCourtOrderId:
@@ -671,8 +834,38 @@ export default function MatterDocumentsPage() {
     },
   });
 
+  const ocAttachments = useMemo(
+    () =>
+      ((data?.attachments ?? []) as AttachmentWithOC[]).filter(
+        isOutsideCounselSubmission,
+      ),
+    [data?.attachments],
+  );
+  const ocCounselOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          ocAttachments
+            .map((doc) => doc.oc_counsel_name?.trim())
+            .filter((name): name is string => Boolean(name)),
+        ),
+      ).sort(),
+    [ocAttachments],
+  );
+  const ocTaskOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          ocAttachments
+            .map((doc) => doc.oc_task_title?.trim())
+            .filter((title): title is string => Boolean(title)),
+        ),
+      ).sort(),
+    [ocAttachments],
+  );
+
   const filteredAttachments = useMemo(() => {
-    const all = data?.attachments ?? [];
+    const all = (data?.attachments ?? []) as AttachmentWithOC[];
     const q = searchQ.trim().toLowerCase();
     return all.filter((doc) => {
       // BUG-045: hearing filter
@@ -681,18 +874,43 @@ export default function MatterDocumentsPage() {
       } else if (hearingFilter !== HEARING_FILTER_ALL) {
         if (doc.hearing_id !== hearingFilter) return false;
       }
+      if (ocCounselFilter !== OC_FILTER_ALL && doc.oc_counsel_name !== ocCounselFilter) {
+        return false;
+      }
+      if (ocTaskFilter !== OC_FILTER_ALL && doc.oc_task_title !== ocTaskFilter) {
+        return false;
+      }
+      if (ocDateFilter && ocSubmissionIsoDate(doc) !== ocDateFilter) {
+        return false;
+      }
+      if (
+        ocStatusFilter !== OC_FILTER_ALL &&
+        (doc.oc_review_status ?? "").toLowerCase() !== ocStatusFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       const haystack = [
         doc.original_filename ?? "",
         doc.filename ?? "",
         labelFor(DOCUMENT_TYPE_OPTIONS, doc.document_type),
         labelFor(LIFECYCLE_STAGE_OPTIONS, doc.lifecycle_stage),
+        doc.oc_task_title ? `outside counsel ${doc.oc_task_title}` : "",
+        doc.oc_counsel_name ?? "",
       ]
         .join(" | ")
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [data?.attachments, searchQ, hearingFilter]);
+  }, [
+    data?.attachments,
+    searchQ,
+    hearingFilter,
+    ocCounselFilter,
+    ocTaskFilter,
+    ocDateFilter,
+    ocStatusFilter,
+  ]);
 
   const groupedAttachments = useMemo(
     () => groupAttachments(filteredAttachments),
@@ -806,7 +1024,12 @@ export default function MatterDocumentsPage() {
     storagePolicy.quota_bytes !== null &&
     (storagePolicy.remaining_bytes ?? 0) <= 0;
   const isFiltered =
-    searchQ.trim().length > 0 || hearingFilter !== HEARING_FILTER_ALL;
+    searchQ.trim().length > 0 ||
+    hearingFilter !== HEARING_FILTER_ALL ||
+    ocCounselFilter !== OC_FILTER_ALL ||
+    ocTaskFilter !== OC_FILTER_ALL ||
+    ocDateFilter.length > 0 ||
+    ocStatusFilter !== OC_FILTER_ALL;
   const googleDriveConnection =
     googleDriveStatusQuery.data?.connections.find(
       (connection) => connection.status === "connected",
@@ -817,6 +1040,51 @@ export default function MatterDocumentsPage() {
     startGoogleDriveMutation.isPending ||
     listGoogleDriveMutation.isPending ||
     revokeGoogleDriveMutation.isPending;
+
+  async function handleDownloadDriveFile(file: GoogleDriveFileRecord) {
+    setDriveBusyFileId(file.provider_file_id);
+    try {
+      const candidate = await ensureGoogleDriveCandidate(file.provider_file_id);
+      if (!candidate) {
+        toast.error("Sync this Google Drive file before downloading.");
+        return;
+      }
+      const result = await fetchDriveCandidateContent(candidate.id);
+      saveBlob(
+        result.blob,
+        nameWithExtension(file.name, result.contentType ?? file.mime_type, "drive-file.bin"),
+      );
+      toast.success(`Downloaded ${file.name}.`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not download the Google Drive file."));
+    } finally {
+      setDriveBusyFileId(null);
+    }
+  }
+
+  async function handleImportDriveFile(file: GoogleDriveFileRecord) {
+    setDriveBusyFileId(file.provider_file_id);
+    try {
+      const candidate = await ensureGoogleDriveCandidate(file.provider_file_id);
+      if (!candidate) {
+        toast.error("Could not find this file in your Google Drive queue.");
+        return;
+      }
+      await importGoogleDriveCandidateToMatter({
+        candidateId: candidate.id,
+        matterId,
+      });
+      setDriveImportedIds((current) => new Set([...current, file.provider_file_id]));
+      setGoogleDriveMessage(`Uploaded "${file.name}" into this matter.`);
+      toast.success(`Uploaded ${file.name} to CaseOps.`);
+      await invalidate();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not upload the Google Drive file to CaseOps."));
+    } finally {
+      setDriveBusyFileId(null);
+    }
+  }
+
   const googleDrivePanel = canUpload ? (
     <>
     <GoogleDriveDocumentsPanel
@@ -826,9 +1094,26 @@ export default function MatterDocumentsPage() {
       files={googleDriveFiles}
       message={googleDriveMessage}
       isBusy={googleDriveBusy}
+      busyFileId={driveBusyFileId}
+      importedFileIds={driveImportedIds}
       onConnect={() => startGoogleDriveMutation.mutate()}
       onListFiles={() => listGoogleDriveMutation.mutate()}
       onRevoke={() => setConfirmingDriveRevoke(googleDriveConnection !== null)}
+      onPreviewFile={(file) => setDrivePreviewFile(file)}
+      onDownloadFile={(file) => void handleDownloadDriveFile(file)}
+      onImportFile={(file) => void handleImportDriveFile(file)}
+    />
+    <DriveFilePreviewDialog
+      file={drivePreviewFile}
+      onClose={() => setDrivePreviewFile(null)}
+      onImport={(file) => void handleImportDriveFile(file)}
+      importing={
+        Boolean(drivePreviewFile) && driveBusyFileId === drivePreviewFile?.provider_file_id
+      }
+      imported={
+        Boolean(drivePreviewFile) &&
+        driveImportedIds.has(drivePreviewFile?.provider_file_id ?? "")
+      }
     />
     {confirmingDriveRevoke && googleDriveConnection ? (
       <ConfirmDialog
@@ -869,6 +1154,16 @@ export default function MatterDocumentsPage() {
     />
   );
 
+  function handleUploadClick() {
+    const errors = validateUploadMetadata(uploadMetadata);
+    if (errors.documentType || errors.lifecycleStage || errors.documentDate) {
+      setUploadErrors(errors);
+      return;
+    }
+    setUploadErrors({});
+    fileInput.current?.click();
+  }
+
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
     if (!selected) return;
@@ -879,14 +1174,26 @@ export default function MatterDocumentsPage() {
       event.target.value = "";
       return;
     }
+    const metaErrors = validateUploadMetadata(uploadMetadata);
+    if (metaErrors.documentType || metaErrors.lifecycleStage || metaErrors.documentDate) {
+      setUploadErrors(metaErrors);
+      event.target.value = "";
+      return;
+    }
+    setUploadErrors({});
     uploadMutation.mutate(selected);
   }
 
-  function handleUploadDocumentType(value: MatterDocumentType) {
+  function handleUploadDocumentType(value: MatterDocumentType | "") {
     setUploadMetadata((current) => ({
       ...current,
       documentType: value,
-      lifecycleStage: DEFAULT_STAGE_BY_TYPE[value],
+      lifecycleStage: value ? DEFAULT_STAGE_BY_TYPE[value] : "",
+    }));
+    setUploadErrors((current) => ({
+      ...current,
+      documentType: value ? null : current.documentType,
+      lifecycleStage: value ? null : current.lifecycleStage,
     }));
   }
 
@@ -924,23 +1231,40 @@ export default function MatterDocumentsPage() {
     <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4">
       <div className="grid gap-3 lg:grid-cols-[1.1fr_1.1fr_0.9fr_0.7fr]">
         <div>
-          <Label htmlFor="upload-document-type">Document type</Label>
+          <Label
+            htmlFor="upload-document-type"
+            className="after:ml-0.5 after:text-[var(--color-danger-text)] after:content-['*']"
+          >
+            Document type
+          </Label>
           <select
             id="upload-document-type"
+            required
             className={`${selectClassName()} mt-1.5`}
             value={uploadMetadata.documentType}
+            aria-invalid={uploadErrors.documentType ? true : undefined}
             onChange={(event) =>
-              handleUploadDocumentType(event.target.value as MatterDocumentType)
+              handleUploadDocumentType(event.target.value as MatterDocumentType | "")
             }
             data-testid="matter-attachment-document-type"
             aria-describedby="upload-document-type-hint"
           >
+            <option value="">Select document type</option>
             {UPLOAD_DOCUMENT_TYPE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
           </select>
+          {uploadErrors.documentType ? (
+            <p
+              role="alert"
+              data-testid="upload-document-type-error"
+              className="mt-1 text-xs text-[var(--color-danger-text)]"
+            >
+              {uploadErrors.documentType}
+            </p>
+          ) : null}
           <p id="upload-document-type-hint" className="mt-1 text-xs text-[var(--color-mute)]">
             Record notices from the{" "}
             <Link
@@ -954,40 +1278,86 @@ export default function MatterDocumentsPage() {
           </p>
         </div>
         <div>
-          <Label htmlFor="upload-lifecycle-stage">Lifecycle</Label>
+          <Label
+            htmlFor="upload-lifecycle-stage"
+            className="after:ml-0.5 after:text-[var(--color-danger-text)] after:content-['*']"
+          >
+            Lifecycle
+          </Label>
           <select
             id="upload-lifecycle-stage"
+            required
             className={`${selectClassName()} mt-1.5`}
             value={uploadMetadata.lifecycleStage}
-            onChange={(event) =>
+            aria-invalid={uploadErrors.lifecycleStage ? true : undefined}
+            onChange={(event) => {
+              const value = event.target.value as MatterLifecycleStage | "";
               setUploadMetadata((current) => ({
                 ...current,
-                lifecycleStage: event.target.value as MatterLifecycleStage,
-              }))
-            }
+                lifecycleStage: value,
+              }));
+              if (value) {
+                setUploadErrors((current) => ({ ...current, lifecycleStage: null }));
+              }
+            }}
             data-testid="matter-attachment-lifecycle-stage"
           >
+            <option value="">Select lifecycle</option>
             {LIFECYCLE_STAGE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
           </select>
+          {uploadErrors.lifecycleStage ? (
+            <p
+              role="alert"
+              data-testid="upload-lifecycle-stage-error"
+              className="mt-1 text-xs text-[var(--color-danger-text)]"
+            >
+              {uploadErrors.lifecycleStage}
+            </p>
+          ) : null}
         </div>
         <div>
-          <Label htmlFor="upload-document-date">Document date</Label>
+          <Label
+            htmlFor="upload-document-date"
+            className="after:ml-0.5 after:text-[var(--color-danger-text)] after:content-['*']"
+          >
+            Document date
+          </Label>
           <Input
             id="upload-document-date"
+            required
             className="mt-1.5"
             type="date"
             value={uploadMetadata.documentDate}
-            onChange={(event) =>
+            aria-invalid={uploadErrors.documentDate ? true : undefined}
+            onChange={(event) => {
+              const nextDate = event.target.value;
               setUploadMetadata((current) => ({
                 ...current,
-                documentDate: event.target.value,
-              }))
-            }
+                documentDate: nextDate,
+              }));
+              if (uploadErrors.documentDate) {
+                setUploadErrors((current) => ({
+                  ...current,
+                  documentDate: validCalendarDateError(nextDate, "Document date", {
+                    required: true,
+                  }),
+                }));
+              }
+            }}
           />
+          {uploadErrors.documentDate ? (
+            <p
+              role="alert"
+              data-testid="upload-document-date-error"
+              className="mt-1 text-xs text-[var(--color-danger-text)]"
+            >
+              {uploadErrors.documentDate}
+            </p>
+          ) : null}
         </div>
         <div>
           <Label htmlFor="upload-sequence-index">Sequence</Label>
@@ -996,6 +1366,7 @@ export default function MatterDocumentsPage() {
             className="mt-1.5"
             type="number"
             min={0}
+            placeholder="Optional"
             value={uploadMetadata.sequenceIndex}
             onChange={(event) =>
               setUploadMetadata((current) => ({
@@ -1090,7 +1461,7 @@ export default function MatterDocumentsPage() {
             type="button"
             size="sm"
             disabled={uploadMutation.isPending || uploadBlockedByQuota}
-            onClick={() => fileInput.current?.click()}
+            onClick={handleUploadClick}
             data-testid="matter-attachment-upload"
           >
             {uploadMutation.isPending ? (
@@ -1178,6 +1549,66 @@ export default function MatterDocumentsPage() {
             ))}
           </select>
         ) : null}
+        {ocAttachments.length > 0 ? (
+          <>
+            {ocCounselOptions.length > 0 ? (
+              <select
+                id="matter-document-oc-counsel-filter"
+                className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+                value={ocCounselFilter}
+                onChange={(event) => setOcCounselFilter(event.target.value)}
+                data-testid="matter-document-oc-counsel-filter"
+                aria-label="Filter by outside counsel"
+              >
+                <option value={OC_FILTER_ALL}>All counsel</option>
+                {ocCounselOptions.map((counsel) => (
+                  <option key={counsel} value={counsel}>
+                    {counsel}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            {ocTaskOptions.length > 0 ? (
+              <select
+                id="matter-document-oc-task-filter"
+                className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+                value={ocTaskFilter}
+                onChange={(event) => setOcTaskFilter(event.target.value)}
+                data-testid="matter-document-oc-task-filter"
+                aria-label="Filter by outside counsel task"
+              >
+                <option value={OC_FILTER_ALL}>All tasks</option>
+                {ocTaskOptions.map((task) => (
+                  <option key={task} value={task}>
+                    {task}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <input
+              type="date"
+              className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+              value={ocDateFilter}
+              onChange={(event) => setOcDateFilter(event.target.value)}
+              data-testid="matter-document-oc-date-filter"
+              aria-label="Filter by submission date"
+            />
+            <select
+              id="matter-document-oc-status-filter"
+              className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+              value={ocStatusFilter}
+              onChange={(event) => setOcStatusFilter(event.target.value)}
+              data-testid="matter-document-oc-status-filter"
+              aria-label="Filter by review status"
+            >
+              <option value={OC_FILTER_ALL}>All review statuses</option>
+              <option value="submitted_for_review">Submitted for review</option>
+              <option value="changes_requested">Changes requested</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </>
+        ) : null}
         {isFiltered ? (
           <>
             <span
@@ -1193,6 +1624,10 @@ export default function MatterDocumentsPage() {
               onClick={() => {
                 setSearchQ("");
                 setHearingFilter(HEARING_FILTER_ALL);
+                setOcCounselFilter(OC_FILTER_ALL);
+                setOcTaskFilter(OC_FILTER_ALL);
+                setOcDateFilter("");
+                setOcStatusFilter(OC_FILTER_ALL);
               }}
               data-testid="matter-document-search-clear"
             >
@@ -1275,25 +1710,27 @@ export default function MatterDocumentsPage() {
                 <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
                   {group.stage === UNCLASSIFIED
                     ? "Unclassified"
-                    : labelFor(LIFECYCLE_STAGE_OPTIONS, group.stage)}
+                    : group.stage === OUTSIDE_COUNSEL_STAGE
+                      ? "Outside Counsel submissions"
+                      : labelFor(LIFECYCLE_STAGE_OPTIONS, group.stage)}
                 </div>
                 <Badge tone="neutral" className="py-0.5">
                   {group.documents.length}
                 </Badge>
               </div>
               <div className="@container relative overflow-x-auto" data-testid="matter-documents-table">
-              <table className="w-full text-sm @min-[40rem]:min-w-[72rem] @max-[40rem]:stacked-table">
+              <table className="w-full table-auto text-sm @min-[40rem]:min-w-[72rem] @max-[40rem]:stacked-table">
                 <caption className="sr-only">Documents and available actions for this matter</caption>
                 <thead>
                   <tr className="border-b border-[var(--color-line)] text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
-                    <th className="w-10 px-4 py-2.5 text-left font-semibold">Select</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">File</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Lifecycle</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Date</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Size</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Processing</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Added</th>
-                    <th className="sticky right-0 z-[1] bg-white px-4 py-2.5 text-right font-semibold shadow-[-1px_0_0_var(--color-line)]">Actions</th>
+                    <th className="w-10 px-3 py-2.5 text-left font-semibold">Select</th>
+                    <th className="min-w-[16rem] px-4 py-2.5 text-left font-semibold">File</th>
+                    <th className="w-36 px-3 py-2.5 text-left font-semibold">Lifecycle</th>
+                    <th className="w-28 px-3 py-2.5 text-left font-semibold">Date</th>
+                    <th className="w-24 px-3 py-2.5 text-left font-semibold">Size</th>
+                    <th className="w-44 px-3 py-2.5 text-left font-semibold">Processing</th>
+                    <th className="w-28 px-3 py-2.5 text-left font-semibold">Added</th>
+                    <th className="sticky right-0 z-[1] min-w-[14rem] bg-white px-3 py-2.5 text-right font-semibold shadow-[-1px_0_0_var(--color-line)]">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1307,20 +1744,22 @@ export default function MatterDocumentsPage() {
                     const ocrEligible = isRenditionEligible(doc);
                     const docRenditions = renditionsByAttachment.get(doc.id) ?? [];
                     const rowRendition = latestRendition(docRenditions);
-                    const typeLabel = labelFor(
-                      DOCUMENT_TYPE_OPTIONS,
-                      doc.document_type,
-                    );
-                    const lifecycleLabel = labelFor(
-                      LIFECYCLE_STAGE_OPTIONS,
-                      doc.lifecycle_stage,
-                    );
+                    const isOcDoc = isOutsideCounselSubmission(doc);
+                    const typeLabel = isOcDoc
+                      ? `Outside Counsel – ${doc.oc_task_title || "Submission"}`
+                      : labelFor(DOCUMENT_TYPE_OPTIONS, doc.document_type);
+                    const lifecycleLabel = isOcDoc && !doc.lifecycle_stage
+                      ? "Outside Counsel"
+                      : labelFor(LIFECYCLE_STAGE_OPTIONS, doc.lifecycle_stage);
+                    const ocReviewLabel = doc.oc_review_status
+                      ? codeLabel(doc.oc_review_status, OC_REVIEW_STATUS_LABELS)
+                      : null;
                     return (
                       <Fragment key={doc.id}>
                         <tr
-                          className="border-b border-[var(--color-line-2)] last:border-0"
+                          className="border-b border-[var(--color-line-2)] align-top last:border-0 hover:bg-[var(--color-bg)]/40"
                         >
-                          <td data-label="Select" className="px-4 py-3 align-top">
+                          <td data-label="Select" className="px-3 py-3 align-top">
                             <input
                               type="checkbox"
                               className="h-4 w-4 rounded border-[var(--color-line)]"
@@ -1330,21 +1769,46 @@ export default function MatterDocumentsPage() {
                               data-testid={`matter-document-select-${doc.id}`}
                             />
                           </td>
-                          <td data-label="File" className="px-4 py-3">
+                          <td data-label="File" className="max-w-[26rem] px-4 py-3 align-top">
                             <Link
                               href={viewHref}
-                              className="inline-flex items-center gap-2 font-medium text-[var(--color-ink)] hover:underline"
+                              className="inline-flex items-start gap-2 font-medium text-[var(--color-ink)] hover:underline"
                               data-testid={`matter-attachment-name-${doc.id}`}
                             >
-                              <File className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-                              <span>
+                              <File className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                              <span className="min-w-0 break-words">
                                 {doc.original_filename ?? doc.filename ?? "Untitled"}
                               </span>
                             </Link>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                              <Badge tone={doc.document_type ? "brand" : "neutral"}>
-                                {typeLabel}
-                              </Badge>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {isOcDoc ? (
+                                <span
+                                  data-testid={`matter-attachment-oc-category-${doc.id}`}
+                                  className="contents"
+                                >
+                                  <Badge tone="brand">{typeLabel}</Badge>
+                                </span>
+                              ) : (
+                                <Badge tone={doc.document_type ? "brand" : "neutral"}>
+                                  {typeLabel}
+                                </Badge>
+                              )}
+                              {isOcDoc && doc.oc_counsel_name ? (
+                                <Badge tone="neutral">{doc.oc_counsel_name}</Badge>
+                              ) : null}
+                              {isOcDoc && doc.oc_submission_version != null ? (
+                                <Badge tone="neutral">v{doc.oc_submission_version}</Badge>
+                              ) : null}
+                              {ocReviewLabel ? (
+                                <span
+                                  data-testid={`matter-attachment-oc-review-${doc.id}`}
+                                  className="contents"
+                                >
+                                  <Badge tone={ocReviewStatusTone(doc.oc_review_status)}>
+                                    {ocReviewLabel}
+                                  </Badge>
+                                </span>
+                              ) : null}
                               {doc.linked_court_order_id ? (
                                 <Badge tone="neutral">Linked order</Badge>
                               ) : null}
@@ -1366,7 +1830,7 @@ export default function MatterDocumentsPage() {
                               ) : null}
                             </div>
                           </td>
-                          <td data-label="Lifecycle" className="px-4 py-3 text-xs text-[var(--color-mute)]">
+                          <td data-label="Lifecycle" className="px-3 py-3 align-top text-xs whitespace-nowrap text-[var(--color-mute)]">
                             <div>{lifecycleLabel}</div>
                             {doc.sequence_index !== null && doc.sequence_index !== undefined ? (
                               <div className="mt-1 text-[var(--color-mute-2)]">
@@ -1374,14 +1838,14 @@ export default function MatterDocumentsPage() {
                               </div>
                             ) : null}
                           </td>
-                          <td data-label="Date" className="px-4 py-3 text-xs text-[var(--color-mute)]">
-                            {dateLabel(doc.document_date)}
+                          <td data-label="Date" className="px-3 py-3 align-top text-xs tabular-nums whitespace-nowrap text-[var(--color-mute)]">
+                            {dateLabel(doc.oc_submitted_at ?? doc.document_date)}
                           </td>
-                          <td data-label="Size" className="px-4 py-3 text-xs text-[var(--color-mute)]">
+                          <td data-label="Size" className="px-3 py-3 align-top text-xs tabular-nums whitespace-nowrap text-[var(--color-mute)]">
                             {humanSize(doc.size_bytes)}
                           </td>
-                          <td data-label="Processing" className="px-4 py-3">
-                            <div className="flex flex-col items-start gap-1">
+                          <td data-label="Processing" className="px-3 py-3 align-top">
+                            <div className="flex flex-col items-start gap-1.5">
                               <StatusBadge status={doc.processing_status ?? "unknown"} />
                               {ocrEligible ? (
                                 <RenditionStatusBadge
@@ -1392,7 +1856,7 @@ export default function MatterDocumentsPage() {
                                   }
                                   tone={
                                     rowRendition
-                                      ? renditionStatusTone(rowRendition.status)
+                                      ? renditionStatusTone(rowRendition)
                                       : "neutral"
                                   }
                                   title="OCR & Translate status"
@@ -1401,18 +1865,19 @@ export default function MatterDocumentsPage() {
                               ) : null}
                             </div>
                           </td>
-                          <td data-label="Added" className="px-4 py-3 text-xs text-[var(--color-mute)]">
+                          <td data-label="Added" className="px-3 py-3 align-top text-xs tabular-nums whitespace-nowrap text-[var(--color-mute)]">
                             {dateLabel(doc.created_at)}
                           </td>
-                          <td data-label="Actions" className="sticky right-0 z-[1] bg-white px-4 py-3 text-right shadow-[-1px_0_0_var(--color-line)]">
-                            <div className="inline-flex flex-wrap justify-end gap-2">
+                          <td data-label="Actions" className="sticky right-0 z-[1] bg-white px-3 py-3 align-top text-right shadow-[-1px_0_0_var(--color-line)]">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1">
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                className="h-8 px-2 text-xs"
                                 href={viewHref}
                                 data-testid={`matter-attachment-view-${doc.id}`}
                               >
-                                <Eye className="h-4 w-4" aria-hidden />
+                                <Eye className="h-3.5 w-3.5" aria-hidden />
                                 View
                               </Button>
                               {canUpload && ocrEligible ? (
@@ -1420,11 +1885,12 @@ export default function MatterDocumentsPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  className="h-8 px-2 text-xs"
                                   onClick={() => setOcrTarget({ id: doc.id, name: docName })}
                                   aria-label={`OCR & Translate ${docName}`}
                                   data-testid={`matter-attachment-ocr-${doc.id}`}
                                 >
-                                  <ScanText className="h-4 w-4" aria-hidden />
+                                  <ScanText className="h-3.5 w-3.5" aria-hidden />
                                   OCR &amp; Translate
                                 </Button>
                               ) : null}
@@ -1432,11 +1898,12 @@ export default function MatterDocumentsPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  className="h-8 px-2 text-xs"
                                   href={`/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(doc.id)}/renditions`}
                                   aria-label={`OCR and translation versions of ${docName}`}
                                   data-testid={`matter-attachment-versions-${doc.id}`}
                                 >
-                                  <History className="h-4 w-4" aria-hidden />
+                                  <History className="h-3.5 w-3.5" aria-hidden />
                                   Versions
                                 </Button>
                               ) : null}
@@ -1445,10 +1912,11 @@ export default function MatterDocumentsPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  className="h-8 px-2 text-xs"
                                   onClick={() => beginEdit(doc)}
                                   data-testid={`matter-attachment-edit-${doc.id}`}
                                 >
-                                  <Pencil className="h-4 w-4" aria-hidden />
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden />
                                   Metadata
                                 </Button>
                               ) : null}
@@ -1457,14 +1925,15 @@ export default function MatterDocumentsPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  className="h-8 px-2 text-xs"
                                   disabled={isPending}
                                   onClick={() => retryMutation.mutate(doc.id)}
                                   data-testid={`matter-attachment-retry-${doc.id}`}
                                 >
                                   {isPending && retryMutation.isPending ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                                   ) : (
-                                    <RefreshCw className="h-4 w-4" aria-hidden />
+                                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                                   )}
                                   Retry
                                 </Button>
@@ -1474,14 +1943,15 @@ export default function MatterDocumentsPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  className="h-8 px-2 text-xs"
                                   disabled={isPending}
                                   onClick={() => reindexMutation.mutate(doc.id)}
                                   data-testid={`matter-attachment-reindex-${doc.id}`}
                                 >
                                   {isPending && reindexMutation.isPending ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                                   ) : (
-                                    <RefreshCw className="h-4 w-4" aria-hidden />
+                                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                                   )}
                                   Reindex
                                 </Button>
@@ -1493,10 +1963,10 @@ export default function MatterDocumentsPage() {
                                   size="sm"
                                   onClick={() => setDeleteTarget({ id: doc.id, name: docName })}
                                   aria-label={`Delete ${docName}`}
-                                  className="text-[var(--color-danger-text)]"
+                                  className="h-8 px-2 text-xs text-[var(--color-danger-text)]"
                                   data-testid={`matter-attachment-delete-${doc.id}`}
                                 >
-                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
                                   Delete
                                 </Button>
                               ) : null}
@@ -1769,14 +2239,7 @@ function matterFileLanguageLabel(value: MatterFileQAAnalysisLanguage): string {
 }
 
 function compactDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatLegalDateTime(value);
 }
 
 function AskCaseFileSection({
@@ -2028,13 +2491,13 @@ function AskCaseFileSection({
                   {matterFileQAStateCopy(result.status)}
                 </p>
                 {answerText ? (
-                  <div className="mt-3 max-w-4xl">
+                  <div className="mt-3 w-full" data-testid="matter-file-qa-answer">
                     {resultAnalysisLanguage !== "en" ? (
                       <div className="mb-1 text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
                         English authoritative answer
                       </div>
                     ) : null}
-                    <p className="text-sm leading-6 text-[var(--color-ink)]">
+                    <p className="w-full whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-ink)]">
                       {answerText}
                     </p>
                   </div>
@@ -2046,13 +2509,13 @@ function AskCaseFileSection({
 
                 {localLanguageText ? (
                   <div
-                    className="mt-3 max-w-4xl rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-3 py-2"
+                    className="mt-3 w-full rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-3 py-2"
                     data-testid="matter-file-qa-local-language-analysis"
                   >
                     <div className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--color-mute)]">
                       {matterFileLanguageLabel(resultAnalysisLanguage)} translation aid
                     </div>
-                    <p className="mt-1 text-sm leading-6 text-[var(--color-ink)]">
+                    <p className="mt-1 w-full whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-ink)]">
                       {localLanguageText}
                     </p>
                   </div>
@@ -2150,11 +2613,9 @@ function AskCaseFileSection({
                                 compact
                                 originSurface="uploaded_case_analysis"
                               />
-                              <Badge tone="neutral">Chunk {source.chunk_index + 1}</Badge>
                               {source.page_number ? (
                                 <Badge tone="neutral">Page {source.page_number}</Badge>
                               ) : null}
-                              <Badge tone="neutral">Score {source.score}</Badge>
                               {!isKnownAttachment ? (
                                 <Badge tone="neutral">Source link unavailable</Badge>
                               ) : null}
@@ -2320,7 +2781,9 @@ function AskCaseFileSection({
                                   compact
                                   originSurface="uploaded_case_analysis"
                                 />
-                                <Badge tone="neutral">Chunk {source.chunk_index + 1}</Badge>
+                                {source.page_number ? (
+                                  <Badge tone="neutral">Page {source.page_number}</Badge>
+                                ) : null}
                                 {!isKnownAttachment ? (
                                   <Badge tone="neutral">Source link unavailable</Badge>
                                 ) : null}

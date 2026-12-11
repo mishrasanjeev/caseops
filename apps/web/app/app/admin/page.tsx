@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarCheck,
   Download,
@@ -8,22 +8,25 @@ import {
   MailPlus,
   MessageSquareWarning,
   PlugZap,
+  Plus,
   ServerCog,
   Shield,
   ShieldCheck,
+  Trash2,
   UserPlus,
   Users as UsersIcon,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { MatterEthicalWallsCard } from "@/components/app/MatterEthicalWallsCard";
 import { MatterPicker } from "@/components/app/MatterPicker";
 import { RoadmapStub } from "@/components/app/RoadmapStub";
 import { TenantAIPolicyCard } from "@/components/app/TenantAIPolicyCard";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -32,15 +35,28 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
+import {
+  fetchAdminMatterPortalGrants,
+  invitePortalUserWithTasks,
+  revokeMatterPortalGrant,
+  type AdminMatterPortalGrant,
+  type OutsideCounselTaskPriority,
+  type PortalInviteTaskDraft,
+} from "@/lib/api/outside-counsel-workflow";
 import {
   invitePortalUser,
   type PortalUserRole,
 } from "@/lib/api/portal";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate } from "@/lib/dates";
+import { codeLabel } from "@/lib/display-labels";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 type AdminLink = {
   href: string;
@@ -101,6 +117,7 @@ export default function AdminPage() {
   const canTeamsManage = useCapability("teams:manage");
   const canPortalInvite = useCapability("portal:invite");
   const canManageNotifications = useCapability("notifications:manage");
+  const queryClient = useQueryClient();
   const [portalEmail, setPortalEmail] = useState("");
   const [portalFullName, setPortalFullName] = useState("");
   const [portalRole, setPortalRole] = useState<PortalUserRole>("client");
@@ -109,10 +126,88 @@ export default function AdminPage() {
   const [portalCanReply, setPortalCanReply] = useState(true);
   const [portalCanUpload, setPortalCanUpload] = useState(false);
   const [portalCanInvoice, setPortalCanInvoice] = useState(false);
+  // OC Enhancement §3: multi-task assignment during Outside Counsel portal invite.
+  type InviteTaskRow = {
+    key: string;
+    title: string;
+    instructions: string;
+    deliverablesCsv: string;
+    priority: OutsideCounselTaskPriority;
+    dueOn: string;
+    requiresDocument: boolean;
+  };
+  const [portalTasks, setPortalTasks] = useState<InviteTaskRow[]>([]);
+  const [showPortalGrants, setShowPortalGrants] = useState(false);
+  const [revokingGrant, setRevokingGrant] = useState<AdminMatterPortalGrant | null>(null);
+  // Honor the 2-in-flight Cloud Run read budget on mount: Portal MatterPicker
+  // and TenantAIPolicyCard run first (<=2 in-flight), then MatterEthicalWallsCard
+  // starts once they settle.
+  const [portalPickerSettled, setPortalPickerSettled] = useState(false);
+  const [aiPolicySettled, setAiPolicySettled] = useState(false);
+  const markPortalPickerSettled = useCallback(() => setPortalPickerSettled(true), []);
+  const markAiPolicySettled = useCallback(() => setAiPolicySettled(true), []);
+  const wallsLoadEnabled =
+    (!canPortalInvite || portalPickerSettled) && (!canAdmin || aiPolicySettled);
+
+  const portalGrantsQuery = useQuery({
+    queryKey: ["admin", "portal", "matter-grants"],
+    queryFn: () => fetchAdminMatterPortalGrants({ includeRevoked: true }),
+    enabled: canPortalInvite && showPortalGrants,
+  });
+
+  const revokeGrantMutation = useMutation({
+    mutationFn: (grantId: string) =>
+      revokeMatterPortalGrant({ grantId, reason: "Revoked from External Portal Access." }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "portal", "matter-grants"] });
+      toast.success("Portal access revoked. Submitted documents, tasks, and invoices remain preserved.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not revoke portal access."));
+    },
+  });
+
+  const hasUploadGuardViolation =
+    portalRole === "outside_counsel" &&
+    portalTasks.some((t) => t.requiresDocument) &&
+    !portalCanUpload;
+
+  const invalidTaskTitleError =
+    portalRole === "outside_counsel"
+      ? portalTasks
+          .map((t) => meaningfulTextError(t.title, "Task title", { required: true, minLength: 2, maxLength: 255 }))
+          .find(Boolean) ?? null
+      : null;
 
   const portalInviteMutation = useMutation({
-    mutationFn: () =>
-      invitePortalUser({
+    mutationFn: () => {
+      const preparedTasks: PortalInviteTaskDraft[] =
+        portalRole === "outside_counsel"
+          ? portalTasks.map((t) => ({
+              title: t.title.trim(),
+              instructions: t.instructions.trim() || null,
+              expected_deliverables: t.deliverablesCsv
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean),
+              priority: t.priority,
+              due_on: t.dueOn || null,
+              requires_document: t.requiresDocument,
+            }))
+          : [];
+      if (preparedTasks.length > 0) {
+        return invitePortalUserWithTasks({
+          email: portalEmail.trim().toLowerCase(),
+          fullName: portalFullName.trim(),
+          role: portalRole,
+          matterIds: [portalMatterId],
+          canReply: portalCanReply,
+          canUpload: portalRole === "outside_counsel" && portalCanUpload,
+          canInvoice: portalRole === "outside_counsel" && portalCanInvoice,
+          tasks: preparedTasks,
+        });
+      }
+      return invitePortalUser({
         email: portalEmail.trim().toLowerCase(),
         fullName: portalFullName.trim(),
         role: portalRole,
@@ -120,10 +215,14 @@ export default function AdminPage() {
         canReply: portalCanReply,
         canUpload: portalRole === "outside_counsel" && portalCanUpload,
         canInvoice: portalRole === "outside_counsel" && portalCanInvoice,
-      }),
+      });
+    },
     onSuccess: (result) => {
+      const taskCount = "tasks" in result && Array.isArray(result.tasks) ? result.tasks.length : 0;
       toast.success(
-        `${result.portal_user.full_name} invited to the ${portalRole === "outside_counsel" ? "outside-counsel" : "client"} portal.`,
+        `${result.portal_user.full_name} invited to the ${
+          portalRole === "outside_counsel" ? "outside-counsel" : "client"
+        } portal${taskCount > 0 ? ` with ${taskCount} assigned task${taskCount === 1 ? "" : "s"}` : ""}.`,
       );
       setPortalEmail("");
       setPortalFullName("");
@@ -132,7 +231,11 @@ export default function AdminPage() {
       setPortalCanReply(true);
       setPortalCanUpload(false);
       setPortalCanInvoice(false);
+      setPortalTasks([]);
       setPortalMatterError(null);
+      if (showPortalGrants) {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "portal", "matter-grants"] });
+      }
     },
     onError: (err) => {
       // The server answers a Matter you can no longer see (an ethical wall or
@@ -148,6 +251,8 @@ export default function AdminPage() {
     portalEmail.includes("@") &&
     portalFullName.trim().length > 0 &&
     portalMatterId.trim().length > 0 &&
+    !hasUploadGuardViolation &&
+    !invalidTaskTitleError &&
     !portalInviteMutation.isPending;
 
   return (
@@ -348,82 +453,356 @@ export default function AdminPage() {
                   id="portal-invite-role"
                   className="w-full min-w-0 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
                   value={portalRole}
-                  onChange={(e) => {
-                    const next = e.target.value as PortalUserRole;
-                    setPortalRole(next);
-                    setPortalCanReply(next === "client");
-                    setPortalCanUpload(next === "outside_counsel");
-                    setPortalCanInvoice(next === "outside_counsel");
-                  }}
-                  data-testid="portal-invite-role"
-                >
-                  <option value="client">Client portal</option>
-                  <option value="outside_counsel">Outside counsel portal</option>
-                </select>
-              </div>
-              <MatterPicker
-                id="portal-invite-matter"
-                className="md:col-span-2"
-                label="Matter grant"
-                searchLabel="Search Matters to grant"
-                value={portalMatterId}
-                error={portalMatterError}
-                onChange={(matterId) => { setPortalMatterId(matterId); setPortalMatterError(null); }}
-              />
-              <div className="md:col-span-2">
-                <fieldset className="grid gap-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-sm sm:grid-cols-3">
-                  <legend className="px-1 text-xs font-medium text-[var(--color-mute)]">
-                    Grant options
-                  </legend>
-                  <label className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={portalCanReply}
-                      onChange={(e) => setPortalCanReply(e.target.checked)}
-                      data-testid="portal-invite-can-reply"
-                    />
-                    Can reply
-                  </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={portalCanUpload}
-                      disabled={portalRole !== "outside_counsel"}
-                      onChange={(e) => setPortalCanUpload(e.target.checked)}
-                      data-testid="portal-invite-can-upload"
-                    />
-                    Can upload
-                  </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={portalCanInvoice}
-                      disabled={portalRole !== "outside_counsel"}
-                      onChange={(e) => setPortalCanInvoice(e.target.checked)}
-                      data-testid="portal-invite-can-invoice"
-                    />
-                    Can invoice
-                  </label>
-                </fieldset>
-              </div>
-              <div className="md:col-span-2">
-                <Button
-                  type="submit"
-                  disabled={!portalInviteReady}
-                  data-testid="portal-invite-submit"
-                >
-                  <MailPlus className="h-4 w-4" aria-hidden />
-                  {portalInviteMutation.isPending ? "Sending..." : "Send portal invite"}
-                </Button>
-              </div>
-            </form>
+                    onChange={(e) => {
+                      const next = e.target.value as PortalUserRole;
+                      setPortalRole(next);
+                      setPortalCanReply(next === "client");
+                      setPortalCanUpload(next === "outside_counsel");
+                      setPortalCanInvoice(next === "outside_counsel");
+                      if (next !== "outside_counsel") setPortalTasks([]);
+                    }}
+                    data-testid="portal-invite-role"
+                  >
+                    <option value="client">Client portal</option>
+                    <option value="outside_counsel">Outside counsel portal</option>
+                  </select>
+                </div>
+                <MatterPicker
+                  id="portal-invite-matter"
+                  className="md:col-span-2"
+                  label="Matter grant"
+                  searchLabel="Search Matters to grant"
+                  value={portalMatterId}
+                  error={portalMatterError}
+                  onLoadSettled={markPortalPickerSettled}
+                  onChange={(matterId) => { setPortalMatterId(matterId); setPortalMatterError(null); }}
+                />
+                <div className="md:col-span-2">
+                  <fieldset className="grid gap-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-sm sm:grid-cols-3">
+                    <legend className="px-1 text-xs font-medium text-[var(--color-mute)]">
+                      Grant options
+                    </legend>
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={portalCanReply}
+                        onChange={(e) => setPortalCanReply(e.target.checked)}
+                        data-testid="portal-invite-can-reply"
+                      />
+                      Can reply
+                    </label>
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={portalCanUpload}
+                        disabled={portalRole !== "outside_counsel"}
+                        onChange={(e) => setPortalCanUpload(e.target.checked)}
+                        data-testid="portal-invite-can-upload"
+                      />
+                      Can upload
+                    </label>
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={portalCanInvoice}
+                        disabled={portalRole !== "outside_counsel"}
+                        onChange={(e) => setPortalCanInvoice(e.target.checked)}
+                        data-testid="portal-invite-can-invoice"
+                      />
+                      Can invoice
+                    </label>
+                  </fieldset>
+                </div>
+
+                {portalRole === "outside_counsel" ? (
+                  <div
+                    className="md:col-span-2 flex flex-col gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] p-3"
+                    data-testid="portal-invite-tasks-section"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-medium text-[var(--color-ink)]">
+                          Assigned tasks (optional)
+                        </div>
+                        <p className="text-xs text-[var(--color-mute)]">
+                          Assign one or more deliverables directly with this outside-counsel grant.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setPortalTasks((prev) => [
+                            ...prev,
+                            {
+                              key: `task-${Date.now()}-${prev.length}`,
+                              title: "",
+                              instructions: "",
+                              deliverablesCsv: "",
+                              priority: "normal",
+                              dueOn: "",
+                              requiresDocument: true,
+                            },
+                          ])
+                        }
+                        data-testid="portal-invite-add-task"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden /> Add task
+                      </Button>
+                    </div>
+
+                    {portalTasks.map((task, idx) => (
+                      <div
+                        key={task.key}
+                        className="grid gap-2.5 rounded-md border border-[var(--color-line)] bg-white p-3 md:grid-cols-2"
+                        data-testid={`portal-invite-task-row-${idx}`}
+                      >
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor={`portal-task-title-${idx}`}>Task title</Label>
+                          <Input
+                            id={`portal-task-title-${idx}`}
+                            value={task.title}
+                            onChange={(e) =>
+                              setPortalTasks((prev) =>
+                                prev.map((row) =>
+                                  row.key === task.key ? { ...row, title: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            placeholder="Draft written statement"
+                            data-testid={`portal-invite-task-title-${idx}`}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-1">
+                            <Label htmlFor={`portal-task-priority-${idx}`}>Priority</Label>
+                            <select
+                              id={`portal-task-priority-${idx}`}
+                              className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-2 text-sm"
+                              value={task.priority}
+                              onChange={(e) =>
+                                setPortalTasks((prev) =>
+                                  prev.map((row) =>
+                                    row.key === task.key
+                                      ? {
+                                          ...row,
+                                          priority: e.target.value as OutsideCounselTaskPriority,
+                                        }
+                                      : row,
+                                  ),
+                                )
+                              }
+                            >
+                              <option value="normal">Normal</option>
+                              <option value="high">High</option>
+                              <option value="urgent">Urgent</option>
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <Label htmlFor={`portal-task-due-${idx}`}>Due date</Label>
+                            <Input
+                              id={`portal-task-due-${idx}`}
+                              type="date"
+                              value={task.dueOn}
+                              onChange={(e) =>
+                                setPortalTasks((prev) =>
+                                  prev.map((row) =>
+                                    row.key === task.key ? { ...row, dueOn: e.target.value } : row,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className="md:col-span-2 flex flex-col gap-1">
+                          <Label htmlFor={`portal-task-instructions-${idx}`}>
+                            Instructions (optional)
+                          </Label>
+                          <Textarea
+                            id={`portal-task-instructions-${idx}`}
+                            rows={2}
+                            value={task.instructions}
+                            onChange={(e) =>
+                              setPortalTasks((prev) =>
+                                prev.map((row) =>
+                                  row.key === task.key
+                                    ? { ...row, instructions: e.target.value }
+                                    : row,
+                                ),
+                              )
+                            }
+                            placeholder="Scope, arguments to cover, filing format…"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Label htmlFor={`portal-task-deliverables-${idx}`}>
+                            Expected deliverables (comma-separated)
+                          </Label>
+                          <Input
+                            id={`portal-task-deliverables-${idx}`}
+                            value={task.deliverablesCsv}
+                            onChange={(e) =>
+                              setPortalTasks((prev) =>
+                                prev.map((row) =>
+                                  row.key === task.key
+                                    ? { ...row, deliverablesCsv: e.target.value }
+                                    : row,
+                                ),
+                              )
+                            }
+                            placeholder="Main draft, Annexures"
+                          />
+                        </div>
+                        <div className="flex items-end justify-between gap-2">
+                          <label className="inline-flex items-center gap-2 text-sm text-[var(--color-ink-2)]">
+                            <input
+                              type="checkbox"
+                              checked={task.requiresDocument}
+                              onChange={(e) =>
+                                setPortalTasks((prev) =>
+                                  prev.map((row) =>
+                                    row.key === task.key
+                                      ? { ...row, requiresDocument: e.target.checked }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              data-testid={`portal-invite-task-reqdoc-${idx}`}
+                            />
+                            Requires document upload
+                          </label>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setPortalTasks((prev) => prev.filter((row) => row.key !== task.key))
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {hasUploadGuardViolation ? (
+                      <p
+                        role="alert"
+                        className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+                        data-testid="portal-invite-upload-guard"
+                      >
+                        One or more assigned tasks require a document upload. Enable &quot;Can
+                        upload&quot; or uncheck &quot;Requires document upload&quot; on those tasks
+                        before sending the invite.
+                      </p>
+                    ) : null}
+                    {invalidTaskTitleError ? (
+                      <p
+                        role="alert"
+                        className="text-xs text-[var(--color-danger-text)]"
+                      >
+                        {invalidTaskTitleError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
+                  <Button
+                    type="submit"
+                    disabled={!portalInviteReady}
+                    data-testid="portal-invite-submit"
+                  >
+                    <MailPlus className="h-4 w-4" aria-hidden />
+                    {portalInviteMutation.isPending ? "Sending..." : "Send portal invite"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowPortalGrants((prev) => !prev)}
+                    data-testid="portal-grants-toggle"
+                  >
+                    {showPortalGrants ? "Hide portal grants" : "Manage portal grants"}
+                  </Button>
+                </div>
+              </form>
           )}
+
+          {canPortalInvite && showPortalGrants ? (
+            <div
+              className="mt-5 border-t border-[var(--color-line)] pt-4"
+              data-testid="portal-grants-panel"
+            >
+              <div className="mb-2 text-sm font-medium text-[var(--color-ink)]">
+                Matter portal grants
+              </div>
+              {portalGrantsQuery.isPending ? (
+                <p className="text-xs text-[var(--color-mute)]">Loading portal grants…</p>
+              ) : (portalGrantsQuery.data?.grants ?? []).length === 0 ? (
+                <p className="text-xs text-[var(--color-mute)]">No matter portal grants recorded yet.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(portalGrantsQuery.data?.grants ?? []).map((grant) => (
+                    <li
+                      key={grant.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
+                      data-testid={`portal-grant-row-${grant.id}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-[var(--color-ink)]">
+                          {grant.portal_user_name} ({grant.portal_user_email})
+                        </div>
+                        <div className="text-xs text-[var(--color-mute)]">
+                          {codeLabel(grant.role)} · {grant.matter_code ? `${grant.matter_code} · ` : ""}
+                          {grant.matter_title} · Granted {formatLegalDate(grant.granted_at)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone={grant.active ? "success" : "neutral"}>
+                          {grant.active ? "Active" : "Revoked"}
+                        </Badge>
+                        {grant.active ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setRevokingGrant(grant)}
+                            data-testid={`portal-grant-revoke-${grant.id}`}
+                          >
+                            Revoke access
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+
+          {revokingGrant ? (
+            <ConfirmDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setRevokingGrant(null);
+              }}
+              title={`Revoke portal access for ${revokingGrant.portal_user_name}?`}
+              description="This immediately blocks future portal sign-ins and downloads for this matter while keeping all previously submitted documents, tasks, invoices, and audit history intact."
+              confirmLabel="Revoke access"
+              pendingLabel="Revoking…"
+              onConfirm={() => revokeGrantMutation.mutateAsync(revokingGrant.id)}
+              errorFallback="Could not revoke portal access."
+              testId="portal-grant-revoke-dialog"
+            />
+          ) : null}
         </CardContent>
       </Card>
 
-      <MatterEthicalWallsCard />
+      <MatterEthicalWallsCard loadEnabled={wallsLoadEnabled} />
 
-      <TenantAIPolicyCard />
+      <TenantAIPolicyCard onLoadSettled={markAiPolicySettled} />
 
       {canAdmin ? null : (
         <Card>

@@ -1,6 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import * as nextNavigation from "next/navigation";
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { whenApiQuiet } from "@/lib/api/activity";
 import { apiRequest, refreshAccessToken } from "@/lib/api/client";
@@ -56,7 +66,28 @@ export type SessionState = {
   context: StoredContext | null;
 };
 
-export function useSession(): SessionState & { signOut: () => Promise<void> } {
+export type SessionValue = SessionState & {
+  refresh: () => Promise<void>;
+  signOut: () => Promise<void>;
+};
+
+const SessionContext = createContext<SessionValue | null>(null);
+
+function useOptionalPathname(): string | null {
+  // Partial Vitest mocks of `next/navigation` wrap the module in a Proxy that
+  // throws on property access for unmocked exports like `usePathname`.
+  // In Next.js runtime `usePathname` is always defined, so the hook order is constant.
+  let readPathname: (() => string | null) | undefined;
+  try {
+    readPathname = (nextNavigation as { usePathname?: () => string | null }).usePathname;
+  } catch {
+    return null;
+  }
+  return typeof readPathname === "function" ? readPathname() : null;
+}
+
+function useSessionController(enabled: boolean): SessionValue {
+  const pathname = useOptionalPathname();
   const [state, setState] = useState<SessionState>({
     status: "loading",
     token: null,
@@ -78,41 +109,61 @@ export function useSession(): SessionState & { signOut: () => Promise<void> } {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     read();
     const unsub = subscribeSession(read);
     return unsub;
-  }, [read]);
+  }, [enabled, read]);
 
   // Keep the bearer token fresh while the tab is open. Without this the
   // 120-min JWT silently expires mid-session and every subsequent API
   // call returns 401 with no recovery — the exact failure Sanjeev hit
   // in prod on 2026-04-20.
   useEffect(() => {
-    if (state.status !== "authenticated") return;
+    if (!enabled || state.status !== "authenticated") return;
     const id = window.setInterval(() => {
       void refreshAccessToken();
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [state.status]);
+  }, [enabled, state.status]);
 
   useEffect(() => {
-    if (state.status !== "authenticated") return;
+    if (!enabled || state.status !== "authenticated") return;
     const unmounted = new AbortController();
-    const reloadWhenQuiet = () => {
-      void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
-        if (quiet) void reloadStoredContext();
-      });
-    };
-    reloadWhenQuiet();
     const onVisible = () => {
-      if (document.visibilityState === "visible") reloadWhenQuiet();
+      if (document.visibilityState === "visible") {
+        void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+          if (quiet) void reloadStoredContext();
+        });
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       unmounted.abort();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [state.status]);
+  }, [enabled, state.status]);
+
+  // Re-check capabilities after the API settles on initial mount and on
+  // client-side route transitions even though SessionProvider stays mounted
+  // across App Router navigations. Throttled to once per minute globally.
+  useEffect(() => {
+    if (!enabled || state.status !== "authenticated") return;
+    const unmounted = new AbortController();
+    void whenApiQuiet(CONTEXT_RELOAD_QUIET_MS, unmounted.signal).then((quiet) => {
+      if (quiet) void reloadStoredContext();
+    });
+    return () => {
+      unmounted.abort();
+    };
+  }, [enabled, state.status, pathname]);
+
+  const refresh = useCallback(async () => {
+    read();
+    if (getStoredContext()) {
+      await reloadStoredContext();
+    }
+  }, [read]);
 
   const signOut = useCallback(async () => {
     // EG-001 (2026-04-23): the session credential lives in an
@@ -129,5 +180,27 @@ export function useSession(): SessionState & { signOut: () => Promise<void> } {
     }
   }, []);
 
-  return { ...state, signOut };
+  return useMemo(
+    () => ({ ...state, refresh, signOut }),
+    [state, refresh, signOut],
+  );
+}
+
+/**
+ * Mounts one session subscription, one 45-minute refresh interval, one
+ * visibilitychange listener, and one quiet-window context reload for the
+ * entire tree, eliminating duplicate timers/listeners across nested
+ * `useSession` / `useCapability` / `useResolvedCapabilities` / `useRole` calls.
+ */
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const existing = useContext(SessionContext);
+  const controller = useSessionController(existing === null);
+  const value = existing ?? controller;
+  return createElement(SessionContext.Provider, { value }, children);
+}
+
+export function useSession(): SessionValue {
+  const fromContext = useContext(SessionContext);
+  const standalone = useSessionController(fromContext === null);
+  return fromContext ?? standalone;
 }

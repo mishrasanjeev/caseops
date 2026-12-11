@@ -219,6 +219,59 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   });
   expect(clientResponse.status(), await clientResponse.text()).toBe(200);
   const clientId = (await clientResponse.json()).id as string;
+
+  // Policy A3 (BUG-013): clients default to kyc_status='required' and must be
+  // KYC-verified through the real document upload/review flow before matter linking.
+  const kycPan = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/documents`, {
+    headers,
+    multipart: {
+      document_type: "pan",
+      file: {
+        name: "synthetic-qa-pan.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+      },
+    },
+  });
+  expect(kycPan.status(), await kycPan.text()).toBe(201);
+  const kycAadhaar = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/documents`, {
+    headers,
+    multipart: {
+      document_type: "aadhaar_masked",
+      file: {
+        name: "synthetic-qa-aadhaar-masked.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      },
+    },
+  });
+  expect(kycAadhaar.status(), await kycAadhaar.text()).toBe(201);
+  const kycDocIds = [
+    ((await kycPan.json()) as { id: string }).id,
+    ((await kycAadhaar.json()) as { id: string }).id,
+  ];
+  const kycSubmit = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/submit`, {
+    headers,
+    data: { documents: [] },
+  });
+  expect(kycSubmit.status(), await kycSubmit.text()).toBe(200);
+  for (const docId of kycDocIds) {
+    const opened = await api.get(
+      `${apiBaseUrl}/api/clients/${clientId}/kyc/documents/${docId}/download?inline=true`,
+      { headers },
+    );
+    expect(opened.status(), await opened.text()).toBe(200);
+  }
+  const kycVerify = await api.post(`${apiBaseUrl}/api/clients/${clientId}/kyc/verify`, {
+    headers,
+    data: { reviewed_document_ids: kycDocIds },
+  });
+  expect(kycVerify.status(), await kycVerify.text()).toBe(200);
+  expect(((await kycVerify.json()) as { kyc_status: string }).kyc_status).toBe("verified");
+
   const firstMatter = await createMatter(api, headers, `IP033B-${Date.now()}-1`);
   const secondMatter = await createMatter(api, headers, `IP033B-${Date.now()}-2`);
   for (const matterId of [firstMatter, secondMatter]) {
@@ -267,7 +320,7 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   await page.goto(`/app/ip?docket=${first.docket.id}`);
   await page.getByRole("tab", { name: "Proceedings" }).click();
   const prosecution = page.getByTestId("ip-prosecution-workspace");
-  await expect(prosecution.getByText("response filed", { exact: true })).toBeVisible();
+  await expect(prosecution.getByText("Response filed", { exact: true })).toBeVisible();
   await prosecution.getByLabel("Application").selectOption(first.applications[0].id);
   await prosecution.getByLabel("Event type").selectOption("examination_report");
   await prosecution.getByLabel("Effective date and time").fill("2026-08-20T10:00");
@@ -288,8 +341,8 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   );
   await recordButton.click();
   expect((await backdatedResponse).status()).toBe(201);
-  await expect(prosecution.getByText("inward correspondence")).toBeVisible();
-  await expect(prosecution.getByText("response filed", { exact: true })).toBeVisible();
+  await expect(prosecution.getByText("Inward correspondence")).toBeVisible();
+  await expect(prosecution.getByText("Response filed", { exact: true })).toBeVisible();
 
   const currentWorkspace = await api.get(
     `${apiBaseUrl}/api/ip/dockets/${first.docket.id}/prosecution`,
@@ -330,7 +383,7 @@ test("IPLF-033B completes family and prosecution exception journeys", async ({ p
   const reconcileButton = prosecution.getByRole("button", { name: "Record prosecution event" });
   await expect(reconcileButton).toBeEnabled();
   await reconcileButton.click();
-  await expect(prosecution.getByText(/same fact · reconciles/)).toBeVisible();
+  await expect(prosecution.getByText(/Same fact · reconciles/)).toBeVisible();
 
   const workspace = await api.get(
     `${apiBaseUrl}/api/ip/dockets/${first.docket.id}/prosecution`,

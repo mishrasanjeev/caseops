@@ -132,6 +132,9 @@ async function uploadThroughUi(page: Page, rt: Runtime, matterId: string, file: 
   name: string; mimeType: string; buffer: Buffer;
 }): Promise<string> {
   await page.goto(`${rt.web.origin}/app/matters/${matterId}/documents`);
+  await page.getByTestId("matter-attachment-document-type").selectOption("order_judgment");
+  await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("orders");
+  await page.locator("#upload-document-date").fill("2026-12-10");
   const uploaded = page.waitForResponse((response) => response.request().method() === "POST"
     && new URL(response.url()).pathname === `/api/matters/${matterId}/attachments`);
   await page.getByTestId("matter-attachment-file-input").setInputFiles(file);

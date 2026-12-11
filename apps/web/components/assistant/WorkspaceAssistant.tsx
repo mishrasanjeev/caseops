@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArrowRight,
@@ -29,6 +30,8 @@ import { AssistantActionDialog } from "@/components/assistant/AssistantActionDia
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
 import { Button } from "@/components/ui/Button";
 import { pageTitleClass } from "@/components/ui/PageHeader";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { Input } from "@/components/ui/Input";
 import {
   Dialog,
   DialogContent,
@@ -63,7 +66,6 @@ import {
 } from "@/lib/api/workspace-assistant";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { internalAppHref } from "@/lib/safe-href";
 
 const TRANSIENT_HISTORY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -156,9 +158,38 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+type SessionListState = {
+  items: AssistantSessionSummary[];
+  total: number;
+  has_more: boolean;
+};
+
+const EMPTY_SESSION_LIST: SessionListState = {
+  items: [],
+  total: 0,
+  has_more: false,
+};
+
+const ASSISTANT_SESSIONS_KEYS = {
+  all: ["workspace-assistant", "sessions"] as const,
+  active: ["workspace-assistant", "sessions", "active"] as const,
+  archived: ["workspace-assistant", "sessions", "archived"] as const,
+};
+
+function normalizeSessionList(
+  page: Awaited<ReturnType<typeof listAssistantSessions>>,
+): SessionListState {
+  const items = sortSessions(page.items);
+  return {
+    items,
+    total: typeof page.total === "number" ? page.total : items.length,
+    has_more: Boolean(page.has_more),
+  };
+}
+
 export function WorkspaceAssistant() {
   const router = useRouter();
-  const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
+  const queryClient = useQueryClient();
   const [active, setActive] = useState<AssistantSessionRecord | null>(null);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [selected, setSelected] = useState<AssistantScopeOption[]>([]);
@@ -167,19 +198,17 @@ export function WorkspaceAssistant() {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | "delete" | null>(null);
   const [startingWhole, setStartingWhole] = useState(false);
-  // Bug-006: every conversation is reachable. The list pages from the server
-  // and states the total instead of silently showing only the first eight.
-  const [sessionTotal, setSessionTotal] = useState(0);
-  const [sessionsHaveMore, setSessionsHaveMore] = useState(false);
-  const [loadingSessions, setLoadingSessions] = useState(false);
+  // BUG-070: filter Recent Conversations by conversation title or linked matter name/code.
+  const [recentSearch, setRecentSearch] = useState("");
+  const [recentSearchResults, setRecentSearchResults] = useState<AssistantSessionSummary[] | null>(null);
+  const [recentSearchTotal, setRecentSearchTotal] = useState(0);
+  const [recentSearchHaveMore, setRecentSearchHaveMore] = useState(false);
+  const [searchingRecent, setSearchingRecent] = useState(false);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
+  const recentSearchSeq = useRef(0);
   // Conversations the user cleared (archived). They are kept out of the
   // working list and one click away, under "Earlier conversations".
-  const [earlier, setEarlier] = useState<AssistantSessionSummary[]>([]);
-  const [earlierTotal, setEarlierTotal] = useState(0);
-  const [earlierHaveMore, setEarlierHaveMore] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
-  const [earlierUnread, setEarlierUnread] = useState(false);
-  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [scopeTruncated, setScopeTruncated] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [headerMessage, setHeaderMessage] = useState<{ kind: "status" | "error"; text: string } | null>(null);
@@ -191,6 +220,8 @@ export function WorkspaceAssistant() {
   const readEpoch = useRef(0);
   const historyPending = useRef(false);
   const citationPending = useRef(false);
+  const archivedFetchSeq = useRef(0);
+  const archivedAddedDuringFetch = useRef(new Map<number, AssistantSessionSummary[]>());
   // Aishwarya 2026-12-03 row 1: a reopened conversation used to start at its
   // oldest message with the question box below all of it. Opening a
   // conversation or receiving an answer now brings the latest message and the
@@ -204,6 +235,142 @@ export function WorkspaceAssistant() {
     epoch: number;
   } | null>(null);
 
+  // Bug-006: every conversation is reachable. The list pages from the server
+  // and states the total instead of silently showing only the first eight.
+  const activeSessionsQuery = useQuery({
+    queryKey: ASSISTANT_SESSIONS_KEYS.active,
+    queryFn: async () => {
+      try {
+        const response = await listAssistantSessions({ status: "active" });
+        return normalizeSessionList(response);
+      } catch (caught) {
+        if (!isTransientHistoryError(caught)) {
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+          if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
+            setPolicyDisabled(true);
+          }
+        }
+        throw caught;
+      }
+    },
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  // Not held to the conversation's epoch: pressing "Use the whole
+  // workspace" before this list lands must not throw it away. A cleared
+  // conversation added while this first-page read is in flight is kept and
+  // counted if the answer was written before it was cleared, without retaining
+  // stale pages from earlier mounts or conversations deleted elsewhere.
+  const earlierSessionsQuery = useQuery({
+    queryKey: ASSISTANT_SESSIONS_KEYS.archived,
+    queryFn: async () => {
+      const fetchSeq = ++archivedFetchSeq.current;
+      archivedAddedDuringFetch.current.set(fetchSeq, []);
+      try {
+        const response = await listAssistantSessions({ status: "archived" });
+        const incoming = normalizeSessionList(response);
+        const addedDuringFetch = archivedAddedDuringFetch.current.get(fetchSeq) ?? [];
+        if (addedDuringFetch.length === 0) return incoming;
+        const listedIds = new Set(incoming.items.map((row) => row.id));
+        const newlyAdded = addedDuringFetch.filter((row) => !listedIds.has(row.id));
+        if (newlyAdded.length === 0) return incoming;
+        return {
+          items: mergeSessions(newlyAdded, incoming.items),
+          total: incoming.total + newlyAdded.length,
+          has_more: incoming.has_more,
+        };
+      } catch (caught) {
+        if (!isTransientHistoryError(caught)) {
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
+          queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+          if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
+            setPolicyDisabled(true);
+          }
+        }
+        throw caught;
+      } finally {
+        archivedAddedDuringFetch.current.delete(fetchSeq);
+      }
+    },
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  const loadMoreSessionsMutation = useMutation({
+    mutationFn: (offset: number) => listAssistantSessions({ status: "active", offset }),
+  });
+
+  const loadMoreEarlierMutation = useMutation({
+    mutationFn: (offset: number) => listAssistantSessions({ status: "archived", offset }),
+  });
+
+  const createSessionMutation = useMutation({
+    mutationFn: ({ title, scopes }: { title: string; scopes: AssistantScopeOption[] }) =>
+      createAssistantSession(title, scopes),
+  });
+
+  const archiveSessionMutation = useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      archiveAssistantSession(id, version),
+  });
+
+  const deleteSessionMutation = useMutation({
+    mutationFn: (sessionId: string) => deleteAssistantSession(sessionId),
+  });
+
+  const activeNonTransientError =
+    activeSessionsQuery.isError && !isTransientHistoryError(activeSessionsQuery.error);
+  const earlierNonTransientError =
+    earlierSessionsQuery.isError && !isTransientHistoryError(earlierSessionsQuery.error);
+  const sessionListDenied = activeNonTransientError || earlierNonTransientError;
+
+  const sessions =
+    activeSessionsQuery.isError || sessionListDenied
+      ? []
+      : (activeSessionsQuery.data?.items ?? []);
+  const sessionTotal =
+    activeSessionsQuery.isError || sessionListDenied
+      ? 0
+      : (activeSessionsQuery.data?.total ?? 0);
+  const sessionsHaveMore =
+    activeSessionsQuery.isError || sessionListDenied
+      ? false
+      : (activeSessionsQuery.data?.has_more ?? false);
+  const loadingSessions = loadMoreSessionsMutation.isPending || loadingMoreSearch;
+
+  const earlier =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? []
+      : (earlierSessionsQuery.data?.items ?? []);
+  const earlierTotal =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? 0
+      : (earlierSessionsQuery.data?.total ?? 0);
+  const earlierHaveMore =
+    earlierSessionsQuery.isError || sessionListDenied
+      ? false
+      : (earlierSessionsQuery.data?.has_more ?? false);
+  const loadingEarlier = loadMoreEarlierMutation.isPending;
+  // Say so: an unread list must not look like "no earlier conversations".
+  // When the assistant is switched off there is no list to speak of.
+  const earlierUnread =
+    earlierSessionsQuery.isError &&
+    !(
+      isApiErrorShape(earlierSessionsQuery.error) &&
+      earlierSessionsQuery.error.problemType === "workspace_assistant_disabled"
+    );
+
+  function clearSessionLists() {
+    void queryClient.cancelQueries({ queryKey: ASSISTANT_SESSIONS_KEYS.all });
+    queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, EMPTY_SESSION_LIST);
+    queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, EMPTY_SESSION_LIST);
+    setRecentSearchResults(null);
+    setRecentSearchTotal(0);
+    setRecentSearchHaveMore(false);
+  }
+
   useEffect(() => {
     if (showLatest === 0) return;
     // Desktop: the history scrolls in its own panel, so move it to the latest
@@ -214,73 +381,113 @@ export function WorkspaceAssistant() {
   }, [showLatest]);
 
   useEffect(() => {
-    let live = true;
-    const epoch = readEpoch.current;
-    void listAssistantSessions({ status: "active" })
-      .then((response) => {
-        if (!live || readEpoch.current !== epoch) return;
-        setSessions(sortSessions(response.items));
-        setSessionTotal(response.total);
-        setSessionsHaveMore(response.has_more);
-      })
-      .catch(() => {
-        if (live && readEpoch.current === epoch) setSessions([]);
-      });
-    // Not held to the conversation's epoch: pressing "Use the whole
-    // workspace" before this list lands must not throw it away. A cleared
-    // conversation added meanwhile is kept, and counted if the answer was
-    // written before it was cleared.
-    void listAssistantSessions({ status: "archived" })
-      .then((response) => {
-        if (!live) return;
-        const listed = new Set(response.items.map((row) => row.id));
-        setEarlier((current) => {
-          const sinceAdded = current.filter((row) => !listed.has(row.id)).length;
-          setEarlierTotal(response.total + sinceAdded);
-          return mergeSessions(current, response.items);
-        });
-        setEarlierHaveMore(response.has_more);
-      })
-      .catch((caught) => {
-        // Say so: an unread list must not look like "no earlier conversations".
-        // When the assistant is switched off there is no list to speak of.
-        if (!live) return;
-        if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") return;
-        setEarlierUnread(true);
-      });
     return () => {
-      live = false;
       readEpoch.current += 1;
     };
   }, []);
 
+  useEffect(() => {
+    const trimmed = recentSearch.trim();
+    const seq = ++recentSearchSeq.current;
+    if (!trimmed) {
+      setRecentSearchResults(null);
+      setRecentSearchTotal(0);
+      setRecentSearchHaveMore(false);
+      setSearchingRecent(false);
+      return;
+    }
+    setSearchingRecent(true);
+    const timer = window.setTimeout(() => {
+      void listAssistantSessions({ status: "active", q: trimmed })
+        .then((response) => {
+          if (recentSearchSeq.current !== seq) return;
+          if (response && Array.isArray(response.items)) {
+            const items = sortSessions(response.items);
+            setRecentSearchResults(items);
+            setRecentSearchTotal(typeof response.total === "number" ? response.total : items.length);
+            setRecentSearchHaveMore(Boolean(response.has_more));
+          } else {
+            setRecentSearchResults(null);
+            setRecentSearchTotal(0);
+            setRecentSearchHaveMore(false);
+          }
+        })
+        .catch(() => {
+          if (recentSearchSeq.current !== seq) return;
+          setRecentSearchResults(null);
+          setRecentSearchTotal(0);
+          setRecentSearchHaveMore(false);
+        })
+        .finally(() => {
+          if (recentSearchSeq.current === seq) setSearchingRecent(false);
+        });
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [recentSearch]);
+
+  const trimmedRecentSearch = recentSearch.trim();
+  const visibleRecentSessions = useMemo(() => {
+    if (!trimmedRecentSearch) return sessions;
+    if (recentSearchResults !== null) return recentSearchResults;
+    const needle = trimmedRecentSearch.toLowerCase();
+    return sessions.filter((row) => row.title.toLowerCase().includes(needle));
+  }, [recentSearchResults, sessions, trimmedRecentSearch]);
+
   async function loadMoreSessions() {
-    if (loadingSessions || !sessionsHaveMore) return;
-    setLoadingSessions(true);
+    if (trimmedRecentSearch && recentSearchResults !== null) {
+      if (loadingMoreSearch || !recentSearchHaveMore) return;
+      setLoadingMoreSearch(true);
+      try {
+        const page = await listAssistantSessions({
+          status: "active",
+          q: trimmedRecentSearch,
+          offset: recentSearchResults.length,
+        });
+        const merged = mergeSessions(recentSearchResults, page.items);
+        setRecentSearchResults(merged);
+        setRecentSearchTotal(typeof page.total === "number" ? page.total : merged.length);
+        setRecentSearchHaveMore(Boolean(page.has_more));
+      } catch (caught) {
+        setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more conversations.") });
+      } finally {
+        setLoadingMoreSearch(false);
+      }
+      return;
+    }
+    if (loadMoreSessionsMutation.isPending || !sessionsHaveMore) return;
     try {
-      const page = await listAssistantSessions({ status: "active", offset: sessions.length });
-      setSessions((current) => mergeSessions(current, page.items));
-      setSessionTotal(page.total);
-      setSessionsHaveMore(page.has_more);
+      const page = await loadMoreSessionsMutation.mutateAsync(sessions.length);
+      queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
+        const base = current ?? EMPTY_SESSION_LIST;
+        const merged = mergeSessions(base.items, page.items);
+        return {
+          items: merged,
+          total: typeof page.total === "number" ? page.total : merged.length,
+          has_more: Boolean(page.has_more),
+        };
+      });
     } catch (caught) {
       setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more conversations.") });
-    } finally {
-      setLoadingSessions(false);
     }
   }
 
   async function loadMoreEarlier() {
-    if (loadingEarlier || !earlierHaveMore) return;
-    setLoadingEarlier(true);
+    if (loadMoreEarlierMutation.isPending || !earlierHaveMore) return;
     try {
-      const page = await listAssistantSessions({ status: "archived", offset: earlier.length });
-      setEarlier((current) => mergeSessions(current, page.items));
-      setEarlierTotal(page.total);
-      setEarlierHaveMore(page.has_more);
+      const page = await loadMoreEarlierMutation.mutateAsync(earlier.length);
+      queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, (current) => {
+        const base = current ?? EMPTY_SESSION_LIST;
+        const merged = mergeSessions(base.items, page.items);
+        return {
+          items: merged,
+          total: typeof page.total === "number" ? page.total : merged.length,
+          has_more: Boolean(page.has_more),
+        };
+      });
     } catch (caught) {
       setHeaderMessage({ kind: "error", text: apiErrorMessage(caught, "Could not load more earlier conversations.") });
-    } finally {
-      setLoadingEarlier(false);
     }
   }
 
@@ -353,9 +560,7 @@ export function WorkspaceAssistant() {
       if (!isTransientHistoryError(caught)) hideConversation();
       if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
         setPolicyDisabled(true);
-        setSessions([]);
-        setEarlier([]);
-        setEarlierTotal(0);
+        clearSessionLists();
         setScopeResults([]);
       } else {
         setError(apiErrorMessage(caught, "Could not search the permitted workspace records."));
@@ -417,9 +622,7 @@ export function WorkspaceAssistant() {
       if (!isTransientHistoryError(caught)) hideConversation();
       if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_disabled") {
         setPolicyDisabled(true);
-        setSessions([]);
-        setEarlier([]);
-        setEarlierTotal(0);
+        clearSessionLists();
         setScopeResults([]);
       } else {
         setError(apiErrorMessage(caught, "Could not search the permitted workspace records."));
@@ -448,18 +651,24 @@ export function WorkspaceAssistant() {
     const epoch = resetConversationReads();
     setBusy("session");
     setError(null);
+    void queryClient.cancelQueries({ queryKey: ASSISTANT_SESSIONS_KEYS.active });
     try {
-      const created = await createAssistantSession(
-        title ?? `Ask · ${scopes[0]?.label ?? "Workspace"}`,
+      const created = await createSessionMutation.mutateAsync({
+        title: title ?? `Ask · ${scopes[0]?.label ?? "Workspace"}`,
         scopes,
-      );
+      });
       if (readEpoch.current !== epoch) return;
       setActive(created);
       setTurns([]);
       setHeaderMessage(null);
-      setSessions((current) => {
-        if (!current.some((row) => row.id === created.id)) setSessionTotal((total) => total + 1);
-        return sortSessions([created, ...current.filter((row) => row.id !== created.id)]);
+      queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
+        const base = current ?? EMPTY_SESSION_LIST;
+        const alreadyPresent = base.items.some((row) => row.id === created.id);
+        return {
+          ...base,
+          items: sortSessions([created, ...base.items.filter((row) => row.id !== created.id)]),
+          total: alreadyPresent ? base.total : base.total + 1,
+        };
       });
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
@@ -486,7 +695,14 @@ export function WorkspaceAssistant() {
       setActive(updated);
       setTurns(mergeTurns([], history.items));
       setHasMoreHistory(hasMore);
-      setSessions((current) => sortSessions(current.map((row) => (row.id === updated.id ? updated : row))));
+      queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) =>
+        current
+          ? {
+              ...current,
+              items: sortSessions(current.items.map((row) => (row.id === updated.id ? updated : row))),
+            }
+          : current,
+      );
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
       hideConversation();
@@ -599,8 +815,15 @@ export function WorkspaceAssistant() {
         setQuestion("");
         setShowLatest((count) => count + 1);
       }
-      setSessions((current) =>
-        sortSessions(current.map((row) => (row.id === response.session.id ? response.session : row))),
+      queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) =>
+        current
+          ? {
+              ...current,
+              items: sortSessions(
+                current.items.map((row) => (row.id === response.session.id ? response.session : row)),
+              ),
+            }
+          : current,
       );
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
@@ -633,14 +856,40 @@ export function WorkspaceAssistant() {
       const archived =
         active.status === "archived"
           ? active
-          : await archiveAssistantSession(active.id, active.version);
+          : await archiveSessionMutation.mutateAsync({ id: active.id, version: active.version });
       if (readEpoch.current !== epoch) return;
       if (active.status !== "archived") {
+        // Track conversations archived while any initial archived-list fetch is in flight.
+        for (const bucket of archivedAddedDuringFetch.current.values()) {
+          if (!bucket.some((row) => row.id === archived.id)) {
+            bucket.push(archived);
+          }
+        }
         // Cleared just now: it leaves the working list and joins the earlier ones.
-        setSessions((current) => current.filter((row) => row.id !== archived.id));
-        setSessionTotal((total) => Math.max(0, total - 1));
-        setEarlier((current) => sortSessions([archived, ...current.filter((row) => row.id !== archived.id)]));
-        setEarlierTotal((total) => total + 1);
+        queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
+          if (!current) return current;
+          const hadRow = current.items.some((row) => row.id === archived.id);
+          return {
+            ...current,
+            items: current.items.filter((row) => row.id !== archived.id),
+            total: hadRow ? Math.max(0, current.total - 1) : current.total,
+          };
+        });
+        if (recentSearchResults?.some((row) => row.id === archived.id)) {
+          setRecentSearchResults((current) =>
+            current ? current.filter((row) => row.id !== archived.id) : current,
+          );
+          setRecentSearchTotal((total) => Math.max(0, total - 1));
+        }
+        queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, (current) => {
+          const base = current ?? EMPTY_SESSION_LIST;
+          const alreadyPresent = base.items.some((row) => row.id === archived.id);
+          return {
+            ...base,
+            items: sortSessions([archived, ...base.items.filter((row) => row.id !== archived.id)]),
+            total: alreadyPresent ? base.total : base.total + 1,
+          };
+        });
       }
       hideConversation();
       setScopeQuery("");
@@ -702,7 +951,7 @@ export function WorkspaceAssistant() {
     setError(null);
     setHeaderMessage(null);
     try {
-      await deleteAssistantSession(deleted.id);
+      await deleteSessionMutation.mutateAsync(deleted.id);
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
       setBusy(null);
@@ -715,17 +964,37 @@ export function WorkspaceAssistant() {
     }
     if (readEpoch.current !== epoch) return;
     setConfirmingDelete(false);
+    for (const [seq, bucket] of archivedAddedDuringFetch.current.entries()) {
+      archivedAddedDuringFetch.current.set(
+        seq,
+        bucket.filter((row) => row.id !== deleted.id),
+      );
+    }
     // It leaves whichever list holds it, and that list's count. The record's
     // own status is not the guide: a conversation cleared in another tab is
     // still listed here as in use.
-    if (sessions.some((row) => row.id === deleted.id)) {
-      setSessions((current) => current.filter((row) => row.id !== deleted.id));
-      setSessionTotal((total) => Math.max(0, total - 1));
+    queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
+      if (!current || !current.items.some((row) => row.id === deleted.id)) return current;
+      return {
+        ...current,
+        items: current.items.filter((row) => row.id !== deleted.id),
+        total: Math.max(0, current.total - 1),
+      };
+    });
+    if (recentSearchResults?.some((row) => row.id === deleted.id)) {
+      setRecentSearchResults((current) =>
+        current ? current.filter((row) => row.id !== deleted.id) : current,
+      );
+      setRecentSearchTotal((total) => Math.max(0, total - 1));
     }
-    if (earlier.some((row) => row.id === deleted.id)) {
-      setEarlier((current) => current.filter((row) => row.id !== deleted.id));
-      setEarlierTotal((total) => Math.max(0, total - 1));
-    }
+    queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.archived, (current) => {
+      if (!current || !current.items.some((row) => row.id === deleted.id)) return current;
+      return {
+        ...current,
+        items: current.items.filter((row) => row.id !== deleted.id),
+        total: Math.max(0, current.total - 1),
+      };
+    });
     hideConversation();
     setScopeQuery("");
     setScopeTruncated(false);
@@ -737,8 +1006,13 @@ export function WorkspaceAssistant() {
       || preview.resulting_session_version === null) return;
     const version = preview.resulting_session_version;
     setActive((current) => (current ? { ...current, version } : current));
-    setSessions((current) =>
-      current.map((row) => (row.id === active.id ? { ...row, version } : row)),
+    queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((row) => (row.id === active.id ? { ...row, version } : row)),
+          }
+        : current,
     );
   }
 
@@ -967,11 +1241,65 @@ export function WorkspaceAssistant() {
                   <h2 className="text-sm font-semibold text-[var(--color-ink)]">
                     Recent conversations{" "}
                     <span className="font-normal text-[var(--color-mute)]" data-testid="assistant-conversation-count">
-                      ({sessions.length < sessionTotal ? `${sessions.length} of ${sessionTotal}` : sessions.length})
+                      (
+                      {trimmedRecentSearch && recentSearchResults !== null
+                        ? visibleRecentSessions.length < recentSearchTotal
+                          ? `${visibleRecentSessions.length} of ${recentSearchTotal}`
+                          : visibleRecentSessions.length
+                        : trimmedRecentSearch
+                          ? visibleRecentSessions.length
+                          : sessions.length < sessionTotal
+                            ? `${sessions.length} of ${sessionTotal}`
+                            : sessions.length}
+                      )
                     </span>
                   </h2>
-                  <ul className="mt-2 space-y-1">{sessions.map(conversationRow)}</ul>
-                  {sessionsHaveMore ? (
+                  <div className="relative mt-2">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-mute)]"
+                      aria-hidden
+                    />
+                    <Input
+                      value={recentSearch}
+                      onChange={(event) => setRecentSearch(event.target.value.slice(0, 160))}
+                      placeholder="Search conversations or matters…"
+                      aria-label="Search recent conversations"
+                      data-testid="assistant-recent-search"
+                      className="h-9 pl-8 pr-8 text-sm"
+                    />
+                    {recentSearch ? (
+                      <Tooltip label="Clear conversation search">
+                        <button
+                          type="button"
+                          onClick={() => setRecentSearch("")}
+                          aria-label="Clear conversation search"
+                          data-testid="assistant-recent-search-clear"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+                  {visibleRecentSessions.length === 0 ? (
+                    <p
+                      className="mt-2 py-3 text-center text-xs text-[var(--color-mute)]"
+                      role="status"
+                      data-testid="assistant-recent-no-results"
+                    >
+                      {searchingRecent ? "Searching conversations…" : "No results found"}
+                    </p>
+                  ) : (
+                    <div
+                      data-testid="assistant-recent-conversations-scroll"
+                      className="mt-2 max-h-[24rem] overflow-y-auto overscroll-contain scrollbar-none"
+                    >
+                      <ul className="space-y-1">{visibleRecentSessions.map(conversationRow)}</ul>
+                    </div>
+                  )}
+                  {(trimmedRecentSearch && recentSearchResults !== null
+                    ? recentSearchHaveMore
+                    : !trimmedRecentSearch && sessionsHaveMore) ? (
                     <button
                       type="button"
                       onClick={() => void loadMoreSessions()}
@@ -1322,11 +1650,6 @@ function TurnView({
                 </button>
               ))}
             </div>
-          ) : null}
-          {assistant && turn.model ? (
-            <p className="mt-3 text-[11px] text-[var(--color-mute)]">
-              {turn.model.provider} · {turn.model.model} · {turn.model.prompt_tokens + turn.model.completion_tokens} tokens
-            </p>
           ) : null}
           {assistant ? (
             <AIFeedbackControls

@@ -4,8 +4,9 @@ import csv
 import hashlib
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from threading import Lock
 from time import perf_counter
 from typing import get_args
@@ -13,7 +14,7 @@ from typing import get_args
 from fastapi import HTTPException, status
 from sqlalchemy import Float, String, Text, cast, func, literal, or_, select, table, text
 from sqlalchemy import column as core_column
-from sqlalchemy.orm import Session, defer, raiseload
+from sqlalchemy.orm import Session, defer, load_only, raiseload
 from sqlalchemy.types import UserDefinedType
 
 from caseops_api.core.redaction import redact_provider_error
@@ -36,7 +37,6 @@ from caseops_api.db.models import (
     AuthorityIngestionRun,
     AuthorityIngestionStatus,
     AuthoritySearchObservation,
-    MembershipRole,
 )
 from caseops_api.schemas.authorities import (
     AuthorityContextualQueryPlan,
@@ -54,12 +54,16 @@ from caseops_api.schemas.authorities import (
     AuthoritySourceRecord,
 )
 from caseops_api.services.audit import record_from_context
-from caseops_api.services.authority_search_defaults import default_search_clauses
+from caseops_api.services.authority_search_defaults import (
+    LANGUAGE_LABELS,
+    default_search_clauses,
+)
 from caseops_api.services.authority_sources import (
     AuthoritySourceDocument,
     get_authority_source_adapter,
     list_supported_authority_sources,
 )
+from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.court_sync_sources import (
     CASE_NUMBER_PATTERN,
     _extract_case_references,
@@ -110,12 +114,36 @@ _AUTHORITY_MIN_DOCUMENT_CANDIDATES = 30
 _AUTHORITY_DOCUMENT_CANDIDATE_MULTIPLIER = 3
 _AUTHORITY_FALLBACK_CHUNKS_PER_DOCUMENT = 2
 _AUTHORITY_COVERAGE_CACHE_TTL_SECONDS = 300.0
+_AUTHORITY_PGVECTOR_DIMENSIONS = 1024
+
+
+@dataclass(frozen=True, slots=True)
+class _AuthorityDocumentSnapshot:
+    id: str
+    title: str
+    court_name: str
+    forum_level: str
+    document_type: str
+    decision_date: date
+    case_reference: str | None
+    neutral_citation: str | None
+    bench_name: str | None
+    summary: str
+    source: str
+    source_reference: str | None
+    source_version: str | None
+    content_hash: str | None
+    source_access_state: str | None
+    legal_review_status: str | None
+    updated_at: datetime | None
+    grounding_chunks: tuple[tuple[str, int, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _VectorDocumentHit:
     document_id: str
     chunk_id: str
+    similarity: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +318,19 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
         lower,
         ("bounce", "bounced", "dishonour", "dishonored", "dishonoured"),
     )
+    ni_act_context = cheque_context or dishonour_context or _contains_any(
+        lower,
+        (
+            "section 138",
+            "sec 138",
+            "sec. 138",
+            "s. 138",
+            "s.138",
+            "ni act",
+            "negotiable instruments",
+            "demand notice",
+        ),
+    )
     if cheque_context and dishonour_context:
         _append_unique(key_facts, "cheque dishonour", limit=6)
         _append_unique(
@@ -304,9 +345,9 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
         )
     if "insufficient funds" in lower:
         _append_unique(key_facts, "dishonour for insufficient funds", limit=6)
-    if "notice" in lower:
+    if "notice" in lower and ni_act_context:
         _append_unique(key_facts, "statutory demand notice", limit=6)
-        if cheque_context:
+        if cheque_context or dishonour_context:
             _append_unique(
                 likely_issues,
                 "demand notice timing for cheque dishonour",
@@ -317,6 +358,110 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
                 "Section 142 Negotiable Instruments Act",
                 limit=6,
             )
+
+    labour_context = _contains_any(
+        lower,
+        (
+            "employee",
+            "employer",
+            "workman",
+            "workmen",
+            "labour",
+            "labor",
+            "industrial dispute",
+            "industrial disputes",
+            "retrenchment",
+            "retrench",
+            "notice pay",
+            "wrongful termination",
+            "illegal termination",
+            "termination of service",
+            "termination of employment",
+            "domestic enquiry",
+            "domestic inquiry",
+            "shops and establishments",
+            "reinstatement",
+            "back wages",
+        ),
+    )
+    termination_context = _contains_any(
+        lower,
+        (
+            "terminat",
+            "dismiss",
+            "discharg",
+            "retrench",
+            "removal from service",
+            "sacked",
+            "fired",
+        ),
+    )
+    employment_dispute_signal = _contains_any(
+        lower,
+        (
+            "notice pay",
+            "notice period",
+            "retrench",
+            "reinstatement",
+            "back wages",
+            "domestic enquiry",
+            "domestic inquiry",
+            "industrial dispute",
+            "industrial disputes",
+            "labour court",
+            "labor court",
+            "wrongful termination",
+            "illegal termination",
+            "termination of service",
+            "termination of employment",
+            "shops and establishments",
+        ),
+    )
+    if labour_context and (termination_context or employment_dispute_signal):
+        if termination_context:
+            _append_unique(key_facts, "termination or retrenchment of employee", limit=6)
+        if _contains_any(lower, ("notice", "notice period", "notice pay")):
+            _append_unique(key_facts, "termination without prior notice or notice pay", limit=6)
+            _append_unique(
+                likely_issues,
+                "retrenchment notice and compensation under Section 25F",
+                limit=6,
+            )
+        _append_unique(
+            likely_issues,
+            "wrongful termination remedies reinstatement and back wages",
+            limit=6,
+        )
+        _append_unique(
+            likely_issues,
+            "natural justice and domestic enquiry for misconduct",
+            limit=6,
+        )
+        _append_unique(
+            likely_issues,
+            "Shops and Establishments Act notice requirements",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 25F Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 2A Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 11A Industrial Disputes Act, 1947",
+            limit=6,
+        )
+        _append_unique(
+            statutes_or_sections,
+            "Section 2(oo) Industrial Disputes Act, 1947",
+            limit=6,
+        )
 
     for match in _TIMING_PATTERN.finditer(normalized_query):
         _append_unique(timing_signals, match.group(0), limit=4)
@@ -493,11 +638,11 @@ def _forum_precedent_boost(
     return table.get(doc_forum.lower(), 0)
 
 
-def _require_admin(context: SessionContext) -> None:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+def _require_admin(session: Session, context: SessionContext) -> None:
+    if not membership_has_capability(session, context.membership, "authorities:ingest"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can ingest authority data.",
+            detail="Authority ingestion requires the authorities:ingest capability.",
         )
 
 
@@ -547,19 +692,109 @@ def _extract_citation_candidates(text: str) -> list[tuple[str, str]]:
     return candidates
 
 
-def _build_authority_resolution_index(session: Session) -> dict[str, AuthorityDocument]:
+_CITATION_NUMBER_YEAR_RE = re.compile(
+    r"(?P<number>\d{1,6}[A-Za-z]?)\s*/\s*(?P<year>\d{4})\s*$"
+)
+_CITATION_RESOLUTION_BATCH_SIZE = 15
+_CITATION_RESOLUTION_BATCH_ROW_LIMIT = 400
+
+
+def _citation_match_patterns(citation_text: str) -> tuple[str, ...]:
+    match = _CITATION_NUMBER_YEAR_RE.search(citation_text)
+    if match is None:
+        return ()
+    num_core = match.group("number").lstrip("0") or "0"
+    year = match.group("year")
+    escaped_num = _escape_sql_like(num_core)
+    return (
+        f"%{escaped_num}/{year}%",
+        f"%{escaped_num}-{year}%",
+        f"%{escaped_num} of {year}%",
+        f"%{escaped_num} / {year}%",
+        f"%{escaped_num} - {year}%",
+        f"%{escaped_num}/ {year}%",
+        f"%{escaped_num} /{year}%",
+    )
+
+
+def _build_authority_resolution_index(
+    session: Session,
+    *,
+    citation_candidates: Iterable[tuple[str, str]] = (),
+    seed_documents: Iterable[AuthorityDocument] = (),
+) -> dict[str, AuthorityDocument]:
+    candidate_list = list(citation_candidates)
+    needed_tokens = {
+        normalized_reference
+        for _citation_text, normalized_reference in candidate_list
+        if normalized_reference
+    }
     resolution_index: dict[str, AuthorityDocument] = {}
-    documents = list(session.scalars(select(AuthorityDocument)))
-    for document in documents:
+
+    def _register(document: AuthorityDocument) -> None:
         tokens = _authority_reference_tokens(
             document.case_reference,
             document.neutral_citation,
             document.title,
         )
         for token in tokens:
+            if token not in needed_tokens:
+                continue
             current = resolution_index.get(token)
             if current is None or document.decision_date >= current.decision_date:
                 resolution_index[token] = document
+
+    if not needed_tokens:
+        return resolution_index
+
+    for document in seed_documents:
+        _register(document)
+
+    unique_pattern_groups: list[tuple[str, ...]] = []
+    seen_groups: set[tuple[str, ...]] = set()
+    for citation_text, _normalized_reference in candidate_list:
+        patterns = _citation_match_patterns(citation_text)
+        if patterns and patterns not in seen_groups:
+            seen_groups.add(patterns)
+            unique_pattern_groups.append(patterns)
+
+    if not unique_pattern_groups:
+        return resolution_index
+
+    citation_expr = _indexed_search_text(
+        AuthorityDocument.case_reference,
+        AuthorityDocument.neutral_citation,
+    )
+    title_expr = _indexed_search_text(
+        AuthorityDocument.parties_json,
+        AuthorityDocument.title,
+    )
+    for start in range(0, len(unique_pattern_groups), _CITATION_RESOLUTION_BATCH_SIZE):
+        batch = unique_pattern_groups[start : start + _CITATION_RESOLUTION_BATCH_SIZE]
+        patterns = tuple(dict.fromkeys(pattern for group in batch for pattern in group))
+        stmt = (
+            select(AuthorityDocument)
+            .options(
+                load_only(
+                    AuthorityDocument.id,
+                    AuthorityDocument.case_reference,
+                    AuthorityDocument.neutral_citation,
+                    AuthorityDocument.title,
+                    AuthorityDocument.decision_date,
+                )
+            )
+            .where(
+                or_(
+                    *(citation_expr.ilike(pattern, escape="\\") for pattern in patterns),
+                    *(title_expr.ilike(pattern, escape="\\") for pattern in patterns),
+                )
+            )
+            .order_by(AuthorityDocument.decision_date.desc())
+            .limit(_CITATION_RESOLUTION_BATCH_ROW_LIMIT)
+        )
+        for document in session.scalars(stmt):
+            _register(document)
+
     return resolution_index
 
 
@@ -568,7 +803,12 @@ def _rebuild_authority_citations(
     *,
     documents: list[AuthorityDocument],
 ) -> None:
-    resolution_index = _build_authority_resolution_index(session)
+    if not documents:
+        return
+
+    extracted_by_document: list[tuple[AuthorityDocument, list[tuple[str, str]]]] = []
+    all_candidates: list[tuple[str, str]] = []
+    seen_candidates: set[str] = set()
 
     for document in documents:
         own_tokens = _authority_reference_tokens(
@@ -585,10 +825,30 @@ def _rebuild_authority_citations(
             ]
             if part
         )
-        citations: list[AuthorityCitation] = []
+        doc_candidates: list[tuple[str, str]] = []
         for citation_text, normalized_reference in _extract_citation_candidates(text_source):
             if normalized_reference in own_tokens:
                 continue
+            doc_candidates.append((citation_text, normalized_reference))
+            if normalized_reference not in seen_candidates:
+                seen_candidates.add(normalized_reference)
+                all_candidates.append((citation_text, normalized_reference))
+        extracted_by_document.append((document, doc_candidates))
+
+    if not all_candidates:
+        for document, _ in extracted_by_document:
+            document.outgoing_citations = []
+        return
+
+    resolution_index = _build_authority_resolution_index(
+        session,
+        citation_candidates=all_candidates,
+        seed_documents=documents,
+    )
+
+    for document, doc_candidates in extracted_by_document:
+        citations: list[AuthorityCitation] = []
+        for citation_text, normalized_reference in doc_candidates:
             cited_document = resolution_index.get(normalized_reference)
             citations.append(
                 AuthorityCitation(
@@ -722,7 +982,7 @@ def ingest_authority_source(
     context: SessionContext,
     payload: AuthorityIngestionRequest,
 ) -> AuthorityIngestionRunRecord:
-    _require_admin(context)
+    _require_admin(session, context)
 
     run = AuthorityIngestionRun(
         requested_by_membership_id=context.membership.id,
@@ -1027,6 +1287,7 @@ def search_authority_catalog(
     name_query: str | None = None,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[AuthoritySearchResult]:
     # Owner decision D3 (2026-12-08): short judgments and copies in another
     # language are kept and are left out here unless the caller asks. The
@@ -1034,9 +1295,10 @@ def search_authority_catalog(
     # model on this function's results follows the rule without saying so;
     # only the Research search passes what the lawyer chose. The same
     # conditions go into each of the three reads below.
-    scope = {
+    scope: dict[str, object] = {
         "include_short": include_short,
         "include_other_languages": include_other_languages,
+        "language_filter": language_filter,
     }
     # Parties / title exact-match boost: case-name queries ("Wahid State
     # Govt of NCT of Delhi") carry a distinctive proper noun that
@@ -1098,6 +1360,7 @@ def search_authority_catalog(
 
     pg_document_ids: list[str] | None = None
     preferred_chunk_ids: list[str] = []
+    pg_chunk_similarities: dict[str, float] = {}
     pg_any_attempted = False
     query_embedding_attempted = False
     precomputed_query_vector: list[float] | None = None
@@ -1111,6 +1374,8 @@ def search_authority_catalog(
         # One bounded provider call embeds every normalised query variant. The
         # previous loop made one external call per variant and then made the
         # original call again in ``_embed_query`` during reranking.
+        # Release a clean, unlocked read-only transaction before external I/O.
+        _release_read_only_authority_session_before_io(session)
         query_embedding_attempted = True
         query_vectors = _embed_query_variants(query_variants)
         if query_vectors:
@@ -1134,6 +1399,10 @@ def search_authority_catalog(
         seen_ids = set(pg_document_ids)
         seen_chunks = set(preferred_chunk_ids)
         for hit in variant_hits:
+            if hit.similarity is not None:
+                existing_sim = pg_chunk_similarities.get(hit.chunk_id)
+                if existing_sim is None or hit.similarity > existing_sim:
+                    pg_chunk_similarities[hit.chunk_id] = hit.similarity
             if hit.chunk_id not in seen_chunks:
                 seen_chunks.add(hit.chunk_id)
                 preferred_chunk_ids.append(hit.chunk_id)
@@ -1202,7 +1471,8 @@ def search_authority_catalog(
     if normalized_query:
         query_ref_tokens.add(normalized_query)
     candidates: list[RetrievalCandidate] = []
-    candidate_to_document: dict[str, AuthorityDocument] = {}
+    candidate_to_document: dict[str, _AuthorityDocumentSnapshot] = {}
+    is_pg = _is_postgresql_session(session)
     chunks_by_document = (
         {}
         if structured_mode
@@ -1212,12 +1482,90 @@ def search_authority_catalog(
             preferred_chunk_ids=preferred_chunk_ids,
         )
     )
+    if (
+        is_pg
+        and not structured_mode
+        and precomputed_query_vector is not None
+        and len(precomputed_query_vector) == _AUTHORITY_PGVECTOR_DIMENSIONS
+    ):
+        missing_sim_chunk_ids = [
+            chunk.id
+            for chunks in chunks_by_document.values()
+            for chunk in chunks
+            if chunk.id not in pg_chunk_similarities
+        ]
+        if missing_sim_chunk_ids:
+            pg_chunk_similarities.update(
+                _pg_chunk_similarities_batch(
+                    session,
+                    chunk_ids=missing_sim_chunk_ids,
+                    query_vector=precomputed_query_vector,
+                )
+            )
+    legacy_json_by_chunk: dict[str, list[float]] = {}
+    if is_pg and not structured_mode:
+        legacy_chunk_ids = [
+            chunk.id
+            for chunks in chunks_by_document.values()
+            for chunk in chunks
+            if chunk.id not in pg_chunk_similarities and chunk.embedding_model is not None
+        ]
+        if legacy_chunk_ids:
+            for chunk_id, raw_json in session.execute(
+                select(
+                    AuthorityDocumentChunk.id,
+                    AuthorityDocumentChunk.embedding_json,
+                ).where(
+                    AuthorityDocumentChunk.id.in_(legacy_chunk_ids),
+                    AuthorityDocumentChunk.embedding_json.is_not(None),
+                )
+            ).all():
+                decoded = _decode_embedding(raw_json)
+                if decoded is not None:
+                    legacy_json_by_chunk[str(chunk_id)] = decoded
 
     for document in documents:
         document_chunks = chunks_by_document.get(document.id, [])
+        doc_snapshot = _AuthorityDocumentSnapshot(
+            id=document.id,
+            title=document.title,
+            court_name=document.court_name,
+            forum_level=document.forum_level,
+            document_type=document.document_type,
+            decision_date=document.decision_date,
+            case_reference=document.case_reference,
+            neutral_citation=document.neutral_citation,
+            bench_name=document.bench_name,
+            summary=document.summary,
+            source=document.source,
+            source_reference=document.source_reference,
+            source_version=document.source_version,
+            content_hash=document.content_hash,
+            source_access_state=document.source_access_state,
+            legal_review_status=document.legal_review_status,
+            updated_at=document.updated_at,
+            grounding_chunks=tuple(
+                (
+                    chunk.id,
+                    chunk.chunk_index,
+                    hashlib.sha256(chunk.content.encode("utf-8")).hexdigest(),
+                )
+                for chunk in document_chunks
+            ),
+        )
         if document_chunks:
             for chunk in document_chunks:
                 candidate_id = f"{document.id}:{chunk.chunk_index}"
+                chunk_similarity = pg_chunk_similarities.get(chunk.id)
+                chunk_embedding = (
+                    None
+                    if is_pg and chunk_similarity is not None
+                    else (
+                        legacy_json_by_chunk.get(chunk.id)
+                        if is_pg
+                        else _decode_embedding(chunk.embedding_json)
+                    )
+                )
                 candidates.append(
                     RetrievalCandidate(
                         attachment_id=candidate_id,
@@ -1244,10 +1592,11 @@ def search_authority_catalog(
                         # as the preview reads as dirty OCR and drops a
                         # readable judgment (2026-11-29).
                         snippet_text=chunk.content,
-                        embedding=_decode_embedding(chunk.embedding_json),
+                        embedding=chunk_embedding,
+                        vector_similarity=chunk_similarity,
                     )
                 )
-                candidate_to_document[candidate_id] = document
+                candidate_to_document[candidate_id] = doc_snapshot
             continue
 
         candidate_id = f"{document.id}:summary"
@@ -1274,8 +1623,12 @@ def search_authority_catalog(
                 snippet_text=document.summary or document.title,
             )
         )
-        candidate_to_document[candidate_id] = document
+        candidate_to_document[candidate_id] = doc_snapshot
 
+    if not structured_mode and not query_embedding_attempted and any(
+        c.embedding is not None for c in candidates
+    ):
+        _release_read_only_authority_session_before_io(session)
     query_vector = (
         None
         if structured_mode
@@ -1366,10 +1719,7 @@ def search_authority_catalog(
             document.legal_review_status,
             document.updated_at,
         )
-        frozen._grounding_chunks = tuple(
-            (chunk.id, chunk.chunk_index, hashlib.sha256(chunk.content.encode("utf-8")).hexdigest())
-            for chunk in chunks_by_document.get(document.id, [])
-        )
+        frozen._grounding_chunks = document.grounding_chunks
 
     results = sorted(best_by_document.values(), key=lambda item: item.score, reverse=True)
     # Optional rerank pass (CASEOPS_RERANK_ENABLED=true). Over-fetch the
@@ -1387,6 +1737,7 @@ def search_authority_catalog(
                 build_reranker,
             )
 
+            _release_read_only_authority_session_before_io(session)
             reranker = build_reranker()
             cands = [
                 RerankerCandidate(
@@ -1501,7 +1852,8 @@ def search_authorities(
             # are read from what the person typed.
             name_query=payload.query,
             include_short=payload.include_short,
-            include_other_languages=payload.language == "any",
+            include_other_languages=payload.language != "en",
+            language_filter=payload.language,
         )
     except EmbeddingProviderError:
         raw = []
@@ -1515,14 +1867,12 @@ def search_authorities(
     total = len(filtered)
     page = filtered[payload.offset : payload.offset + payload.limit]
 
-    # PG-006 Phase 1B (2026-05-01) — enrich the page with the good-law
-    # signal in a single bulk query. Authorities with no adverse cite
-    # leave the defaults (worst_treatment=None, adverse_count=0) so the
-    # frontend can render the badge only when something is wrong.
+    # PG-006 Phase 1B + Shepard's Colour Coding Rules — enrich the page
+    # with full treatment signals in a single bulk query.
     from caseops_api.services.authority_treatments import (
-        compute_search_result_treatments,
+        compute_search_result_treatment_signals,
     )
-    treatment_lookup = compute_search_result_treatments(
+    signal_lookup = compute_search_result_treatment_signals(
         session, [r.authority_document_id for r in page],
     )
     from caseops_api.services.source_actions import (
@@ -1530,27 +1880,31 @@ def search_authorities(
         inspect_source_target_action,
     )
 
-    enriched_page = [
-        r.model_copy(
-            update={
-                "worst_treatment": treatment_lookup.get(
-                    r.authority_document_id, (None, 0),
-                )[0],
-                "adverse_count": treatment_lookup.get(
-                    r.authority_document_id, (None, 0),
-                )[1],
-                "source_action": inspect_source_target_action(
-                    r.source_reference,
-                    target_type="authority_document",
-                    target_id=r.authority_document_id,
-                    # FMB-01: was r.source == "official", a value no ingest
-                    # path writes, so this was statically dead.
-                    verified=authority_source_verified(r.source, r.source_reference),
-                ),
-            },
+    enriched_page = []
+    for r in page:
+        sig = signal_lookup.get(r.authority_document_id)
+        enriched_page.append(
+            r.model_copy(
+                update={
+                    "worst_treatment": sig.worst_treatment if sig else None,
+                    "adverse_count": sig.adverse_count if sig else 0,
+                    "signal_color": sig.signal_color if sig else "grey",
+                    "signal_label": sig.signal_label if sig else "Not checked",
+                    "is_mixed_treatment": sig.is_mixed if sig else False,
+                    "present_signal_colors": list(sig.present_colors) if sig else [],
+                    "treatment_counts": dict(sig.counts_by_treatment) if sig else {},
+                    "total_incoming_citations": sig.total_incoming if sig else 0,
+                    "source_action": inspect_source_target_action(
+                        r.source_reference,
+                        target_type="authority_document",
+                        target_id=r.authority_document_id,
+                        # FMB-01: was r.source == "official", a value no ingest
+                        # path writes, so this was statically dead.
+                        verified=authority_source_verified(r.source, r.source_reference),
+                    ),
+                },
+            )
         )
-        for r in page
-    ]
     enriched_page = [
         r.model_copy(
             update={
@@ -1640,11 +1994,22 @@ def search_authorities(
             _search_coverage_notice(
                 coverage=coverage,
                 outcome=outcome,
-                contextual_notice=_contextual_coverage_notice(
-                total_after_filter=total,
-                raw_count=len(raw),
-                unreadable_omitted_count=unreadable_omitted_count,
-                ) if contextual_plan is not None else None,
+                contextual_notice=(
+                    _contextual_coverage_notice(
+                        total_after_filter=total,
+                        raw_count=len(raw),
+                        unreadable_omitted_count=unreadable_omitted_count,
+                    )
+                    if contextual_plan is not None
+                    else (
+                        f"No indexed documents matched this query in "
+                        f"{LANGUAGE_LABELS.get(payload.language, payload.language)}. "
+                        "Select All languages or refine your query."
+                        if outcome == "no_matching_documents"
+                        and payload.language not in {"en", "any"}
+                        else None
+                    )
+                ),
             )
         ),
         total_after_filter=total,
@@ -1741,13 +2106,21 @@ def _explain_authority_match(
         signals.append(
             f"precedent hierarchy considered for {payload.forum_level.replace('_', ' ')}"
         )
-    if result.worst_treatment:
+    if result.is_mixed_treatment:
+        signals.append(
+            f"mixed citation treatment ({result.total_incoming_citations} citing decisions)"
+        )
+    elif result.worst_treatment:
         signals.append(
             f"known {result.worst_treatment} treatment "
             f"({result.adverse_count} adverse citations)"
         )
+    elif result.signal_color != "grey":
+        signals.append(
+            f"{result.signal_label.lower()} ({result.total_incoming_citations} citing decisions)"
+        )
     else:
-        signals.append("no adverse treatment found in the indexed citation graph")
+        signals.append("citation treatment not checked in the indexed citation graph")
     return (
         "Why this result: "
         + "; ".join(signals)
@@ -1911,6 +2284,7 @@ def _exact_name_match_document_ids(
     limit: int,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[str]:
     """Return doc ids whose parties_json OR title contains every proper-
     noun token from the query. Empty list if the query is topical or
@@ -1958,6 +2332,7 @@ def _exact_name_match_document_ids(
             AuthorityDocument,
             include_short=include_short,
             include_other_languages=include_other_languages,
+            language_filter=language_filter,
         )
     )
 
@@ -1997,6 +2372,17 @@ def _authority_read_can_release(session: Session) -> bool:
     except RuntimeError:
         return False
     return True
+
+
+def _release_read_only_authority_session_before_io(session: Session) -> None:
+    """Release an open read-only, unlocked DB transaction before external I/O.
+
+    Leaves transactions with uncommitted/flushed writes OR caller-acquired row
+    locks (such as Phase-2 Matter FOR UPDATE validation) untouched.
+    """
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
 
 
 def _pg_embedding_scope_available(
@@ -2078,6 +2464,7 @@ def _pg_prefilter_document_hits(
     limit: int,
     include_short: bool = False,
     include_other_languages: bool = False,
+    language_filter: str | None = None,
 ) -> list[_VectorDocumentHit] | None:
     """Return the best HNSW chunk for each candidate document.
 
@@ -2146,6 +2533,7 @@ def _pg_prefilter_document_hits(
                 documents.c,
                 include_short=include_short,
                 include_other_languages=include_other_languages,
+                language_filter=language_filter,
             ),
         )
         .cte("filtered")
@@ -2157,7 +2545,7 @@ def _pg_prefilter_document_hits(
         ).label("doc_rank"),
     ).cte("ranked")
     statement = (
-        select(ranked.c.id, ranked.c.chunk_id)
+        select(ranked.c.id, ranked.c.chunk_id, ranked.c.distance)
         .where(ranked.c.doc_rank == 1)
         .order_by(ranked.c.distance)
         .limit(limit)
@@ -2177,9 +2565,52 @@ def _pg_prefilter_document_hits(
         session.rollback()
         return None
     return [
-        _VectorDocumentHit(document_id=str(row.id), chunk_id=str(row.chunk_id))
+        _VectorDocumentHit(
+            document_id=str(row.id),
+            chunk_id=str(row.chunk_id),
+            similarity=(
+                1.0 - float(row.distance)
+                if getattr(row, "distance", None) is not None
+                else None
+            ),
+        )
         for row in rows
     ]
+
+
+def _pg_chunk_similarities_batch(
+    session: Session,
+    *,
+    chunk_ids: list[str],
+    query_vector: list[float],
+) -> dict[str, float]:
+    """Compute pgvector cosine similarity for bounded candidate chunks in one SQL query."""
+    if not chunk_ids or not query_vector:
+        return {}
+    vec_literal = "[" + ",".join(f"{value:.6f}" for value in query_vector) + "]"
+    distance = _PG_AUTHORITY_CHUNKS.c.embedding_vector.op("<=>", return_type=Float)(
+        cast(literal(vec_literal), _PostgresVector())
+    )
+    statement = select(
+        _PG_AUTHORITY_CHUNKS.c.id,
+        (literal(1.0) - distance).label("similarity"),
+    ).where(
+        _PG_AUTHORITY_CHUNKS.c.id.in_(chunk_ids),
+        _PG_AUTHORITY_CHUNKS.c.embedding_vector.is_not(None),
+    )
+    read_only_before = _authority_read_can_release(session)
+    try:
+        rows = session.execute(statement).all()
+    except Exception:
+        if not read_only_before or not _authority_read_can_release(session):
+            raise
+        session.rollback()
+        return {}
+    return {
+        str(row.id): float(row.similarity)
+        for row in rows
+        if getattr(row, "similarity", None) is not None
+    }
 
 
 def _load_bounded_candidate_chunks(
@@ -2192,6 +2623,11 @@ def _load_bounded_candidate_chunks(
     if not document_ids:
         return {}
 
+    chunk_options = (
+        (defer(AuthorityDocumentChunk.embedding_json),)
+        if _is_postgresql_session(session)
+        else ()
+    )
     document_id_set = set(document_ids)
     by_document: dict[str, list[AuthorityDocumentChunk]] = {}
     if preferred_chunk_ids:
@@ -2206,7 +2642,9 @@ def _load_bounded_candidate_chunks(
         }
         preferred = list(
             session.scalars(
-                select(AuthorityDocumentChunk).where(
+                select(AuthorityDocumentChunk)
+                .options(*chunk_options)
+                .where(
                     AuthorityDocumentChunk.id.in_(preferred_order),
                     AuthorityDocumentChunk.authority_document_id.in_(document_id_set),
                 )
@@ -2236,6 +2674,7 @@ def _load_bounded_candidate_chunks(
         fallback_chunks = list(
             session.scalars(
                 select(AuthorityDocumentChunk)
+                .options(*chunk_options)
                 .join(ranked_ids, ranked_ids.c.chunk_id == AuthorityDocumentChunk.id)
                 .where(
                     ranked_ids.c.candidate_rank

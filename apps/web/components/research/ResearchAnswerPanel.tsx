@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, FileText, Save } from "lucide-react";
+import { ArrowLeft, Copy, Download, FileText, Save } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -24,6 +24,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { safeDownloadName, saveBlob } from "@/lib/download";
+import { internalAppHref } from "@/lib/safe-href";
 
 import { ResearchAnswerView, researchAnswerToHtml, researchAnswerToText } from "./ResearchAnswerView";
 import { codeLabel } from "@/lib/display-labels";
@@ -232,9 +233,11 @@ export function ResearchAnswerStatus({
 export function ResearchAnswerPanel({
   initialQuestion,
   contextMatterId,
+  backToMatterHref,
 }: {
   initialQuestion: string;
   contextMatterId: string | null;
+  backToMatterHref?: string | null;
 }) {
   const canGenerate = useCapability("recommendations:generate");
   const queryClient = useQueryClient();
@@ -259,6 +262,10 @@ export function ResearchAnswerPanel({
     if (!pending && question.trim().length >= 10) create.mutate();
   };
   const record = answer.data;
+  const matterHref = contextMatterId
+    ? internalAppHref(backToMatterHref ?? null) ??
+      `/app/matters/${encodeURIComponent(contextMatterId)}`
+    : null;
   return (
     <div className="flex flex-col gap-8">
       <Card data-testid="research-answer-panel">
@@ -270,10 +277,27 @@ export function ResearchAnswerPanel({
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {contextMatterId ? (
-            <p className="text-sm" data-testid="research-context-matter">
-              Using the recorded facts of matter <MatterName matterId={contextMatterId} />. Matter documents are not read.
-            </p>
+          {contextMatterId && matterHref ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-sm"
+              data-testid="research-context-matter"
+            >
+              <span>
+                Using the recorded facts of matter{" "}
+                <Link href={matterHref} className="font-medium underline underline-offset-2">
+                  <MatterName matterId={contextMatterId} />
+                </Link>
+                . Matter documents are not read.
+              </span>
+              <Link
+                href={matterHref}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+                data-testid="research-banner-back-to-matter"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                Back to matter
+              </Link>
+            </div>
           ) : null}
           {canGenerate ? (
             <form onSubmit={submit} className="flex flex-col gap-2" aria-label="Ask a research question">

@@ -34,8 +34,6 @@ from caseops_api.schemas.employees import (
     EmployeeCreateResponse,
     EmployeeImportCommitResponse,
     EmployeeImportJobResponse,
-    EmployeeListResponse,
-    EmployeeMatterAccessResponse,
     EmployeeOffboardingCommitResponse,
     EmployeeOffboardingPreviewResponse,
     EmployeeOffboardingRequest,
@@ -43,6 +41,10 @@ from caseops_api.schemas.employees import (
     EmployeeTokenDelivery,
     EmployeeUpdateRequest,
     EmploymentStatusLiteral,
+)
+from caseops_api.schemas.teams import (
+    EmployeeListWithTeamsResponse,
+    EmployeeMatterAccessWithTeamsResponse,
 )
 from caseops_api.services.custom_roles import (
     assign_employee_custom_role,
@@ -172,7 +174,7 @@ def update_current_company_user(
 
 @router.get(
     "/current/employees",
-    response_model=EmployeeListResponse,
+    response_model=EmployeeListWithTeamsResponse,
     summary="List employee directory records for the current company",
 )
 def current_company_employees(
@@ -182,7 +184,7 @@ def current_company_employees(
     role: MembershipRoleLiteral | None = None,
     status: EmploymentStatusLiteral | None = None,
     department: str | None = None,
-) -> EmployeeListResponse:
+) -> EmployeeListWithTeamsResponse:
     return list_employees(
         session,
         context=context,
@@ -325,14 +327,14 @@ def resend_current_company_employee_setup(
 # existing audit + RBAC + validation paths are reused.
 @router.get(
     "/current/employees/{membership_id}/matter-access",
-    response_model=EmployeeMatterAccessResponse,
-    summary="List matter-level access state for one employee (admin)",
+    response_model=EmployeeMatterAccessWithTeamsResponse,
+    summary="List matter-level and team-derived access state for one employee (admin)",
 )
 def current_company_employee_matter_access(
     membership_id: str,
     context: UserManager,
     session: DbSession,
-) -> EmployeeMatterAccessResponse:
+) -> EmployeeMatterAccessWithTeamsResponse:
     return list_employee_matter_access(
         session,
         context=context,

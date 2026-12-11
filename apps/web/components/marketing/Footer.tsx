@@ -8,11 +8,11 @@ export function Footer() {
   const groups = Object.entries(siteConfig.nav.footer);
 
   return (
-    <footer className="border-t border-[var(--color-line)] bg-white py-14">
+    <footer className="surface-ink border-t border-[var(--color-line)] py-14">
       <Container>
         <div className="grid gap-10 md:grid-cols-[1.25fr_repeat(3,1fr)]">
           <div>
-            <Logo />
+            <Logo onInk />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--color-mute)]">
               {siteConfig.tagline} Built for Indian law firms and corporate legal teams.
             </p>
@@ -36,7 +36,7 @@ export function Footer() {
 
           {groups.map(([title, items]) => (
             <div key={title}>
-              <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--color-mute-2)]">
+              <div className="text-[0.8125rem] font-medium text-[var(--color-mute-2)]">
                 {title}
               </div>
               <ul className="mt-4 space-y-2.5 text-sm">

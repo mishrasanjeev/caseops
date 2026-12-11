@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 
+import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
@@ -17,12 +18,26 @@ NATIVE_ATTACHMENT_COLUMN = "native_local_processing_only"
 # predate them, so historical loads must not select them either.
 REMOVAL_ATTACHMENT_COLUMNS = ("removed_at", "removed_by_membership_id", "removal_reason")
 REMOVAL_MIGRATION = "20261203_0040"
+# Outside Counsel Enhancement §7 (20261210_0002) added these nullable columns
+# to matter_attachments; dated protocol schemas predate them as well.
+OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS = (
+    "outside_counsel_task_id",
+    "outside_counsel_id",
+    "oc_review_status",
+    "oc_submission_version",
+    "oc_submitted_at",
+)
 HISTORICAL_ATTACHMENT_LOAD = (
     Load(MatterAttachment)
     .defer(MatterAttachment.native_local_processing_only, raiseload=True)
     .defer(MatterAttachment.removed_at, raiseload=True)
     .defer(MatterAttachment.removed_by_membership_id, raiseload=True)
     .defer(MatterAttachment.removal_reason, raiseload=True)
+    .defer(MatterAttachment.outside_counsel_task_id, raiseload=True)
+    .defer(MatterAttachment.outside_counsel_id, raiseload=True)
+    .defer(MatterAttachment.oc_review_status, raiseload=True)
+    .defer(MatterAttachment.oc_submission_version, raiseload=True)
+    .defer(MatterAttachment.oc_submitted_at, raiseload=True)
 )
 
 
@@ -86,9 +101,9 @@ def historical_attachment_sessions(engine):
 def project_current_worker_attachment_column(engine, cfg, *, historical_revision):
     """Use the real new columns only for current-worker tests of an older protocol.
 
-    Today's worker reads every current attachment column, so both later
-    additive migrations are projected: the native-processing flag and the
-    matter document removal fields.
+    Today's worker reads every current attachment column, so later additive
+    migrations are projected: the native-processing flag, the matter document
+    removal fields, and the nullable outside-counsel review linkage fields.
     """
     revision_sql = text("SELECT version_num FROM alembic_version")
     scripts = ScriptDirectory.from_config(cfg)
@@ -103,14 +118,39 @@ def project_current_worker_attachment_column(engine, cfg, *, historical_revision
         }
         assert NATIVE_ATTACHMENT_COLUMN not in before
         assert not before & set(REMOVAL_ATTACHMENT_COLUMNS)
-        with Operations.context(MigrationContext.configure(connection)):
+        assert not before & set(OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS)
+        with Operations.context(MigrationContext.configure(connection)) as ops:
             migration.module.upgrade()
             removal.module.upgrade()
+            ops.add_column(
+                "matter_attachments",
+                sa.Column("outside_counsel_task_id", sa.String(length=36), nullable=True),
+            )
+            ops.add_column(
+                "matter_attachments",
+                sa.Column("outside_counsel_id", sa.String(length=36), nullable=True),
+            )
+            ops.add_column(
+                "matter_attachments",
+                sa.Column("oc_review_status", sa.String(length=24), nullable=True),
+            )
+            ops.add_column(
+                "matter_attachments",
+                sa.Column("oc_submission_version", sa.Integer(), nullable=True),
+            )
+            ops.add_column(
+                "matter_attachments",
+                sa.Column("oc_submitted_at", sa.DateTime(timezone=True), nullable=True),
+            )
         after = {
             column["name"]: column
             for column in inspect(connection).get_columns("matter_attachments")
         }
-        assert set(after) == before | {NATIVE_ATTACHMENT_COLUMN, *REMOVAL_ATTACHMENT_COLUMNS}
+        assert set(after) == before | {
+            NATIVE_ATTACHMENT_COLUMN,
+            *REMOVAL_ATTACHMENT_COLUMNS,
+            *OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS,
+        }
         assert after[NATIVE_ATTACHMENT_COLUMN]["nullable"] is False
         assert str(after[NATIVE_ATTACHMENT_COLUMN]["type"]) == "BOOLEAN"
         retained_native = connection.scalar(text(
@@ -124,5 +164,6 @@ def project_current_worker_attachment_column(engine, cfg, *, historical_revision
         "historical_revision": historical_revision,
         "projected_migration": migration.revision,
         "projected_removal_migration": removal.revision,
+        "projected_outside_counsel_columns": list(OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS),
         "retained_catalogue_test": False,
     }))

@@ -1,6 +1,6 @@
 """Current record-level stop conditions, shared by reads and dispatch."""
 
-from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import aliased
 
 from caseops_api.db.models import (
@@ -10,6 +10,7 @@ from caseops_api.db.models import (
     IpTrademarkParticularVersion,
     TrademarkApplication,
 )
+from caseops_api.services.ip_portfolio_dates import iso_text_as_date
 
 
 def source_stop_reason_expression(due, *, correlate_sources=()):
@@ -31,7 +32,7 @@ def source_stop_reason_expression(due, *, correlate_sources=()):
             term.company_id == IpDocketRecord.company_id,
             term.docket_id == IpDocketRecord.id,
             deadline.company_id == IpDocketRecord.company_id,
-            cast(deadline.result_on, String) == due,
+            deadline.result_on == iso_text_as_date(due),
         )
         .correlate(IpDocketRecord, IpTrademarkParticularVersion, *correlate_sources)
         .scalar_subquery()
@@ -43,7 +44,7 @@ def source_stop_reason_expression(due, *, correlate_sources=()):
             IpRenewalTerm.company_id == IpDocketRecord.company_id,
             IpRenewalTerm.docket_id == IpDocketRecord.id,
             IpDeadline.company_id == IpDocketRecord.company_id,
-            cast(IpDeadline.result_on, String) == due,
+            IpDeadline.result_on == iso_text_as_date(due),
             IpRenewalTerm.term_sequence == latest_sequence,
         )
         .correlate(IpDocketRecord, IpTrademarkParticularVersion, *correlate_sources)

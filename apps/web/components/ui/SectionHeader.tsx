@@ -6,37 +6,22 @@ type SectionHeaderProps = {
   eyebrow?: string;
   title: ReactNode;
   description?: ReactNode;
-  align?: "left" | "center";
   className?: string;
 };
 
-export function SectionHeader({
-  eyebrow,
-  title,
-  description,
-  align = "center",
-  className,
-}: SectionHeaderProps) {
+/** The head of a section on a public page: a quiet label, a large headline in
+ * the display face, and one short paragraph, all set from the left edge. */
+export function SectionHeader({ eyebrow, title, description, className }: SectionHeaderProps) {
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-4",
-        align === "center" ? "items-center text-center" : "items-start text-left",
-        "max-w-3xl",
-        align === "center" && "mx-auto",
-        className,
-      )}
-    >
+    <div className={cn("flex max-w-3xl flex-col items-start gap-3.5 text-left", className)}>
       {eyebrow ? (
-        <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-600)]">
-          {eyebrow}
-        </span>
+        <span className="text-[0.8125rem] font-medium text-[var(--color-mute)]">{eyebrow}</span>
       ) : null}
-      <h2 className="text-balance text-3xl font-semibold leading-[1.1] tracking-tight text-[var(--color-ink)] md:text-[2.75rem]">
+      <h2 className="font-display max-w-[20ch] text-balance text-[clamp(2rem,1.2rem+2.6vw,3.25rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]">
         {title}
       </h2>
       {description ? (
-        <p className="text-pretty text-base leading-relaxed text-[var(--color-mute)] md:text-lg">
+        <p className="max-w-[56ch] text-pretty text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]">
           {description}
         </p>
       ) : null}

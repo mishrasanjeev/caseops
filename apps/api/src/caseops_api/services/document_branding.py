@@ -561,6 +561,12 @@ def _stored_png(storage_key: str | None, sha256: str | None) -> bytes | None:
     return data
 
 
+def _release_read_only_tx_before_io(session: Session) -> None:
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
+
 def branding_image_bytes(
     session: Session,
     *,
@@ -569,11 +575,10 @@ def branding_image_bytes(
 ) -> bytes:
     _admin_required(context)
     row = _row(session, context.company.id)
-    data = (
-        _stored_png(getattr(row, f"{kind}_storage_key"), getattr(row, f"{kind}_sha256"))
-        if row is not None
-        else None
-    )
+    storage_key = getattr(row, f"{kind}_storage_key") if row is not None else None
+    sha256 = getattr(row, f"{kind}_sha256") if row is not None else None
+    _release_read_only_tx_before_io(session)
+    data = _stored_png(storage_key, sha256)
     if data is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No {kind} is uploaded.")
     return data
@@ -586,11 +591,20 @@ def load_firm_branding(session: Session, company_id: str) -> FirmBranding:
     row = _row(session, company_id)
     if row is None:
         return EMPTY_BRANDING
+    signatory_name = row.signatory_name
+    signatory_designation = row.signatory_designation
+    watermark_enabled = row.watermark_enabled
+    watermark_text = row.watermark_text
+    logo_storage_key = row.logo_storage_key
+    logo_sha256 = row.logo_sha256
+    signature_storage_key = row.signature_storage_key
+    signature_sha256 = row.signature_sha256
+    _release_read_only_tx_before_io(session)
     return FirmBranding(
-        signatory_name=row.signatory_name,
-        signatory_designation=row.signatory_designation,
-        watermark_enabled=row.watermark_enabled,
-        watermark_text=row.watermark_text,
-        logo_png=_stored_png(row.logo_storage_key, row.logo_sha256),
-        signature_png=_stored_png(row.signature_storage_key, row.signature_sha256),
+        signatory_name=signatory_name,
+        signatory_designation=signatory_designation,
+        watermark_enabled=watermark_enabled,
+        watermark_text=watermark_text,
+        logo_png=_stored_png(logo_storage_key, logo_sha256),
+        signature_png=_stored_png(signature_storage_key, signature_sha256),
     )

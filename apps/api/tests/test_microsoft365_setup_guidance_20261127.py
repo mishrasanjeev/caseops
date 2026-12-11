@@ -228,7 +228,8 @@ def test_no_sign_in_flow_reads_the_microsoft365_configuration() -> None:
         if "TenantMicrosoft365Configuration" in path.read_text(encoding="utf-8")
     )
     assert readers == [
-        "db/models.py",
+        "db/models/__init__.py",
+        "db/models/comms_integrations.py",
         "services/connector_health.py",
         "services/microsoft365.py",
     ]

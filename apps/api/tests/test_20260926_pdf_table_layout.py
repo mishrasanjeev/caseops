@@ -149,7 +149,7 @@ def test_cause_list_pdf_wraps_long_values_inside_their_columns(client: TestClien
     for heading in CAUSE_LIST_PDF_HEADINGS:
         assert _compact(heading) in text
     plain = extract_text(io.BytesIO(body))
-    assert "2026-09-25" in plain
+    assert "25-09-2026" in plain
     assert "Page 1 of 1" in plain
     assert "{nb}" not in plain
 

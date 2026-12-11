@@ -302,19 +302,21 @@ test("[local-only] on a tablet the Hearings date filter and the Intake tiles ope
   const hearingToggle = page.getByTestId("hearing-filters-toggle");
   await expect(hearingToggle).toHaveText("Filters");
   await expect(page.getByLabel("Exact hearing date")).toBeHidden();
-  // The total, and a cut-off notice when there is one, stay on the page
-  // while the filter card is closed.
-  await expect(page.getByTestId("hearings-count")).toBeVisible();
-  await expect(page.getByTestId("hearings-count")).toHaveText("0 upcoming hearings");
+  // BUG-005: when unfiltered and untruncated, hearings-count is omitted to avoid redundant zero noise;
+  // it appears once a date filter is applied (or when the list is truncated).
+  await expect(page.getByTestId("hearings-count")).toHaveCount(0);
   await showListFilters(page, "hearing");
   await expect(page.getByLabel("Exact hearing date")).toBeVisible();
   await expectNothingOffScreenSideways(page.locator("#hearing-filters"), "Hearings date filter on a tablet");
   await page.getByLabel("Exact hearing date").fill("2026-12-20");
   await expect(hearingToggle).toHaveText("Filters (1)");
+  await expect(page.getByTestId("hearings-count")).toBeVisible();
+  await expect(page.getByTestId("hearings-count")).toHaveText("0 matching hearings");
   await expect(page.getByText("No hearings on this date")).toBeVisible();
   await expectAccessible(page, "Hearings with the date filter open on a tablet");
   await page.getByRole("button", { name: "Clear date", exact: true }).click();
   await expect(hearingToggle).toHaveText("Filters");
+  await expect(page.getByTestId("hearings-count")).toHaveCount(0);
 
   // Intake: the queue first; the tiles open from the button and keep their counts.
   await page.goto("/app/intake");

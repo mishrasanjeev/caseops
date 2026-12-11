@@ -1,3 +1,5 @@
+import type { MatterNextAction } from "./schemas";
+
 export type WorkspaceMatter = {
   id: string;
   matter_code: string;
@@ -35,6 +37,8 @@ export type WorkspaceMatter = {
   claim_currency?: string;
   claim_amount_notes?: string | null;
   responsible_lawyer_membership_id?: string | null;
+  responsible_lawyer_name?: string | null;
+  responsible_lawyer_email?: string | null;
   tags?: Array<{
     id: string;
     company_id: string;
@@ -120,6 +124,13 @@ export type WorkspaceAttachment = {
   sequence_index?: number | null;
   linked_court_order_id?: string | null;
   hearing_id?: string | null;
+  outside_counsel_task_id?: string | null;
+  outside_counsel_id?: string | null;
+  oc_task_title?: string | null;
+  oc_counsel_name?: string | null;
+  oc_review_status?: string | null;
+  oc_submission_version?: number | null;
+  oc_submitted_at?: string | null;
   created_at: string;
 };
 
@@ -300,4 +311,7 @@ export type WorkspaceResponse = {
   notes: WorkspaceNote[];
   court_orders: WorkspaceCourtOrder[];
   cause_list_entries: WorkspaceCauseListEntry[];
+  responsible_lawyer_name?: string | null;
+  responsible_lawyer_email?: string | null;
+  next_action?: MatterNextAction | null;
 };

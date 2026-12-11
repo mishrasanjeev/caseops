@@ -722,7 +722,7 @@ def test_negative_dependency_exists_uses_real_indexes_amid_other_team_history(
             statements,
             ["matters", "matter_access_grants", "ethical_walls"],
             [
-                "ix_matters_team_id",
+                "ix_fk_matters_team_id_company_093e2f4a",
                 "ix_matter_access_grants_team_id",
                 "ix_ethical_walls_excluded_team_id",
             ],

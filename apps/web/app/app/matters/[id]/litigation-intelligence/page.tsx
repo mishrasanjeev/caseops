@@ -36,7 +36,7 @@ import type {
   LitigationIntelligenceReviewResponse,
   LitigationIntelligenceReviewSource,
 } from "@/lib/api/schemas";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { useState } from "react";
 import { toast } from "sonner";
 import { codeLabel } from "@/lib/display-labels";
@@ -114,11 +114,23 @@ export default function LitigationIntelligenceReviewPage() {
         matterId,
         ...input,
       }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["matters", matterId, "litigation-intelligence-review"],
-      });
-      toast.success("Review action saved.");
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "litigation-intelligence-review"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "compliance"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["matters", matterId, "proceeding-intelligence"],
+        }),
+      ]);
+      toast.success(
+        variables.action === "edit_note"
+          ? "Note saved successfully."
+          : "Review action saved.",
+      );
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not save review action."));
@@ -333,6 +345,12 @@ function ReviewItemRow({
     item.review_note && isSafeReviewNote(item.review_note) ? item.review_note : null;
   const noteHiddenByPolicy = Boolean(item.review_note && !visibleReviewNote);
   const [noteDraft, setNoteDraft] = useState(visibleReviewNote ?? "");
+  const isTerminalDecided =
+    item.status === "reviewed" ||
+    item.status === "completed" ||
+    item.last_review_action === "accept" ||
+    item.last_review_action === "reject" ||
+    item.last_review_action === "mark_reviewed";
   return (
     <li className="bg-white p-3" data-testid={`litigation-review-item-${item.id}`}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -401,6 +419,7 @@ function ReviewItemRow({
           </p>
         </div>
       </div>
+      {!isTerminalDecided ? (
       <div
         className="mt-3 grid gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2 lg:grid-cols-[minmax(0,1fr)_auto]"
         data-testid={`litigation-review-actions-${item.id}`}
@@ -455,6 +474,7 @@ function ReviewItemRow({
           </Button>
         </div>
       </div>
+      ) : null}
     </li>
   );
 }
@@ -638,18 +658,9 @@ function labelFromKey(value: string): string {
 }
 
 function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
+  return formatLegalDateTime(value);
 }
 
 function formatDate(value: string): string {
-  return formatLegalDate(
-    value,
-    { day: "2-digit", month: "short", year: "numeric" },
-    "en-IN",
-  );
+  return formatLegalDate(value);
 }

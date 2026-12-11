@@ -512,8 +512,9 @@ describe("ResearchPage", () => {
       );
     });
 
-    // With both brought back there is nothing left out to mention.
-    fireEvent.click(screen.getByTestId("research-language-any"));
+    // With both brought back via the Language dropdown there is nothing left out to mention.
+    fireEvent.click(screen.getByTestId("research-language-select"));
+    fireEvent.click(await screen.findByTestId("research-language-option-any"));
     fireEvent.click(screen.getByTestId("research-query-submit"));
     await waitFor(() => {
       expect(searchMock).toHaveBeenCalledWith(
@@ -630,7 +631,19 @@ describe("ResearchPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Madras High Court")).toBeInTheDocument();
     expect(screen.getByText(/2026:MHC:483/)).toBeInTheDocument();
-    expect(screen.getByText(/Publisher: test/)).toBeInTheDocument();
+    // BUG-083: raw Publisher and internal score are no longer printed on cards.
+    expect(screen.queryByText(/Publisher:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/score 220/)).not.toBeInTheDocument();
+    // Clickable Source button opens the in-app judgment viewer instead of Blocked.
+    expect(
+      screen.getByTestId("research-source-btn-madras-bnss-483-bail"),
+    ).toHaveAttribute(
+      "href",
+      "/app/research/authorities/madras-bnss-483-bail?from=%2Fapp%2Fresearch",
+    );
+    expect(screen.getByTestId("citation-treatment-badge")).toHaveTextContent(
+      "Not checked",
+    );
     expect(screen.getByTestId("research-result-relevance")).toHaveTextContent(
       "Why this result",
     );
@@ -803,5 +816,165 @@ describe("ResearchPage", () => {
       screen.queryByTestId("judgment-alert-center"),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/Judgment alerts/i)).not.toBeInTheDocument();
+  });
+
+  it("gates authority search and licensed readiness while on the answer tab, and switches back when ?q= arrives without tab=answer", async () => {
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      new URLSearchParams({ tab: "answer", q: "bail parity" }) as ReturnType<
+        typeof navigation.useSearchParams
+      >,
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <ResearchPage />
+      </QueryClientProvider>
+    );
+    try {
+      const view = render(tree());
+      expect(screen.getByTestId("research-tool-answer")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      // Hidden authority search tab must not issue background searches or provider readiness checks.
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(indianKanoonReadinessMock).not.toHaveBeenCalled();
+
+      // Navigating to a URL with ?q= (and without tab=answer) switches back to search.
+      searchParams.mockReturnValue(
+        new URLSearchParams({ q: "Madras High Court", mode: "court" }) as ReturnType<
+          typeof navigation.useSearchParams
+        >,
+      );
+      view.rerender(tree());
+
+      await waitFor(() =>
+        expect(searchMock).toHaveBeenCalledWith(
+          expect.objectContaining({ query: "Madras High Court", mode: "court" }),
+        ),
+      );
+      expect(screen.getByTestId("research-tool-search")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    } finally {
+      searchParams.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("shows a Back to matter button when opened from a matter and preserves the safe target (BUG-046)", () => {
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      new URLSearchParams({
+        tab: "answer",
+        matter: "matter-42",
+        from: "/app/matters/matter-42/overview",
+      }) as ReturnType<typeof navigation.useSearchParams>,
+    );
+    try {
+      render(withClient(<ResearchPage />));
+      const backBtn = screen.getByTestId("research-back-to-matter");
+      expect(backBtn.closest("a")).toHaveAttribute(
+        "href",
+        "/app/matters/matter-42/overview",
+      );
+    } finally {
+      searchParams.mockRestore();
+    }
+  });
+
+  it("ignores unsafe external from params and falls back to the exact matter page (BUG-046)", () => {
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      new URLSearchParams({
+        matter: "matter-42",
+        from: "https://evil.example/phish",
+      }) as ReturnType<typeof navigation.useSearchParams>,
+    );
+    try {
+      render(withClient(<ResearchPage />));
+      const backBtn = screen.getByTestId("research-back-to-matter");
+      expect(backBtn.closest("a")).toHaveAttribute("href", "/app/matters/matter-42");
+    } finally {
+      searchParams.mockRestore();
+    }
+  });
+
+  it("offers all supported Indian languages in the Language dropdown and submits Hindi cleanly (BUG-087)", async () => {
+    searchMock.mockResolvedValue({
+      query: "कर्मचारी बर्खास्तगी",
+      mode: "keyword",
+      provider: "caseops-authority-search-v2",
+      generated_at: "2026-12-10T00:00:00Z",
+      results: [
+        {
+          authority_document_id: "hin-doc-1",
+          title: "कर्मचारी बर्खास्तगी नोटिस अपील",
+          court_name: "Supreme Court of India",
+          forum_level: "supreme_court",
+          document_type: "judgment",
+          decision_date: "2025-05-01",
+          case_reference: "CA 55/2025",
+          neutral_citation: "2025 INSC 55",
+          bench_name: null,
+          summary: "कर्मचारी की बिना नोटिस बर्खास्तगी पर निर्णय।",
+          source: "ecourts-sc",
+          source_reference: "2025_5_100_120_HIN.pdf",
+          source_action: {
+            state: "blocked",
+            label: "Open source",
+            open_url: null,
+            source_reference: "2025_5_100_120_HIN.pdf",
+            reason: "File name, not a URL.",
+            opens_new_tab: true,
+          },
+          snippet:
+            "माननीय उच्च न्यायालय ने कर्मचारी की बिना पूर्व नोटिस के की गई बर्खास्तगी को औद्योगिक विवाद अधिनियम की धारा 25एफ के विरुद्ध अवैध घोषित किया।",
+          score: 180,
+          matched_terms: ["कर्मचारी", "बर्खास्तगी"],
+          relevance_reason: null,
+          worst_treatment: null,
+          adverse_count: 0,
+          signal_color: "green",
+          signal_label: "Followed",
+          is_mixed_treatment: false,
+          present_signal_colors: ["green"],
+          treatment_counts: { followed: 2 },
+          total_incoming_citations: 2,
+        },
+      ],
+      contextual_plan: null,
+      coverage_notice: null,
+      total_after_filter: 1,
+      offset: 0,
+      outcome: "results_found",
+      diagnostics: {},
+    });
+
+    render(withClient(<ResearchPage />));
+    fireEvent.click(screen.getByTestId("research-language-select"));
+    expect(await screen.findByTestId("research-language-option-any")).toBeInTheDocument();
+    expect(screen.getByTestId("research-language-option-tam")).toBeInTheDocument();
+    expect(screen.getByTestId("research-language-option-mar")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("research-language-option-hin"));
+
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "कर्मचारी बर्खास्तगी" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "कर्मचारी बर्खास्तगी", language: "hin" }),
+      ),
+    );
+    // Hindi judgment card is visible (not dropped by OCR detector) with GREEN badge and clickable Source.
+    expect(await screen.findByText("कर्मचारी बर्खास्तगी नोटिस अपील")).toBeInTheDocument();
+    expect(screen.getByTestId("citation-treatment-badge")).toHaveTextContent("Followed");
+    expect(screen.getByTestId("research-source-btn-hin-doc-1")).toHaveAttribute(
+      "href",
+      "/app/research/authorities/hin-doc-1?from=%2Fapp%2Fresearch",
+    );
   });
 });

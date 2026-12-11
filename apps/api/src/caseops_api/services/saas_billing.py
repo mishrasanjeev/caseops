@@ -5,13 +5,14 @@ import hashlib
 import json
 from collections.abc import Iterable
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
+from caseops_api.core.errors import NotFoundError
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditActorType,
@@ -47,7 +48,7 @@ from caseops_api.db.models import (
     TrackedCase,
     TrackedCaseBookmark,
 )
-from caseops_api.db.session import serialize_sqlite_writer
+from caseops_api.db.session import CaseOpsSession, serialize_sqlite_writer
 from caseops_api.schemas.saas_billing import (
     AddOnCheckoutRequest,
     BillingAccountRecord,
@@ -101,6 +102,7 @@ from caseops_api.services.billing_entitlements import (
     trial_has_ended,
 )
 from caseops_api.services.csv_security import csv_bytes
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.matter_billing import format_money_minor
 from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
@@ -352,21 +354,33 @@ def _select_price(plan: BillingPlanVersion, interval: str) -> BillingPlanPrice:
 
 
 def ensure_billing_account(session: Session, company: Company) -> BillingAccount:
-    # ``FOR UPDATE`` cannot lock an absent row (and SQLite ignores it), so the
-    # former query-then-insert implementation let concurrent billing reads both
-    # observe absence and race on ``uq_billing_accounts_company``. Acquire the
-    # CaseOps SQLite writer lock before the lookup. On PostgreSQL, lock the
-    # always-present tenant row so account *and subsequent subscription*
-    # creation are serialized even while their child rows are absent.
+    # Lock-free read-only fast path: once a tenant's billing account exists,
+    # billing GETs and callers never acquire Company/BillingAccount row locks
+    # or serialize SQLite writers.
+    existing = session.scalar(
+        select(BillingAccount).where(BillingAccount.company_id == company.id)
+    )
+    if existing is not None:
+        return existing
+
+    # ``FOR UPDATE`` cannot lock an absent row (and SQLite ignores it), so
+    # first-time tenant bootstrap serializes on SQLite's writer lock and
+    # PostgreSQL's ``FOR NO KEY UPDATE`` on ``Company`` (which serializes
+    # concurrent bootstrap writers without blocking ``FOR KEY SHARE`` FK inserts).
     serialize_sqlite_writer(session)
     locked_company_id = session.scalar(
-        select(Company.id).where(Company.id == company.id).with_for_update()
+        select(Company.id)
+        .where(Company.id == company.id)
+        .with_for_update(key_share=True)
     )
     if locked_company_id is None:
         raise RuntimeError("Cannot create a billing account for a missing tenant.")
 
     account = session.scalar(
-        select(BillingAccount).where(BillingAccount.company_id == company.id).with_for_update()
+        select(BillingAccount)
+        .where(BillingAccount.company_id == company.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if account is None:
         account = BillingAccount(
@@ -380,6 +394,22 @@ def ensure_billing_account(session: Session, company: Company) -> BillingAccount
 
 
 def ensure_grandfathered_subscription(session: Session, company: Company) -> BillingSubscription:
+    # Lock-free read-only fast path for already-provisioned tenants.
+    subscription = _latest_subscription(session, company.id)
+    if subscription is not None:
+        return subscription
+
+    # Absent-row bootstrap slow path: serialize first-time subscription creation
+    # without taking ``FOR UPDATE`` on ``Company``.
+    serialize_sqlite_writer(session)
+    locked_company_id = session.scalar(
+        select(Company.id)
+        .where(Company.id == company.id)
+        .with_for_update(key_share=True)
+    )
+    if locked_company_id is None:
+        raise RuntimeError("Cannot create a subscription for a missing tenant.")
+
     account = ensure_billing_account(session, company)
     subscription = _latest_subscription(session, company.id)
     if subscription is not None:
@@ -552,28 +582,27 @@ def _projected_ai_credit_balance(
             if period_end <= now:
                 balance = max(balance - included, 0)
 
-    expired_grants = list(
-        session.scalars(
-            select(BillingCreditLedger).where(
+    expiry_ledger = aliased(BillingCreditLedger)
+    unexpired_due_total = int(
+        session.scalar(
+            select(func.coalesce(func.sum(BillingCreditLedger.delta), 0)).where(
                 BillingCreditLedger.company_id == company_id,
                 BillingCreditLedger.delta > 0,
                 BillingCreditLedger.expires_at.is_not(None),
                 BillingCreditLedger.expires_at <= now,
+                ~exists(
+                    select(1).where(
+                        expiry_ledger.company_id == company_id,
+                        expiry_ledger.event_type == BillingCreditLedgerEventType.EXPIRY,
+                        expiry_ledger.source_object_type == "billing_credit_ledger",
+                        expiry_ledger.source_object_id == BillingCreditLedger.id,
+                    )
+                ),
             )
         )
+        or 0
     )
-    for grant in expired_grants:
-        already_expired = session.scalar(
-            select(BillingCreditLedger.id).where(
-                BillingCreditLedger.company_id == company_id,
-                BillingCreditLedger.event_type == BillingCreditLedgerEventType.EXPIRY,
-                BillingCreditLedger.source_object_type == "billing_credit_ledger",
-                BillingCreditLedger.source_object_id == grant.id,
-            )
-        )
-        if already_expired is None:
-            balance = max(balance - grant.delta, 0)
-    return balance
+    return max(balance - unexpired_due_total, 0)
 
 
 def _append_credit_ledger(
@@ -619,41 +648,74 @@ def _append_credit_ledger(
 
 def expire_due_ai_credits(session: Session, *, company_id: str) -> None:
     now = _now()
-    expired_rows = list(
+    expiry_ledger = aliased(BillingCreditLedger)
+    unexpired_rows = list(
         session.scalars(
-            select(BillingCreditLedger).where(
+            select(BillingCreditLedger)
+            .where(
                 BillingCreditLedger.company_id == company_id,
                 BillingCreditLedger.delta > 0,
                 BillingCreditLedger.expires_at.is_not(None),
                 BillingCreditLedger.expires_at <= now,
+                ~exists(
+                    select(1).where(
+                        expiry_ledger.company_id == company_id,
+                        expiry_ledger.event_type == BillingCreditLedgerEventType.EXPIRY,
+                        expiry_ledger.source_object_type == "billing_credit_ledger",
+                        expiry_ledger.source_object_id == BillingCreditLedger.id,
+                    )
+                ),
+            )
+            .order_by(
+                BillingCreditLedger.expires_at.asc(),
+                BillingCreditLedger.created_at.asc(),
+                BillingCreditLedger.id.asc(),
             )
         )
     )
-    for grant in expired_rows:
-        already_expired = session.scalar(
-            select(BillingCreditLedger.id).where(
-                BillingCreditLedger.company_id == company_id,
-                BillingCreditLedger.event_type == BillingCreditLedgerEventType.EXPIRY,
-                BillingCreditLedger.source_object_type == "billing_credit_ledger",
-                BillingCreditLedger.source_object_id == grant.id,
+    if not unexpired_rows:
+        return
+    latest_row = session.scalar(
+        select(BillingCreditLedger)
+        .where(BillingCreditLedger.company_id == company_id)
+        .order_by(BillingCreditLedger.created_at.desc(), BillingCreditLedger.id.desc())
+        .limit(1)
+    )
+    balance = int(latest_row.balance_after if latest_row else 0)
+    if balance <= 0:
+        return
+    base_ts = now
+    if latest_row is not None and latest_row.created_at is not None:
+        latest_ts = (
+            latest_row.created_at
+            if latest_row.created_at.tzinfo is not None
+            else latest_row.created_at.replace(tzinfo=UTC)
+        )
+        if latest_ts >= base_ts:
+            base_ts = latest_ts + timedelta(microseconds=1)
+    expiry_entries: list[BillingCreditLedger] = []
+    for offset, grant in enumerate(unexpired_rows):
+        if balance <= 0:
+            break
+        expiry_delta = -min(grant.delta, balance)
+        balance += expiry_delta
+        expiry_entries.append(
+            BillingCreditLedger(
+                company_id=company_id,
+                subscription_id=grant.subscription_id,
+                credit_bucket=grant.credit_bucket,
+                event_type=BillingCreditLedgerEventType.EXPIRY,
+                delta=expiry_delta,
+                balance_after=balance,
+                reason="Credit grant expired.",
+                source_object_type="billing_credit_ledger",
+                source_object_id=grant.id,
+                created_at=base_ts + timedelta(microseconds=offset),
             )
         )
-        if already_expired:
-            continue
-        balance = _latest_credit_balance(session, company_id)
-        if balance <= 0:
-            continue
-        _append_credit_ledger(
-            session,
-            company_id=company_id,
-            subscription_id=grant.subscription_id,
-            credit_bucket=grant.credit_bucket,
-            event_type=BillingCreditLedgerEventType.EXPIRY,
-            delta=-min(grant.delta, balance),
-            reason="Credit grant expired.",
-            source_object_type="billing_credit_ledger",
-            source_object_id=grant.id,
-        )
+    if expiry_entries:
+        session.add_all(expiry_entries)
+        session.flush()
 
 
 def grant_included_monthly_credits(
@@ -769,7 +831,17 @@ def _subscription_record(
     )
 
 
-def current_billing_state(session: Session, context: SessionContext) -> dict[str, Any]:
+def _commit_if_transaction_writes(session: Session) -> None:
+    if not isinstance(session, CaseOpsSession) or session.has_transaction_writes():
+        session.commit()
+
+
+def current_billing_state(
+    session: Session,
+    context: SessionContext,
+    *,
+    commit_writes: bool = False,
+) -> dict[str, Any]:
     subscription = ensure_grandfathered_subscription(session, context.company)
     account = ensure_billing_account(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
@@ -783,14 +855,18 @@ def current_billing_state(session: Session, context: SessionContext) -> dict[str
         subscription=subscription,
         entitlements=entitlements,
     )
-    session.flush()
-    return {
+    if session.new or session.dirty or session.deleted:
+        session.flush()
+    result = {
         "billing_account": _account_record(account),
         "subscription": _subscription_record(subscription),
         "entitlements": entitlements,
         "usage": snapshot,
         "payment_provider": provider_readiness(),
     }
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return result
 
 
 def provider_readiness() -> dict[str, Any]:
@@ -986,24 +1062,119 @@ def create_checkout(
             )
             session.commit()
             return checkout_response(checkout)
-        result = PineLabsGatewayClient().create_payment_link(
-            merchant_order_id=order.merchant_reference,
-            amount_minor=checkout.total_amount_minor,
-            currency=checkout.currency,
-            customer_name=account.billing_name or context.company.name,
-            customer_email=account.billing_email,
-            customer_phone=account.billing_phone,
-            description=f"CaseOps {plan.display_name}",
-            return_url=success_url or f"{settings.public_app_url}/app/admin/billing",
-            webhook_url=f"{settings.public_app_url}/api/payments/pine-labs/webhook",
+        checkout_id = checkout.id
+        order_id = order.id
+        checkout_type_val = checkout.checkout_type
+        plan_code_val = plan.plan_code
+        plan_display_name = plan.display_name
+        merchant_order_id = order.merchant_reference
+        total_amount_minor = checkout.total_amount_minor
+        currency_val = checkout.currency
+        customer_name = account.billing_name or context.company.name
+        customer_email = account.billing_email
+        customer_phone = account.billing_phone
+        return_url = success_url or f"{settings.public_app_url}/app/admin/billing"
+        webhook_url = f"{settings.public_app_url}/api/payments/pine-labs/webhook"
+
+        # Phase 1 commit: persist CREATED checkout + payment order before
+        # external Pine Labs HTTP so no DB transaction or lock is held across I/O.
+        session.commit()
+        try:
+            result = PineLabsGatewayClient().create_payment_link(
+                merchant_order_id=merchant_order_id,
+                amount_minor=total_amount_minor,
+                currency=currency_val,
+                customer_name=customer_name,
+                customer_email=customer_email,
+                customer_phone=customer_phone,
+                description=f"CaseOps {plan_display_name}",
+                return_url=return_url,
+                webhook_url=webhook_url,
+            )
+        except Exception as exc:
+            failed_checkout = session.scalar(
+                select(BillingCheckoutSession)
+                .where(BillingCheckoutSession.id == checkout_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            failed_order = session.scalar(
+                select(BillingPaymentOrder)
+                .where(BillingPaymentOrder.id == order_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if failed_checkout is not None:
+                if failed_checkout.status == BillingCheckoutStatus.CREATED:
+                    failed_checkout.status = BillingCheckoutStatus.FAILED
+                failed_checkout.metadata_json = {
+                    **dict(failed_checkout.metadata_json or {}),
+                    "provider_error_type": type(exc).__name__,
+                }
+            if (
+                failed_order is not None
+                and failed_order.status == BillingPaymentOrderStatus.CREATED
+            ):
+                failed_order.status = BillingPaymentOrderStatus.FAILED
+            record_from_context(
+                session,
+                context,
+                action="billing.checkout.provider_failed",
+                target_type="billing_checkout_session",
+                target_id=checkout_id,
+                metadata={
+                    "checkout_type": checkout_type_val,
+                    "plan_code": plan_code_val,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            session.commit()
+            raise
+
+        # Phase 2 write: reload checkout & order in a short transaction and
+        # persist the gateway link + audit trail without regressing a checkout
+        # or payment order already settled by a concurrent webhook/status sync.
+        checkout = session.scalar(
+            select(BillingCheckoutSession)
+            .where(BillingCheckoutSession.id == checkout_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
-        checkout.provider_order_id = result.provider_order_id
-        checkout.provider_checkout_url = result.payment_url
-        order.status = BillingPaymentOrderStatus.PENDING
-        order.provider_order_id = result.provider_order_id
-        order.payment_url = result.payment_url
-        order.provider_payload_json = redact_provider_payload(result.raw_payload)
+        order = session.scalar(
+            select(BillingPaymentOrder)
+            .where(BillingPaymentOrder.id == order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if checkout is None or order is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Checkout not found after payment link creation.",
+            )
+        if checkout.status == BillingCheckoutStatus.CREATED:
+            checkout.status = BillingCheckoutStatus.PAYMENT_PENDING
+        if not checkout.provider_order_id and result.provider_order_id:
+            checkout.provider_order_id = result.provider_order_id
+        if not checkout.provider_checkout_url and result.payment_url:
+            checkout.provider_checkout_url = result.payment_url
+        if order.status == BillingPaymentOrderStatus.CREATED:
+            order.status = BillingPaymentOrderStatus.PENDING
+        if not order.provider_order_id and result.provider_order_id:
+            order.provider_order_id = result.provider_order_id
+        if not order.payment_url and result.payment_url:
+            order.payment_url = result.payment_url
+        if not order.provider_payload_json:
+            order.provider_payload_json = redact_provider_payload(result.raw_payload)
+        record_from_context(
+            session,
+            context,
+            action="billing.checkout.created",
+            target_type="billing_checkout_session",
+            target_id=checkout.id,
+            metadata={"checkout_type": checkout_type_val, "plan_code": plan_code_val},
+        )
+        session.commit()
+        return checkout_response(checkout)
     record_from_context(
         session,
         context,
@@ -1109,9 +1280,36 @@ def sync_checkout(
             raw_payload={"mock": True, "status": mock_status},
         )
     elif order.provider_order_id:
+        checkout_id = checkout.id
+        order_id = order.id
+        provider_order_id = order.provider_order_id
+        company_id = context.company.id
+        checker = getattr(session, "has_read_only_unlocked_transaction", None)
+        if callable(checker) and checker():
+            session.rollback()
         result = PineLabsGatewayClient().fetch_payment_status(
-            provider_order_id=order.provider_order_id
+            provider_order_id=provider_order_id
         )
+        checkout = session.scalar(
+            select(BillingCheckoutSession)
+            .where(
+                BillingCheckoutSession.id == checkout_id,
+                BillingCheckoutSession.company_id == company_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        order = session.scalar(
+            select(BillingPaymentOrder)
+            .where(
+                BillingPaymentOrder.id == order_id,
+                BillingPaymentOrder.company_id == company_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        if checkout is None or order is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Checkout not found."
+            )
     else:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1785,6 +1983,7 @@ def usage_report(
     context: SessionContext,
     period_start: datetime | None = None,
     period_end: datetime | None = None,
+    commit_writes: bool = False,
 ) -> BillingUsageReportResponse:
     subscription = ensure_grandfathered_subscription(session, context.company)
     entitlements = resolve_entitlements(session, subscription)
@@ -1856,7 +2055,7 @@ def usage_report(
         .group_by(func.date(BillingUsageAttribution.created_at))
         .order_by(func.date(BillingUsageAttribution.created_at).asc())
     )
-    return BillingUsageReportResponse(
+    report = BillingUsageReportResponse(
         period_start=period_start,
         period_end=period_end,
         snapshot=_usage_snapshot(
@@ -1875,9 +2074,17 @@ def usage_report(
             company=context.company,
         ),
     )
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return report
 
 
-def credit_ledger(session: Session, *, context: SessionContext) -> BillingCreditLedgerResponse:
+def credit_ledger(
+    session: Session,
+    *,
+    context: SessionContext,
+    commit_writes: bool = False,
+) -> BillingCreditLedgerResponse:
     ensure_grandfathered_subscription(session, context.company)
     expire_due_ai_credits(session, company_id=context.company.id)
     rows = list(
@@ -1888,7 +2095,7 @@ def credit_ledger(session: Session, *, context: SessionContext) -> BillingCredit
             .limit(500)
         )
     )
-    return BillingCreditLedgerResponse(
+    response = BillingCreditLedgerResponse(
         rows=[
             BillingCreditLedgerRecord(
                 id=row.id,
@@ -1905,6 +2112,9 @@ def credit_ledger(session: Session, *, context: SessionContext) -> BillingCredit
             for row in rows
         ]
     )
+    if commit_writes:
+        _commit_if_transaction_writes(session)
+    return response
 
 
 def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoiceListResponse:
@@ -1937,7 +2147,7 @@ def list_invoices(session: Session, *, context: SessionContext) -> BillingInvoic
 
 
 def credit_ledger_csv(session: Session, *, context: SessionContext) -> bytes:
-    rows = credit_ledger(session, context=context).rows
+    rows = credit_ledger(session, context=context, commit_writes=False).rows
     return csv_bytes(
         [
             "created_at",
@@ -2003,7 +2213,7 @@ def payments_csv(session: Session, *, context: SessionContext) -> bytes:
 
 
 def spend_csv(session: Session, *, context: SessionContext) -> bytes:
-    report = usage_report(session, context=context)
+    report = usage_report(session, context=context, commit_writes=False)
     return csv_bytes(
         ["key", "label", "quantity", "credits"],
         ((row.key, row.label, row.quantity, row.credits) for row in report.by_feature),
@@ -2011,9 +2221,9 @@ def spend_csv(session: Session, *, context: SessionContext) -> bytes:
 
 
 def statement_csv(session: Session, *, context: SessionContext) -> bytes:
-    current = current_billing_state(session, context)
+    current = current_billing_state(session, context, commit_writes=False)
     invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context).rows
+    ledger = credit_ledger(session, context=context, commit_writes=False).rows
     rows = [
         ("subscription", current["subscription"].plan_code if current["subscription"] else "", ""),
         ("status", current["subscription"].status if current["subscription"] else "", ""),
@@ -2167,8 +2377,8 @@ def invoice_download_pdf(
         [
             ("Invoice", invoice.invoice_number),
             ("Customer", context.company.name),
-            ("Issued", invoice.issued_on.isoformat() if invoice.issued_on else ""),
-            ("Due", invoice.due_on.isoformat() if invoice.due_on else ""),
+            ("Issued", format_display_date(invoice.issued_on, fallback="")),
+            ("Due", format_display_date(invoice.due_on, fallback="")),
             ("Status", _status_label(invoice.status)),
             # ENH-001: money is printed as currency, never as minor units.
             ("Amount", format_money_minor(invoice.amount_minor, invoice.currency)),
@@ -2189,11 +2399,13 @@ def invoice_download_pdf(
 
 
 def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
-    current = current_billing_state(session, context)
+    current = current_billing_state(session, context, commit_writes=False)
     invoices = list_invoices(session, context=context).invoices
-    ledger = credit_ledger(session, context=context).rows[:20]
+    ledger = credit_ledger(session, context=context, commit_writes=False).rows[:20]
+    statement_day = company_today(context.company, at=_now())
     rows: list[tuple[str, object]] = [
         ("Workspace", context.company.name),
+        ("Statement date", format_display_date(statement_day)),
         ("Subscription", current["subscription"].plan_name if current["subscription"] else ""),
         ("Status", current["subscription"].status if current["subscription"] else ""),
         ("AI credit balance", current["usage"].ai_credits_remaining),
@@ -2259,10 +2471,104 @@ def reactivate_subscription(
     return _subscription_record(subscription)
 
 
+def export_credit_ledger_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = credit_ledger_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.credit_ledger.exported",
+        target_type="billing_credit_ledger",
+    )
+    session.commit()
+    return content
+
+
+def download_invoice_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    invoice_id: str,
+    fmt: Literal["pdf", "json"],
+) -> tuple[bytes, str, str]:
+    if fmt == "json":
+        content = invoice_download_json(session, context=context, invoice_id=invoice_id)
+        media_type = "application/json"
+        filename = f"caseops-invoice-{invoice_id}.json"
+    else:
+        content = invoice_download_pdf(session, context=context, invoice_id=invoice_id)
+        media_type = "application/pdf"
+        filename = f"caseops-invoice-{invoice_id}.pdf"
+    record_from_context(
+        session,
+        context,
+        action="billing.invoice.downloaded",
+        target_type="billing_manual_invoice",
+        target_id=invoice_id,
+    )
+    session.commit()
+    return content, media_type, filename
+
+
+def export_payments_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = payments_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.payments.exported",
+        target_type="billing_payment_order",
+    )
+    session.commit()
+    return content
+
+
+def download_statement_audited(
+    session: Session,
+    *,
+    context: SessionContext,
+    fmt: Literal["csv", "pdf"],
+) -> tuple[bytes, str, str]:
+    if fmt == "pdf":
+        content = statement_pdf(session, context=context)
+        media_type = "application/pdf"
+        filename = "caseops-billing-statement.pdf"
+    else:
+        content = statement_csv(session, context=context)
+        media_type = "text/csv; charset=utf-8"
+        filename = "caseops-billing-statement.csv"
+    record_from_context(
+        session,
+        context,
+        action="billing.statement.downloaded",
+        target_type="billing_statement",
+    )
+    session.commit()
+    return content, media_type, filename
+
+
+def export_spend_report_audited(session: Session, *, context: SessionContext) -> bytes:
+    content = spend_csv(session, context=context)
+    record_from_context(
+        session,
+        context,
+        action="billing.spend_report.exported",
+        target_type="billing_usage_report",
+    )
+    session.commit()
+    return content
+
+
 def create_demo_request(
-    session: Session, payload: DemoRequest, *, automated: bool = False
+    session: Session,
+    payload: DemoRequest,
+    *,
+    automated: bool = False,
+    commit: bool = False,
 ) -> DemoRequestResponse:
-    return admit_demo(session, payload, automated=automated)
+    response = admit_demo(session, payload, automated=automated)
+    # The scheduled worker owns transport; HTTP only acknowledges the durable outbox.
+    if commit and session.in_transaction():
+        session.commit()
+    return response
 
 
 def assert_trial_start_allowed(session: Session, payload: TrialStartRequest) -> None:
@@ -2340,6 +2646,40 @@ def start_trial_for_company(
         subscription=subscription,
         entitlements=_plan_entitlements(trial_plan),
     )
+    return subscription
+
+
+def complete_trial_signup(
+    session: Session,
+    *,
+    company_id: str,
+    payload: TrialStartRequest,
+) -> BillingSubscription:
+    company = session.get(Company, company_id)
+    if company is None:
+        raise NotFoundError("Company not found.")
+    subscription = start_trial_for_company(
+        session,
+        company=company,
+        selected_plan=payload.selected_plan,
+        coupon_code=payload.coupon_code,
+    )
+    session.add(
+        BillingEnrollment(
+            company_id=company.id,
+            contact_name=payload.owner_full_name,
+            contact_email=str(payload.owner_email).lower(),
+            contact_mobile=payload.mobile,
+            company_name=payload.company_name,
+            segment=payload.company_type,
+            selected_plan=payload.selected_plan,
+            source=payload.source,
+            status="trial_started",
+            gstin=payload.gstin,
+            coupon_code=payload.coupon_code,
+        )
+    )
+    session.commit()
     return subscription
 
 

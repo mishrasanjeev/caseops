@@ -436,6 +436,12 @@ def _call_provider(
         amount_minor=unit_cost,
     )
 
+    # Release a clean, unlocked read-only transaction before external HTTP I/O
+    # so we do not pin a DB connection or snapshot across Indian Kanoon latency.
+    checker = getattr(session, "has_read_only_unlocked_transaction", None)
+    if callable(checker) and checker():
+        session.rollback()
+
     own_client = client is None
     if own_client:
         client = httpx.Client(

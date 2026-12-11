@@ -23,10 +23,11 @@ from datetime import UTC, datetime
 from io import BytesIO
 from uuid import uuid4
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.settings import get_settings
@@ -55,16 +56,20 @@ from caseops_api.schemas.communications import (
     CommunicationTimelineFilter,
     CommunicationTimelineItem,
     CommunicationTimelineResponse,
+    CommunicationUpdateRequest,
+    ComposeEmailAttachmentSummary,
     InboundEmailAttachmentImport,
     InboundEmailImportRequest,
     InboundEmailImportResponse,
+    MatterComposeEmailPreviewRequest,
+    MatterComposeEmailPreviewResponse,
+    MatterComposeEmailSendRequest,
 )
 from caseops_api.schemas.email_templates import (
     EmailRenderResponse,
     EmailSendRequest,
     EmailTemplateListResponse,
     MatterEmailPreviewRequest,
-    MatterEmailPreviewResponse,
 )
 from caseops_api.services.assignment_memberships import (
     lock_company_memberships_for_assignment,
@@ -80,6 +85,7 @@ from caseops_api.services.document_jobs import enqueue_processing_job
 from caseops_api.services.document_storage import (
     delete_stored_document,
     persist_matter_attachment,
+    resolve_storage_path,
     sanitize_filename,
 )
 from caseops_api.services.email_templates import (
@@ -88,7 +94,10 @@ from caseops_api.services.email_templates import (
     template_placeholders,
 )
 from caseops_api.services.matter_access import assert_access
-from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.matter_operational_guard import (
+    matter_is_operational,
+    require_operational_matter,
+)
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
     require_read_only_upload_session,
@@ -111,6 +120,8 @@ _EMAIL_BODY_ATTACHMENT_TYPE = "correspondence"
 _EMAIL_BODY_LIFECYCLE_STAGE = "administrative"
 _MAX_AUDIT_HASH_LEN = 16
 _TIMELINE_LIMIT = 500
+_MAX_COMPOSE_EMAIL_ATTACHMENTS = 10
+_MAX_COMPOSE_EMAIL_TOTAL_BYTES = 20 * 1024 * 1024
 
 
 def _load_matter(
@@ -204,6 +215,25 @@ def _is_imported_email(row: Communication) -> bool:
         metadata.get("source") == "manual_inbound_email_import"
         or metadata.get("automation_mode") == "manual_only"
     )
+
+
+def _is_manual_communication(row: Communication) -> bool:
+    """True only for manually logged firm communications (not email receipts/imports/portal)."""
+    if _as_value(row.status) != CommunicationStatus.LOGGED.value:
+        return False
+    if row.external_message_id is not None:
+        return False
+    if _is_imported_email(row):
+        return False
+    metadata = row.metadata_json or {}
+    if isinstance(metadata, dict) and (
+        metadata.get("portal_user_id")
+        or metadata.get("outside_counsel_portal_user_id")
+        or metadata.get("actor_surface") == "outside_counsel_portal"
+        or metadata.get("composition_mode") in {"template", "manual"}
+    ):
+        return False
+    return True
 
 
 def _communication_visibility(row: Communication) -> str:
@@ -382,9 +412,9 @@ def list_matter_communication_timeline(
             select(Communication)
             .where(Communication.matter_id == matter.id)
             .order_by(
-                Communication.occurred_at.asc(),
-                Communication.created_at.asc(),
-                Communication.id.asc(),
+                Communication.occurred_at.desc(),
+                Communication.created_at.desc(),
+                Communication.id.desc(),
             )
             .limit(_TIMELINE_LIMIT)
         )
@@ -393,15 +423,27 @@ def list_matter_communication_timeline(
         session.scalars(
             select(MatterNote)
             .where(MatterNote.matter_id == matter.id)
-            .order_by(MatterNote.created_at.asc(), MatterNote.id.asc())
+            .order_by(MatterNote.created_at.desc(), MatterNote.id.desc())
             .limit(_TIMELINE_LIMIT)
         )
     )
     attachments = list(
         session.scalars(
             select(MatterAttachment)
+            .options(
+                load_only(
+                    MatterAttachment.id,
+                    MatterAttachment.original_filename,
+                    MatterAttachment.content_type,
+                    MatterAttachment.size_bytes,
+                    MatterAttachment.document_type,
+                    MatterAttachment.uploaded_by_membership_id,
+                    MatterAttachment.submitted_by_portal_user_id,
+                    MatterAttachment.created_at,
+                )
+            )
             .where(MatterAttachment.matter_id == matter.id)
-            .order_by(MatterAttachment.created_at.asc(), MatterAttachment.id.asc())
+            .order_by(MatterAttachment.created_at.desc(), MatterAttachment.id.desc())
             .limit(_TIMELINE_LIMIT)
         )
     )
@@ -447,7 +489,8 @@ def list_matter_communication_timeline(
     items: list[CommunicationTimelineItem] = []
     for row in communications:
         thread_key = _communication_thread_key(row)
-        metadata = {
+        is_manual = _is_manual_communication(row)
+        metadata: dict[str, str | int | bool | None] = {
             "thread_message_count": thread_counts.get(thread_key, 0)
             if thread_key
             else 0,
@@ -456,7 +499,12 @@ def list_matter_communication_timeline(
                 and row.metadata_json.get("attachment_ids")
             ),
             "body_is_preview": _is_imported_email(row),
+            "editable": is_manual,
+            "deletable": is_manual,
         }
+        if is_manual:
+            metadata["recipient_name"] = row.recipient_name
+            metadata["subject"] = row.subject
         items.append(
             CommunicationTimelineItem(
                 id=f"communication:{row.id}",
@@ -539,7 +587,8 @@ def list_matter_communication_timeline(
     filtered = [
         item for item in items if _timeline_filter_matches(item, selected_filter)
     ]
-    filtered.sort(key=lambda item: (item.occurred_at, item.id))
+    # BUG-042: descending chronological order (newest first).
+    filtered.sort(key=lambda item: (item.occurred_at, item.id), reverse=True)
     return CommunicationTimelineResponse(
         matter_id=matter.id,
         filter=selected_filter,
@@ -585,6 +634,147 @@ def create_matter_communication(
     session.commit()
     session.refresh(row)
     return _communication_record(row)
+
+
+def _load_communication_for_matter(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    communication_id: str,
+) -> Communication:
+    row = session.scalar(
+        select(Communication).where(
+            Communication.id == communication_id,
+            Communication.matter_id == matter.id,
+            Communication.company_id == context.company.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Communication not found.",
+        )
+    return row
+
+
+def update_matter_communication(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    communication_id: str,
+    payload: CommunicationUpdateRequest,
+) -> CommunicationRecord:
+    """BUG-042: edit a manually logged communication with operational fence & audit."""
+    matter = _load_matter(session, context=context, matter_id=matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="edit a communication",
+    )
+    row = _load_communication_for_matter(
+        session,
+        context=context,
+        matter=matter,
+        communication_id=communication_id,
+    )
+    if not _is_manual_communication(row):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only manually logged communications can be edited.",
+        )
+    changed: list[str] = []
+    fields = payload.model_fields_set
+    if "direction" in fields and payload.direction is not None:
+        row.direction = payload.direction
+        changed.append("direction")
+    if "channel" in fields and payload.channel is not None:
+        row.channel = payload.channel
+        changed.append("channel")
+    if "subject" in fields:
+        row.subject = payload.subject
+        changed.append("subject")
+    if "body" in fields and payload.body is not None:
+        row.body = payload.body
+        changed.append("body")
+    if "recipient_name" in fields:
+        row.recipient_name = payload.recipient_name
+        changed.append("recipient_name")
+    if "recipient_email" in fields:
+        row.recipient_email = (
+            str(payload.recipient_email) if payload.recipient_email else None
+        )
+        changed.append("recipient_email")
+    if "recipient_phone" in fields:
+        row.recipient_phone = payload.recipient_phone
+        changed.append("recipient_phone")
+    if "occurred_at" in fields and payload.occurred_at is not None:
+        row.occurred_at = payload.occurred_at
+        changed.append("occurred_at")
+    if "client_id" in fields:
+        row.client_id = _named_client_id(
+            session, context=context, client_id=payload.client_id
+        )
+        changed.append("client_id")
+    record_from_context(
+        session,
+        context,
+        action="communication.updated",
+        target_type="communication",
+        target_id=row.id,
+        matter_id=matter.id,
+        metadata={
+            "changed_fields": sorted(changed),
+            "channel": _as_value(row.channel),
+            "direction": _as_value(row.direction),
+        },
+    )
+    session.commit()
+    session.refresh(row)
+    return _communication_record(row)
+
+
+def delete_matter_communication(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    communication_id: str,
+) -> None:
+    """BUG-042: delete a manually logged communication (never sent receipts/imports)."""
+    matter = _load_matter(session, context=context, matter_id=matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="delete a communication",
+    )
+    row = _load_communication_for_matter(
+        session,
+        context=context,
+        matter=matter,
+        communication_id=communication_id,
+    )
+    if not _is_manual_communication(row):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="System-sent email delivery receipts and imported emails cannot be deleted.",
+        )
+    record_from_context(
+        session,
+        context,
+        action="communication.deleted",
+        target_type="communication",
+        target_id=row.id,
+        matter_id=matter.id,
+        metadata={
+            "channel": _as_value(row.channel),
+            "direction": _as_value(row.direction),
+            "status": _as_value(row.status),
+        },
+    )
+    session.delete(row)
+    session.commit()
 
 
 def _normalised_provider(provider: str) -> str:
@@ -1067,10 +1257,235 @@ def _render_matter_email(
     return rendered, template
 
 
+def _resolve_compose_email_attachments(
+    session: Session,
+    *,
+    matter: Matter,
+    attachment_ids: list[str],
+    read_bytes: bool = False,
+) -> tuple[
+    list[dict[str, object]],
+    list[ComposeEmailAttachmentSummary],
+    list[dict[str, str]],
+]:
+    """Verify tenant/matter ownership, non-removed status, ClamAV & SHA-256."""
+    if not attachment_ids:
+        return [], [], []
+    ordered_ids = list(dict.fromkeys(attachment_ids))
+    if len(ordered_ids) > _MAX_COMPOSE_EMAIL_ATTACHMENTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"At most {_MAX_COMPOSE_EMAIL_ATTACHMENTS} files may be attached "
+                "to a single email."
+            ),
+        )
+    rows = list(
+        session.scalars(
+            select(MatterAttachment).where(
+                MatterAttachment.matter_id == matter.id,
+                MatterAttachment.id.in_(ordered_ids),
+                MatterAttachment.removed_at.is_(None),
+            )
+        )
+    )
+    by_id = {row.id: row for row in rows}
+    missing = [att_id for att_id in ordered_ids if att_id not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or more selected attachments were not found on this matter.",
+        )
+    ordered_rows = [by_id[att_id] for att_id in ordered_ids]
+    total_bytes = sum(int(row.size_bytes or 0) for row in ordered_rows)
+    if total_bytes > _MAX_COMPOSE_EMAIL_TOTAL_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Combined email attachments must be 20 MB or smaller.",
+        )
+
+    from caseops_api.services.virus_scan import reject_if_infected
+
+    digests: list[dict[str, object]] = []
+    summaries: list[ComposeEmailAttachmentSummary] = []
+    sendgrid_items: list[dict[str, str]] = []
+    verified_total_bytes = 0
+    for row in ordered_rows:
+        path = resolve_storage_path(row.storage_key)
+        if not path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Attached file {row.original_filename!r} is no longer available.",
+            )
+        reject_if_infected(path, filename=row.original_filename)
+        raw = path.read_bytes()
+        verified_total_bytes += len(raw)
+        if verified_total_bytes > _MAX_COMPOSE_EMAIL_TOTAL_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Combined email attachments must be 20 MB or smaller.",
+            )
+        actual_sha = hashlib.sha256(raw).hexdigest()
+        if row.sha256_hex and actual_sha != row.sha256_hex:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Attached file {row.original_filename!r} changed in storage. "
+                    "Preview the email again before sending."
+                ),
+            )
+        mime_type = (row.content_type or "application/octet-stream").split(";", 1)[0].strip()
+        digests.append(
+            {
+                "id": row.id,
+                "filename": row.original_filename,
+                "content_type": mime_type,
+                "size_bytes": len(raw),
+                "sha256_hex": actual_sha,
+            }
+        )
+        summaries.append(
+            ComposeEmailAttachmentSummary(
+                attachment_id=row.id,
+                filename=row.original_filename,
+                content_type=mime_type,
+                size_bytes=len(raw),
+                sha256_hex=actual_sha,
+            )
+        )
+        if read_bytes:
+            sendgrid_items.append(
+                {
+                    "content": base64.b64encode(raw).decode("ascii"),
+                    "filename": row.original_filename,
+                    "type": mime_type,
+                    "disposition": "attachment",
+                }
+            )
+    return digests, summaries, sendgrid_items
+
+
+def upload_compose_email_attachment(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    filename: str,
+    content_type: str | None,
+    raw_bytes: bytes,
+) -> ComposeEmailAttachmentSummary:
+    """BUG-043: upload, validate, ClamAV-scan, and store a Compose & Send file."""
+    _require_read_only_import_session(session)
+    max_bytes = min(get_settings().max_attachment_size_bytes, _MAX_COMPOSE_EMAIL_TOTAL_BYTES)
+    if len(raw_bytes) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Attached file cannot be empty.",
+        )
+    if len(raw_bytes) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Attachments must be {max_bytes} bytes or smaller.",
+        )
+    company_id, actor_id, token_issued_at = (
+        context.company.id,
+        context.membership.id,
+        context.token_issued_at,
+    )
+    context, matter = _admit_inbound_import(
+        session,
+        company_id=company_id,
+        actor_id=actor_id,
+        token_issued_at=token_issued_at,
+        matter_id=matter_id,
+    )
+    lifecycle_version = matter.lifecycle_version
+    session.rollback()
+
+    staged_key: str | None = None
+    commit_attempted = False
+    try:
+        attachment = _persist_inbound_attachment(
+            session,
+            company_id=company_id,
+            matter_id=matter_id,
+            actor_id=actor_id,
+            staged_size_bytes=0,
+            filename=filename,
+            content_type=content_type,
+            stream=BytesIO(raw_bytes),
+        )
+        staged_key = attachment.storage_key
+        context, matter = _admit_inbound_import(
+            session,
+            company_id=company_id,
+            actor_id=actor_id,
+            token_issued_at=token_issued_at,
+            matter_id=matter_id,
+        )
+        if matter.lifecycle_version != lifecycle_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Matter lifecycle changed while attaching the file.",
+            )
+        assert_storage_quota_allows_upload(
+            session,
+            company_id=company_id,
+            matter_id=matter_id,
+            incoming_size_bytes=attachment.size_bytes,
+        )
+        session.add(attachment)
+        session.flush()
+        record_from_context(
+            session,
+            context,
+            action="communication.email_attachment_uploaded",
+            target_type="matter_attachment",
+            target_id=attachment.id,
+            matter_id=matter.id,
+            metadata={
+                "size_bytes": attachment.size_bytes,
+                "content_type": attachment.content_type,
+            },
+        )
+        commit_attempted = True
+        session.commit()
+    except StorageQuotaExceeded as exc:
+        session.rollback()
+        if staged_key:
+            try:
+                delete_stored_document(staged_key)
+            except Exception:
+                logger.exception("compose_email_attachment.staged_cleanup_failed")
+        record_storage_quota_blocked_upload(
+            session,
+            context=context,
+            matter_id=matter_id,
+            error=exc,
+        )
+        raise exc.to_http_exception() from exc
+    except Exception:
+        session.rollback()
+        if staged_key and not commit_attempted:
+            try:
+                delete_stored_document(staged_key)
+            except Exception:
+                logger.exception("compose_email_attachment.staged_cleanup_failed")
+        raise
+
+    return ComposeEmailAttachmentSummary(
+        attachment_id=attachment.id,
+        filename=attachment.original_filename,
+        content_type=attachment.content_type,
+        size_bytes=attachment.size_bytes,
+        sha256_hex=attachment.sha256_hex,
+    )
+
+
 def preview_matter_email(
     session: Session, *, context: SessionContext, matter_id: str,
-    payload: MatterEmailPreviewRequest,
-) -> MatterEmailPreviewResponse:
+    payload: MatterEmailPreviewRequest | MatterComposeEmailPreviewRequest,
+) -> MatterComposeEmailPreviewResponse:
     matter = _load_matter(session, context=context, matter_id=matter_id)
     matter = require_operational_matter(
         session, matter=matter, operation="preview an email", lock_for_write=False,
@@ -1080,12 +1495,75 @@ def preview_matter_email(
     rendered, template = _render_matter_email(
         session, context=context, matter=matter, payload=payload,
     )
-    result = MatterEmailPreviewResponse(**rendered.model_dump())
+    attachment_ids = list(getattr(payload, "attachment_ids", None) or [])
+    attachment_digests, attachment_summaries, _ = _resolve_compose_email_attachments(
+        session,
+        matter=matter,
+        attachment_ids=attachment_ids,
+        read_bytes=False,
+    )
+    result = MatterComposeEmailPreviewResponse(
+        **rendered.model_dump(),
+        attachments=attachment_summaries,
+    )
     if not rendered.missing_variables and not rendered.invalid_placeholders:
         result.preview_token, result.preview_expires_at = issue_preview_token(
-            context=context, matter=matter, template=template, payload=payload, rendered=rendered,
+            context=context,
+            matter=matter,
+            template=template,
+            payload=payload,
+            rendered=rendered,
+            attachments=attachment_digests,
         )
     return result
+
+
+def _send_via_sendgrid_with_attachments(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    subject: str,
+    body_text: str,
+    attachments: list[dict[str, str]],
+    custom_args: dict[str, str] | None = None,
+) -> tuple[bool, str | None, str | None]:
+    """SendGrid v3 dispatch for matter compose emails carrying explicit attachments (BUG-074)."""
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, None, "sendgrid_not_configured"
+
+    to_block: dict[str, str] = {"email": to_email}
+    if recipient_name:
+        to_block["name"] = recipient_name
+    payload: dict[str, object] = {
+        "personalizations": [
+            {
+                "to": [to_block],
+                **({"custom_args": custom_args} if custom_args else {}),
+            }
+        ],
+        "from": {
+            "email": settings.sendgrid_sender_email,
+            "name": settings.sendgrid_sender_name,
+        },
+        "subject": subject,
+        "content": [
+            {"type": "text/plain", "value": body_text},
+        ],
+        "attachments": attachments,
+    }
+    response = httpx.post(
+        "https://api.sendgrid.com/v3/mail/send",
+        headers={
+            "Authorization": f"Bearer {settings.sendgrid_api_key}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
+    )
+    if response.status_code in (200, 202):
+        return True, response.headers.get("X-Message-Id"), None
+    return False, None, f"sendgrid_http_{response.status_code}: {response.text[:240]}"
 
 
 def send_matter_email(
@@ -1093,7 +1571,7 @@ def send_matter_email(
     *,
     context: SessionContext,
     matter_id: str,
-    payload: EmailSendRequest,
+    payload: EmailSendRequest | MatterComposeEmailSendRequest,
 ) -> CommunicationRecord:
     """Render the current matter facts and explicit message before dispatch.
 
@@ -1106,17 +1584,32 @@ def send_matter_email(
         session,
         matter=matter,
         operation="send an email",
+        lock_for_write=False,
     )
     # Resolved again here, before the transport: the preview's approval does
     # not prove the client is still this caller's to name.
     client_id = _named_client_id(session, context=context, client_id=payload.client_id)
 
     rendered, template = _render_matter_email(
-        session, context=context, matter=matter, payload=payload, lock_template=True,
+        session, context=context, matter=matter, payload=payload, lock_template=False,
+    )
+    attachment_ids = list(getattr(payload, "attachment_ids", None) or [])
+    attachment_digests, attachment_summaries, sendgrid_attachments = (
+        _resolve_compose_email_attachments(
+            session,
+            matter=matter,
+            attachment_ids=attachment_ids,
+            read_bytes=bool(attachment_ids),
+        )
     )
     require_preview_token(
-        payload.preview_token, context=context, matter=matter, template=template,
-        payload=payload, rendered=rendered,
+        payload.preview_token,
+        context=context,
+        matter=matter,
+        template=template,
+        payload=payload,
+        rendered=rendered,
+        attachments=attachment_digests,
     )
     if rendered.missing_variables or rendered.invalid_placeholders:
         raise HTTPException(
@@ -1171,33 +1664,92 @@ def send_matter_email(
             ),
         )
 
-    success, message_id, error = _send_via_sendgrid(
-        to_email=str(payload.recipient_email),
-        recipient_name=payload.recipient_name,
-        subject=rendered.subject,
-        body_text=rendered.body,
+    company_id = context.company.id
+    actor_membership_id = context.membership.id
+    resolved_matter_id = matter.id
+    template_id = template.id if template else None
+    template_name = template.name if template else None
+    composition_mode = "template" if template else "manual"
+    recipient_email = str(payload.recipient_email)
+    recipient_name = payload.recipient_name
+    rendered_subject = rendered.subject
+    rendered_body = rendered.body
+
+    # Release the read-only preflight transaction so neither a DB connection nor
+    # any Matter/EmailTemplate row lock is held across external SendGrid HTTP.
+    guard = getattr(session, "require_read_only_transaction", None)
+    if callable(guard):
+        guard()
+    if session.new or session.dirty or session.deleted:
+        raise RuntimeError(
+            "Cannot release the database session before outbound email delivery "
+            "while ORM writes are pending."
+        )
+    if session.in_transaction():
+        session.rollback()
+
+    if sendgrid_attachments:
+        success, message_id, error = _send_via_sendgrid_with_attachments(
+            to_email=recipient_email,
+            recipient_name=recipient_name,
+            subject=rendered_subject,
+            body_text=rendered_body,
+            attachments=sendgrid_attachments,
+        )
+    else:
+        success, message_id, error = _send_via_sendgrid(
+            to_email=recipient_email,
+            recipient_name=recipient_name,
+            subject=rendered_subject,
+            body_text=rendered_body,
+        )
+
+    # Phase 2: re-load/lock the matter in a short write transaction and always
+    # persist the delivery receipt so an already-dispatched email is never lost
+    # even if the matter was disposed concurrently during transport.
+    current_matter = session.scalar(
+        select(Matter)
+        .where(Matter.id == resolved_matter_id, Matter.company_id == company_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    disposed_during_dispatch = current_matter is None or not matter_is_operational(current_matter)
+    metadata: dict[str, object] = {
+        "template_id": template_id,
+        "template_name": template_name,
+        "composition_mode": composition_mode,
+        "send_error": error,
+    }
+    if attachment_summaries:
+        metadata["attachment_ids"] = [item.attachment_id for item in attachment_summaries]
+        metadata["attachments"] = [
+            {
+                "attachment_id": item.attachment_id,
+                "filename": item.filename,
+                "content_type": item.content_type,
+                "size_bytes": item.size_bytes,
+            }
+            for item in attachment_summaries
+        ]
+    if disposed_during_dispatch:
+        metadata["disposed_during_dispatch"] = True
+
     now = datetime.now(UTC)
     row = Communication(
-        company_id=context.company.id,
-        matter_id=matter.id,
+        company_id=company_id,
+        matter_id=resolved_matter_id,
         client_id=client_id,
         direction=CommunicationDirection.OUTBOUND,
         channel=CommunicationChannel.EMAIL,
-        subject=rendered.subject,
-        body=rendered.body,
-        recipient_name=payload.recipient_name,
-        recipient_email=str(payload.recipient_email),
+        subject=rendered_subject,
+        body=rendered_body,
+        recipient_name=recipient_name,
+        recipient_email=recipient_email,
         status=CommunicationStatus.SENT if success else CommunicationStatus.FAILED,
         occurred_at=now,
         external_message_id=message_id,
-        metadata_json={
-            "template_id": template.id if template else None,
-            "template_name": template.name if template else None,
-            "composition_mode": "template" if template else "manual",
-            "send_error": error,
-        },
-        created_by_membership_id=context.membership.id,
+        metadata_json=metadata,
+        created_by_membership_id=actor_membership_id,
     )
     session.add(row)
     session.commit()
@@ -1332,9 +1884,13 @@ def apply_sendgrid_communication_event(
 __all__ = [
     "apply_sendgrid_communication_event",
     "create_matter_communication",
+    "delete_matter_communication",
     "import_inbound_email",
+    "list_matter_communication_timeline",
     "list_matter_communications",
     "list_matter_email_templates",
     "preview_matter_email",
     "send_matter_email",
+    "update_matter_communication",
+    "upload_compose_email_attachment",
 ]

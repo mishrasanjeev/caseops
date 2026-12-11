@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from caseops_api.db.models import (
     CompanyMembership,
     Matter,
-    MembershipRole,
     NotificationDeliveryChannel,
     NotificationDeliveryStatus,
     NotificationRule,
@@ -22,7 +21,10 @@ from caseops_api.schemas.calendar import (
     NotificationRuleRecord,
     NotificationRuleUpdateRequest,
 )
-from caseops_api.services.assignment_memberships import lock_company_memberships_for_assignment
+from caseops_api.services.assignment_memberships import (
+    lock_company_memberships_for_assignment,
+    require_locked_membership_capability,
+)
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.compliance_participants import captured_order_notification_recipients
 from caseops_api.services.matter_access import assert_access
@@ -49,8 +51,11 @@ def _lock_rule_authority(session: Session, context: SessionContext) -> None:
         session, context.membership.id, token_issued_at=context.token_issued_at,
     )
     actor = members.get(context.membership.id)
-    if actor is None or actor.role not in (MembershipRole.OWNER, MembershipRole.ADMIN):
-        raise HTTPException(403, detail="Managing notification rules requires an admin or owner.")
+    if actor is None:
+        raise HTTPException(
+            403, detail="Managing notification rules requires notifications:manage capability."
+        )
+    actor = require_locked_membership_capability(session, actor, "notifications:manage")
     context.company, context.membership, context.user = fresh.company, actor, actor.user
 
 

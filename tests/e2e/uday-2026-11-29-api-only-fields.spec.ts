@@ -250,7 +250,7 @@ test("tenant playbook dropdown explains an empty list, and a playbook created in
   await createForm.getByRole("button", { name: "Create playbook" }).click();
   const ruleForm = dialog.getByRole("form", { name: "Add rule" });
   await ruleForm.getByLabel("Rule name").fill("Liability cap");
-  await ruleForm.getByLabel("Clause type").fill("limitation_of_liability");
+  await ruleForm.getByLabel("Clause type").selectOption("limitation_of_liability");
   await ruleForm.getByLabel("Expected position").fill("Aggregate liability capped at twelve months' fees.");
   await ruleForm.getByLabel("Severity").selectOption("high");
   await ruleForm.getByRole("button", { name: "Add rule" }).click();

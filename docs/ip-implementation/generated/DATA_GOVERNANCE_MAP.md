@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `5b5c2b2de3b936dd0617ac0142a779a36fe75f28e39d666fb212cca6dc23dfd5`
-- SQL tables: `378`
-- SQL columns: `6067`
-- ORM indexes: `1856`
-- Alembic/raw index declarations: `1660`
+- Canonical map SHA-256: `43b1c079a7d55d85ac462fdbe1cfc5b14f386703618ae1591417710f0e58a695`
+- SQL tables: `382`
+- SQL columns: `6155`
+- ORM indexes: `1605`
+- Alembic/raw index declarations: `1887`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -46,7 +46,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `audit_events` | `tenant_operational_record` | 16 | `registry_fail_closed` |
 | `audit_export_jobs` | `tenant_operational_record` | 16 | `registry_fail_closed` |
 | `authority_annotations` | `tenant_operational_record` | 10 | `registry_fail_closed` |
-| `authority_citations` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
+| `authority_citations` | `public_or_licensed_legal_reference` | 14 | `registry_fail_closed` |
 | `authority_document_chunks` | `public_or_licensed_legal_reference` | 15 | `registry_fail_closed` |
 | `authority_documents` | `public_or_licensed_legal_reference` | 48 | `registry_fail_closed` |
 | `authority_ingestion_runs` | `public_or_licensed_legal_reference` | 9 | `registry_fail_closed` |
@@ -115,7 +115,6 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `contract_term_suggestions` | `tenant_restricted_legal_content` | 15 | `registry_fail_closed` |
 | `contracts` | `tenant_restricted_legal_content` | 21 | `registry_fail_closed` |
 | `counsel_read_page_dirty` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
-| `counsel_read_page_members` | `tenant_restricted_legal_content` | 6 | `registry_fail_closed` |
 | `counsel_read_pages` | `tenant_restricted_legal_content` | 33 | `registry_fail_closed` |
 | `courts` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
 | `custom_roles` | `tenant_operational_record` | 14 | `registry_fail_closed` |
@@ -127,7 +126,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `draft_reviews` | `tenant_restricted_legal_content` | 8 | `registry_fail_closed` |
 | `draft_versions` | `tenant_restricted_legal_content` | 13 | `registry_fail_closed` |
 | `drafting_data_extraction_fields` | `tenant_restricted_legal_content` | 23 | `registry_fail_closed` |
-| `drafts` | `tenant_restricted_legal_content` | 16 | `registry_fail_closed` |
+| `drafts` | `tenant_restricted_legal_content` | 19 | `registry_fail_closed` |
 | `drive_file_candidates` | `tenant_operational_record` | 22 | `registry_fail_closed` |
 | `drive_sync_controls` | `tenant_operational_record` | 11 | `registry_fail_closed` |
 | `email_calendar_candidates` | `tenant_operational_record` | 20 | `registry_fail_closed` |
@@ -264,7 +263,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_attachment_annotations` | `tenant_restricted_legal_content` | 14 | `registry_fail_closed` |
 | `matter_attachment_chunks` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `matter_attachment_renditions` | `tenant_restricted_legal_content` | 34 | `registry_fail_closed` |
-| `matter_attachments` | `tenant_restricted_legal_content` | 54 | `registry_fail_closed` |
+| `matter_attachments` | `tenant_restricted_legal_content` | 59 | `registry_fail_closed` |
 | `matter_billing_profiles` | `billing_provider_evidence` | 29 | `registry_fail_closed` |
 | `matter_billing_rates` | `billing_provider_evidence` | 14 | `registry_fail_closed` |
 | `matter_bulk_import_jobs` | `tenant_restricted_legal_content` | 22 | `registry_fail_closed` |
@@ -287,7 +286,8 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_invoice_exports` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `matter_invoice_line_items` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `matter_invoice_payment_attempts` | `billing_provider_evidence` | 20 | `registry_fail_closed` |
-| `matter_invoices` | `billing_provider_evidence` | 37 | `registry_fail_closed` |
+| `matter_invoice_payments` | `billing_provider_evidence` | 12 | `registry_fail_closed` |
+| `matter_invoices` | `billing_provider_evidence` | 42 | `registry_fail_closed` |
 | `matter_next_hearing_history` | `tenant_restricted_legal_content` | 13 | `registry_fail_closed` |
 | `matter_next_hearing_suggestions` | `tenant_restricted_legal_content` | 18 | `registry_fail_closed` |
 | `matter_notes` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
@@ -321,6 +321,9 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `notification_rules` | `tenant_operational_record` | 11 | `registry_fail_closed` |
 | `outside_counsel` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `outside_counsel_spend_records` | `billing_provider_evidence` | 19 | `registry_fail_closed` |
+| `outside_counsel_task_files` | `tenant_operational_record` | 22 | `registry_fail_closed` |
+| `outside_counsel_task_reference_docs` | `tenant_operational_record` | 5 | `registry_fail_closed` |
+| `outside_counsel_tasks` | `tenant_operational_record` | 25 | `registry_fail_closed` |
 | `payment_webhook_events` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
 | `pine_labs_production_activation_decisions` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `pine_labs_uat_runs` | `billing_provider_evidence` | 11 | `registry_fail_closed` |
@@ -364,7 +367,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `statute_source_versions` | `public_or_licensed_legal_reference` | 26 | `registry_fail_closed` |
 | `statutes` | `public_or_licensed_legal_reference` | 22 | `registry_fail_closed` |
 | `team_memberships` | `platform_operational_reference` | 5 | `registry_fail_closed` |
-| `teams` | `tenant_operational_record` | 9 | `registry_fail_closed` |
+| `teams` | `tenant_operational_record` | 11 | `registry_fail_closed` |
 | `tenant_ai_policies` | `tenant_operational_record` | 19 | `registry_fail_closed` |
 | `tenant_contract_playbook_rules` | `tenant_restricted_legal_content` | 13 | `registry_fail_closed` |
 | `tenant_contract_playbooks` | `tenant_restricted_legal_content` | 11 | `registry_fail_closed` |
@@ -399,6 +402,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `voyage_usage` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
 | `workspace_conduct_acceptances` | `security_identity_control` | 4 | `registry_fail_closed` |
 | `workspace_conduct_reports` | `security_identity_control` | 12 | `registry_fail_closed` |
+| `workspace_registration_otps` | `platform_operational_reference` | 11 | `registry_fail_closed` |
 
 ## Known non-SQL data classes
 

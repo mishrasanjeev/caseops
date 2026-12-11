@@ -5,14 +5,13 @@ import { useState } from "react";
 
 import { Container } from "@/components/ui/Container";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { cn } from "@/lib/cn";
 import { marketingFaqs } from "@/lib/marketing-content";
 import { siteConfig } from "@/lib/site";
 
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
-    <section id="faq" className="py-20 md:py-28">
+    <section id="faq" className="bg-[var(--color-bg-2)] py-20 md:py-28">
       <Container>
         <SectionHeader
           eyebrow="FAQ"
@@ -20,7 +19,7 @@ export function FAQ() {
           description={`For questions not covered here, contact ${siteConfig.contact.email}. Response timing depends on availability.`}
         />
 
-        <ul className="mx-auto mt-14 max-w-3xl divide-y divide-[var(--color-line)] rounded-2xl border border-[var(--color-line)] bg-white">
+        <ul className="mt-12 divide-y divide-[var(--color-line)] border-y border-[var(--color-line)]">
           {marketingFaqs.map((item, idx) => {
             const isOpen = open === idx;
             return (
@@ -30,23 +29,17 @@ export function FAQ() {
                   aria-expanded={isOpen}
                   aria-controls={`faq-panel-${idx}`}
                   onClick={() => setOpen(isOpen ? null : idx)}
-                  className={cn(
-                    "flex w-full items-center justify-between gap-6 px-6 py-5 text-left transition-colors",
-                    "hover:bg-[var(--color-bg-2)]",
-                  )}
+                  className="flex w-full items-center justify-between gap-6 py-5 text-left text-[var(--color-ink)] transition-colors hover:text-[var(--color-ink-3)]"
                 >
-                  <span className="text-base font-medium text-[var(--color-ink)]">{item.q}</span>
-                  <span
-                    aria-hidden
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-line)] bg-white text-[var(--color-ink-2)]"
-                  >
-                    {isOpen ? <Minus className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  <span className="text-[1.0625rem] font-medium">{item.q}</span>
+                  <span aria-hidden className="shrink-0 text-[var(--color-ink-3)]">
+                    {isOpen ? <Minus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                   </span>
                 </button>
                 <div
                   id={`faq-panel-${idx}`}
                   hidden={!isOpen}
-                  className="px-6 pb-6 text-sm leading-relaxed text-[var(--color-mute)]"
+                  className="max-w-[75ch] pb-6 text-sm leading-relaxed text-[var(--color-mute)]"
                 >
                   {item.a}
                 </div>

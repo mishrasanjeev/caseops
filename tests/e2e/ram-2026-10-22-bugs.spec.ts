@@ -155,7 +155,8 @@ async function persistenceJourney(page: Page, baseURL: string | undefined, info:
     expect(runtime.patches).toEqual([]);
     dialog = await assertPrefill(page, fixture.client);
     await dialog.getByLabel("Email", { exact: true }).fill("invalid-qa-email");
-    await activate(page, dialog.getByRole("button", { name: "Save changes", exact: true }));
+    await expect(dialog.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
+    await expect(dialog.getByLabel("Email", { exact: true })).toHaveAttribute("aria-invalid", "true");
     expect(await dialog.getByLabel("Email", { exact: true }).evaluate(input => (input as HTMLInputElement).validity.typeMismatch)).toBe(true);
     expect(runtime.patches).toEqual([]);
     const changed: ContactPatch = {

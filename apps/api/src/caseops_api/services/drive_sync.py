@@ -3,19 +3,23 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import re
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from pathlib import Path
 from time import monotonic
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlencode
 from uuid import uuid4
 
 import jwt
 from fastapi import HTTPException, status
 from jwt import InvalidTokenError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.redaction import redact_provider_error
@@ -37,6 +41,7 @@ from caseops_api.db.models import (
 from caseops_api.db.session import serialize_sqlite_writer
 from caseops_api.schemas.drive import (
     DriveCandidateListResponse,
+    DriveCandidatePreviewResponse,
     DriveCandidateRecord,
     DriveCandidateReviewRequest,
     DriveCandidateReviewResponse,
@@ -1414,7 +1419,38 @@ def list_drive_candidates(
         filters.append(DriveFileCandidate.status == status_filter)
     if q:
         filters.append(DriveFileCandidate.name.ilike(f"%{q.strip()}%"))
-    rows = list(
+    visible_clause = visible_matters_filter(session, context=context)
+    target_matter_id = func.coalesce(
+        DriveFileCandidate.linked_matter_id,
+        DriveFileCandidate.suggested_matter_id,
+    )
+    visible_target = (
+        select(Matter.id)
+        .where(
+            Matter.id == target_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    visible_suggested = (
+        select(Matter.id)
+        .where(
+            Matter.id == DriveFileCandidate.suggested_matter_id,
+            Matter.company_id == context.company.id,
+            visible_clause,
+        )
+        .exists()
+    )
+    filters.append(or_(target_matter_id.is_(None), visible_target))
+    filters.append(
+        or_(
+            DriveFileCandidate.suggested_matter_id.is_(None),
+            DriveFileCandidate.suggested_matter_id == DriveFileCandidate.linked_matter_id,
+            visible_suggested,
+        )
+    )
+    visible = list(
         session.scalars(
             select(DriveFileCandidate)
             .where(*filters)
@@ -1422,24 +1458,391 @@ def list_drive_candidates(
             .limit(max(1, min(limit, 100)))
         )
     )
-    visible: list[DriveFileCandidate] = []
-    for row in rows:
-        target_matter_id = row.linked_matter_id or row.suggested_matter_id
-        if target_matter_id is None:
-            visible.append(row)
-            continue
-        matter = session.get(Matter, target_matter_id)
-        if matter is None:
-            continue
-        try:
-            assert_access(session, context=context, matter=matter)
-        except HTTPException:
-            continue
-        visible.append(row)
     return DriveCandidateListResponse(
         candidates=[_candidate_record(row) for row in visible],
         pending_count=sum(1 for row in visible if row.status == ReviewCandidateStatus.NEW),
     )
+
+
+_DRIVE_SAFE_INLINE_MEDIA_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".txt": "text/plain; charset=utf-8",
+    ".csv": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
+
+
+def _classify_drive_preview_kind(
+    name: str,
+    mime_type: str | None,
+) -> tuple[Literal["pdf", "docx", "image", "text", "unsupported"], bool]:
+    mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    suffix = Path(name or "").suffix.lower()
+    if mime.startswith("application/vnd.google-apps."):
+        return "unsupported", False
+    if mime == "application/pdf" or suffix == ".pdf":
+        return "pdf", True
+    if (
+        mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        or suffix == ".docx"
+    ):
+        return "docx", True
+    if mime in {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"} or suffix in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".bmp",
+    }:
+        return "image", True
+    if mime in {"text/plain", "text/csv", "text/markdown"} or suffix in {".txt", ".csv", ".md"}:
+        return "text", True
+    return "unsupported", False
+
+
+def _safe_drive_media_type(name: str, mime_type: str | None) -> str:
+    mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    suffix = Path(name or "").suffix.lower()
+    if mime in {
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/bmp",
+    }:
+        return mime
+    if mime in {"text/plain", "text/csv", "text/markdown"}:
+        return "text/plain; charset=utf-8"
+    return _DRIVE_SAFE_INLINE_MEDIA_TYPES.get(suffix, "application/octet-stream")
+
+
+def _safe_drive_download_filename(name: str) -> str:
+    cleaned = re.sub(r'[\r\n"\\]+', "_", (name or "").strip())
+    return cleaned[:200] or "drive-file"
+
+
+def _load_drive_candidate_for_view(
+    session: Session,
+    *,
+    context: SessionContext,
+    candidate_id: str,
+) -> DriveFileCandidate:
+    candidate = session.scalar(
+        select(DriveFileCandidate).where(
+            DriveFileCandidate.id == candidate_id,
+            DriveFileCandidate.company_id == context.company.id,
+        )
+    )
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Drive candidate not found.")
+    for target_id in (candidate.linked_matter_id, candidate.suggested_matter_id):
+        if target_id:
+            matter = session.get(Matter, target_id)
+            if matter is None or matter.company_id != context.company.id:
+                raise HTTPException(status_code=404, detail="Drive candidate not found.")
+            assert_access(session, context=context, matter=matter)
+    return candidate
+
+
+def _scan_ephemeral_drive_bytes(content: bytes, *, filename: str) -> None:
+    from caseops_api.services.virus_scan import reject_if_infected
+
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="caseops-drive-preview-", delete=False) as handle:
+            tmp_path = handle.name
+            handle.write(content)
+            handle.flush()
+        reject_if_infected(tmp_path, filename=filename)
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                # Best-effort cleanup of the ephemeral preview temp file.
+                pass
+
+
+def preview_drive_candidate(
+    session: Session,
+    *,
+    context: SessionContext,
+    candidate_id: str,
+) -> DriveCandidatePreviewResponse:
+    """Return read-only preview metadata for a Drive candidate without importing (BUG-049)."""
+
+    from caseops_api.services.document_storage import resolve_storage_path
+
+    candidate = _load_drive_candidate_for_view(
+        session,
+        context=context,
+        candidate_id=candidate_id,
+    )
+    preview_kind, preview_supported = _classify_drive_preview_kind(
+        candidate.name,
+        candidate.mime_type,
+    )
+    content_available = False
+    unavailable_reason: str | None = None
+    mime_lower = (candidate.mime_type or "").lower()
+
+    if candidate.imported_attachment_id:
+        attachment = session.scalar(
+            select(MatterAttachment).where(
+                MatterAttachment.id == candidate.imported_attachment_id,
+                MatterAttachment.company_id == context.company.id,
+            )
+        )
+        if attachment is not None:
+            storage_path = resolve_storage_path(attachment.storage_key)
+            if storage_path.exists():
+                content_available = True
+    if not content_available:
+        if mime_lower.startswith("application/vnd.google-apps."):
+            unavailable_reason = (
+                "Google Workspace native files cannot be streamed directly. "
+                "Open the file in Google Drive or export it as PDF."
+            )
+        elif candidate.provider != DriveProvider.GOOGLE_DRIVE:
+            unavailable_reason = (
+                "Direct binary preview is unavailable until this file is imported."
+            )
+        else:
+            connection = session.scalar(
+                select(UserDriveConnection).where(
+                    UserDriveConnection.company_id == context.company.id,
+                    UserDriveConnection.membership_id == context.membership.id,
+                    UserDriveConnection.provider == DriveProvider.GOOGLE_DRIVE,
+                    UserDriveConnection.status == DriveConnectionStatus.CONNECTED,
+                )
+            )
+            provider = _drive_provider(session, context=context)
+            if connection is None or not connection.encrypted_token_ref:
+                unavailable_reason = (
+                    "Connect Google Drive to preview or download files that are not yet imported."
+                )
+            elif not (_drive_provider_override is not None or provider.configured):
+                unavailable_reason = "Google Drive OAuth is not configured for live file preview."
+            else:
+                content_available = True
+
+    record_from_context(
+        session,
+        context,
+        action="drive.candidate_previewed",
+        target_type="drive_file_candidate",
+        target_id=candidate.id,
+        matter_id=candidate.linked_matter_id,
+        metadata={
+            "provider": str(candidate.provider),
+            "preview_kind": preview_kind,
+            "preview_supported": preview_supported,
+            "content_available": content_available,
+        },
+    )
+    session.commit()
+    return DriveCandidatePreviewResponse(
+        id=candidate.id,
+        provider=candidate.provider,  # type: ignore[arg-type]
+        name=candidate.name,
+        mime_type=candidate.mime_type,
+        size_bytes=candidate.size_bytes,
+        owner_display=candidate.owner_display,
+        modified_time=candidate.modified_time,
+        folder_path=candidate.folder_path,
+        web_url=candidate.web_url,
+        status=candidate.status,  # type: ignore[arg-type]
+        imported_attachment_id=candidate.imported_attachment_id,
+        preview_kind=preview_kind,
+        preview_supported=preview_supported,
+        content_available=content_available,
+        unavailable_reason=unavailable_reason,
+    )
+
+
+def fetch_drive_candidate_content(
+    session: Session,
+    *,
+    context: SessionContext,
+    candidate_id: str,
+) -> tuple[bytes, str, str]:
+    """Stream authorized Drive candidate bytes ephemerally without importing (BUG-049)."""
+
+    from caseops_api.services.document_storage import resolve_storage_path
+    from caseops_api.services.file_security import DEFAULT_MAX_BYTES
+
+    candidate = _load_drive_candidate_for_view(
+        session,
+        context=context,
+        candidate_id=candidate_id,
+    )
+    filename = _safe_drive_download_filename(candidate.name)
+    media_type = _safe_drive_media_type(candidate.name, candidate.mime_type)
+    max_size = min(get_settings().max_attachment_size_bytes, DEFAULT_MAX_BYTES)
+    if max_size <= 0:
+        raise HTTPException(status_code=503, detail="Drive file size limit is not configured.")
+
+    if candidate.imported_attachment_id:
+        attachment = session.scalar(
+            select(MatterAttachment).where(
+                MatterAttachment.id == candidate.imported_attachment_id,
+                MatterAttachment.company_id == context.company.id,
+            )
+        )
+        if attachment is not None:
+            matter = session.get(Matter, attachment.matter_id)
+            if matter is None or matter.company_id != context.company.id:
+                raise HTTPException(status_code=404, detail="Drive candidate not found.")
+            assert_access(session, context=context, matter=matter)
+            storage_key = attachment.storage_key
+            att_filename = _safe_drive_download_filename(
+                attachment.original_filename or candidate.name
+            )
+            att_media_type = _safe_drive_media_type(
+                att_filename,
+                attachment.content_type or candidate.mime_type,
+            )
+            session.rollback()
+            storage_path = resolve_storage_path(storage_key)
+            if not storage_path.exists():
+                raise HTTPException(
+                    status_code=404,
+                    detail="Imported file is no longer available on disk.",
+                )
+            if storage_path.stat().st_size > max_size:
+                raise HTTPException(
+                    status_code=413,
+                    detail="File exceeds maximum preview/download size.",
+                )
+            content = storage_path.read_bytes()
+            record_from_context(
+                session,
+                context,
+                action="drive.candidate_content_viewed",
+                target_type="drive_file_candidate",
+                target_id=candidate_id,
+                matter_id=matter.id,
+                metadata={"source": "imported_attachment", "size_bytes": len(content)},
+            )
+            session.commit()
+            return content, att_media_type, att_filename
+
+    if (candidate.mime_type or "").lower().startswith("application/vnd.google-apps."):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=(
+                "Google Workspace native files cannot be previewed directly; "
+                "open them in Google Drive or export as PDF."
+            ),
+        )
+    if candidate.provider != DriveProvider.GOOGLE_DRIVE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Direct preview is unavailable for this provider until the file is imported.",
+        )
+
+    connection = session.scalar(
+        select(UserDriveConnection).where(
+            UserDriveConnection.company_id == context.company.id,
+            UserDriveConnection.membership_id == context.membership.id,
+            UserDriveConnection.provider == DriveProvider.GOOGLE_DRIVE,
+            UserDriveConnection.status == DriveConnectionStatus.CONNECTED,
+        )
+    )
+    if connection is None or not connection.encrypted_token_ref:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Connect Google Drive to preview or download files that are not yet imported.",
+        )
+    control = _ensure_drive_control(session, context=context, provider=DriveProvider.GOOGLE_DRIVE)
+    effective_max = min(control.max_file_size_bytes, max_size)
+    if candidate.size_bytes is not None and candidate.size_bytes > effective_max:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="File exceeds tenant Drive max file size.",
+        )
+    runtime = _google_drive_runtime_config(session, context=context)
+    provider = _drive_provider_override or GoogleDriveProvider(runtime)
+    if _drive_provider_override is None and (not runtime.configured or not provider.configured):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Google Drive OAuth is not configured for live file preview.",
+        )
+
+    file_id = candidate.provider_file_id
+    expected = GoogleDriveFileMetadata(
+        provider_file_id=file_id,
+        name=candidate.name,
+        mime_type=candidate.mime_type,
+        size_bytes=candidate.size_bytes,
+        modified_time=candidate.modified_time,
+    )
+    expected_version = candidate.provider_version
+    linked_matter_id = candidate.linked_matter_id
+    token_payload = _decrypt_token_payload(connection.encrypted_token_ref)
+    session.rollback()
+
+    deadline = monotonic() + 30
+
+    def fetch() -> bytes:
+        return provider.fetch_file(
+            token_payload=token_payload,
+            file_id=file_id,
+            expected=expected,
+            expected_version=expected_version,
+            max_size_bytes=effective_max,
+            deadline=deadline,
+        )
+
+    try:
+        try:
+            content = fetch()
+        except GoogleDriveProviderError as exc:
+            if exc.status_code != 401:
+                raise
+            token_payload.update(
+                _refresh_drive_import_token(
+                    runtime=runtime,
+                    token_payload=token_payload,
+                    deadline=deadline,
+                )
+            )
+            content = fetch()
+    except GoogleWorkspaceTokenRefreshError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except GoogleDriveProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=redact_provider_error(str(exc) or exc.__class__.__name__)[:500],
+        ) from exc
+
+    if len(content) > effective_max:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="File exceeds tenant Drive max file size.",
+        )
+    _scan_ephemeral_drive_bytes(content, filename=filename)
+    record_from_context(
+        session,
+        context,
+        action="drive.candidate_content_viewed",
+        target_type="drive_file_candidate",
+        target_id=candidate_id,
+        matter_id=linked_matter_id,
+        metadata={"source": "ephemeral_provider", "size_bytes": len(content)},
+    )
+    session.commit()
+    return content, media_type, filename
 
 
 def _drive_review_snapshot(*rows: Any) -> tuple[Any, ...]:
@@ -2124,10 +2527,12 @@ __all__ = [
     "GOOGLE_DRIVE_SCOPES",
     "GoogleDriveFileMetadata",
     "complete_google_drive_connection",
+    "fetch_drive_candidate_content",
     "get_drive_sync_control",
     "list_drive_candidates",
     "list_google_drive_files",
     "list_google_drive_status",
+    "preview_drive_candidate",
     "review_drive_candidate",
     "revoke_google_drive_connection",
     "set_google_drive_provider_for_tests",

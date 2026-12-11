@@ -17,8 +17,10 @@ import json
 from datetime import date
 
 import pypdfium2 as pdfium
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import AuditEvent, CompanyMembership, MatterHearing
 from caseops_api.db.session import get_session_factory
@@ -353,12 +355,16 @@ def test_lawyer_label_never_crosses_tenants(client: TestClient) -> None:
     token = str(boot["access_token"])
     matter = _matter(client, token, "XT-1")
     hearing = _hearing(client, token, matter["id"])
+    # Composite tenant FK fk_matter_hearings_responsible_membership_company
+    # prevents assigning a foreign tenant's membership to this hearing at the DB layer.
     with get_session_factory()() as session:
         row = session.get(MatterHearing, hearing["id"])
         assert row is not None
         assert session.get(CompanyMembership, foreign) is not None
         row.responsible_membership_id = foreign
-        session.commit()
+        with pytest.raises(IntegrityError):
+            session.commit()
+        session.rollback()
     rows = _preview(client, token)
     assert rows[0]["lawyers_appearing"] == "Not available"
     assert "Owner Other-Firm" not in json.dumps(rows)

@@ -28,7 +28,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import HTTPException, status
-from sqlalchemy import JSON, String, and_, column, func, select, text, type_coerce, values
+from sqlalchemy import JSON, String, and_, column, func, select, text, tuple_, type_coerce, values
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
@@ -614,12 +614,10 @@ def _duplicate_candidates(
 
         # Filter the complete identity in SQL before retaining any candidate.
         # Distinct same-mark applicants must not reload all preceding siblings.
+        is_postgresql = session.get_bind().dialect.name == "postgresql"
+
         def elements(column, name):
-            function = (
-                func.json_array_elements
-                if session.get_bind().dialect.name == "postgresql"
-                else func.json_each
-            )
+            function = func.jsonb_array_elements if is_postgresql else func.json_each
             return function(column).table_valued("value").alias(name)
 
         parties = elements(IpTrademarkParticularVersion.parties_json, "candidate_party")
@@ -683,7 +681,12 @@ def _duplicate_candidates(
                 == key[3],
                 applicant,
                 one_applicant,
-                func.json_array_length(IpTrademarkParticularVersion.classes_json) == len(key[5]),
+                (
+                    func.jsonb_array_length
+                    if is_postgresql
+                    else func.json_array_length
+                )(IpTrademarkParticularVersion.classes_json)
+                == len(key[5]),
                 *predicates,
             )
             .limit(work_budget.remaining + 1)
@@ -1348,18 +1351,45 @@ def _preflight_materialized_dockets(
     )
     # Scalar limited lookups retain candidate-bound seeks instead of allowing
     # a join or hashed EXISTS to read the tenant's full docket/receipt history.
-    receipt = (
-        select(1)
-        .select_from(AuditEvent)
+    # Position at the upper edge of the full five-key provenance tuple in
+    # ix_audit_events_source_provenance order and take one reverse predecessor,
+    # then verify exact equality outside the LIMIT so PG17 always uses the
+    # five-key index even on fresh/stale stats (never the narrower 2-col FK index).
+    provenance_keys = (
+        AuditEvent.company_id,
+        AuditEvent.action,
+        AuditEvent.target_type,
+        AuditEvent.target_id,
+        AuditEvent.ip_docket_id,
+    )
+    candidate_receipt = (
+        select(*provenance_keys)
         .where(
-            AuditEvent.company_id == context.company.id,
-            AuditEvent.action == IMPORT_MATERIALIZATION_ACTION,
-            AuditEvent.target_type == "ip_import_row",
-            AuditEvent.target_id == candidates.c.row_id,
-            AuditEvent.ip_docket_id == candidates.c.docket_id,
+            tuple_(*provenance_keys)
+            <= tuple_(
+                context.company.id,
+                IMPORT_MATERIALIZATION_ACTION,
+                "ip_import_row",
+                candidates.c.row_id,
+                candidates.c.docket_id,
+            )
         )
         .correlate(candidates)
+        .order_by(*(col.desc() for col in provenance_keys))
         .limit(1)
+        .subquery("ip_preflight_provenance_seek")
+    )
+    receipt = (
+        select(1)
+        .select_from(candidate_receipt)
+        .where(
+            candidate_receipt.c.company_id == context.company.id,
+            candidate_receipt.c.action == IMPORT_MATERIALIZATION_ACTION,
+            candidate_receipt.c.target_type == "ip_import_row",
+            candidate_receipt.c.target_id == candidates.c.row_id,
+            candidate_receipt.c.ip_docket_id == candidates.c.docket_id,
+        )
+        .correlate(candidates)
         .scalar_subquery()
     )
     statement = select(candidates.c.row_id, receipt.is_not(None)).where(

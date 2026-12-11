@@ -11,6 +11,8 @@ const {
   uploadMock,
   updateMock,
   listNoticesMock,
+  updateNoticeMock,
+  fetchNoticeSummaryMock,
   downloadNoticeFileMock,
   useCapabilityMock,
   workspaceData,
@@ -20,6 +22,8 @@ const {
   uploadMock: vi.fn(),
   updateMock: vi.fn(),
   listNoticesMock: vi.fn(),
+  updateNoticeMock: vi.fn(),
+  fetchNoticeSummaryMock: vi.fn(),
   downloadNoticeFileMock: vi.fn(),
   useCapabilityMock: vi.fn(),
   workspaceData: {
@@ -51,6 +55,8 @@ vi.mock("@/lib/api/endpoints", () => ({
 
 vi.mock("@/lib/api/notices", () => ({
   listNotices: listNoticesMock,
+  updateNotice: updateNoticeMock,
+  fetchNoticeSummary: fetchNoticeSummaryMock,
   downloadNoticeFile: downloadNoticeFileMock,
 }));
 
@@ -119,8 +125,20 @@ describe("MatterNoticesPage", () => {
     uploadMock.mockReset();
     updateMock.mockReset();
     listNoticesMock.mockReset();
+    updateNoticeMock.mockReset();
+    fetchNoticeSummaryMock.mockReset();
     downloadNoticeFileMock.mockReset();
     listNoticesMock.mockResolvedValue({ notices: [], total: 0 });
+    updateNoticeMock.mockResolvedValue({});
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 0,
+      sent_count: 0,
+      pending_reply_count: 0,
+      overdue_reply_count: 0,
+      due_today_reply_count: 0,
+      due_this_week_reply_count: 0,
+      statuses: [],
+    });
     downloadNoticeFileMock.mockResolvedValue(undefined);
     useCapabilityMock.mockReset();
     toastSuccess.mockReset();
@@ -342,13 +360,13 @@ describe("MatterNoticesPage", () => {
     const user = userEvent.setup();
     const page = renderUploadPage();
 
-    await enterText(user, page.getByTestId("matter-notice-type"), "Legal demand");
+    await user.selectOptions(page.getByTestId("matter-notice-type"), "Legal demand");
     await enterText(user, page.getByTestId("matter-notice-department"), "Finance");
     await enterText(user, page.getByTestId("matter-notice-subject"), "Lease default notice");
     await enterText(user, page.getByTestId("matter-notice-authority"), "Rent Controller");
     await enterText(user, page.getByTestId("matter-notice-internal-spoc"), "Asha Mehta");
     await enterText(user, page.getByTestId("matter-notice-received-on"), "2026-07-03");
-    await enterText(user, page.getByTestId("matter-notice-mode"), "Email");
+    await user.selectOptions(page.getByTestId("matter-notice-mode"), "Email");
     await enterText(user, page.getByTestId("matter-notice-source"), "Client");
     await enterText(user, page.getByTestId("matter-notice-amount"), "12500");
     await enterText(user, page.getByTestId("matter-notice-reply-due-on"), "2026-07-10");
@@ -436,9 +454,8 @@ describe("MatterNoticesPage", () => {
 
     await user.click(page.getByTestId("notice-sent-tab"));
     await enterText(user, page.getByTestId("matter-notice-sent-on"), "2026-07-04");
-    await enterText(user, page.getByTestId("matter-notice-type"), "Recovery notice");
-    await user.clear(page.getByTestId("matter-notice-status"));
-    await enterText(user, page.getByTestId("matter-notice-status"), "Dispatched");
+    await user.selectOptions(page.getByTestId("matter-notice-type"), "Recovery notice");
+    await user.selectOptions(page.getByTestId("matter-notice-status"), "Dispatched");
     await enterText(user, page.getByTestId("matter-notice-subject"), "Payment notice");
     await enterText(user, page.getByTestId("matter-notice-counsel"), "Rao & Co.");
     await enterText(user, page.getByTestId("matter-notice-dispute-amount"), "15000");
@@ -543,7 +560,7 @@ describe("MatterNoticesPage", () => {
       created_at: "2026-07-15T10:00:00Z",
       updated_at: "2026-07-15T10:00:00Z",
     };
-    const firstPageNotices = Array.from({ length: 100 }, (_, index) =>
+    const firstPageNotices = Array.from({ length: 50 }, (_, index) =>
       index === 0
         ? firstNotice
         : {
@@ -560,20 +577,20 @@ describe("MatterNoticesPage", () => {
           notices: [
             {
               ...firstNotice,
-              id: "global-101",
+              id: "global-51",
               subject: "Later linked notice",
               filename: null,
               has_file: false,
             },
           ],
-          total: 101,
+          total: null,
           // A bad/repeated backend cursor must not create an infinite loop.
           next_cursor: "matter-notices-page-2",
         };
       }
       return {
         notices: firstPageNotices,
-        total: 101,
+        total: 51,
         next_cursor: "matter-notices-page-2",
       };
     });
@@ -582,22 +599,60 @@ describe("MatterNoticesPage", () => {
     expect(await screen.findByTestId("linked-global-notices")).toHaveTextContent(
       "Global regulator notice",
     );
-    expect(screen.getByTestId("linked-global-notices")).toHaveTextContent(
-      "Later linked notice",
-    );
-    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(101);
+    // Bounded initial read: page 1 only (limit 50, include_total true), no while(true) drain.
+    expect(screen.queryByText("Later linked notice")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(50);
     expect(screen.queryByTestId("matter-notice-row")).not.toBeInTheDocument();
-    expect(listNoticesMock).toHaveBeenNthCalledWith(1, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: null,
-    });
-    expect(listNoticesMock).toHaveBeenNthCalledWith(2, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: "matter-notices-page-2",
-    });
+    expect(listNoticesMock).toHaveBeenCalledTimes(1);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      1,
+      {
+        matter_id: "m1",
+        direction: "received",
+        source_kind: "standalone",
+        query: undefined,
+        status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: null,
+        include_total: true,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    const loadMoreButton = screen.getByRole("button", { name: "Load more linked notices" });
+    await userEvent.click(loadMoreButton);
+
+    expect(await screen.findByText("Later linked notice")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(51);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      2,
+      {
+        matter_id: "m1",
+        direction: "received",
+        source_kind: "standalone",
+        query: undefined,
+        status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: "matter-notices-page-2",
+        include_total: false,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(listNoticesMock).toHaveBeenCalledTimes(2);
+    // Repeated cursor is ignored so Load more stops instead of looping.
+    expect(
+      screen.queryByRole("button", { name: "Load more linked notices" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Download linked regulator.txt" }),
     );
@@ -605,5 +660,132 @@ describe("MatterNoticesPage", () => {
       "global-1",
       "regulator.txt",
     );
+  });
+
+  it("BUG-029 & BUG-030: wraps notice lists in hidden-scroll containers and opens prefilled Manage notice and links modal updating via PATCH /api/notices/{id}", async () => {
+    useCapabilityMock.mockImplementation((capability: string) =>
+      ["documents:upload", "documents:manage"].includes(capability),
+    );
+    const standalone = filterNotice("global-edit-1", {
+      subject: "GST Demand Notice 2026",
+      type: "Tax / GST notice",
+      mode: "Email",
+      status: "Open",
+      authority: "GST Commissioner",
+      received_on: "2026-07-10",
+      reply_due_on: "2026-07-25",
+      updated_at: "2026-07-10T10:00:00Z",
+    });
+    listNoticesMock.mockResolvedValue({
+      notices: [standalone],
+      total: 1,
+      next_cursor: null,
+    });
+    updateNoticeMock.mockResolvedValue({
+      ...standalone,
+      subject: "Updated GST Demand Notice",
+      status: "Replied",
+    });
+
+    const user = userEvent.setup();
+    const page = renderUploadPage();
+
+    expect(await page.findByTestId("matter-global-notice-global-edit-1")).toBeInTheDocument();
+    expect(page.getByTestId("notices-scroll-global-received")).toHaveClass(
+      "max-h-[26rem]",
+      "overflow-y-auto",
+      "overscroll-contain",
+      "scrollbar-none",
+    );
+    // No broken Manage link redirecting to /documents
+    expect(page.queryByRole("link", { name: /^Manage$/ })).not.toBeInTheDocument();
+
+    await user.click(page.getByTestId("manage-notice-btn-global-edit-1"));
+    const dialog = await screen.findByTestId("manage-notice-dialog");
+    const subjectField = within(dialog).getByTestId("edit-notice-subject");
+    expect(subjectField).toHaveDisplayValue("GST Demand Notice 2026");
+    await user.clear(subjectField);
+    await enterText(user, subjectField, "Updated GST Demand Notice");
+    await user.selectOptions(within(dialog).getByTestId("edit-notice-status"), "Replied");
+    await user.click(within(dialog).getByTestId("edit-notice-submit"));
+
+    await waitFor(() =>
+      expect(updateNoticeMock).toHaveBeenCalledWith(
+        "global-edit-1",
+        expect.objectContaining({
+          expected_updated_at: "2026-07-10T10:00:00Z",
+          subject: "Updated GST Demand Notice",
+          status: "Replied",
+        }),
+      ),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith("Notice updated.");
+  });
+
+  it("keeps summary cards and tab badges anchored to server aggregates across pagination, filters, and tab switches", async () => {
+    useCapabilityMock.mockImplementation(() => false);
+    const user = userEvent.setup();
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 55,
+      sent_count: 12,
+      pending_reply_count: 4,
+      overdue_reply_count: 1,
+      due_today_reply_count: 1,
+      due_this_week_reply_count: 2,
+      statuses: ["Escalated", "Open"],
+    });
+    // Page 1 only has a single non-pending received notice; all pending/overdue rows live on page 2+.
+    listNoticesMock.mockResolvedValue({
+      notices: [
+        filterNotice("page-1-notice", {
+          reply_required: false,
+          reply_sent: false,
+          status: "Open",
+        }),
+      ],
+      total: 55,
+      next_cursor: "cursor-page-2",
+    });
+
+    render(withClient(<MatterNoticesPage />));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+      expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    });
+
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
+    // Status dropdown includes page-2 status from server summary.
+    expect(screen.getByRole("option", { name: "Escalated" })).toBeInTheDocument();
+
+    // Switching to Sent and typing a query filter must not alter server-owned summary cards or tab badges.
+    await user.click(screen.getByTestId("notice-sent-tab"));
+    await enterText(user, screen.getByTestId("notice-filter-query"), "nonexistent-filter");
+
+    await waitFor(() => {
+      expect(listNoticesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          matter_id: "m1",
+          direction: "sent",
+          source_kind: "standalone",
+          query: "nonexistent-filter",
+        }),
+        expect.anything(),
+      );
+    });
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledTimes(1);
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledWith(
+      { matter_id: "m1", source_kind: "standalone" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+    expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
   });
 });

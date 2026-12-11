@@ -42,6 +42,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.services.ai_money_budget import AiMoneyBudgetError
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.llm import (
     PURPOSE_HEARING_PACK,
     LLMCallContext,
@@ -132,8 +133,8 @@ def _build_messages(
         "Output strictly valid JSON matching the provided schema. Every "
         "item must tie back to the matter facts below — do not invent "
         "orders, parties, or authorities. Keep each `body` to at most "
-        "2-3 sentences. Prefer concrete dates and references over vague "
-        "summaries."
+        "2-3 sentences. Prefer concrete dates in DD-MM-YYYY format and "
+        "specific references over vague summaries."
     )
     parts: list[str] = []
     parts.append(f"Matter: {matter.title} ({matter.matter_code})")
@@ -151,24 +152,24 @@ def _build_messages(
         parts.append(f"Background: {matter.description}")
     if hearing:
         parts.append(
-            f"Upcoming hearing: {hearing.hearing_on} at {hearing.forum_name}"
+            f"Upcoming hearing: {format_display_date(hearing.hearing_on)} at {hearing.forum_name}"
             f" — purpose: {hearing.purpose}"
         )
     if recent_orders:
         parts.append("Recent court orders:")
         for o in recent_orders:
-            parts.append(f"  - {o.order_date} — {o.title}: {o.summary}")
+            parts.append(f"  - {format_display_date(o.order_date)} — {o.title}: {o.summary}")
     if recent_cause_list:
         parts.append("Recent cause-list entries:")
         for e in recent_cause_list:
             parts.append(
-                f"  - {e.listing_date} at {e.forum_name}"
+                f"  - {format_display_date(e.listing_date)} at {e.forum_name}"
                 + (f", stage: {e.stage}" if e.stage else "")
             )
     if open_tasks:
         parts.append("Open tasks:")
         for t in open_tasks:
-            due = f" (due {t.due_on})" if t.due_on else ""
+            due = f" (due {format_display_date(t.due_on)})" if t.due_on else ""
             parts.append(f"  - {t.title}{due}")
     if recent_activity:
         parts.append("Recent activity:")
@@ -315,7 +316,9 @@ def generate_hearing_pack(
         session,
         matter=matter,
         operation="generate a hearing pack",
+        lock_for_write=False,
     )
+    admitted_lifecycle_version = getattr(matter, "lifecycle_version", None)
     hearing: MatterHearing | None = None
     if hearing_id:
         hearing = _load_hearing(session, matter, hearing_id)
@@ -376,6 +379,7 @@ def generate_hearing_pack(
             context=llm_context,
             max_tokens=max_tokens_for_purpose(PURPOSE_HEARING_PACK),
             session=session,
+            release_session_before_provider=True,
         )
 
     # Ram BUG-029 (2026-05-01) parallel pattern fix — single retry on
@@ -434,6 +438,18 @@ def generate_hearing_pack(
                 + fallback_refusal_suffix(exc)
             ),
         ) from exc
+
+    # Phase 2: re-load and lock the operational matter (and verify lifecycle
+    # version and that the hearing still exists) before persisting the pack.
+    matter = _load_matter(session, context, matter_id)
+    matter = require_operational_matter(
+        session,
+        matter=matter,
+        operation="generate a hearing pack",
+        lock_for_write=True,
+        expected_lifecycle_version=admitted_lifecycle_version,
+    )
+    hearing = _load_hearing(session, matter, hearing_id) if hearing_id else None
 
     model_run = _write_model_run(
         session,

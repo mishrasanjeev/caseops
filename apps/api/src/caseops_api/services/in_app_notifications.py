@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
 from caseops_api.db.models import (
@@ -29,7 +29,7 @@ from caseops_api.schemas.in_app_notifications import (
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.ip_coverage_read import _TERMINAL_DOCKET_STATUSES
 from caseops_api.services.ip_docket_access import _docket_or_404
-from caseops_api.services.ip_portfolio_dates import date_expression
+from caseops_api.services.ip_portfolio_dates import date_expression, iso_text_as_date
 from caseops_api.services.ip_renewal_tracker_source import source_stop_reason_expression
 from caseops_api.services.matter_access import visible_ip_dockets_filter
 
@@ -61,7 +61,7 @@ def _eligible_receipt_links(
             IpPortfolioRenewalSeries.source_version == IpDocketRecord.current_version,
             IpPortfolioRenewalSeries.generation == IpPortfolioRenewalOccurrence.generation,
             IpPortfolioRenewalSeries.cancelled_at.is_(None),
-            cast(IpPortfolioRenewalSeries.due_on, String) == due,
+            IpPortfolioRenewalSeries.due_on == iso_text_as_date(due),
             IpPortfolioRenewalOccurrence.due_on == IpPortfolioRenewalSeries.due_on,
             NotificationDeliveryIntent.schedule_source_type == "ip_portfolio_renewal_series",
             NotificationDeliveryIntent.schedule_source_id == IpPortfolioRenewalSeries.id,

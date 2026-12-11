@@ -17,7 +17,7 @@ either takes no auth (request/verify) or rides on
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -57,6 +57,12 @@ from caseops_api.schemas.clients import (
     ClientKycDocumentRecord,
     KycDocumentTypeLiteral,
 )
+from caseops_api.schemas.outside_counsel import (
+    OutsideCounselTaskFileRecord,
+    OutsideCounselTaskListResponse,
+    OutsideCounselTaskPriorityLiteral,
+    OutsideCounselTaskRecord,
+)
 from caseops_api.services.aadhaar_privacy import reject_full_aadhaar
 from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.client_kyc_documents import (
@@ -67,14 +73,32 @@ from caseops_api.services.client_kyc_documents import (
     remove_portal_kyc_document,
     upload_portal_kyc_document,
 )
+from caseops_api.services.field_validation import validate_meaningful_text
 from caseops_api.services.forum_catalog import matter_court_website_url
 from caseops_api.services.matter_billing import normalise_gstin, normalise_pan
+from caseops_api.services.outside_counsel_tasks import (
+    OC_FILE_RESPONSE_HEADERS,
+    create_oc_tasks_for_grant,
+    list_portal_oc_tasks,
+    portal_delete_staged_task_file,
+    portal_download_reference_document,
+    portal_download_task_file,
+    portal_replace_task_file,
+    portal_start_oc_task,
+    portal_submit_oc_task,
+    portal_update_oc_task_status,
+    portal_upload_task_file,
+)
 from caseops_api.services.pdf_fonts import UNPRINTABLE_TEXT_MESSAGE, pdf_text_supported
 from caseops_api.services.portal_auth import (
     invite_portal_user,
     list_active_grants,
     request_magic_link,
     verify_magic_link,
+)
+from caseops_api.services.portal_grants import (
+    list_company_matter_portal_grants,
+    revoke_matter_portal_grant,
 )
 from caseops_api.services.portal_mailer import (
     portal_verify_url,
@@ -127,6 +151,33 @@ class PortalGrantInput(BaseModel):
     matter_id: str = Field(min_length=10, max_length=64)
 
 
+class PortalInviteTaskInput(BaseModel):
+    title: str = Field(min_length=2, max_length=255)
+    instructions: str | None = Field(default=None, max_length=8000)
+    expected_deliverables: list[str] = Field(default_factory=list, max_length=20)
+    priority: OutsideCounselTaskPriorityLiteral = "normal"
+    assigned_on: date | None = None
+    due_on: date | None = None
+    internal_contact_membership_id: str | None = None
+    reference_document_ids: list[str] = Field(default_factory=list, max_length=25)
+    requires_document: bool = True
+
+    @field_validator("title")
+    @classmethod
+    def _validate_task_title(cls, value: str) -> str:
+        res = validate_meaningful_text(
+            value, field_label="Task title", required=True, min_length=2, max_length=255
+        )
+        assert res is not None
+        return res
+
+    @model_validator(mode="after")
+    def _due_not_before_assigned(self) -> PortalInviteTaskInput:
+        if self.assigned_on and self.due_on and self.due_on < self.assigned_on:
+            raise ValueError("Due date cannot be earlier than the assigned date.")
+        return self
+
+
 class PortalInvitePayload(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=255)
@@ -143,6 +194,7 @@ class PortalInvitePayload(BaseModel):
     document_categories: list[str] = Field(default_factory=list, max_length=40)
     can_submit_instructions: bool = True
     expires_at: datetime | None = None
+    tasks: list[PortalInviteTaskInput] = Field(default_factory=list, max_length=25)
 
 
 # ---------- response schemas ----------
@@ -192,7 +244,33 @@ class PortalRequestLinkResponse(BaseModel):
 class PortalInviteResponse(BaseModel):
     portal_user: PortalUserRecord
     grants: list[PortalGrantRecord]
+    tasks: list[OutsideCounselTaskRecord] = Field(default_factory=list)
     debug_token: str | None = None  # NON-prod only.
+
+
+class AdminMatterPortalGrantRecord(BaseModel):
+    id: str
+    portal_user_id: str
+    portal_user_name: str
+    portal_user_email: str
+    role: Literal["client", "outside_counsel"]
+    matter_id: str
+    matter_title: str
+    matter_code: str | None = None
+    scope_json: dict | None = None
+    granted_at: str
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    row_version: int
+    active: bool
+
+
+class AdminMatterPortalGrantListResponse(BaseModel):
+    grants: list[AdminMatterPortalGrantRecord]
+
+
+class AdminRevokeMatterGrantPayload(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 # ---------- Phase C-2 (MOD-TS-015) — client portal matter surface ----------
@@ -852,6 +930,8 @@ class PortalOcInvoiceSubmitPayload(BaseModel):
     counsel_address: str | None = Field(default=None, max_length=1000)
     counsel_gstin: str | None = Field(default=None, max_length=32)
     counsel_pan: str | None = Field(default=None, max_length=16)
+    linked_task_ids: list[str] = Field(default_factory=list, max_length=25)
+    supersedes_invoice_id: str | None = Field(default=None, max_length=64)
 
     @field_validator(
         "counsel_firm_name", "counsel_address", "counsel_gstin", "counsel_pan", mode="before"
@@ -909,6 +989,8 @@ class PortalOcInvoiceRecord(BaseModel):
     currency: str
     subtotal_amount_minor: int
     total_amount_minor: int
+    amount_received_minor: int = 0
+    balance_due_minor: int = 0
     issued_on: str
     due_on: str | None = None
     submitted_by_portal_user_id: str | None = None
@@ -917,10 +999,21 @@ class PortalOcInvoiceRecord(BaseModel):
     counsel_address: str | None = None
     counsel_gstin: str | None = None
     counsel_pan: str | None = None
+    rejection_reason: str | None = None
+    linked_task_ids: list[str] = Field(default_factory=list)
+    supersedes_invoice_id: str | None = None
 
 
 class PortalOcInvoiceListResponse(BaseModel):
     invoices: list[PortalOcInvoiceRecord]
+
+
+class PortalOcTaskStatusUpdatePayload(BaseModel):
+    status: str = Field(min_length=2, max_length=32)
+
+
+class PortalOcTaskSubmitPayload(BaseModel):
+    written_update_text: str | None = Field(default=None, max_length=8000)
 
 
 class PortalOcTimeEntrySubmitPayload(BaseModel):
@@ -968,6 +1061,8 @@ def _oc_invoice_record(inv) -> PortalOcInvoiceRecord:
         currency=inv.currency,
         subtotal_amount_minor=inv.subtotal_amount_minor,
         total_amount_minor=inv.total_amount_minor,
+        amount_received_minor=inv.amount_received_minor,
+        balance_due_minor=inv.balance_due_minor,
         issued_on=inv.issued_on.isoformat(),
         due_on=inv.due_on.isoformat() if inv.due_on else None,
         submitted_by_portal_user_id=inv.submitted_by_portal_user_id,
@@ -976,6 +1071,9 @@ def _oc_invoice_record(inv) -> PortalOcInvoiceRecord:
         counsel_address=inv.firm_address,
         counsel_gstin=inv.firm_gstin,
         counsel_pan=inv.firm_pan,
+        rejection_reason=inv.rejection_reason,
+        linked_task_ids=[str(tid) for tid in (inv.linked_task_ids_json or [])],
+        supersedes_invoice_id=inv.supersedes_invoice_id,
     )
 
 
@@ -1120,6 +1218,8 @@ def post_oc_invoice(
         counsel_address=payload.counsel_address,
         counsel_gstin=payload.counsel_gstin,
         counsel_pan=payload.counsel_pan,
+        linked_task_ids=payload.linked_task_ids,
+        supersedes_invoice_id=payload.supersedes_invoice_id,
         request_ip=request.client.host if request.client else None,
     )
     return _oc_invoice_record(invoice)
@@ -1197,14 +1297,320 @@ def get_oc_time_entries(
     )
 
 
+# ---------- Outside Counsel Task & Staged Deliverable Routes (OC Enhancement §4–§6) ----------
+
+
+@router.get(
+    "/oc/matters/{matter_id}/tasks",
+    response_model=OutsideCounselTaskListResponse,
+    summary="List assigned tasks, staged files, and grant permissions for this OC user",
+    tags=["portal"],
+)
+def get_portal_oc_tasks(
+    matter_id: str,
+    portal_user: CurrentPortalUser,
+    session: DbSession,
+) -> OutsideCounselTaskListResponse:
+    return list_portal_oc_tasks(session, portal_user=portal_user, matter_id=matter_id)
+
+
+@router.post(
+    "/oc/matters/{matter_id}/tasks/{task_id}/start",
+    response_model=OutsideCounselTaskRecord,
+    summary="Start work on an assigned pending task (moves Pending to In Progress)",
+    tags=["portal"],
+)
+def post_portal_oc_task_start(
+    matter_id: str,
+    task_id: str,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+) -> OutsideCounselTaskRecord:
+    return portal_start_oc_task(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        request_ip=request.client.host if request.client else None,
+    )
+
+
+@router.patch(
+    "/oc/matters/{matter_id}/tasks/{task_id}/status",
+    response_model=OutsideCounselTaskRecord,
+    summary="Update task work state (blocks direct completion by outside counsel)",
+    tags=["portal"],
+)
+def patch_portal_oc_task_status(
+    matter_id: str,
+    task_id: str,
+    payload: PortalOcTaskStatusUpdatePayload,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+) -> OutsideCounselTaskRecord:
+    return portal_update_oc_task_status(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        requested_status=payload.status,
+        request_ip=request.client.host if request.client else None,
+    )
+
+
+@router.get(
+    "/oc/matters/{matter_id}/tasks/{task_id}/reference-docs/{attachment_id}/download",
+    response_class=FileResponse,
+    summary="Download a matter reference document explicitly shared for an assigned task",
+    tags=["portal"],
+)
+def download_portal_oc_reference_doc(
+    matter_id: str,
+    task_id: str,
+    attachment_id: str,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+    inline: bool = Query(default=False),
+) -> FileResponse:
+    att, path = portal_download_reference_document(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        attachment_id=attachment_id,
+        request_ip=request.client.host if request.client else None,
+    )
+    return FileResponse(
+        path=path,
+        media_type=att.content_type or "application/octet-stream",
+        filename=att.original_filename,
+        content_disposition_type="inline" if inline else "attachment",
+        headers=dict(OC_FILE_RESPONSE_HEADERS),
+    )
+
+
+@router.post(
+    "/oc/matters/{matter_id}/tasks/{task_id}/files",
+    response_model=OutsideCounselTaskFileRecord,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a staged work-product deliverable file for an assigned task",
+    tags=["portal"],
+)
+def post_portal_oc_task_file(
+    matter_id: str,
+    task_id: str,
+    file: Annotated[UploadFile, File(...)],
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+) -> OutsideCounselTaskFileRecord:
+    return portal_upload_task_file(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        filename=file.filename or "upload.bin",
+        content_type=file.content_type,
+        stream=file.file,
+        request_ip=request.client.host if request.client else None,
+    )
+
+
+@router.get(
+    "/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/download",
+    response_class=FileResponse,
+    summary="Preview or download an uploaded task deliverable file",
+    tags=["portal"],
+)
+def download_portal_oc_task_file(
+    matter_id: str,
+    task_id: str,
+    file_id: str,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+    inline: bool = Query(default=False),
+) -> FileResponse:
+    task_file, path = portal_download_task_file(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        file_id=file_id,
+        request_ip=request.client.host if request.client else None,
+    )
+    return FileResponse(
+        path=path,
+        media_type=task_file.content_type or "application/octet-stream",
+        filename=task_file.original_filename,
+        content_disposition_type="inline" if inline else "attachment",
+        headers=dict(OC_FILE_RESPONSE_HEADERS),
+    )
+
+
+@router.post(
+    "/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}/replace",
+    response_model=OutsideCounselTaskFileRecord,
+    summary="Replace a staged task file before submission (allowed at most once)",
+    tags=["portal"],
+)
+def post_portal_oc_task_file_replace(
+    matter_id: str,
+    task_id: str,
+    file_id: str,
+    file: Annotated[UploadFile, File(...)],
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+) -> OutsideCounselTaskFileRecord:
+    return portal_replace_task_file(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        file_id=file_id,
+        filename=file.filename or "upload.bin",
+        content_type=file.content_type,
+        stream=file.file,
+        request_ip=request.client.host if request.client else None,
+    )
+
+
+@router.delete(
+    "/oc/matters/{matter_id}/tasks/{task_id}/files/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove an unsubmitted draft file from a task (blocked after submission)",
+    tags=["portal"],
+)
+def delete_portal_oc_task_file(
+    matter_id: str,
+    task_id: str,
+    file_id: str,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+) -> Response:
+    portal_delete_staged_task_file(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        file_id=file_id,
+        request_ip=request.client.host if request.client else None,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/oc/matters/{matter_id}/tasks/{task_id}/submit",
+    response_model=OutsideCounselTaskRecord,
+    summary="Submit all staged task deliverables or written update together for firm review",
+    tags=["portal"],
+)
+def post_portal_oc_task_submit(
+    matter_id: str,
+    task_id: str,
+    portal_user: CurrentPortalUser,
+    request: Request,
+    session: DbSession,
+    payload: PortalOcTaskSubmitPayload | None = None,
+) -> OutsideCounselTaskRecord:
+    return portal_submit_oc_task(
+        session,
+        portal_user=portal_user,
+        matter_id=matter_id,
+        task_id=task_id,
+        written_update_text=payload.written_update_text if payload else None,
+        request_ip=request.client.host if request.client else None,
+    )
+
+
 # ---------- admin (workspace-owner) routes ----------
+
+
+def _admin_matter_grant_record(grant, portal_user, matter) -> AdminMatterPortalGrantRecord:
+    from datetime import UTC
+
+    now = datetime.now(UTC)
+    expires = (
+        grant.expires_at.replace(tzinfo=UTC)
+        if grant.expires_at is not None and grant.expires_at.tzinfo is None
+        else grant.expires_at
+    )
+    is_active = grant.revoked_at is None and (expires is None or expires > now)
+    return AdminMatterPortalGrantRecord(
+        id=grant.id,
+        portal_user_id=portal_user.id,
+        portal_user_name=portal_user.full_name,
+        portal_user_email=portal_user.email,
+        role=grant.role,
+        matter_id=matter.id,
+        matter_title=matter.title,
+        matter_code=matter.matter_code,
+        scope_json=grant.scope_json,
+        granted_at=grant.granted_at.isoformat(),
+        expires_at=grant.expires_at.isoformat() if grant.expires_at else None,
+        revoked_at=grant.revoked_at.isoformat() if grant.revoked_at else None,
+        row_version=grant.row_version,
+        active=is_active,
+    )
+
+
+@admin_router.get(
+    "/portal/matter-grants",
+    response_model=AdminMatterPortalGrantListResponse,
+    summary="List matter portal grants for the current company",
+    tags=["portal-admin"],
+)
+def get_admin_portal_matter_grants(
+    context: PortalInviter,
+    session: DbSession,
+    matter_id: str | None = Query(default=None),
+    role: Literal["client", "outside_counsel"] | None = Query(default=None),
+    include_revoked: bool = Query(default=True),
+) -> AdminMatterPortalGrantListResponse:
+    rows = list_company_matter_portal_grants(
+        session,
+        company_id=context.company.id,
+        matter_id=matter_id,
+        role=role,
+        include_revoked=include_revoked,
+    )
+    return AdminMatterPortalGrantListResponse(
+        grants=[_admin_matter_grant_record(g, u, m) for g, u, m in rows]
+    )
+
+
+@admin_router.post(
+    "/portal/matter-grants/{grant_id}/revoke",
+    response_model=AdminMatterPortalGrantRecord,
+    summary="Revoke a matter portal grant while preserving tasks, documents, invoices, and history",
+    tags=["portal-admin"],
+)
+def post_admin_revoke_portal_matter_grant(
+    grant_id: str,
+    context: PortalInviter,
+    session: DbSession,
+    payload: AdminRevokeMatterGrantPayload | None = None,
+) -> AdminMatterPortalGrantRecord:
+    grant, portal_user, matter = revoke_matter_portal_grant(
+        session,
+        context=context,
+        grant_id=grant_id,
+        reason=payload.reason if payload else None,
+    )
+    return _admin_matter_grant_record(grant, portal_user, matter)
 
 
 @admin_router.post(
     "/portal/invitations",
     response_model=PortalInviteResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Invite a client or outside counsel into the portal",
+    summary="Invite a client or outside counsel into the portal (with optional OC tasks)",
+    tags=["portal-admin"],
 )
 def post_portal_invitation(
     payload: PortalInvitePayload,
@@ -1216,6 +1622,26 @@ def post_portal_invitation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="At least one Matter or IP docket target is required.",
         )
+    if payload.tasks:
+        if payload.role != "outside_counsel":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Assigned tasks are supported only for outside counsel invitations.",
+            )
+        if not payload.matter_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Select a matter before assigning tasks.",
+            )
+        if any(task.requires_document for task in payload.tasks) and not payload.can_upload:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Cannot assign a task that requires a document upload while 'Can upload' "
+                    "permission is disabled."
+                ),
+            )
+
     scope_json = {
         "can_upload": bool(payload.can_upload),
         "can_invoice": bool(payload.can_invoice),
@@ -1244,6 +1670,16 @@ def post_portal_invitation(
         expires_at=payload.expires_at,
         inviting_label=str(context.user.full_name or context.user.email or context.membership.id),
     )
+    created_tasks: list[OutsideCounselTaskRecord] = []
+    if payload.tasks and payload.matter_ids:
+        created_tasks = create_oc_tasks_for_grant(
+            session,
+            context=context,
+            portal_user=portal_user,
+            matter_id=payload.matter_ids[0],
+            can_upload=bool(payload.can_upload),
+            tasks_input=[t.model_dump() for t in payload.tasks],
+        )
     delivered, error = send_portal_magic_link(
         to_email=portal_user.email,
         full_name=portal_user.full_name,
@@ -1260,6 +1696,7 @@ def post_portal_invitation(
             "role": portal_user.role,
             "matter_ids": [g.matter_id for g in grants if g.matter_id],
             "ip_docket_ids": [g.ip_docket_record_id for g in grants if g.ip_docket_record_id],
+            "assigned_task_count": len(created_tasks),
             "magic_link_delivered": delivered,
             "magic_link_error": error,
         },
@@ -1268,5 +1705,6 @@ def post_portal_invitation(
     return PortalInviteResponse(
         portal_user=_portal_user_record(portal_user),
         grants=[_grant_record(g) for g in grants],
+        tasks=created_tasks,
         debug_token=token if _is_non_prod() else None,
     )

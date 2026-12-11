@@ -2,11 +2,24 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
-TOKEN_PATTERN = re.compile(r"[a-z0-9]{2,}")
-SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+|\n+")
+TOKEN_PATTERN = re.compile(r"[^\W_]{2,}", re.UNICODE)
+SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।॥۔])\s+|\n{2,}")
+# Legal abbreviations and initials that end with a period but never terminate a sentence.
+_LEGAL_ABBREVIATION_RE = re.compile(
+    r"(?:^|(?<=\s))("
+    r"v|vs|sec|secs|s|ss|art|arts|no|nos|ors|anr|ltd|pvt|co|corp|dr|mr|mrs|ms|sh|smt|"
+    r"j|jj|cj|crl|civ|spl|misc|app|para|paras|ed|vol|cl|sub|reg|dt|id|ibid|supra|infra|"
+    r"etc|viz|cf|hon['’]ble|m/s|cr\.p\.c|i\.p\.c|c\.p\.c|i\.e\.a|u\.o\.i|p\.s|w\.p|c\.j|"
+    r"i\.e|e\.g|a\.i\.r|s\.c\.r|s\.c\.c|[A-Z]|[0-9]{1,3}"
+    r")\.",
+    re.IGNORECASE,
+)
+_ABBREV_PLACEHOLDER = "\u0007"
+_CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”")
 STOPWORDS = {
     "a",
     "an",
@@ -65,6 +78,9 @@ class RetrievalCandidate:
     # a query vector, the hybrid scorer blends cosine similarity with the
     # existing lexical score.
     embedding: list[float] | None = None
+    # Optional precomputed cosine similarity (e.g. from PostgreSQL pgvector).
+    # When present, preferred over Python cosine computation on ``embedding``.
+    vector_similarity: float | None = None
 
 
 @dataclass(slots=True)
@@ -170,7 +186,9 @@ def rank_candidates(
         # Hybrid blend: cosine similarity is mapped into the same rough scale
         # as the lexical score (max ~250) so the blend is meaningful.
         vector_component = 0.0
-        if query_vector is not None and candidate.candidate.embedding is not None:
+        if candidate.candidate.vector_similarity is not None:
+            vector_component = max(candidate.candidate.vector_similarity, 0.0) * 240
+        elif query_vector is not None and candidate.candidate.embedding is not None:
             vector_component = _cosine(query_vector, candidate.candidate.embedding) * 240
 
         if vector_component > 0:
@@ -231,12 +249,47 @@ def _prepare_candidate(candidate: RetrievalCandidate) -> _PreparedCandidate:
     )
 
 
+def _is_word_char(ch: str) -> bool:
+    cat = unicodedata.category(ch)
+    return cat[0] == "L" or cat in ("Mn", "Mc", "Nd")
+
+
+def _is_letter_or_mark(ch: str) -> bool:
+    cat = unicodedata.category(ch)
+    return cat[0] == "L" or cat in ("Mn", "Mc")
+
+
 def _tokenize(value: str) -> list[str]:
-    return TOKEN_PATTERN.findall(value.lower())
+    tokens: list[str] = []
+    buf: list[str] = []
+    for ch in value.lower():
+        if _is_word_char(ch):
+            buf.append(ch)
+        else:
+            if len(buf) >= 2:
+                tokens.append("".join(buf))
+            buf.clear()
+    if len(buf) >= 2:
+        tokens.append("".join(buf))
+    return tokens
 
 
 def _normalize_text(value: str) -> str:
     return " ".join(_tokenize(value))
+
+
+def _token_has_dirty_char(token: str) -> bool:
+    if (
+        re.search(r"[A-Za-z]\?[A-Za-z]", token)
+        or re.search(r"[A-Za-z]\$[A-Za-z]", token)
+        or re.search(r"[A-Za-z]>[A-Za-z]", token)
+    ):
+        return True
+    for ch in token:
+        if _is_word_char(ch) or ch in _CLEAN_PUNCTUATION:
+            continue
+        return True
+    return False
 
 
 def is_low_quality_ocr_text(text: str | None) -> bool:
@@ -260,26 +313,31 @@ def is_low_quality_ocr_text(text: str | None) -> bool:
         if singletons / len(tokens) > 0.4:
             return True
 
-    letters = len(re.findall(r"[A-Za-z]", compact))
+    # Unicode-aware letter ratio: counts all Unicode letters (L*) and
+    # Indic combining vowel/virama marks (Mn/Mc) so valid Hindi, Tamil,
+    # Bengali, Gujarati, Marathi, Kannada, Telugu, Malayalam, Punjabi,
+    # and Urdu judgments are never misclassified as garbled OCR (BUG-087).
+    letters = sum(1 for ch in compact if _is_letter_or_mark(ch))
     if letters / len(compact) < 0.45 and len(compact) >= 60:
         return True
 
     if len(tokens) >= 8:
-        dirty_tokens = sum(
-            1
-            for token in tokens
-            if re.search(r"[^A-Za-z0-9.,;:()\-'/&]", token)
-            or re.search(r"[A-Za-z]\?[A-Za-z]", token)
-            or re.search(r"[A-Za-z]\$[A-Za-z]", token)
-            or re.search(r"[A-Za-z]>[A-Za-z]", token)
-        )
+        dirty_tokens = sum(1 for token in tokens if _token_has_dirty_char(token))
         if dirty_tokens / len(tokens) > 0.3:
             return True
 
-    alpha_tokens = [token for token in tokens if re.search(r"[A-Za-z]", token)]
-    if len(alpha_tokens) >= 12:
-        suspicious = sum(1 for token in alpha_tokens if _looks_like_ocr_fragment(token))
-        if suspicious / len(alpha_tokens) > 0.35:
+    # Run ASCII vowel/mixed-case OCR fragment heuristics on ASCII Latin
+    # tokens only; non-Latin scripts do not contain ASCII vowels.
+    ascii_alpha_tokens = [
+        token
+        for token in tokens
+        if re.search(r"[A-Za-z]", token) and all(ord(ch) < 128 for ch in token)
+    ]
+    if len(ascii_alpha_tokens) >= 12:
+        suspicious = sum(
+            1 for token in ascii_alpha_tokens if _looks_like_ocr_fragment(token)
+        )
+        if suspicious / len(ascii_alpha_tokens) > 0.35:
             return True
 
     return False
@@ -414,35 +472,136 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
 
 
-def _best_snippet(content: str, *, query_tokens: list[str], semantic_terms: list[str]) -> str:
-    segments = [
-        segment.strip()
-        for segment in SENTENCE_SPLIT_PATTERN.split(content)
-        if segment and segment.strip()
-    ]
+def _reflow_prose_newlines(content: str) -> str:
+    """Reflow hard-wrapped prose PDF lines without merging metadata/JSON or headings."""
+    lines = content.splitlines()
+    if len(lines) <= 1:
+        return content
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+            continue
+        if out and out[-1]:
+            prev = out[-1]
+            prev_is_meta = prev.startswith(("[", "{")) or prev.endswith(("]", "}"))
+            curr_is_meta = stripped.startswith(("[", "{"))
+            prev_ends_sentence = prev[-1] in ".!?।॥۔" and not _LEGAL_ABBREVIATION_RE.search(
+                prev.rsplit(" ", 1)[-1]
+            )
+            # Only reflow when previous line looks like a wrapped prose line,
+            # not a short standalone title/heading or a structured metadata line.
+            if (
+                not prev_is_meta
+                and not curr_is_meta
+                and not prev_ends_sentence
+                and len(prev) >= 35
+            ):
+                out[-1] = f"{prev} {stripped}"
+                continue
+        out.append(stripped)
+    return "\n\n".join(out)
+
+
+def _split_sentences(content: str) -> list[str]:
+    """Split judgment text into complete sentences without breaking on legal abbreviations
+    or hard-wrapped single PDF newlines (BUG-084)."""
+    if not content or not content.strip():
+        return []
+    reflowed = _reflow_prose_newlines(content)
+    # Protect legal abbreviation periods so "v.", "Sec.", "No.", "Cr.P.C.",
+    # "Hon'ble", "Ors.", "Ltd.", "Pvt.", "1." never split a sentence mid-phrase.
+    protected = _LEGAL_ABBREVIATION_RE.sub(
+        lambda m: m.group(0)[:-1] + _ABBREV_PLACEHOLDER,
+        reflowed,
+    )
+    raw_segments = SENTENCE_SPLIT_PATTERN.split(protected)
+    sentences: list[str] = []
+    for raw in raw_segments:
+        restored = " ".join(raw.replace(_ABBREV_PLACEHOLDER, ".").split()).strip()
+        if restored:
+            sentences.append(restored)
+    return sentences
+
+
+def _best_snippet(
+    content: str,
+    *,
+    query_tokens: list[str],
+    semantic_terms: list[str],
+    max_chars: int = 550,
+) -> str:
+    """Return a complete sentence (or 2-3 sentence passage for long judgment text, BUG-084)."""
+    segments = _split_sentences(content)
     if not segments:
-        return _preview(content)
+        return _preview(content, limit=max_chars)
 
     expanded_terms = sorted(set(query_tokens) | set(semantic_terms))
-    best_segment = segments[0]
+    query_trigrams = _char_trigrams(_normalize_text(" ".join(query_tokens)))
+    best_idx = 0
     best_score = -1.0
-    for segment in segments:
+    for idx, segment in enumerate(segments):
         lowered = segment.lower()
         exact_hits = sum(lowered.count(token) for token in query_tokens)
         semantic_hits = sum(
             lowered.count(term) for term in expanded_terms if term not in query_tokens
         )
         trigram_similarity = _dice_similarity(
-            _char_trigrams(_normalize_text(" ".join(query_tokens))),
+            query_trigrams,
             _char_trigrams(_normalize_text(segment)),
         )
         score = (exact_hits * 3) + semantic_hits + (trigram_similarity * 2)
         if score > best_score:
             best_score = score
-            best_segment = segment
-    return _preview(best_segment)
+            best_idx = idx
+
+    best_segment = segments[best_idx]
+    # Keep short summaries (<= 260 chars total) and structured JSON metadata lines
+    # as their exact single matched segment; expand multi-sentence judgment bodies
+    # into a complete 2-3 sentence passage ending cleanly at a sentence boundary.
+    if len(content.strip()) <= 260 or best_segment.startswith(("[", "{")):
+        return _preview(best_segment, limit=max_chars)
+
+    passage_parts = [best_segment]
+    current_len = len(best_segment)
+    # Expand forward first (up to 2 additional sentences) while staying under max_chars.
+    next_idx = best_idx + 1
+    while next_idx < len(segments) and len(passage_parts) < 3:
+        candidate = segments[next_idx]
+        if candidate.startswith(("[", "{")) or current_len + 1 + len(candidate) > max_chars:
+            break
+        passage_parts.append(candidate)
+        current_len += 1 + len(candidate)
+        next_idx += 1
+    # If the passage is still short and there is a preceding sentence, include it for context.
+    if current_len < 220 and best_idx > 0 and len(passage_parts) < 3:
+        prev_candidate = segments[best_idx - 1]
+        if (
+            not prev_candidate.startswith(("[", "{"))
+            and len(prev_candidate) + 1 + current_len <= max_chars
+        ):
+            passage_parts.insert(0, prev_candidate)
+
+    return _preview(" ".join(passage_parts), limit=max_chars)
 
 
-def _preview(value: str, limit: int = 260) -> str:
+def _preview(value: str, limit: int = 550) -> str:
     compact = " ".join(value.split())
-    return compact[:limit]
+    if len(compact) <= limit:
+        return compact
+    # Try to end cleanly at the last complete sentence boundary within [45%, 100%] of limit.
+    window = compact[:limit]
+    min_cut = int(limit * 0.45)
+    for idx in range(len(window) - 1, min_cut - 1, -1):
+        ch = window[idx]
+        if ch in ".!?।॥۔":
+            next_ch = compact[idx + 1] if idx + 1 < len(compact) else " "
+            if next_ch.isspace():
+                # Avoid cutting right after a legal abbreviation.
+                prefix = window[: idx + 1]
+                if not _LEGAL_ABBREVIATION_RE.search(prefix.rsplit(" ", 1)[-1]):
+                    return prefix.strip()
+    # Fall back to a clean word boundary with ellipsis (never chop mid-word).
+    clipped = window.rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (clipped or window.strip()) + "…"

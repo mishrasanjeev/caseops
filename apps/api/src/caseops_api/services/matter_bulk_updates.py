@@ -16,7 +16,6 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -25,6 +24,8 @@ from caseops_api.db.models import (
     CompanyMembership,
     Matter,
     MatterBulkUpdateOperation,
+    MatterTag,
+    MatterTagAssignment,
     Team,
 )
 from caseops_api.schemas.matter_bulk_updates import (
@@ -45,6 +46,7 @@ from caseops_api.schemas.matters import (
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import assert_access, can_access, visible_matters_filter
 from caseops_api.services.matter_imports import _unsafe_import_cell
+from caseops_api.services.matter_tags import parse_tag_names_cell
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
 from caseops_api.services.matters import update_matter
 from caseops_api.services.session_context import SessionContext
@@ -76,9 +78,11 @@ HEADERS = [
     "Claim Amount",
     "Claim Currency",
     "Claim Notes",
+    "Tags",
 ]
-# Templates downloaded before the claim columns were added stay valid: the same
-# reviewed inventory without its last three columns, which then mean "no change".
+# Templates downloaded before the tags or claim columns were added stay valid:
+# omitted trailing columns mean "no change".
+PRE_TAGS_HEADERS = HEADERS[: HEADERS.index("Tags")]
 LEGACY_HEADERS = HEADERS[: HEADERS.index("Claim Amount")]
 MAX_ROWS = 500
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -152,6 +156,8 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
                     )
         else:
             _check_xlsx_archive(content)
+            from openpyxl import load_workbook
+
             workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
             try:
                 sheet = workbook.active
@@ -198,6 +204,8 @@ def _parse_rows(content: bytes, filename: str) -> tuple[str, list[tuple[int, dic
         received_headers.pop()
     if received_headers == HEADERS:
         layout = HEADERS
+    elif received_headers == PRE_TAGS_HEADERS:
+        layout = PRE_TAGS_HEADERS
     elif received_headers == LEGACY_HEADERS:
         layout = LEGACY_HEADERS
     else:
@@ -358,6 +366,12 @@ def _updates_for_row(
             )
         except ValueError as exc:
             errors.append(str(exc))
+    if row["Tags"]:
+        parsed_tags, tag_errors = parse_tag_names_cell(row["Tags"])
+        if tag_errors:
+            errors.extend(tag_errors)
+        elif parsed_tags:
+            updates["tag_names"] = parsed_tags
     if errors:
         return {}, errors
     try:
@@ -380,10 +394,23 @@ FORUM_RESULT_FIELDS = {
 
 
 def _planned_fields(updates: dict[str, Any]) -> set[str]:
-    fields = set(updates)
+    fields = set(updates) - {"tag_names"}
     if {"forum_level", "court_name"} & fields:
         fields.update(FORUM_RESULT_FIELDS)
+    if {"client_name", "opposing_party"} & fields:
+        fields.add("status")
     return fields
+
+
+def _matter_tag_names(session: Session, matter_id: str) -> list[str]:
+    names = list(
+        session.scalars(
+            select(MatterTag.name)
+            .join(MatterTagAssignment, MatterTagAssignment.tag_id == MatterTag.id)
+            .where(MatterTagAssignment.matter_id == matter_id)
+        )
+    )
+    return sorted(names, key=str.casefold)
 
 
 def _planned_changes(
@@ -396,6 +423,8 @@ def _planned_changes(
     lock_matter_private_authority(session, company_id=context.company.id)
     fields = _planned_fields(updates)
     before = {field: _json_value(getattr(matter, field)) for field in fields}
+    has_tag_update = bool(updates.get("tag_names"))
+    before_tags = _matter_tag_names(session, matter.id) if has_tag_update else []
     savepoint = session.begin_nested()
     try:
         projected = update_matter(
@@ -407,14 +436,32 @@ def _planned_changes(
             commit_access_denial=False,
         )
         after = {field: _json_value(getattr(projected, field)) for field in fields}
+        after_tags = (
+            sorted((tag.name for tag in projected.tags), key=str.casefold)
+            if has_tag_update
+            else []
+        )
+        projected_conflict_hold = (
+            f"Potential conflict detected ({len(projected.conflict_check.candidates)} match(es)) — matter will be placed on hold"
+            if projected.conflict_status == "on_hold" and projected.conflict_check is not None
+            else None
+        )
     finally:
         if savepoint.is_active:
             savepoint.rollback()
-    return {
+    changes: dict[str, dict[str, object]] = {
         field: {"old": before[field], "new": after[field]}
         for field in fields
         if before[field] != after[field]
     }
+    if has_tag_update and before_tags != after_tags:
+        changes["tags"] = {
+            "old": ", ".join(before_tags) if before_tags else None,
+            "new": ", ".join(after_tags) if after_tags else None,
+        }
+    if projected_conflict_hold is not None:
+        changes["conflict_hold"] = {"old": None, "new": projected_conflict_hold}
+    return changes
 
 
 def _preview_rows(
@@ -600,6 +647,7 @@ def apply_matter_bulk_update(
                 raise ValueError("; ".join(errors))
             fields = _planned_fields(updates)
             before = {field: _json_value(getattr(matter, field)) for field in fields}
+            has_tag_update = bool(updates.get("tag_names"))
             updates["expected_updated_at"] = plan.expected_updated_at
             updated = update_matter(
                 session,
@@ -615,6 +663,10 @@ def apply_matter_bulk_update(
                 for field in fields
             ):
                 raise HTTPException(status_code=409, detail="Matter source state changed after preview.")
+            if has_tag_update and "tags" in plan.changes:
+                applied_tags = ", ".join(sorted((tag.name for tag in updated.tags), key=str.casefold)) or None
+                if applied_tags != plan.changes["tags"].get("new"):
+                    raise HTTPException(status_code=409, detail="Matter tags changed after preview.")
             record_from_context(
                 session,
                 context,
@@ -626,6 +678,7 @@ def apply_matter_bulk_update(
                     "operation_id": operation_id,
                     "row_number": plan.row_number,
                     "changed_fields": sorted(plan.changes),
+                    "conflict_hold": updated.conflict_status == "on_hold",
                 },
             )
             plan.status = "applied"
@@ -769,6 +822,13 @@ def matter_bulk_update_template(manifest_format: str) -> tuple[bytes, str, str]:
             "Claim Amount is in major units (rupees for INR), for example 12,50,000.50 "
             "or 1250000.50: at most two decimals, never negative. Claim Currency is a "
             "3-letter code such as INR or USD."
+        ]
+    )
+    instructions.append(
+        [
+            "Tags is optional: supply comma- or semicolon-separated tag names (for example "
+            "'Commercial, Arbitration'). Existing workspace tags match case-insensitively and "
+            "valid new tags are created and attached automatically; blank leaves existing tags unchanged."
         ]
     )
     instructions.append(

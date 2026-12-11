@@ -186,7 +186,7 @@ class NativeUploadTests(unittest.TestCase):
             *PDF_PUBLIC_NOTICES,
             *(value["path"] for entry in record["packages"] for value in entry["materials"]),
         }
-        self.assertEqual(len(self.required), 109)
+        self.assertEqual(len(self.required), 113)
 
     def files(self, paths):
         for relative in paths:
@@ -225,7 +225,7 @@ class NativeUploadTests(unittest.TestCase):
         operator = {name for name in present if name.startswith("license-policy/")}
         required_operator = {name for name in self.required if name.startswith("license-policy/")}
         self.assertEqual(operator, required_operator)
-        self.assertEqual(len(operator), 79)
+        self.assertEqual(len(operator), 81)
         self.assertTrue(
             BUILDER_INPUTS <= present,
             f"Missing builder inputs: {sorted(BUILDER_INPUTS - present)}",

@@ -224,7 +224,8 @@ class IpDocumentRecord(BaseModel):
 
 class IpDocumentListResponse(BaseModel):
     items: list[IpDocumentRecord]
-    total: int
+    total: int | None = None
+    next_cursor: str | None = None
 
 
 class IpDocumentRetireRequest(BaseModel):

@@ -39,6 +39,9 @@ async function uploadThroughDocumentsTab(page: Page, rt: TesterRuntime, matterId
   await page.goto(`${rt.web.origin}/app/matters/${matterId}/documents`);
   const input = page.getByTestId("matter-attachment-file-input");
   await expect(page.getByTestId("matter-attachment-upload")).toBeVisible();
+  await page.getByTestId("matter-attachment-document-type").selectOption("other");
+  await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("other");
+  await page.locator("#upload-document-date").fill("2026-12-10");
   const uploaded = page.waitForResponse(r => new URL(r.url()).pathname === `/api/matters/${matterId}/attachments`
     && r.request().method() === "POST", { timeout: 60_000 });
   await input.setInputFiles({

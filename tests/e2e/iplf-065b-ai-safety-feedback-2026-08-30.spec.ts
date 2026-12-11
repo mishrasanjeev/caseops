@@ -118,7 +118,7 @@ test("IPLF-UJ-22 and IPLF-UJ-23 feedback is responsive and reviewable", async ({
   );
   await reportRow.getByRole("button", { name: "Save" }).click();
   expect((await reviewResponse).status()).toBe(200);
-  await expect(reportRow).toContainText("In Review");
+  await expect(reportRow).toContainText("In review");
 
   const apiQueue = await page.request.get(
     `${apiBaseUrl}/api/admin/ai-feedback?status=open&limit=100`,

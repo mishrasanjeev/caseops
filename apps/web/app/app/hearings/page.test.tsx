@@ -74,11 +74,13 @@ describe("HearingsPage (portfolio aggregate)", () => {
     await waitFor(() => expect(fetchMatterHearingPortfolioMock).toHaveBeenCalledWith({
       date: undefined,
       upcoming: true,
-      limit: 500,
+      limit: 50,
+      cursor: null,
+      include_total: true,
     }));
   });
 
-  it("shows the sync-in-matter affordance only when calendar:sync is resolved", async () => {
+  it("BUG-005: removes Sync in matter text/icon and formats dates as DD-MM-YYYY inside hidden-scroll containers", async () => {
     useCapabilityMock.mockImplementation((cap: string) => cap === "calendar:sync");
     fetchMatterHearingPortfolioMock.mockResolvedValue({
       company_id: "company-1",
@@ -103,19 +105,25 @@ describe("HearingsPage (portfolio aggregate)", () => {
       today: "2026-04-20",
     });
     render(withClient(<HearingsPage />));
-    expect(await screen.findByTestId("hearings-sync-affordance")).toBeInTheDocument();
+    expect(await screen.findByText("Acme v Smith")).toBeInTheDocument();
+    expect(screen.getByText("01-05-2026")).toBeInTheDocument();
+    expect(screen.queryByTestId("hearings-sync-affordance")).not.toBeInTheDocument();
+    expect(screen.queryByText(/sync in matter/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/upcoming hearing/i)).not.toBeInTheDocument();
+    const scrollBox = screen.getByTestId("hearings-list-scroll-next-7-30");
+    expect(scrollBox).toHaveClass("max-h-[26rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none");
   });
 
   // 6 December 2026: below 1024 px the hearings come first and the date filter
   // opens from a button. jsdom applies no stylesheet, so this pins the classes
   // that do the hiding; the browser spec proves what is seen.
-  it("keeps the total and the cut-off notice outside the filter card, which is closed on a narrow screen", async () => {
+  it("keeps the cut-off notice outside the filter card, which is closed on a narrow screen", async () => {
     fetchMatterHearingPortfolioMock.mockResolvedValue({
-      company_id: "company-1", matters: [], total_count: 730, limit: 500, truncated: true, date: null,
+      company_id: "company-1", matters: [], total_count: 730, limit: 50, truncated: true, next_cursor: "hearings-page-2", date: null,
     });
     render(withClient(<HearingsPage />));
     const count = await screen.findByTestId("hearings-count");
-    expect(count).toHaveTextContent("730 upcoming hearings; showing first 500");
+    expect(count).toHaveTextContent("730 hearings; showing first 50");
     const card = document.getElementById("hearing-filters") as HTMLElement;
     expect(card).toHaveClass("max-lg:hidden");
     expect(card).not.toContainElement(count);
@@ -166,7 +174,10 @@ describe("HearingsPage (portfolio aggregate)", () => {
     await waitFor(() =>
       expect(fetchMatterHearingPortfolioMock).toHaveBeenLastCalledWith({
         date: "2026-10-05",
-        limit: 500,
+        upcoming: undefined,
+        limit: 50,
+        cursor: null,
+        include_total: true,
       }),
     );
   });
@@ -264,9 +275,87 @@ describe("HearingsPage (portfolio aggregate)", () => {
     expect(screen.queryByText(/Showing 1 of/)).toBeNull();
   });
 
+  it("pages upcoming hearings with limit 50, cursor pagination, and include_total only on page 1", async () => {
+    const firstPageMatter = {
+      id: "m-page-1",
+      matter_code: "H-1",
+      title: "First page hearing",
+      status: "active",
+      practice_area: "Commercial",
+      forum_level: "high_court",
+      next_hearing_on: "2026-04-22",
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-04-15T00:00:00Z",
+    };
+    const secondPageMatter = {
+      id: "m-page-2",
+      matter_code: "H-2",
+      title: "Second page hearing",
+      status: "active",
+      practice_area: "Commercial",
+      forum_level: "high_court",
+      next_hearing_on: "2026-06-15",
+      created_at: "2026-04-01T00:00:00Z",
+      updated_at: "2026-04-15T00:00:00Z",
+    };
+    fetchMatterHearingPortfolioMock.mockImplementation(
+      async ({ cursor }: { cursor?: string | null }) =>
+        cursor === "hearings-cursor-2"
+          ? {
+              company_id: "company-1",
+              matters: [secondPageMatter],
+              total_count: null,
+              limit: 50,
+              truncated: false,
+              next_cursor: null,
+              date: null,
+              today: "2026-04-20",
+            }
+          : {
+              company_id: "company-1",
+              matters: [firstPageMatter],
+              total_count: 2,
+              limit: 50,
+              truncated: true,
+              next_cursor: "hearings-cursor-2",
+              date: null,
+              today: "2026-04-20",
+            },
+    );
+
+    const user = userEvent.setup();
+    render(withClient(<HearingsPage />));
+
+    expect(await screen.findByText("First page hearing")).toBeInTheDocument();
+    expect(screen.queryByText("Second page hearing")).toBeNull();
+    expect(screen.getByTestId("hearings-count")).toHaveTextContent(
+      "2 hearings; showing first 1",
+    );
+    expect(fetchMatterHearingPortfolioMock).toHaveBeenCalledWith({
+      date: undefined,
+      upcoming: true,
+      limit: 50,
+      cursor: null,
+      include_total: true,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Load more hearings" }));
+
+    expect(await screen.findByText("Second page hearing")).toBeInTheDocument();
+    expect(fetchMatterHearingPortfolioMock).toHaveBeenLastCalledWith({
+      date: undefined,
+      upcoming: true,
+      limit: 50,
+      cursor: "hearings-cursor-2",
+      include_total: false,
+    });
+    expect(screen.queryByTestId("hearings-count")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more hearings" })).toBeNull();
+  });
+
   it("B4-ADJ-15 pages a follow-up queue to its last matter", async () => {
     fetchMatterHearingPortfolioMock.mockResolvedValue({
-      company_id: "company-1", matters: [], total_count: 0, limit: 500, truncated: false, date: null,
+      company_id: "company-1", matters: [], total_count: 0, limit: 50, truncated: false, next_cursor: null, date: null,
     });
     const overdue = Array.from({ length: 53 }, (_, index) => ({
       id: `m-overdue-${index}`, matter_code: `OD-${index}`, title: `Overdue matter ${index}`, status: "active",
@@ -274,27 +363,57 @@ describe("HearingsPage (portfolio aggregate)", () => {
       created_at: "2026-04-01T00:00:00Z", updated_at: "2026-04-15T00:00:00Z",
     }));
     fetchMatterHearingFollowUpMock.mockImplementation(
-      async ({ queue, offset = 0, limit }: { queue: string; offset?: number; limit: number }) => ({
-        company_id: "company-1",
-        overdue_matters: queue === "overdue" ? overdue.slice(offset, offset + limit) : [],
-        missing_date_matters: [],
-        overdue_count: overdue.length,
-        missing_date_count: 0,
-        limit,
-        offset,
-        truncated: queue === "overdue" && offset + limit < overdue.length,
-      }),
+      async ({ queue, cursor, limit, include_total }: { queue: string; cursor?: string | null; limit: number; include_total?: boolean }) => {
+        if (queue !== "overdue") {
+          return {
+            company_id: "company-1",
+            overdue_matters: [],
+            missing_date_matters: [],
+            overdue_count: include_total === false ? null : overdue.length,
+            missing_date_count: include_total === false ? null : 0,
+            limit,
+            offset: 0,
+            truncated: false,
+            next_cursor: null,
+          };
+        }
+        const start = cursor === "overdue-page-2" ? 50 : 0;
+        const slice = overdue.slice(start, start + limit);
+        const hasMore = start + limit < overdue.length;
+        return {
+          company_id: "company-1",
+          overdue_matters: slice,
+          missing_date_matters: [],
+          overdue_count: include_total === false ? null : overdue.length,
+          missing_date_count: include_total === false ? null : 0,
+          limit,
+          offset: 0,
+          truncated: hasMore,
+          next_cursor: hasMore ? "overdue-page-2" : null,
+        };
+      },
     );
     const user = userEvent.setup();
     render(withClient(<HearingsPage />));
     expect(await screen.findByRole("heading", { name: "Past listing date (53)" })).toBeInTheDocument();
     expect(screen.getByText("Showing 50 of 53.")).toBeInTheDocument();
     expect(screen.queryByText("Overdue matter 52")).toBeNull();
+    expect(fetchMatterHearingFollowUpMock).toHaveBeenCalledWith({
+      queue: "overdue",
+      limit: 50,
+      cursor: null,
+      include_total: true,
+    });
     // No unfiltered matter-list detour: the rest loads in place.
     expect(screen.queryByRole("link", { name: "open the matter list" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Load more past-listing matters" }));
     expect(await screen.findByText("Overdue matter 52")).toBeInTheDocument();
-    expect(fetchMatterHearingFollowUpMock).toHaveBeenCalledWith({ queue: "overdue", offset: 50, limit: 50 });
+    expect(fetchMatterHearingFollowUpMock).toHaveBeenCalledWith({
+      queue: "overdue",
+      limit: 50,
+      cursor: "overdue-page-2",
+      include_total: false,
+    });
     expect(screen.queryByText(/Showing \d+ of 53/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Load more past-listing matters" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Missing hearing date (0)" })).toBeInTheDocument();
@@ -361,7 +480,9 @@ describe("HearingsPage (portfolio aggregate)", () => {
     expect(fetchMatterHearingPortfolioMock).toHaveBeenCalledWith({
       date: undefined,
       upcoming: true,
-      limit: 500,
+      limit: 50,
+      cursor: null,
+      include_total: true,
     });
   });
 

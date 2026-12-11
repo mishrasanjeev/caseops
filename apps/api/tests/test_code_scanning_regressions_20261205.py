@@ -100,13 +100,25 @@ class TestCodeScanningRegressions20261205(unittest.TestCase):
         self.assertEqual(offending, [])
 
     def test_models_uses_document_visibility_installer(self) -> None:
-        tree = ast.parse((PKG_ROOT / "db" / "models.py").read_text(encoding="utf-8"))
-        used_names = {
+        hooks_tree = ast.parse(
+            (PKG_ROOT / "db" / "models" / "_hooks.py").read_text(encoding="utf-8")
+        )
+        hooks_used_names = {
             node.id
-            for node in ast.walk(tree)
+            for node in ast.walk(hooks_tree)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
         }
-        self.assertIn("_document_visibility", used_names)
+        self.assertIn("_document_visibility", hooks_used_names)
+
+        init_tree = ast.parse(
+            (PKG_ROOT / "db" / "models" / "__init__.py").read_text(encoding="utf-8")
+        )
+        init_used_names = {
+            node.id
+            for node in ast.walk(init_tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        self.assertIn("install_model_hooks", init_used_names)
 
     def test_matter_document_removal_exports_citing_inventories(self) -> None:
         tree = ast.parse(

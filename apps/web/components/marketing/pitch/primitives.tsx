@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn";
 
 export type SlideTone = "light" | "ink" | "brand";
 
+/** One section of an audience page. An ink slide carries `surface-ink`, so
+ * everything inside it reads the same tokens and comes out light on ink. */
 export function Slide({
   id,
   index,
@@ -26,7 +28,6 @@ export function Slide({
   className?: string;
   children: ReactNode;
 }) {
-  const isDark = tone === "ink";
   const Heading = headingLevel === 1 ? "h1" : "h2";
 
   return (
@@ -34,90 +35,56 @@ export function Slide({
       id={id}
       data-slide-index={index}
       className={cn(
-        "relative overflow-hidden border-b border-[var(--color-line)]",
-        tone === "light" && "bg-white",
-        tone === "ink" && "bg-[var(--color-ink)] text-white",
+        "border-b border-[var(--color-line-2)]",
+        tone === "light" && "bg-[var(--color-bg)]",
+        tone === "ink" && "surface-ink",
         tone === "brand" && "bg-[var(--color-bg-2)]",
         className,
       )}
     >
-      <Container className="relative grid min-h-[88svh] content-center gap-10 py-16 md:min-h-[92svh] md:py-24">
-        <div className="relative max-w-3xl">
-          <div
-            className={cn(
-              "text-xs font-semibold uppercase tracking-[0.22em]",
-              isDark ? "text-white/65" : "text-[var(--color-brand-600)]",
-            )}
-          >
-            {eyebrow}
-          </div>
+      <Container className="grid gap-10 py-20 md:py-28">
+        <div className="max-w-3xl">
+          <div className="text-[0.8125rem] font-medium text-[var(--color-mute)]">{eyebrow}</div>
           <Heading
             className={cn(
-              "mt-4 font-display text-4xl font-normal leading-[1.05] tracking-tight md:text-[3.25rem]",
-              isDark ? "text-white" : "text-[var(--color-ink)]",
+              "font-display mt-3.5 text-balance font-normal text-[var(--color-ink)]",
+              headingLevel === 1
+                ? "max-w-[18ch] text-[clamp(2.5rem,1.2rem+3.6vw,4rem)] leading-[1.03] tracking-[-0.028em]"
+                : "max-w-[20ch] text-[clamp(2rem,1.2rem+2.6vw,3.25rem)] leading-[1.05] tracking-[-0.024em]",
             )}
           >
             {title}
           </Heading>
-          <p
-            className={cn(
-              "mt-5 max-w-2xl text-[16.5px] leading-relaxed md:text-lg",
-              isDark ? "text-white/75" : "text-[var(--color-mute)]",
-            )}
-          >
+          <p className="mt-4 max-w-[56ch] text-pretty text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]">
             {description}
           </p>
         </div>
 
-        <div className={cn("relative", className)}>{children}</div>
+        <div>{children}</div>
       </Container>
     </section>
   );
 }
 
+/** One entry of a ruled list: a hairline, a title with its icon, a paragraph. */
 export function PitchCard({
   title,
   body,
   icon: Icon,
   className,
-  inverse,
 }: {
   title: string;
   body: string;
   icon?: ComponentType<{ className?: string }>;
   className?: string;
-  inverse?: boolean;
 }) {
-  const base = inverse
-    ? "border-white/10 bg-white/5 text-white"
-    : "border-[var(--color-line)] bg-white text-[var(--color-ink)]";
-  const titleCls = inverse ? "text-white" : "text-[var(--color-ink)]";
-  const bodyCls = inverse ? "text-white/75" : "text-[var(--color-mute)]";
-  const iconBg = inverse
-    ? "bg-white/10 text-white"
-    : "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]";
   return (
-    <article
-      className={cn(
-        "flex flex-col gap-3 rounded-2xl border p-6 shadow-[var(--shadow-soft)]",
-        base,
-        className,
-      )}
-    >
-      {Icon ? (
-        <span
-          className={cn(
-            "inline-flex h-10 w-10 items-center justify-center rounded-xl",
-            iconBg,
-          )}
-        >
-          <Icon className="h-5 w-5" />
-        </span>
-      ) : null}
-      <h3 className={cn("text-[15.5px] font-semibold leading-snug", titleCls)}>
+    <article className={cn("border-t border-[var(--color-line)] pb-6 pt-5", className)}>
+      <h3 className="flex items-start gap-2.5 text-[1.0625rem] font-medium leading-snug tracking-[-0.012em] text-[var(--color-ink)]">
+        {Icon ? <Icon className="mt-[0.2rem] h-4 w-4 shrink-0 text-[var(--color-ink-3)]" /> : null}
         {title}
       </h3>
-      <p className={cn("text-[14px] leading-relaxed", bodyCls)}>{body}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--color-mute)]">{body}</p>
     </article>
   );
 }
@@ -126,31 +93,17 @@ export function ReviewRow({
   icon: Icon,
   title,
   body,
-  inverse,
 }: {
   icon: ComponentType<{ className?: string }>;
   title: string;
   body: string;
-  inverse?: boolean;
 }) {
-  const titleCls = inverse ? "text-white" : "text-[var(--color-ink)]";
-  const bodyCls = inverse ? "text-white/75" : "text-[var(--color-mute)]";
-  const iconBg = inverse
-    ? "bg-white/10 text-white"
-    : "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]";
   return (
-    <div className="flex items-start gap-4">
-      <span
-        className={cn(
-          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-          iconBg,
-        )}
-      >
-        <Icon className="h-4 w-4" />
-      </span>
+    <div className="flex items-start gap-3">
+      <Icon className="mt-[0.2rem] h-4 w-4 shrink-0 text-[var(--color-ink-3)]" />
       <div className="min-w-0 flex-1">
-        <div className={cn("text-[14px] font-semibold", titleCls)}>{title}</div>
-        <p className={cn("mt-1 text-[13px] leading-relaxed", bodyCls)}>{body}</p>
+        <div className="text-[0.9375rem] font-medium text-[var(--color-ink)]">{title}</div>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--color-mute)]">{body}</p>
       </div>
     </div>
   );
@@ -160,38 +113,26 @@ export function MetricCard({
   label,
   value,
   note,
-  inverse,
 }: {
   label: string;
   value: string;
   note?: string;
-  inverse?: boolean;
 }) {
-  const base = inverse
-    ? "border-white/10 bg-white/5"
-    : "border-[var(--color-line)] bg-white shadow-[var(--shadow-soft)]";
-  const labelCls = inverse
-    ? "text-white/55"
-    : "text-[var(--color-mute-2)]";
-  const valueCls = inverse ? "text-white" : "text-[var(--color-ink)]";
-  const noteCls = inverse ? "text-white/60" : "text-[var(--color-mute)]";
   return (
-    <div data-testid="marketing-metric" className={cn("min-w-0 rounded-2xl border p-5", base)}>
-      <div className={cn("min-w-0 font-mono font-medium leading-tight tracking-normal [overflow-wrap:anywhere]", /[a-z]/i.test(value) ? "text-xl" : "text-3xl tabular-nums", valueCls)}>
-        {value}
-      </div>
+    <div data-testid="marketing-metric" className="min-w-0 border-t border-[var(--color-line)] pt-4">
       <div
         className={cn(
-          "mt-2 text-[11px] font-semibold uppercase tracking-[0.14em]",
-          labelCls,
+          "min-w-0 leading-tight text-[var(--color-ink)] [overflow-wrap:anywhere]",
+          /[a-z]/i.test(value)
+            ? "text-xl font-medium tracking-[-0.015em]"
+            : "font-display tabular text-4xl font-normal",
         )}
       >
-        {label}
+        {value}
       </div>
+      <div className="mt-2 text-xs font-medium text-[var(--color-mute-2)]">{label}</div>
       {note ? (
-        <div className={cn("mt-1 text-[12.5px] leading-relaxed", noteCls)}>
-          {note}
-        </div>
+        <div className="mt-1 text-[12.5px] leading-relaxed text-[var(--color-mute)]">{note}</div>
       ) : null}
     </div>
   );
@@ -206,10 +147,10 @@ export function PitchNav({
   contactEmail: string;
 }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--color-line)] bg-white/92 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-[var(--color-line)] bg-[var(--color-bg)]">
       <Container className="flex min-h-16 items-center justify-between gap-6 py-3">
         <a href="/" className="flex items-center gap-3 text-sm">
-          <span className="font-display text-lg tracking-tight text-[var(--color-ink)]">
+          <span className="font-display text-xl tracking-[-0.015em] text-[var(--color-ink)]">
             CaseOps
           </span>
           <span className="hidden text-[var(--color-mute-2)] md:inline">
@@ -232,13 +173,13 @@ export function PitchNav({
         <div className="flex items-center gap-2">
           <a
             href="/"
-            className="hidden rounded-full px-3 py-1.5 text-sm font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] md:inline-flex"
+            className="hidden rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] md:inline-flex"
           >
             Home
           </a>
           <a
             href={`/demo/${persona === "Solo lawyers" ? "solo-lawyers" : persona === "Law firms" ? "law-firms" : "general-counsels"}`}
-            className="inline-flex items-center rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[var(--color-ink-2)]"
+            className="inline-flex items-center rounded-[var(--radius-md)] bg-[var(--color-ink)] px-4 py-1.5 text-sm font-medium text-[var(--color-bg)] hover:bg-[var(--color-ink-2)]"
           >
             Talk to us
           </a>
@@ -248,6 +189,7 @@ export function PitchNav({
   );
 }
 
+/** Links between the three audience pages, as a row of underlined tabs. */
 export function PersonaSwitch({
   active,
 }: {
@@ -259,17 +201,17 @@ export function PersonaSwitch({
     { id: "solos", label: "Solo lawyers", href: "/solo-lawyers" },
   ];
   return (
-    <div className="flex flex-wrap gap-1 rounded-full border border-[var(--color-line)] bg-white p-1 text-sm shadow-[var(--shadow-soft)]">
+    <div className="flex flex-wrap gap-x-6 border-b border-[var(--color-line)] text-sm">
       {items.map((it) => (
         <a
           key={it.id}
           href={it.href}
           aria-current={active === it.id ? "page" : undefined}
           className={cn(
-            "rounded-full px-4 py-1.5 font-medium transition-colors",
+            "-mb-px border-b-2 py-2 font-medium transition-colors",
             active === it.id
-              ? "bg-[var(--color-ink)] text-white"
-              : "text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]",
+              ? "border-[var(--color-ink)] text-[var(--color-ink)]"
+              : "border-transparent text-[var(--color-mute)] hover:text-[var(--color-ink)]",
           )}
         >
           {it.label}

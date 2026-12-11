@@ -634,8 +634,10 @@ describe("centralized notice management", () => {
     expect(screen.queryByText("Outbound response")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
-    await screen.findByText("Alpha demand");
-    expect(screen.queryByText("Beta summons")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Alpha demand")).toBeInTheDocument();
+      expect(screen.queryByText("Beta summons")).not.toBeInTheDocument();
+    });
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     await screen.findByText("Beta summons");
 
@@ -1077,6 +1079,7 @@ describe("centralized notice management", () => {
         {
           limit: 100,
           cursor: null,
+          include_total: true,
           direction: "received",
           query: "deep server",
           status: "Awaiting tribunal review",
@@ -1129,7 +1132,7 @@ describe("centralized notice management", () => {
         return cursor
           ? {
               notices: [notice({ id: "notice-101", subject: "Later page notice" })],
-              total: 101,
+              total: null,
               next_cursor: null,
             }
           : {
@@ -1143,6 +1146,15 @@ describe("centralized notice management", () => {
 
     expect(await screen.findByText("First page notice")).toBeInTheDocument();
     expect(screen.queryByText("Later page notice")).not.toBeInTheDocument();
+    expect(listNoticesMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        limit: 100,
+        cursor: null,
+        include_total: true,
+        direction: "received",
+      }),
+      expect.objectContaining({ signal: expect.anything() }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Load more notices" }));
 
     expect(await screen.findByText("Later page notice")).toBeInTheDocument();
@@ -1150,10 +1162,13 @@ describe("centralized notice management", () => {
       expect.objectContaining({
         limit: 100,
         cursor: "notice-page-2",
+        include_total: false,
         direction: "received",
       }),
       expect.objectContaining({ signal: expect.anything() }),
     );
+    // Page 1 total stays intact even though page 2 skipped COUNT(*).
+    expect(screen.getByTestId("notice-summary-matching-results")).toHaveTextContent("101");
 
     // Changing a server filter creates a new query key: the old first and
     // second cursor pages must disappear, and the replacement starts at a
@@ -1168,6 +1183,7 @@ describe("centralized notice management", () => {
       {
         limit: 100,
         cursor: null,
+        include_total: true,
         direction: "received",
         query: "server-only match",
         status: undefined,

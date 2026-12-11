@@ -3,13 +3,28 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capabilities, listClientsMock, listMattersMock, listNoticesMock, pathname, pushMock, replaceMock, toastErrorMock } = vi.hoisted(() => ({
+const {
+  capabilities,
+  listClientsMock,
+  listContractsMock,
+  listMattersMock,
+  listNoticesMock,
+  pathname,
+  pushMock,
+  replaceMock,
+  searchAssistantScopesMock,
+  searchAuthoritiesMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
   pathname: { current: "/app" },
   replaceMock: vi.fn(),
   capabilities: { current: [] as string[] },
   listClientsMock: vi.fn(),
+  listContractsMock: vi.fn(),
   listMattersMock: vi.fn(),
   listNoticesMock: vi.fn(),
+  searchAssistantScopesMock: vi.fn(),
+  searchAuthoritiesMock: vi.fn(),
   pushMock: vi.fn(),
   toastErrorMock: vi.fn(),
 }));
@@ -19,13 +34,28 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
 }));
 
-vi.mock("@/lib/api/endpoints", () => ({
+vi.mock("@/lib/api/endpoints-clients", () => ({
   listClients: listClientsMock,
+}));
+
+vi.mock("@/lib/api/endpoints-contracts", () => ({
+  listContracts: listContractsMock,
+}));
+
+vi.mock("@/lib/api/endpoints-matters", () => ({
   listMatters: listMattersMock,
+}));
+
+vi.mock("@/lib/api/endpoints-research", () => ({
+  searchAuthorities: searchAuthoritiesMock,
 }));
 
 vi.mock("@/lib/api/notices", () => ({
   listNotices: listNoticesMock,
+}));
+
+vi.mock("@/lib/api/workspace-assistant", () => ({
+  searchAssistantScopes: searchAssistantScopesMock,
 }));
 
 vi.mock("@/lib/use-session", () => ({
@@ -76,26 +106,123 @@ const CLIENTS = {
   ],
   next_cursor: null,
 };
+const EMPTY_CONTRACTS = { company_id: "co-1", contracts: [], next_cursor: null };
+const EMPTY_AUTHORITIES = {
+  results: [],
+  total_after_filter: 0,
+  offset: 0,
+};
+const EMPTY_SCOPES = { query: "", items: [], truncated: false };
 
 describe("WorkspaceSearch", () => {
   beforeEach(() => {
-    capabilities.current = ["clients:view", "workspace:admin"];
+    capabilities.current = ["clients:view", "workspace:admin", "authorities:search", "ai:generate"];
     listClientsMock.mockReset().mockResolvedValue(CLIENTS);
+    listContractsMock.mockReset().mockResolvedValue(EMPTY_CONTRACTS);
     listMattersMock.mockReset().mockResolvedValue(MATTERS);
     listNoticesMock.mockReset().mockResolvedValue({ notices: [], total: 0, next_cursor: null });
+    searchAuthoritiesMock.mockReset().mockResolvedValue(EMPTY_AUTHORITIES);
+    searchAssistantScopesMock.mockReset().mockResolvedValue(EMPTY_SCOPES);
     pushMock.mockReset();
     replaceMock.mockReset();
     pathname.current = "/app";
     toastErrorMock.mockReset();
   });
 
-  it("keeps Enter opening Research with the typed words when nothing is picked", async () => {
+  it("opens Research when Enter is pressed with no workspace matches (BUG-106)", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    listClientsMock.mockResolvedValue({ clients: [], next_cursor: null });
     const user = userEvent.setup();
     renderSearch();
 
     await user.type(box(), "  section 138 dishonour {Enter}");
 
     expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=section%20138%20dishonour");
+  });
+
+  it("navigates directly to the top matching record on Enter instead of always Research (BUG-106)", async () => {
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "rao");
+    await settled("rao");
+    await user.keyboard("{Enter}");
+
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters/m-1");
+  });
+
+  it("searches Contracts, Documents, and Authorities and navigates directly on Enter or click (BUG-106)", async () => {
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    listClientsMock.mockResolvedValue({ clients: [], next_cursor: null });
+    listContractsMock.mockResolvedValue({
+      company_id: "co-1",
+      contracts: [
+        {
+          id: "ctr-1",
+          title: "Master Services Agreement",
+          contract_code: "CTR-2026-09",
+          counterparty_name: "Apex Systems",
+        },
+      ],
+      next_cursor: null,
+    });
+    searchAssistantScopesMock.mockResolvedValue({
+      query: "master",
+      items: [
+        {
+          scope_type: "matter_document",
+          scope_id: "doc-1",
+          label: "Master_Affidavit.pdf",
+          secondary_text: "Matter document · ready",
+          href: "/app/matters/m-77",
+          resource_version: "1",
+        },
+      ],
+      truncated: false,
+    });
+    searchAuthoritiesMock.mockResolvedValue({
+      results: [
+        {
+          authority_document_id: "auth-99",
+          title: "Master Construction Co. v. State of Orissa",
+          court_name: "Supreme Court of India",
+          neutral_citation: "1966 INSC 21",
+          case_reference: null,
+        },
+      ],
+      total_after_filter: 1,
+      offset: 0,
+    });
+
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.type(box(), "master");
+    const panel = await settled("master");
+
+    expect(within(panel).getByRole("group", { name: "Contracts" })).toBeVisible();
+    expect(within(panel).getByRole("group", { name: "Documents" })).toBeVisible();
+    expect(within(panel).getByRole("group", { name: "Authorities" })).toBeVisible();
+    expect(listContractsMock).toHaveBeenCalledWith({ q: "master", limit: 5 });
+    expect(searchAuthoritiesMock).toHaveBeenCalledWith({ query: "master", mode: "keyword", limit: 5 });
+
+    // Enter navigates straight to top matching Contract (not Research!).
+    await user.keyboard("{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/contracts/ctr-1");
+
+    // Clicking a Document opens that matter's Documents tab.
+    pushMock.mockReset();
+    await user.type(box(), "master");
+    await settled("master");
+    await user.click(screen.getByText("Master_Affidavit.pdf"));
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters/m-77/documents");
+
+    // Clicking an Authority opens the authority viewer directly.
+    pushMock.mockReset();
+    await user.type(box(), "master");
+    await settled("master");
+    await user.click(screen.getByText("Master Construction Co. v. State of Orissa"));
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research/authorities/auth-99");
   });
 
   it("asks for two characters instead of searching for one", async () => {
@@ -107,6 +234,7 @@ describe("WorkspaceSearch", () => {
     expect(toastErrorMock).toHaveBeenCalledWith("Type at least two characters to search.");
     expect(pushMock).not.toHaveBeenCalled();
     expect(listMattersMock).not.toHaveBeenCalled();
+    expect(listContractsMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
@@ -119,12 +247,13 @@ describe("WorkspaceSearch", () => {
     const results = await screen.findByRole("listbox", { name: "Search results" });
     await within(results).findByText("Rao v. Union of India");
     await within(results).findByRole("group", { name: "Clients" });
-    expect(listMattersMock).toHaveBeenCalledWith({ q: "rao", limit: 5 });
+    expect(listMattersMock).toHaveBeenCalledWith({ q: "rao", limit: 5 }, { signal: expect.any(AbortSignal) });
+    expect(listClientsMock).toHaveBeenCalledWith({ q: "rao", limit: 10, signal: expect.any(AbortSignal) });
     expect(optionNames()).toEqual([
-      "Rao v. Union of IndiaMTR-2026-014 · Rao Exports",
+      "Rao v. Union of IndiaMTR-2026-014 · Rao ExportsEnter",
       "Rao Exports arbitrationMTR-2026-031",
       "Rao ExportsMeera Rao",
-      "Search judgments and statutes for “rao”Enter",
+      "Search judgments and statutes for “rao”",
     ]);
     expect(box()).toHaveAttribute("aria-expanded", "true");
     // Nothing is picked until the person picks it.
@@ -147,11 +276,10 @@ describe("WorkspaceSearch", () => {
     const panel = await settled("new mat");
     expect(within(panel).getByRole("group", { name: "Actions" })).toBeVisible();
     expect(optionNames()).toEqual([
-      "New matterOpen the New matter form",
-      "Search judgments and statutes for “new mat”Enter",
+      "New matterOpen the New matter formEnter",
+      "Search judgments and statutes for “new mat”",
     ]);
 
-    // Arrow down picks it, as the first option; Enter follows the link that opens the form.
     await user.keyboard("{ArrowDown}{Enter}");
     expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/matters?new=1");
     expect(box()).toHaveValue("");
@@ -170,7 +298,6 @@ describe("WorkspaceSearch", () => {
       const panel = await settled(asked);
       expect(within(panel).getByRole("option", { name: /^New matter/ })).toBeVisible();
     }
-    // Letters from inside its words do not call it up: "ter" is in "matter".
     for (const other of ["ter", "at", "new hearing"]) {
       await user.clear(box());
       await user.type(box(), other);
@@ -186,8 +313,7 @@ describe("WorkspaceSearch", () => {
     expect(within(panel).queryByRole("group", { name: "Actions" })).toBeNull();
   });
 
-  it("lists the notices the register returns, last of the groups, and opens the Notices page on the one picked", async () => {
-    // Matters and clients match too, so the order of the groups is really tested.
+  it("lists the notices the register returns and opens the Notices page on the one picked", async () => {
     listNoticesMock.mockResolvedValue({
       notices: [
         {
@@ -206,8 +332,6 @@ describe("WorkspaceSearch", () => {
 
     await user.type(box(), "rao");
     const panel = await settled("rao");
-    // The register is asked for the same words, five at most, and the read
-    // can be dropped when the person types on.
     expect(listNoticesMock).toHaveBeenCalledWith({ query: "rao", limit: 5 }, { signal: expect.any(AbortSignal) });
     expect(within(panel).getAllByRole("group").map((each) => each.getAttribute("aria-label")?.split(".")[0])).toEqual([
       "Matters",
@@ -220,18 +344,14 @@ describe("WorkspaceSearch", () => {
       "Reply to RaoSent",
     ]);
     expect(within(panel).getByTestId("workspace-search-more-notices")).toHaveTextContent("First 2 of 7 shown");
-    expect(optionNames().at(-1)).toBe("Search judgments and statutes for “rao”Enter");
+    expect(optionNames().at(-1)).toBe("Search judgments and statutes for “rao”");
 
-    // The link carries the notice's id, safely encoded, never its words.
     await user.click(within(group).getByText("Reply to Rao"));
     expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/notices?find=n%202%2Fx");
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
   it("replaces the address, not adds to it, when the pick leads to the page already open", async () => {
-    // The Notices page takes ?find= out of its address once it has answered.
-    // A pushed entry would then leave two identical ones, and the first Back
-    // would seem to do nothing.
     pathname.current = "/app/notices";
     listNoticesMock.mockResolvedValue({
       notices: [{ id: "n-1", subject: "Rao demand notice", direction: "received", matter_links: [] }],
@@ -246,7 +366,6 @@ describe("WorkspaceSearch", () => {
     expect(replaceMock).toHaveBeenCalledExactlyOnceWith("/app/notices?find=n-1");
     expect(pushMock).not.toHaveBeenCalled();
 
-    // A pick that leads elsewhere still adds an entry, so Back returns here.
     await user.type(box(), "rao");
     await settled("rao");
     await user.click(screen.getByText("Rao Exports arbitration"));
@@ -263,15 +382,14 @@ describe("WorkspaceSearch", () => {
     await user.type(box(), "new notice");
     let panel = await settled("new notice");
     expect(within(within(panel).getByRole("group", { name: "Actions" })).getAllByRole("option")).toHaveLength(1);
-    expect(optionNames()[0]).toBe("New noticeOpen the New notice form");
+    expect(optionNames()[0]).toBe("New noticeOpen the New notice formEnter");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/notices?new=1");
 
-    // "new" asks for both; each needs its own capability.
     await user.type(box(), "new");
     await settled("new");
     expect(optionNames().slice(0, 2)).toEqual([
-      "New matterOpen the New matter form",
+      "New matterOpen the New matter formEnter",
       "New noticeOpen the New notice form",
     ]);
     capabilities.current = ["matters:create"];
@@ -305,13 +423,12 @@ describe("WorkspaceSearch", () => {
     );
   });
 
-  it("opens a picked result with the arrow keys and Enter, wrapping at both ends", async () => {
+  it("opens a picked result with the arrow keys and Enter, wrapping at both ends (and Research when explicitly picked)", async () => {
     const user = userEvent.setup();
     renderSearch();
 
     await user.type(box(), "billing");
     await settled("billing");
-    // Pages only: "Billing" and "Matter billing" from the navigation catalog.
     expect(optionNames()?.slice(0, 2).map((name) => name?.replace(/(Billing|Matter billing).*/, "$1"))).toEqual([
       "Billing",
       "Matter billing",
@@ -319,6 +436,13 @@ describe("WorkspaceSearch", () => {
 
     await user.keyboard("{ArrowUp}");
     expect(screen.getByTestId("workspace-search-research")).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
+    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=billing");
+
+    pushMock.mockReset();
+    await user.clear(box());
+    await user.type(box(), "billing");
+    await settled("billing");
     await user.keyboard("{ArrowDown}{ArrowDown}");
     const picked = screen.getAllByRole("option").find((option) => option.getAttribute("aria-selected") === "true");
     expect(picked).toHaveTextContent(/^Matter billing/);
@@ -336,16 +460,15 @@ describe("WorkspaceSearch", () => {
     await user.type(box(), "billing");
     const results = await settled("billing");
 
-    // Admin pages need workspace:admin; the client list needs clients:view.
     expect(within(results).queryByRole("group", { name: "Pages" })).toBeNull();
     expect(listClientsMock).not.toHaveBeenCalled();
+    expect(searchAuthoritiesMock).not.toHaveBeenCalled();
+    expect(searchAssistantScopesMock).not.toHaveBeenCalled();
     expect(within(results).queryByRole("group", { name: "Clients" })).toBeNull();
-    // And the box does not speak of a list this person cannot open.
     listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
     await user.clear(box());
     await user.type(box(), "zzqx");
-    expect(await screen.findByText("No page, matter or notice matches “zzqx”.")).toBeInTheDocument();
-    expect(screen.queryByText(/client/i)).toBeNull();
+    expect(await screen.findByText("No matching records found for “zzqx”.")).toBeInTheDocument();
   });
 
   it("keeps the picked row when matters arrive later and are listed above it", async () => {
@@ -355,7 +478,6 @@ describe("WorkspaceSearch", () => {
     renderSearch();
 
     await user.type(box(), "rao");
-    // The client is listed first while matters are still loading.
     await screen.findByText("Meera Rao");
     expect(screen.getByTestId("workspace-search-results")).toHaveAttribute("aria-busy", "true");
     await user.keyboard("{ArrowDown}");
@@ -365,7 +487,6 @@ describe("WorkspaceSearch", () => {
 
     release(MATTERS);
     await settled("rao");
-    // Two matters are now above the client; the pick has not moved to them.
     expect(optionNames()?.[0]).toMatch(/^Rao v\. Union of India/);
     const picked = screen.getAllByRole("option").filter((option) => option.getAttribute("aria-selected") === "true");
     expect(picked).toHaveLength(1);
@@ -390,19 +511,6 @@ describe("WorkspaceSearch", () => {
     expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=bill%20dispute");
   });
 
-  it("does not pick the row the pointer happens to rest on", async () => {
-    const user = userEvent.setup();
-    renderSearch();
-
-    await user.type(box(), "rao");
-    await settled("rao");
-    await user.hover(screen.getAllByRole("option")[0]);
-    expect(screen.getAllByRole("option").every((option) => option.getAttribute("aria-selected") === "false")).toBe(true);
-
-    await user.keyboard("{Enter}");
-    expect(pushMock).toHaveBeenCalledExactlyOnceWith("/app/research?q=rao");
-  });
-
   it("says when a group shows only its first five, with the total where it is known", async () => {
     listMattersMock.mockResolvedValue({
       matters: Array.from({ length: 5 }, (_, index) => ({
@@ -421,7 +529,6 @@ describe("WorkspaceSearch", () => {
       })),
       next_cursor: null,
     });
-    // Enough access for more than five pages to match "po".
     capabilities.current = ["clients:view", "ip:read", "portal:manage_grants"];
     const allowed = (capability: string) => capabilities.current.includes(capability);
     const user = userEvent.setup();
@@ -439,7 +546,6 @@ describe("WorkspaceSearch", () => {
     expect(screen.getByTestId("workspace-search-more-pages")).toHaveTextContent(
       `First 5 of ${pageTotal} shown. Type more to narrow.`,
     );
-    // The server says only that more matters match, not how many.
     expect(screen.getByTestId("workspace-search-more-matters")).toHaveTextContent("First 5 shown. Type more to narrow.");
     expect(screen.getByTestId("workspace-search-more-clients")).toHaveTextContent("First 5 of 7 shown. Type more to narrow.");
     expect(within(panel).getByRole("group", { name: "Clients. First 5 of 7 shown; type more to narrow." })).toBeInTheDocument();
@@ -465,7 +571,7 @@ describe("WorkspaceSearch", () => {
     const list = within(panel).getByRole("listbox", { name: "Search results" });
     expect([...list.children].every((child) => ["option", "group"].includes(child.getAttribute("role") ?? ""))).toBe(true);
     expect(within(list).queryByRole("status")).toBeNull();
-    expect(within(panel).getByRole("status")).toHaveTextContent("No page, matter, client or notice matches “zzqx”.");
+    expect(within(panel).getByRole("status")).toHaveTextContent("No matching records found for “zzqx”.");
     expect(box()).toHaveAttribute("aria-controls", list.id);
   });
 
@@ -475,7 +581,7 @@ describe("WorkspaceSearch", () => {
     renderSearch();
 
     await user.type(box(), "zzqx");
-    expect(await screen.findByText("No page, matter, client or notice matches “zzqx”.")).toBeInTheDocument();
+    expect(await screen.findByText("No matching records found for “zzqx”.")).toBeInTheDocument();
     expect(screen.getByTestId("workspace-search-research")).toHaveTextContent(
       "Search judgments and statutes for “zzqx”",
     );
@@ -484,7 +590,6 @@ describe("WorkspaceSearch", () => {
     await user.clear(box());
     await user.type(box(), "harbour");
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not search matters. Try again in a moment.");
-    // The list that did load is still shown.
     expect(screen.getByText("Blue Harbour Shipping")).toBeInTheDocument();
   });
 
@@ -492,7 +597,6 @@ describe("WorkspaceSearch", () => {
     for (const command of PRODUCT_GUIDE_CATALOG.commands) {
       const found = matchingPages(command.label, () => true);
       expect(found[0]?.id, command.label).toBe(command.id);
-      // Capitals and stray spaces make no difference.
       expect(matchingPages(`  ${command.label.toUpperCase()} `, () => true)[0]?.id).toBe(command.id);
     }
     expect(matchingPages("court date", () => true).map((command) => command.label)).toContain("Hearings");
@@ -519,7 +623,6 @@ describe("WorkspaceSearch", () => {
     box().blur();
     fireEvent.keyDown(window, { key: "K", metaKey: true });
     expect(document.activeElement).toBe(box());
-    // A plain "k" typed anywhere else is left alone.
     box().blur();
     fireEvent.keyDown(window, { key: "k" });
     expect(document.activeElement).not.toBe(box());

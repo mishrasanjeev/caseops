@@ -11,7 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -40,6 +40,8 @@ import type {
   RecommendationType,
 } from "@/lib/api/schemas";
 import { cn } from "@/lib/cn";
+import { formatLegalDateTime } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 const TYPE_LABEL: Record<RecommendationType, string> = {
   forum: "Forum",
@@ -78,28 +80,41 @@ type GenerateInput = {
   lawyerThinking?: string | null;
 };
 
+const PROGRESS_STAGES = [
+  "Gathering matter facts and retrieving verified authorities…",
+  "Synthesizing grounded legal options for lawyer review…",
+  "Verifying every authority citation against the corpus…",
+] as const;
+
 function formatDateTime(value: string): string {
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  return formatLegalDateTime(value);
 }
 
 export default function MatterRecommendationsPage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
   const queryClient = useQueryClient();
+  const [selectedType, setSelectedType] =
+    useState<RecommendationType>("authority");
   const [pendingType, setPendingType] = useState<RecommendationType | null>(null);
+  const [progressStage, setProgressStage] = useState(0);
   const [selectedObjective, setSelectedObjective] =
     useState<ObjectiveSelection>("default");
   const [lawyerThinking, setLawyerThinking] = useState("");
+
+  useEffect(() => {
+    if (!pendingType) {
+      setProgressStage(0);
+      return;
+    }
+    setProgressStage(0);
+    const stage1 = window.setTimeout(() => setProgressStage(1), 2500);
+    const stage2 = window.setTimeout(() => setProgressStage(2), 7000);
+    return () => {
+      window.clearTimeout(stage1);
+      window.clearTimeout(stage2);
+    };
+  }, [pendingType]);
   // BUG-016 (Ram 2026-04-26): the backend returns actionable 422 detail
   // when citation grounding fails ("Add more detail to the matter
   // description ... or check corpus coverage before retrying.") but
@@ -163,6 +178,7 @@ export default function MatterRecommendationsPage() {
   };
 
   const handleGenerate = (type: RecommendationType) => {
+    setSelectedType(type);
     if (selectedObjective === "custom_goal" && lawyerThinking.trim().length === 0) {
       toast.error("Add lawyer thinking before generating.");
       return;
@@ -212,7 +228,10 @@ export default function MatterRecommendationsPage() {
             <Button
               size="sm"
               data-testid="recommendation-retry-from-banner"
-              onClick={() => generateMutation.mutate(buildGenerateInput(lastError.type))}
+              onClick={() => {
+                setSelectedType(lastError.type);
+                generateMutation.mutate(buildGenerateInput(lastError.type));
+              }}
               disabled={generateMutation.isPending}
             >
               Try again
@@ -231,7 +250,7 @@ export default function MatterRecommendationsPage() {
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4">
           <div>
-            <CardTitle>AI Recommendations</CardTitle>
+            <CardTitle>AI recommendations</CardTitle>
             <CardDescription>
               System-generated decision support with verified citations. These
               rows are not lawyer-owned strategy work product.
@@ -272,22 +291,25 @@ export default function MatterRecommendationsPage() {
             <GenerateButton
               type="authority"
               label="Authority"
+              isActive={selectedType === "authority"}
               pendingType={pendingType}
               disabled={generateMutation.isPending}
               onClick={() => handleGenerate("authority")}
               testId="generate-authority-recommendation"
-              variant="primary"
             />
             <GenerateButton
               type="forum"
               label="Forum"
+              isActive={selectedType === "forum"}
               pendingType={pendingType}
               disabled={generateMutation.isPending}
               onClick={() => handleGenerate("forum")}
+              testId="generate-forum-recommendation"
             />
             <GenerateButton
               type="remedy"
               label="Remedy"
+              isActive={selectedType === "remedy"}
               pendingType={pendingType}
               disabled={generateMutation.isPending}
               onClick={() => handleGenerate("remedy")}
@@ -296,12 +318,34 @@ export default function MatterRecommendationsPage() {
             <GenerateButton
               type="next_best_action"
               label="Next-best action"
+              isActive={selectedType === "next_best_action"}
               pendingType={pendingType}
               disabled={generateMutation.isPending}
               onClick={() => handleGenerate("next_best_action")}
               testId="generate-nba-recommendation"
             />
             </div>
+            {generateMutation.isPending && pendingType ? (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="recommendation-progress"
+                className="flex flex-col gap-1.5 rounded-md border border-[var(--color-brand-100)] bg-[var(--color-brand-50)] px-3 py-2.5 text-xs text-[var(--color-brand-700)]"
+              >
+                <div className="flex items-center justify-between gap-2 font-medium">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    Preparing {TYPE_LABEL[pendingType].toLowerCase()} recommendation
+                  </span>
+                  <span className="tabular-nums">
+                    Step {progressStage + 1} of {PROGRESS_STAGES.length}
+                  </span>
+                </div>
+                <p className="text-[var(--color-ink-2)]">
+                  {PROGRESS_STAGES[progressStage]}
+                </p>
+              </div>
+            ) : null}
           </div>
         </CardHeader>
         <CardContent className="py-5 text-sm text-[var(--color-mute)]">
@@ -387,8 +431,11 @@ function RecommendationCard({
           </CardDescription>
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5 py-5">
-        <p className="text-prose-wide whitespace-pre-line text-sm leading-relaxed text-[var(--color-ink-2)]">
+      <CardContent className="flex min-w-0 flex-col gap-5 py-5">
+        <p
+          className="w-full min-w-0 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--color-ink-2)]"
+          data-testid="recommendation-rationale"
+        >
           {rec.rationale}
         </p>
 
@@ -399,26 +446,26 @@ function RecommendationCard({
             <li
               key={option.id}
               className={cn(
-                "rounded-xl border bg-white p-4",
+                "min-w-0 rounded-xl border bg-white p-4",
                 idx === rec.primary_option_index
                   ? "border-[var(--color-ink-2)] shadow-[var(--shadow-soft)]"
                   : "border-[var(--color-line)]",
               )}
             >
               <div className="flex items-start justify-between gap-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-[11px] font-semibold text-[var(--color-ink-2)]">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-[11px] font-semibold text-[var(--color-ink-2)]">
                       {idx + 1}
                     </span>
-                    <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                    <h3 className="text-sm font-semibold text-[var(--color-ink)] break-words">
                       {option.label}
                     </h3>
                     {idx === rec.primary_option_index ? (
                       <Badge tone="brand">Primary</Badge>
                     ) : null}
                   </div>
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-2)]">
+                  <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--color-ink-2)]">
                     {option.rationale}
                   </p>
                 </div>
@@ -495,7 +542,7 @@ function RecommendationCard({
         <div className="flex items-center justify-between border-t border-[var(--color-line-2)] pt-4">
           <div className="text-xs text-[var(--color-mute)]">
             {rec.decisions.length > 0
-              ? `Last decision: ${rec.decisions[rec.decisions.length - 1]?.decision}`
+              ? `Last decision: ${enumLabel(rec.decisions[rec.decisions.length - 1]?.decision)}`
               : "Not yet decided"}
           </div>
           <div className="flex items-center gap-2">
@@ -530,28 +577,28 @@ function AnalysisBlock({
 }) {
   return (
     <div
-      className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 md:grid-cols-2"
+      className="grid min-w-0 gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 md:grid-cols-2"
       data-testid="recommendation-analysis"
     >
-      <div className="md:col-span-2">
+      <div className="min-w-0 md:col-span-2">
         <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
           Recommendation
         </div>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-2)]">
+        <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--color-ink-2)]">
           {analysis.recommendation}
         </p>
       </div>
       <Detail title="Risk analysis" items={analysis.risk_analysis} />
       <Detail title="Legal impact" items={analysis.legal_impact} />
       <Detail title="Suggested actions" items={analysis.suggested_actions} />
-      <div>
+      <div className="min-w-0">
         <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
           Confidence score
         </div>
-        <p className="mt-2 text-sm capitalize text-[var(--color-ink-2)]">
-          {analysis.confidence_score}
+        <p className="mt-2 text-sm text-[var(--color-ink-2)]">
+          {enumLabel(analysis.confidence_score)}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--color-mute)]">
+        <p className="mt-1 whitespace-pre-line break-words text-xs leading-relaxed text-[var(--color-mute)]">
           {analysis.confidence_explanation}
         </p>
       </div>
@@ -566,11 +613,11 @@ function ConfidenceBadge({ confidence }: { confidence: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize",
+        "inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-medium",
         className,
       )}
     >
-      {confidence} confidence
+      {enumLabel(confidence)} confidence
     </span>
   );
 }
@@ -578,26 +625,28 @@ function ConfidenceBadge({ confidence }: { confidence: string }) {
 function GenerateButton({
   type,
   label,
+  isActive,
   pendingType,
   disabled,
   onClick,
   testId,
-  variant,
 }: {
   type: RecommendationType;
   label: string;
+  isActive: boolean;
   pendingType: RecommendationType | null;
   disabled: boolean;
   onClick: () => void;
   testId?: string;
-  variant?: "primary" | "outline";
 }) {
   const isThisPending = pendingType === type;
   return (
     <Button
-      variant={variant ?? "outline"}
+      variant={isActive ? "primary" : "outline"}
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={isActive}
+      data-active={isActive ? "true" : "false"}
       data-testid={testId}
     >
       {isThisPending ? (

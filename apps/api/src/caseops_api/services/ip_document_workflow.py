@@ -3,19 +3,23 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
     DocumentProcessingAction,
     DocumentProcessingTargetType,
+    IpDocketRecord,
     IpDocument,
     IpDocumentLink,
     IpDocumentTaxonomyAlias,
@@ -93,6 +97,13 @@ from caseops_api.services.ip_operations import (
     _lock_ip_writer_context,
 )
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
+from caseops_api.services.pagination import (
+    Cursor,
+    decode_timestamp_cursor,
+    encode_cursor,
+    keyset_desc_asc,
+)
+from caseops_api.services.record_access_policy import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.storage_governance import (
     StorageQuotaExceeded,
@@ -101,6 +112,7 @@ from caseops_api.services.storage_governance import (
 from caseops_api.services.virus_scan import reject_if_infected
 
 logger = logging.getLogger(__name__)
+IP_DOCUMENT_LIST_MAX_LIMIT = 500
 
 
 def _propagate_private_document_change(
@@ -350,120 +362,327 @@ def _serialize_document(
     document: IpDocument,
     closed_record: bool = False,
 ) -> IpDocumentRecord:
-    with session.no_autoflush:
-        return _serialize_document_snapshot(
-            session, context=context, document=document, closed_record=closed_record
-        )
+    return _serialize_documents_batch(
+        session,
+        context=context,
+        documents=[document],
+        closed_record_by_id={document.id: closed_record},
+    )[0]
 
 
-def _serialize_document_snapshot(
+def _serialize_documents_batch(
     session: Session,
     *,
     context: SessionContext,
-    document: IpDocument,
-    closed_record: bool = False,
-) -> IpDocumentRecord:
-    taxonomy = session.get(IpDocumentTaxonomyEntry, document.taxonomy_entry_id)
-    if taxonomy is None or taxonomy.company_id != document.company_id:
-        raise HTTPException(status_code=500, detail="Document taxonomy integrity failure.")
-    versions = list(
-        session.scalars(
-            select(IpDocumentVersion)
-            .where(
-                IpDocumentVersion.company_id == document.company_id,
-                IpDocumentVersion.document_id == document.id,
+    documents: Sequence[IpDocument],
+    closed_record_by_id: Mapping[str, bool] | None = None,
+    links_by_document: Mapping[str, Sequence[IpDocumentLink]] | None = None,
+) -> list[IpDocumentRecord]:
+    """Serialize a batch of IP documents using a fixed number of IN-clause queries."""
+    if not documents:
+        return []
+    with session.no_autoflush:
+        doc_ids = [doc.id for doc in documents]
+        taxonomy_ids = {doc.taxonomy_entry_id for doc in documents}
+        retired_membership_ids = {
+            doc.retired_by_membership_id
+            for doc in documents
+            if doc.retired_at is not None and doc.retired_by_membership_id is not None
+        }
+
+        taxonomies = {
+            row.id: row
+            for row in session.scalars(
+                select(IpDocumentTaxonomyEntry).where(
+                    IpDocumentTaxonomyEntry.company_id == context.company.id,
+                    IpDocumentTaxonomyEntry.id.in_(taxonomy_ids),
+                )
+            ).all()
+        }
+        all_versions = list(
+            session.scalars(
+                select(IpDocumentVersion)
+                .where(
+                    IpDocumentVersion.company_id == context.company.id,
+                    IpDocumentVersion.document_id.in_(doc_ids),
+                )
+                .order_by(IpDocumentVersion.version.desc())
+            ).all()
+        )
+        versions_by_doc: dict[str, list[IpDocumentVersion]] = defaultdict(list)
+        for version in all_versions:
+            versions_by_doc[version.document_id].append(version)
+
+        jobs = load_latest_processing_jobs(
+            session,
+            company_id=context.company.id,
+            target_type=DocumentProcessingTargetType.IP_DOCUMENT_VERSION,
+            attachment_ids=[row.id for row in all_versions],
+        )
+
+        if links_by_document is None:
+            all_links = list(
+                session.scalars(
+                    select(IpDocumentLink)
+                    .where(
+                        IpDocumentLink.company_id == context.company.id,
+                        IpDocumentLink.document_id.in_(doc_ids),
+                    )
+                    .order_by(IpDocumentLink.created_at, IpDocumentLink.id)
+                ).all()
             )
-            .order_by(IpDocumentVersion.version.desc())
-        ).all()
-    )
-    jobs = load_latest_processing_jobs(
-        session,
-        company_id=context.company.id,
-        target_type=DocumentProcessingTargetType.IP_DOCUMENT_VERSION,
-        attachment_ids=[row.id for row in versions],
-    )
-    links = list(
+            grouped_links: dict[str, list[IpDocumentLink]] = defaultdict(list)
+            for link in all_links:
+                grouped_links[link.document_id].append(link)
+            resolved_links_by_doc: Mapping[str, Sequence[IpDocumentLink]] = grouped_links
+        else:
+            resolved_links_by_doc = links_by_document
+
+        disclosable_ids = disclosable_ip_document_ids(
+            session,
+            company_id=context.company.id,
+            document_ids=set(doc_ids),
+        )
+
+        retired_members: dict[str, CompanyMembership] = {}
+        if retired_membership_ids:
+            retired_members = {
+                member.id: member
+                for member in session.scalars(
+                    select(CompanyMembership)
+                    .options(joinedload(CompanyMembership.user))
+                    .where(
+                        CompanyMembership.company_id == context.company.id,
+                        CompanyMembership.id.in_(retired_membership_ids),
+                    )
+                ).all()
+            }
+
+        records: list[IpDocumentRecord] = []
+        for document in documents:
+            taxonomy = taxonomies.get(document.taxonomy_entry_id)
+            if taxonomy is None or taxonomy.company_id != document.company_id:
+                raise HTTPException(
+                    status_code=500, detail="Document taxonomy integrity failure."
+                )
+            disclosable = document.id in disclosable_ids
+            version_records: list[IpDocumentVersionRecord] = []
+            for row in versions_by_doc.get(document.id, ()):
+                policy = _policy(document, row, domain_disclosure_allowed=disclosable)
+                version_records.append(
+                    IpDocumentVersionRecord(
+                        id=row.id,
+                        version=row.version,
+                        original_filename=row.original_filename,
+                        display_name=row.display_name,
+                        content_type=row.content_type,
+                        size_bytes=row.size_bytes,
+                        sha256_hex=row.sha256_hex,
+                        processing_status=row.processing_status,
+                        extracted_char_count=row.extracted_char_count,
+                        extraction_error=row.extraction_error,
+                        ocr_quality_score=row.ocr_quality_score,
+                        low_ocr_quality=(
+                            row.ocr_quality_score is not None
+                            and row.ocr_quality_score < LOW_OCR_QUALITY_THRESHOLD
+                        ),
+                        ai_eligible=policy.ai_retrieval_allowed,
+                        state=row.state,
+                        uploaded_by_membership_id=row.uploaded_by_membership_id,
+                        locked_by_membership_id=row.locked_by_membership_id,
+                        locked_at=row.locked_at,
+                        created_at=row.created_at,
+                        latest_processing_job=jobs.get(row.id),
+                    )
+                )
+            retirement: IpDocumentRetirementRecord | None = None
+            if document.retired_at is not None and document.retired_by_membership_id is not None:
+                member = retired_members.get(document.retired_by_membership_id)
+                retirement = IpDocumentRetirementRecord(
+                    retired_at=document.retired_at,
+                    retired_by_name=(
+                        member.user.full_name
+                        if member is not None and member.user is not None
+                        else "Former member"
+                    ),
+                    reason=document.retirement_reason or "",
+                )
+            closed_record = bool(
+                closed_record_by_id.get(document.id, False)
+                if closed_record_by_id is not None
+                else False
+            )
+            records.append(
+                IpDocumentRecord(
+                    id=document.id,
+                    taxonomy_key=taxonomy.key,
+                    taxonomy_label=taxonomy.label,
+                    title=document.title,
+                    confidentiality=document.confidentiality,
+                    is_privileged=document.is_privileged,
+                    current_version=document.current_version,
+                    created_by_membership_id=document.created_by_membership_id,
+                    created_at=document.created_at,
+                    updated_at=document.updated_at,
+                    versions=version_records,
+                    links=[
+                        IpDocumentLinkRecord.model_validate(row)
+                        for row in resolved_links_by_doc.get(document.id, ())
+                    ],
+                    retirement=retirement,
+                    read_only_reason=(
+                        "retired"
+                        if document.retired_at is not None
+                        else "closed_record"
+                        if closed_record
+                        else None
+                    ),
+                )
+            )
+        return records
+
+
+def _classify_accessible_documents(
+    session: Session,
+    *,
+    context: SessionContext,
+    documents: Sequence[IpDocument],
+    allow_patent_history: bool,
+    include_history: bool,
+) -> tuple[list[tuple[IpDocument, bool]], dict[str, list[IpDocumentLink]]]:
+    """Batch linked-target visibility, disposal, and closed-record classification.
+
+    Mirrors ``_assert_document_targets_accessible`` and
+    ``_history_access_is_closed_record`` in fixed batch queries without emitting
+    per-hidden-row access-denied commits, and returns preloaded links for batch
+    serialization.
+    """
+    if not documents:
+        return [], {}
+    doc_ids = [doc.id for doc in documents]
+    all_links = list(
         session.scalars(
             select(IpDocumentLink)
             .where(
-                IpDocumentLink.company_id == document.company_id,
-                IpDocumentLink.document_id == document.id,
+                IpDocumentLink.company_id == context.company.id,
+                IpDocumentLink.document_id.in_(doc_ids),
             )
             .order_by(IpDocumentLink.created_at, IpDocumentLink.id)
         ).all()
     )
-    version_records: list[IpDocumentVersionRecord] = []
-    disclosable = document.id in disclosable_ip_document_ids(
-        session, company_id=context.company.id, document_ids={document.id}
-    )
-    for row in versions:
-        policy = _policy(document, row, domain_disclosure_allowed=disclosable)
-        version_records.append(
-            IpDocumentVersionRecord(
-                id=row.id,
-                version=row.version,
-                original_filename=row.original_filename,
-                display_name=row.display_name,
-                content_type=row.content_type,
-                size_bytes=row.size_bytes,
-                sha256_hex=row.sha256_hex,
-                processing_status=row.processing_status,
-                extracted_char_count=row.extracted_char_count,
-                extraction_error=row.extraction_error,
-                ocr_quality_score=row.ocr_quality_score,
-                low_ocr_quality=(
-                    row.ocr_quality_score is not None
-                    and row.ocr_quality_score < LOW_OCR_QUALITY_THRESHOLD
-                ),
-                ai_eligible=policy.ai_retrieval_allowed,
-                state=row.state,
-                uploaded_by_membership_id=row.uploaded_by_membership_id,
-                locked_by_membership_id=row.locked_by_membership_id,
-                locked_at=row.locked_at,
-                created_at=row.created_at,
-                latest_processing_job=jobs.get(row.id),
+    links_by_document: dict[str, list[IpDocumentLink]] = defaultdict(list)
+    targets_by_type: dict[str, set[str]] = defaultdict(set)
+    for link in all_links:
+        links_by_document[link.document_id].append(link)
+        if link.target_type != "docket":
+            targets_by_type[link.target_type].add(link.target_id)
+
+    target_dockets: dict[tuple[str, str], str] = {}
+    for target_type, target_ids in targets_by_type.items():
+        model = IP_DOCUMENT_CHILD_TARGET_MODELS.get(target_type)
+        if model is None:
+            continue
+        target_rows = session.execute(
+            select(model.id, model.docket_id).where(
+                model.company_id == context.company.id,
+                model.id.in_(target_ids),
             )
+        ).all()
+        target_dockets.update(
+            {
+                (target_type, str(target_id)): str(docket_id)
+                for target_id, docket_id in target_rows
+            }
         )
-    return IpDocumentRecord(
-        id=document.id,
-        taxonomy_key=taxonomy.key,
-        taxonomy_label=taxonomy.label,
-        title=document.title,
-        confidentiality=document.confidentiality,
-        is_privileged=document.is_privileged,
-        current_version=document.current_version,
-        created_by_membership_id=document.created_by_membership_id,
-        created_at=document.created_at,
-        updated_at=document.updated_at,
-        versions=version_records,
-        links=[IpDocumentLinkRecord.model_validate(row) for row in links],
-        retirement=_retirement_record(session, document=document),
-        read_only_reason=(
-            "retired"
-            if document.retired_at is not None
-            else "closed_record"
-            if closed_record
-            else None
-        ),
+
+    all_docket_ids: set[str] = set()
+    doc_docket_ids: dict[str, set[str]] = {}
+    invalid_doc_ids: set[str] = set()
+    for doc in documents:
+        resolved_dockets: set[str] = set()
+        for link in links_by_document.get(doc.id, ()):
+            docket_id = (
+                link.target_id
+                if link.target_type == "docket"
+                else target_dockets.get((link.target_type, link.target_id))
+            )
+            if docket_id is None:
+                invalid_doc_ids.add(doc.id)
+                break
+            resolved_dockets.add(docket_id)
+            all_docket_ids.add(docket_id)
+        doc_docket_ids[doc.id] = resolved_dockets
+
+    visible_dockets: dict[str, tuple[bool, bool, str, bool]] = {}
+    if all_docket_ids:
+        docket_rows = session.execute(
+            select(
+                IpDocketRecord.id,
+                IpDocketRecord.is_active,
+                IpDocketRecord.archived_by_matter_disposal,
+                IpDocketRecord.record_type,
+                IpDocketRecord.restricted,
+            ).where(
+                IpDocketRecord.company_id == context.company.id,
+                IpDocketRecord.id.in_(all_docket_ids),
+                visible_ip_dockets_filter(session, context=context),
+            )
+        ).all()
+        visible_dockets = {
+            str(row.id): (
+                bool(row.is_active),
+                bool(row.archived_by_matter_disposal),
+                str(row.record_type),
+                bool(row.restricted),
+            )
+            for row in docket_rows
+        }
+
+    from caseops_api.services.ip_specialist_contracts import (
+        RECORD_TYPES as specialist_types,
     )
 
+    patent_history_types = {"patent_family", "patent_application", *specialist_types}
+    visible_pairs: list[tuple[IpDocument, bool]] = []
+    for doc in documents:
+        if doc.id in invalid_doc_ids:
+            continue
+        docket_ids = doc_docket_ids.get(doc.id, set())
+        all_visible_not_disposed = True
+        all_open = True
+        for did in docket_ids:
+            info = visible_dockets.get(did)
+            if info is None:
+                all_visible_not_disposed = False
+                break
+            is_active, archived_by_disposal, record_type, restricted = info
+            if archived_by_disposal:
+                all_visible_not_disposed = False
+                break
+            is_open = is_active or (
+                allow_patent_history
+                and record_type in patent_history_types
+                and restricted
+            )
+            if not is_open:
+                all_open = False
+        if not all_visible_not_disposed:
+            continue
+        if all_open:
+            visible_pairs.append((doc, False))
+        elif include_history:
+            visible_pairs.append((doc, True))
 
-def _retirement_record(
-    session: Session, *, document: IpDocument
-) -> IpDocumentRetirementRecord | None:
-    if document.retired_at is None or document.retired_by_membership_id is None:
-        return None
-    member = session.scalar(
-        select(CompanyMembership).where(
-            CompanyMembership.id == document.retired_by_membership_id,
-            CompanyMembership.company_id == document.company_id,
-        )
-    )
-    return IpDocumentRetirementRecord(
-        retired_at=document.retired_at,
-        retired_by_name=member.user.full_name if member is not None else "Former member",
-        reason=document.retirement_reason or "",
-    )
+    return visible_pairs, links_by_document
+
+
+def _document_is_after_cursor(doc: IpDocument, cursor: Cursor) -> bool:
+    doc_ts = doc.updated_at
+    cur_ts = cursor.updated_at
+    if (doc_ts.tzinfo is None) != (cur_ts.tzinfo is None):
+        doc_ts = doc_ts.replace(tzinfo=UTC) if doc_ts.tzinfo is None else doc_ts.astimezone(UTC)
+        cur_ts = cur_ts.replace(tzinfo=UTC) if cur_ts.tzinfo is None else cur_ts.astimezone(UTC)
+    return doc_ts < cur_ts or (doc_ts == cur_ts and doc.id > cursor.id)
 
 
 def list_ip_documents(
@@ -472,8 +691,11 @@ def list_ip_documents(
     context: SessionContext,
     docket_id: str | None = None,
     include_history: bool = False,
+    limit: int | None = None,
+    cursor: str | None = None,
+    include_total: bool = True,
 ) -> IpDocumentListResponse:
-    """Every document the viewer may open, newest first, never truncated.
+    """Every document the viewer may open, newest first, bounded by keyset chunks.
 
     With ``docket_id`` the list is the docket's citable document set: documents
     linked to the docket itself or to one of its events or deadlines, the same
@@ -481,10 +703,19 @@ def list_ip_documents(
     Retired documents are left out unless ``include_history`` is set; the history
     view also follows documents onto closed dockets the viewer may still open.
     """
+    decoded_cursor = (
+        decode_timestamp_cursor(cursor, detail="Invalid document pagination cursor.")
+        if cursor is not None
+        else None
+    )
+    bounded_limit = (
+        max(1, min(limit, IP_DOCUMENT_LIST_MAX_LIMIT)) if limit is not None else None
+    )
+    chunk_size = min(max((bounded_limit or 100) * 2, 50), 200)
 
-    statement = select(IpDocument).where(IpDocument.company_id == context.company.id)
+    base_statement = select(IpDocument).where(IpDocument.company_id == context.company.id)
     if docket_id is not None:
-        statement = statement.where(
+        base_statement = base_statement.where(
             IpDocument.id.in_(
                 select(IpDocumentLink.document_id).where(
                     docket_scoped_document_links(
@@ -494,49 +725,91 @@ def list_ip_documents(
             )
         )
     if not include_history:
-        statement = statement.where(IpDocument.retired_at.is_(None))
-    rows = list(
-        session.scalars(statement.order_by(IpDocument.updated_at.desc(), IpDocument.id)).all()
+        base_statement = base_statement.where(IpDocument.retired_at.is_(None))
+
+    collected_visible: list[tuple[IpDocument, bool]] = []
+    links_by_document: dict[str, list[IpDocumentLink]] = {}
+    total_visible = 0
+
+    scan_ts: datetime | None = (
+        decoded_cursor.updated_at if (decoded_cursor is not None and not include_total) else None
     )
-    # Every acceptance path below ends in the docket visibility check, which
-    # audits and commits each denial. Drop documents on a docket the viewer
-    # cannot see with the batched form of that rule first: a list read is not
-    # an access attempt per hidden row, and one commit per hidden document
-    # timed a restricted member's list out (504 after 120 s on production).
-    accessible = get_accessible_ip_document_ids(
-        session, context=context, document_ids={row.id for row in rows}
+    scan_id: str | None = (
+        decoded_cursor.id if (decoded_cursor is not None and not include_total) else None
     )
-    visible: list[IpDocumentRecord] = []
-    for row in rows:
-        if row.id not in accessible:
-            continue
-        closed_record = False
-        try:
-            if include_history:
-                closed_record = _history_access_is_closed_record(
-                    session,
-                    context=context,
-                    document_id=row.id,
-                    allow_patent_history=docket_id is not None,
-                )
-            else:
-                _assert_document_targets_accessible(
-                    session,
-                    context=context,
-                    document_id=row.id,
-                    # Docket-scoped reads keep the patent and specialist history rule.
-                    allow_patent_history=docket_id is not None,
-                )
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                continue
-            raise
-        visible.append(
-            _serialize_document(
-                session, context=context, document=row, closed_record=closed_record
+
+    while True:
+        chunk_statement = base_statement
+        if scan_ts is not None and scan_id is not None:
+            chunk_statement = chunk_statement.where(
+                keyset_desc_asc(IpDocument.updated_at, IpDocument.id, scan_ts, scan_id)
             )
+        chunk = list(
+            session.scalars(
+                chunk_statement.order_by(
+                    IpDocument.updated_at.desc(), IpDocument.id.asc()
+                ).limit(chunk_size)
+            ).all()
         )
-    return IpDocumentListResponse(items=visible, total=len(visible))
+        if not chunk:
+            break
+        chunk_visible, chunk_links = _classify_accessible_documents(
+            session,
+            context=context,
+            documents=chunk,
+            allow_patent_history=docket_id is not None,
+            include_history=include_history,
+        )
+        total_visible += len(chunk_visible)
+        for doc, closed in chunk_visible:
+            if (
+                include_total
+                and decoded_cursor is not None
+                and not _document_is_after_cursor(doc, decoded_cursor)
+            ):
+                continue
+            if bounded_limit is None or len(collected_visible) < bounded_limit + 1:
+                collected_visible.append((doc, closed))
+                if bounded_limit is None or len(collected_visible) <= bounded_limit:
+                    links_by_document[doc.id] = chunk_links.get(doc.id, [])
+            if (
+                not include_total
+                and bounded_limit is not None
+                and len(collected_visible) > bounded_limit
+            ):
+                break
+        if (
+            not include_total
+            and bounded_limit is not None
+            and len(collected_visible) > bounded_limit
+        ):
+            break
+        if len(chunk) < chunk_size:
+            break
+        scan_ts = chunk[-1].updated_at
+        scan_id = chunk[-1].id
+
+    has_more = bounded_limit is not None and len(collected_visible) > bounded_limit
+    visible_pairs = (
+        collected_visible[:bounded_limit] if bounded_limit is not None else collected_visible
+    )
+    visible = _serialize_documents_batch(
+        session,
+        context=context,
+        documents=[doc for doc, _ in visible_pairs],
+        closed_record_by_id={doc.id: closed for doc, closed in visible_pairs},
+        links_by_document=links_by_document,
+    )
+    next_cursor = (
+        encode_cursor(visible_pairs[-1][0].updated_at, visible_pairs[-1][0].id)
+        if has_more and visible_pairs
+        else None
+    )
+    return IpDocumentListResponse(
+        items=visible,
+        total=total_visible if include_total else None,
+        next_cursor=next_cursor,
+    )
 
 
 def docket_scoped_document_links(*, company_id: str, docket_id: str):
@@ -611,18 +884,19 @@ def list_linked_ip_documents(
             .order_by(IpDocument.updated_at.desc(), IpDocument.id)
         ).all()
     )
-    visible: list[IpDocumentRecord] = []
-    for row in rows:
-        try:
-            _assert_document_targets_accessible(
-                session, context=context, document_id=row.id, allow_patent_history=True
-            )
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                continue
-            raise
-        visible.append(_serialize_document(session, context=context, document=row))
-    return visible
+    visible_pairs, links_by_document = _classify_accessible_documents(
+        session,
+        context=context,
+        documents=rows,
+        allow_patent_history=True,
+        include_history=False,
+    )
+    return _serialize_documents_batch(
+        session,
+        context=context,
+        documents=[doc for doc, _ in visible_pairs],
+        links_by_document=links_by_document,
+    )
 
 
 def get_ip_document(
@@ -712,7 +986,9 @@ def get_ip_document_version_for_download(
 def _lock_document_name_allocator(session: Session, *, company_id: str) -> None:
     """Serialize tenant naming before any document/version row is locked."""
 
-    company = session.scalar(select(Company.id).where(Company.id == company_id).with_for_update())
+    company = session.scalar(
+        select(Company.id).where(Company.id == company_id).with_for_update(key_share=True)
+    )
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
 

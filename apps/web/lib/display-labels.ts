@@ -41,6 +41,13 @@ export const FORUM_LEVEL_LABELS: Record<string, string> = {
   advisory: "Advisory",
 };
 
+export function forumLevelLabel(
+  value: string | null | undefined,
+  fallback = "",
+): string {
+  return codeLabel(value, FORUM_LEVEL_LABELS) || fallback;
+}
+
 export const TASK_STATUS_LABELS: Record<string, string> = {
   todo: "To do",
   in_progress: "In progress",
@@ -199,12 +206,105 @@ const CODE_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const ENUM_SHAPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
 /** Words inside a code that are written in capitals. */
-const ACRONYMS = new Set(["ai", "api", "cnr", "gst", "id", "ip", "kyc", "mfa", "ocr", "pdf", "sms", "sso", "tds", "url"]);
+const ACRONYMS = new Set([
+  "ai", "api", "bns", "bnss", "bsa", "cnr", "cpc", "drat", "drt", "fema", "fir",
+  "gst", "gstin", "hc", "hsn", "id", "inr", "ip", "ipc", "kyc", "mfa", "msa",
+  "nclat", "nclt", "nda", "ocr", "otp", "pan", "pdf", "pil", "pmla", "rti",
+  "sac", "sc", "slp", "sms", "sow", "sso", "tds", "url", "wipo",
+]);
+
+/** Tokens with fixed mixed casing preserved by sentenceCase and plainWords. */
+const MIXED_CASE_TOKENS: Record<string, string> = {
+  crpc: "CrPC",
+  caseops: "CaseOps",
+  ecourts: "eCourts",
+  whatsapp: "WhatsApp",
+  outlook: "Outlook",
+};
+
+/** Multi-word proper nouns restored after sentence-casing individual words. */
+const PROPER_NOUN_PHRASES: Array<[RegExp, string]> = [
+  [/\bsupreme court\b/gi, "Supreme Court"],
+  [/\bdelhi high court\b/gi, "Delhi High Court"],
+  [/\bbombay high court\b/gi, "Bombay High Court"],
+  [/\bkarnataka high court\b/gi, "Karnataka High Court"],
+  [/\bmadras high court\b/gi, "Madras High Court"],
+  [/\btelangana high court\b/gi, "Telangana High Court"],
+  [/\bhigh court\b/gi, "High Court"],
+  [/\bgoogle drive\b/gi, "Google Drive"],
+  [/\bgoogle calendar\b/gi, "Google Calendar"],
+  [/\bindia code\b/gi, "India Code"],
+  [/\boutside counsel\b/gi, "Outside Counsel"],
+];
+
+function formatToken(token: string, isFirst: boolean): string {
+  // Handle slash-separated or hyphen-separated parts like "SAC/HSN" or "In-app".
+  if (token.includes("/") && !token.startsWith("http")) {
+    return token
+      .split("/")
+      .map((part, idx) => formatToken(part, isFirst && idx === 0))
+      .join("/");
+  }
+  const match = /^([^A-Za-z0-9]*)([A-Za-z0-9-]+)([^A-Za-z0-9]*)$/.exec(token);
+  if (!match) return token;
+  const [, lead, core, trail] = match;
+  if (core.includes("-")) {
+    const parts = core.split("-").map((part, idx) => formatToken(part, isFirst && idx === 0));
+    return `${lead}${parts.join("-")}${trail}`;
+  }
+  const lower = core.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, lower)) {
+    return `${lead}${MIXED_CASE_TOKENS[lower]}${trail}`;
+  }
+  if (ACRONYMS.has(lower)) {
+    return `${lead}${lower.toUpperCase()}${trail}`;
+  }
+  if (isFirst) {
+    return `${lead}${lower.charAt(0).toUpperCase()}${lower.slice(1)}${trail}`;
+  }
+  return `${lead}${lower}${trail}`;
+}
+
+/**
+ * Smart sentence case for UI headings, tabs, buttons, and badges (BUG-006):
+ * capitalises the first word while preserving Indian legal/domain acronyms
+ * (KYC, PAN, GSTIN, PDF, CNR, IP, AI, OCR, OTP, INR, HSN, SAC, RTI, PIL,
+ * FEMA, PMLA, CPC, CrPC, IPC, BNS, BNSS, BSA) and proper nouns (High Court,
+ * Supreme Court, CaseOps, Google Drive, eCourts, WhatsApp, Outlook).
+ */
+export function sentenceCase(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return value;
+  const tokens = trimmed.split(/(\s+)/);
+  let seenWord = false;
+  let result = tokens
+    .map((segment) => {
+      if (/^\s+$/.test(segment)) return segment;
+      const formatted = formatToken(segment, !seenWord);
+      seenWord = true;
+      return formatted;
+    })
+    .join("");
+  for (const [pattern, replacement] of PROPER_NOUN_PHRASES) {
+    result = result.replace(pattern, replacement);
+  }
+  return result;
+}
 
 function wordsOf(code: string): string {
-  const words = code.split("_").map((word) => (ACRONYMS.has(word) ? word.toUpperCase() : word));
+  const words = code.split("_").map((word) => {
+    if (Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, word)) {
+      return MIXED_CASE_TOKENS[word];
+    }
+    return ACRONYMS.has(word) ? word.toUpperCase() : word;
+  });
   const first = words[0];
-  words[0] = first.charAt(0).toUpperCase() + first.slice(1);
+  if (
+    !ACRONYMS.has(code.split("_")[0]) &&
+    !Object.prototype.hasOwnProperty.call(MIXED_CASE_TOKENS, code.split("_")[0])
+  ) {
+    words[0] = first.charAt(0).toUpperCase() + first.slice(1);
+  }
   return words.join(" ");
 }
 

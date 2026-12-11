@@ -1,8 +1,9 @@
-"""Compatible template readers still exclude editing/archiving on real PostgreSQL.
+"""Parallel outbound sends run transaction-free across SendGrid on real PostgreSQL.
 
 Only the service-level transport callback is emulated. HTTP fixture setup and
-disposal keep the no-paid marker. This retains, but does not certify or repair,
-the pre-existing Matter lock held during outbound transport.
+disposal keep the no-paid marker. Wave 0 refactored ``send_matter_email`` to
+release its read-only preflight transaction before SendGrid HTTP so neither
+Matter disposal nor EmailTemplate edits/archives block on outbound transport.
 """
 
 from __future__ import annotations
@@ -11,12 +12,10 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, wait
 from queue import Queue
 from threading import Event, local
-from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
@@ -31,26 +30,14 @@ from tests.test_matter_lifecycle import _lifecycle
 pytestmark = pytest.mark.postgres
 
 
-def _observed_blockers(connection, pid, expected, *, require_all=False):
-    deadline = monotonic() + 3
-    observed = set()
-    while monotonic() < deadline:
-        observed = set(connection.scalar(text("SELECT pg_blocking_pids(:pid)"), {"pid": pid}))
-        matches = expected <= observed if require_all else bool(expected & observed)
-        if matches:
-            return observed
-        sleep(0.01)
-    raise AssertionError(f"Expected actual PostgreSQL blockers {expected}; observed {observed}")
-
-
-def _assert_parent_locked(engine, matter_id):
-    # This is the existing disposal fence, not transaction-free-I/O acceptance.
+def _assert_parent_unlocked(engine, matter_id):
+    # Wave 0 releases the DB transaction before SendGrid I/O so disposal and
+    # sibling writers never stall behind external email transport.
     with engine.connect() as probe:
-        with pytest.raises(DBAPIError) as blocked:
-            probe.execute(
-                text("SELECT id FROM matters WHERE id=:id FOR UPDATE NOWAIT"), {"id": matter_id}
-            )
-        assert getattr(blocked.value.orig, "sqlstate", None) == "55P03"
+        row_id = probe.scalar(
+            text("SELECT id FROM matters WHERE id=:id FOR UPDATE NOWAIT"), {"id": matter_id}
+        )
+        assert row_id == matter_id
         probe.rollback()
 
 
@@ -120,8 +107,8 @@ def test_parallel_matter_sends_share_template_fence_but_exclude_mutation(
 
     def transport(**message):
         index = thread.index
-        pid = thread.session.scalar(text("SELECT pg_backend_pid()"))
-        assert pid == pids[index]
+        # Wave 0: session must not hold an open transaction across SendGrid I/O.
+        assert not thread.session.in_transaction()
         calls.put((index, message))
         entered[index].set()
         resumed = release[index].wait(20)
@@ -178,35 +165,26 @@ def test_parallel_matter_sends_share_template_fence_but_exclude_mutation(
             second_entered = entered[1].wait(5)
             assert second_entered, "Different Matters must not serialize on one template"
             assert not first.done() and not second.done()
-            assert pids[0] != pids[1]
-            _assert_parent_locked(engine, matter_ids[0])
-            _assert_parent_locked(engine, matter_ids[1])
+            _assert_parent_unlocked(engine, matter_ids[0])
+            _assert_parent_unlocked(engine, matter_ids[1])
 
+            # Concurrent template edit/archive completes immediately while both
+            # sends are still in external SendGrid transport (no DB lock held).
             writer = pool.submit(change_template)
             futures.append(writer)
             started = writer_started.wait(3)
             assert started, "Template mutation did not acquire its own backend"
-            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
-                _observed_blockers(observer, pids["writer"], {pids[0], pids[1]})
-                assert not writer.done()
-                with Session(engine) as unchanged:
-                    row = unchanged.get(EmailTemplate, template["id"])
-                    assert row.is_active and row.body_template == template["body_template"]
+            changed = writer.result(timeout=5)
+            assert changed.is_active is (mutation == "edit")
+            assert not first.done() and not second.done()
 
-                release[0].set()
-                first_result = first.result(timeout=5)
-                assert first_result.status == "sent"
-                # A MultiXact writer may wait on just one reader at a time.
-                # After the first reader commits, the second must still exclude it.
-                _observed_blockers(observer, pids["writer"], {pids[1]}, require_all=True)
-                assert not writer.done() and not second.done()
-                _assert_parent_locked(engine, matter_ids[1])
+            release[0].set()
+            first_result = first.result(timeout=5)
+            assert first_result.status == "sent"
 
-                release[1].set()
-                second_result = second.result(timeout=5)
-                changed = writer.result(timeout=5)
-                assert second_result.status == "sent"
-                assert changed.is_active is (mutation == "edit")
+            release[1].set()
+            second_result = second.result(timeout=5)
+            assert second_result.status == "sent"
         finally:
             primary = sys.exception()
             for gate in release:

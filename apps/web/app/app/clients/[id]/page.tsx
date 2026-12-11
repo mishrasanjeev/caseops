@@ -36,6 +36,10 @@ import {
   unassignClientFromMatter,
   type ClientMatterLink,
 } from "@/lib/api/endpoints";
+import {
+  CLIENT_KYC_LINK_REQUIRED_MESSAGE,
+  kycStatusLabel,
+} from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 
 
@@ -73,7 +77,6 @@ export default function ClientProfilePage() {
     onSuccess: async () => {
       toast.success("Client restored.");
       await queryClient.invalidateQueries({ queryKey: ["clients"] });
-      await queryClient.invalidateQueries({ queryKey: ["clients", clientId] });
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Could not restore client."));
@@ -102,7 +105,9 @@ export default function ClientProfilePage() {
   const kycTone =
     c.kyc_status === "verified"
       ? "success"
-      : c.kyc_status === "rejected" || c.kyc_status === "expired"
+      : c.kyc_status === "rejected" ||
+          c.kyc_status === "expired" ||
+          c.kyc_status === "required"
         ? "warning"
         : c.kyc_status === "submitted" ||
             c.kyc_status === "under_review" ||
@@ -169,7 +174,7 @@ export default function ClientProfilePage() {
               KYC
             </div>
             <div className="mt-1 flex items-center gap-2">
-              <Badge tone={kycTone}>{c.kyc_status.replace("_", " ")}</Badge>
+              <Badge tone={kycTone}>{kycStatusLabel(c.kyc_status)}</Badge>
               {c.kyc_status === "verified" ? (
                 <ShieldCheck
                   className="h-4 w-4 text-[var(--color-brand-600)]"
@@ -283,6 +288,7 @@ export default function ClientProfilePage() {
         clientId={c.id}
         clientName={c.name}
         clientIsActive={c.is_active}
+        clientKycStatus={c.kyc_status}
         matters={c.matters}
       />
 
@@ -311,11 +317,13 @@ function ClientMattersCard({
   clientId,
   clientName,
   clientIsActive,
+  clientKycStatus,
   matters,
 }: {
   clientId: string;
   clientName: string;
   clientIsActive: boolean;
+  clientKycStatus: string;
   matters: ClientMatterLink[];
 }) {
   const queryClient = useQueryClient();
@@ -330,7 +338,9 @@ function ClientMattersCard({
     ? "Your role can view these matters but cannot link or unlink them."
     : !clientIsActive
       ? "This client is archived. Restore it to link it to matters."
-      : null;
+      : clientKycStatus !== "verified"
+        ? CLIENT_KYC_LINK_REQUIRED_MESSAGE
+        : null;
 
   const refresh = async () => {
     await Promise.all([

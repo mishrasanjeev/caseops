@@ -53,7 +53,7 @@ def test_complete_production_staging_caller_inventory() -> None:
         _, calls = _calls(source)
         if calls:
             observed[path.name] = len(calls)
-    assert observed == {"communications.py": 2, "gmail_sync.py": 1, "drive_sync.py": 1}
+    assert observed == {"communications.py": 3, "gmail_sync.py": 1, "drive_sync.py": 1}
 
 
 @pytest.mark.parametrize("filename", ["communications.py", "gmail_sync.py", "drive_sync.py"])

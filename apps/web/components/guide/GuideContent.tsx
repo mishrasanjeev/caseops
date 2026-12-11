@@ -140,7 +140,11 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
       >
         <Frame inWorkspace={inWorkspace}>
           <span
-            className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-600)]"
+            className={
+              inWorkspace
+                ? "text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-brand-600)]"
+                : "text-[0.8125rem] font-medium text-[var(--color-mute)]"
+            }
             data-guide-version={PRODUCT_GUIDE_CATALOG.content_version}
           >
             User guide · {PRODUCT_GUIDE_CATALOG.display_version} · 2026
@@ -149,7 +153,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
             className={
               inWorkspace
                 ? "mt-2 max-w-4xl font-display text-2xl font-normal leading-tight tracking-tight text-[var(--color-ink)] md:text-3xl"
-                : "mt-3 max-w-4xl font-display text-4xl font-normal leading-[1.1] tracking-tight text-[var(--color-ink)] md:text-[3.25rem]"
+                : "font-display mt-3.5 max-w-[22ch] text-balance text-[clamp(2.25rem,1.3rem+3vw,3.5rem)] font-normal leading-[1.05] tracking-[-0.024em] text-[var(--color-ink)]"
             }
           >
             How to run your practice on CaseOps.
@@ -158,7 +162,7 @@ export function GuideContent({ variant = "public" }: { variant?: GuideVariant })
             className={
               inWorkspace
                 ? "mt-2 max-w-2xl text-sm leading-relaxed text-[var(--color-mute)] md:text-base"
-                : "mt-5 max-w-2xl text-[17px] leading-relaxed text-[var(--color-mute)]"
+                : "mt-4 max-w-[56ch] text-[1.0625rem] leading-relaxed text-[var(--color-ink-2)]"
             }
           >
             A linear, end-to-end read for partners, associates, general counsel and legal

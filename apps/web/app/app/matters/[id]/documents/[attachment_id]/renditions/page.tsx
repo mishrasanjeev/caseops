@@ -78,12 +78,6 @@ const PDFViewer = dynamic(
   },
 );
 
-const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-};
-
 const selectClass =
   "h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-2)]";
 
@@ -117,7 +111,7 @@ function tableCopyText(rows: TableRows): string {
 }
 
 function dateLabel(value: string | null | undefined): string {
-  return formatLegalDate(value ?? null, DATE_OPTIONS);
+  return formatLegalDate(value ?? null);
 }
 
 function languagesLabel(rendition: RenditionSummary): string {
@@ -318,7 +312,7 @@ export default function AttachmentRenditionsPage() {
           >
             <Button variant="outline" size="sm" href={viewOriginalHref} data-testid="renditions-view-original">
               <Eye className="h-4 w-4" aria-hidden />
-              View Original
+              View original
             </Button>
             <Button
               type="button"
@@ -342,7 +336,7 @@ export default function AttachmentRenditionsPage() {
               data-testid="renditions-view-translation"
             >
               <Languages className="h-4 w-4" aria-hidden />
-              View Translation
+              View translation
             </Button>
             {selected.has_output_file ? (
               <DownloadButton
@@ -564,7 +558,7 @@ function VersionPicker({
                 <span>
                   <RenditionStatusBadge
                     label={renditionStatusLabel(rendition)}
-                    tone={renditionStatusTone(rendition.status)}
+                    tone={renditionStatusTone(rendition)}
                   />
                 </span>
               </button>
@@ -590,7 +584,7 @@ function VersionStatus({
         <span className="font-medium text-[var(--color-ink)]">{versionLabel(rendition)}</span>
         <RenditionStatusBadge
           label={renditionStatusLabel(rendition)}
-          tone={renditionStatusTone(rendition.status)}
+          tone={renditionStatusTone(rendition)}
         />
         <span className="tabular-nums">
           {rendition.pages_ok} read · {rendition.pages_review} need review · {rendition.pages_failed}{" "}
@@ -1009,6 +1003,7 @@ function useRenditionInvalidation(matterId: string, attachmentId: string) {
         queryKey: attachmentRenditionsQueryKey(matterId, attachmentId),
       }),
       queryClient.invalidateQueries({ queryKey: matterRenditionsQueryKey(matterId) }),
+      queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] }),
     ]);
 }
 
@@ -1047,7 +1042,7 @@ function DownloadButton({
       ) : (
         <Download className="h-4 w-4" aria-hidden />
       )}
-      Download Translated PDF
+      Download translated PDF
     </Button>
   );
 }

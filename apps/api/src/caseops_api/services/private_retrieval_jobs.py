@@ -20,7 +20,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import (
+    Text,
     and_,
+    cast,
     delete,
     exists,
     false,
@@ -31,7 +33,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from caseops_api.db.models import (
     Client,
@@ -63,9 +65,12 @@ from caseops_api.services.private_retrieval import (
     apply_private_projection_event,
     create_shadow_private_generation,
     ensure_active_private_generation,
+    has_private_projection_pgvector,
     insert_private_projection_batch,
     mark_private_generation_ready,
     normalize_private_projection_text,
+    private_projection_pgvector_column,
+    private_projection_pgvector_update,
     private_source_projection_text,
     private_source_version,
 )
@@ -78,6 +83,8 @@ logger = logging.getLogger(__name__)
 # volume with enough headroom that the automatic repair path can actually
 # finish inside the maintenance job's 4 GiB and 900 s.
 MAX_PRIVATE_REBUILD_PROJECTIONS = 50_000
+MAX_PRIVATE_SOURCE_SCAN_BATCH = 500
+MAX_PRIVATE_REUSE_SCAN_BATCH = 1_000
 MAX_PRIVATE_PROVIDER_BATCH = 32
 MAX_PRIVATE_WRITE_BATCH = 50
 MAX_PRIVATE_EMBED_TEXT_CHARS = 4_000
@@ -321,6 +328,7 @@ def purge_retained_private_payloads(
     bounded_batch = max(1, min(int(batch_size), MAX_PRIVATE_RETAINED_PURGE_BATCH))
     bounded_batches = max(1, min(int(max_batches), MAX_PRIVATE_RETAINED_PURGE_BATCHES))
     table = PrivateIndexProjection.__table__
+    use_pgvector = has_private_projection_pgvector(session)
     purged = 0
     batches = 0
     for condition, order in _retained_payload_reads(company_id):
@@ -336,17 +344,25 @@ def purge_retained_private_payloads(
             )
             if not ids:
                 break
-            result = session.execute(
-                update(table)
-                .where(table.c.id.in_(ids), condition)
-                .values(
-                    label="",
-                    content_text="",
-                    embedding_json=None,
-                    embedding_dimensions=None,
-                    updated_at=datetime.now(UTC),
+            purge_values = {
+                "label": "",
+                "content_text": "",
+                "embedding_json": None,
+                "embedding_dimensions": None,
+                "updated_at": datetime.now(UTC),
+            }
+            if use_pgvector:
+                purge_stmt = private_projection_pgvector_update(
+                    and_(table.c.id.in_(ids), condition),
+                    purge_values,
                 )
-            )
+            else:
+                purge_stmt = (
+                    update(table)
+                    .where(table.c.id.in_(ids), condition)
+                    .values(**purge_values)
+                )
+            result = session.execute(purge_stmt)
             purged += max(int(result.rowcount or 0), 0)
             batches += 1
             session.commit()
@@ -490,233 +506,360 @@ def _private_projection_inputs(
     company_id: str,
     limit: int,
 ) -> list[PrivateProjectionInput]:
-    """Read only canonical, currently active, tenant-owned source rows."""
+    """Read only canonical, currently active, tenant-owned source rows.
+
+    Streams sources in bounded keyset chunks using projected/minimal columns so
+    rebuilding a 50k-row tenant never materializes 50k full ORM rows at once.
+    """
 
     bounded = max(1, min(limit, MAX_PRIVATE_REBUILD_PROJECTIONS))
     payloads: list[PrivateProjectionInput] = []
 
-    clients = session.scalars(
-        select(Client)
-        .where(Client.company_id == company_id, Client.is_active.is_(True))
-        .order_by(Client.id)
-        .limit(bounded + 1)
-    ).all()
-    for row in clients:
-        _bounded_append(
-            payloads,
-            PrivateProjectionInput(
-                source_type="client",
-                source_id=row.id,
-                source_version=private_source_version(row),
-                chunk_ordinal=0,
-                label=row.name,
-                content=private_source_projection_text(row),
-                scopes=(
-                    ProjectionScopeInput(
-                        scope_type="client",
-                        scope_id=row.id,
-                        access_policy_version=1,
-                    ),
-                ),
-            ),
-            limit=bounded,
-        )
-
-    remaining = bounded - len(payloads)
-    matters = session.scalars(
-        select(Matter)
-        .where(Matter.company_id == company_id, Matter.is_active.is_(True))
-        .order_by(Matter.id)
-        .limit(remaining + 1)
-    ).all()
-    for row in matters:
-        _bounded_append(
-            payloads,
-            PrivateProjectionInput(
-                source_type="matter",
-                source_id=row.id,
-                source_version=private_source_version(row),
-                chunk_ordinal=0,
-                label=f"{row.matter_code} · {row.title}",
-                content=private_source_projection_text(row),
-                scopes=(
-                    ProjectionScopeInput(
-                        scope_type="matter",
-                        scope_id=row.id,
-                        access_policy_version=row.access_policy_version,
-                    ),
-                ),
-            ),
-            limit=bounded,
-        )
-
-    remaining = bounded - len(payloads)
-    attachment_rows = session.execute(
-        select(MatterAttachmentChunk, MatterAttachment, Matter)
-        .join(MatterAttachment, MatterAttachment.id == MatterAttachmentChunk.attachment_id)
-        .join(Matter, Matter.id == MatterAttachment.matter_id)
-        .where(
-            Matter.company_id == company_id,
-            Matter.is_active.is_(True),
-            MatterAttachment.processing_status == "indexed",
-            MatterAttachmentChunk.content != "",
-        )
-        .order_by(MatterAttachment.id, MatterAttachmentChunk.chunk_index)
-        .limit(remaining + 1)
-    ).all()
-    for chunk, attachment, matter in attachment_rows:
-        _bounded_append(
-            payloads,
-            PrivateProjectionInput(
-                source_type="matter_document",
-                source_id=attachment.id,
-                source_version=attachment.sha256_hex,
-                chunk_ordinal=chunk.chunk_index,
-                label=attachment.original_filename,
-                content=chunk.content[:MAX_PRIVATE_EMBED_TEXT_CHARS],
-                scopes=(
-                    ProjectionScopeInput(
-                        scope_type="matter",
-                        scope_id=matter.id,
-                        access_policy_version=matter.access_policy_version,
-                    ),
-                ),
-            ),
-            limit=bounded,
-        )
-
-    remaining = bounded - len(payloads)
-    dockets = session.scalars(
-        select(IpDocketRecord)
-        .where(
-            IpDocketRecord.company_id == company_id,
-            general_ip_disclosure_filter(),
-            IpDocketRecord.is_active.is_(True),
-        )
-        .order_by(IpDocketRecord.id)
-        .limit(remaining + 1)
-    ).all()
-    for row in dockets:
-        _bounded_append(
-            payloads,
-            PrivateProjectionInput(
-                source_type="ip_docket",
-                source_id=row.id,
-                source_version=private_source_version(row),
-                chunk_ordinal=0,
-                label=row.title,
-                content=private_source_projection_text(row),
-                scopes=(
-                    ProjectionScopeInput(
-                        scope_type="ip_docket",
-                        scope_id=row.id,
-                        access_policy_version=row.access_policy_version,
-                    ),
-                ),
-            ),
-            limit=bounded,
-        )
-
-    remaining = bounded - len(payloads)
-    document_rows = session.execute(
-        select(IpDocument, IpDocumentVersion)
-        .join(
-            IpDocumentVersion,
-            and_(
-                IpDocumentVersion.document_id == IpDocument.id,
-                IpDocumentVersion.version == IpDocument.current_version,
-            ),
-        )
-        .where(
-            IpDocument.company_id == company_id,
-            general_ip_document_disclosure_filter(),
-            IpDocument.confidentiality == "internal",
-            IpDocument.is_privileged.is_(False),
-            IpDocumentVersion.processing_status == "indexed",
-            IpDocumentVersion.extracted_text.is_not(None),
-            or_(
-                IpDocumentVersion.ocr_quality_score.is_(None),
-                IpDocumentVersion.ocr_quality_score >= LOW_OCR_QUALITY_THRESHOLD,
-            ),
-        )
-        .order_by(IpDocument.id)
-        .limit(remaining + 1)
-    ).all()
-    document_ids = {document.id for document, _version in document_rows}
-    links = session.scalars(
-        select(IpDocumentLink).where(
-            IpDocumentLink.company_id == company_id,
-            IpDocumentLink.document_id.in_(document_ids),
-        )
-    ).all()
-    target_models = IP_DOCUMENT_CHILD_TARGET_MODELS
-    targets: dict[tuple[str, str], str] = {}
-    grouped_targets: dict[str, set[str]] = defaultdict(set)
-    links_by_document: dict[str, list[IpDocumentLink]] = defaultdict(list)
-    for link in links:
-        links_by_document[link.document_id].append(link)
-        if link.target_type == "docket":
-            targets[(link.target_type, link.target_id)] = link.target_id
-        elif link.target_type in target_models:
-            grouped_targets[link.target_type].add(link.target_id)
-    for target_type, target_ids in grouped_targets.items():
-        model = target_models[target_type]
-        rows = session.execute(
-            select(model.id, model.docket_id).where(
-                model.company_id == company_id,
-                model.id.in_(target_ids),
+    last_client_id: str | None = None
+    while True:
+        remaining = (bounded - len(payloads)) + 1
+        batch_limit = min(MAX_PRIVATE_SOURCE_SCAN_BATCH, remaining)
+        stmt = (
+            select(Client)
+            .options(
+                load_only(
+                    Client.id,
+                    Client.name,
+                    Client.client_type,
+                    Client.kyc_status,
+                    Client.is_active,
+                )
             )
-        ).all()
-        targets.update(
-            {(target_type, str(target_id)): str(docket_id) for target_id, docket_id in rows}
+            .where(Client.company_id == company_id, Client.is_active.is_(True))
         )
-    docket_ids = set(targets.values())
-    docket_versions = {
-        str(row.id): int(row.access_policy_version)
-        for row in session.scalars(
-            select(IpDocketRecord).where(
-                IpDocketRecord.company_id == company_id,
-                IpDocketRecord.id.in_(docket_ids),
-                general_ip_disclosure_filter(),
-                IpDocketRecord.is_active.is_(True),
-            )
-        ).all()
-    }
-    for document, version in document_rows:
-        linked = links_by_document.get(document.id, [])
-        linked_dockets = {targets.get((link.target_type, link.target_id)) for link in linked}
-        if not linked or None in linked_dockets or not linked_dockets:
-            continue
-        if not set(linked_dockets).issubset(docket_versions):
-            continue
-        scopes = tuple(
-            ProjectionScopeInput(
-                scope_type="ip_docket",
-                scope_id=docket_id,
-                access_policy_version=docket_versions[docket_id],
-            )
-            for docket_id in sorted(linked_dockets)
-            if docket_id is not None
-        )
-        extracted = " ".join((version.extracted_text or "").split())
-        for ordinal, offset in enumerate(range(0, len(extracted), MAX_PRIVATE_EMBED_TEXT_CHARS)):
-            text = extracted[offset : offset + MAX_PRIVATE_EMBED_TEXT_CHARS]
-            if not text:
-                continue
+        if last_client_id is not None:
+            stmt = stmt.where(Client.id > last_client_id)
+        clients = session.scalars(stmt.order_by(Client.id).limit(batch_limit)).all()
+        if not clients:
+            break
+        for row in clients:
+            row_id = row.id
             _bounded_append(
                 payloads,
                 PrivateProjectionInput(
-                    source_type="ip_document",
-                    source_id=document.id,
-                    source_version=str(document.current_version),
-                    chunk_ordinal=ordinal,
-                    label=document.title,
-                    content=text,
-                    scopes=scopes,
-                    source_state="indexed",
+                    source_type="client",
+                    source_id=row_id,
+                    source_version=private_source_version(row),
+                    chunk_ordinal=0,
+                    label=row.name,
+                    content=private_source_projection_text(row),
+                    scopes=(
+                        ProjectionScopeInput(
+                            scope_type="client",
+                            scope_id=row_id,
+                            access_policy_version=1,
+                        ),
+                    ),
                 ),
                 limit=bounded,
             )
+            last_client_id = row_id
+            session.expunge(row)
+        if len(clients) < batch_limit:
+            break
+
+    last_matter_id: str | None = None
+    while True:
+        remaining = (bounded - len(payloads)) + 1
+        batch_limit = min(MAX_PRIVATE_SOURCE_SCAN_BATCH, remaining)
+        stmt = (
+            select(Matter)
+            .options(
+                load_only(
+                    Matter.id,
+                    Matter.matter_code,
+                    Matter.title,
+                    Matter.status,
+                    Matter.practice_area,
+                    Matter.court_name,
+                    Matter.forum_level,
+                    Matter.client_name,
+                    Matter.description,
+                    Matter.is_active,
+                    Matter.access_policy_version,
+                )
+            )
+            .where(Matter.company_id == company_id, Matter.is_active.is_(True))
+        )
+        if last_matter_id is not None:
+            stmt = stmt.where(Matter.id > last_matter_id)
+        matters = session.scalars(stmt.order_by(Matter.id).limit(batch_limit)).all()
+        if not matters:
+            break
+        for row in matters:
+            row_id = row.id
+            _bounded_append(
+                payloads,
+                PrivateProjectionInput(
+                    source_type="matter",
+                    source_id=row_id,
+                    source_version=private_source_version(row),
+                    chunk_ordinal=0,
+                    label=f"{row.matter_code} · {row.title}",
+                    content=private_source_projection_text(row),
+                    scopes=(
+                        ProjectionScopeInput(
+                            scope_type="matter",
+                            scope_id=row_id,
+                            access_policy_version=row.access_policy_version,
+                        ),
+                    ),
+                ),
+                limit=bounded,
+            )
+            last_matter_id = row_id
+            session.expunge(row)
+        if len(matters) < batch_limit:
+            break
+
+    last_attachment_key: tuple[str, int] | None = None
+    while True:
+        remaining = (bounded - len(payloads)) + 1
+        batch_limit = min(MAX_PRIVATE_SOURCE_SCAN_BATCH, remaining)
+        stmt = (
+            select(
+                MatterAttachment.id.label("attachment_id"),
+                MatterAttachment.sha256_hex.label("sha256_hex"),
+                MatterAttachment.original_filename.label("original_filename"),
+                MatterAttachmentChunk.chunk_index.label("chunk_index"),
+                MatterAttachmentChunk.content.label("content"),
+                Matter.id.label("matter_id"),
+                Matter.access_policy_version.label("access_policy_version"),
+            )
+            .select_from(MatterAttachmentChunk)
+            .join(MatterAttachment, MatterAttachment.id == MatterAttachmentChunk.attachment_id)
+            .join(Matter, Matter.id == MatterAttachment.matter_id)
+            .where(
+                Matter.company_id == company_id,
+                Matter.is_active.is_(True),
+                MatterAttachment.processing_status == "indexed",
+                MatterAttachmentChunk.content != "",
+            )
+        )
+        if last_attachment_key is not None:
+            last_att_id, last_chunk_idx = last_attachment_key
+            stmt = stmt.where(
+                or_(
+                    MatterAttachment.id > last_att_id,
+                    and_(
+                        MatterAttachment.id == last_att_id,
+                        MatterAttachmentChunk.chunk_index > last_chunk_idx,
+                    ),
+                )
+            )
+        attachment_rows = session.execute(
+            stmt.order_by(MatterAttachment.id, MatterAttachmentChunk.chunk_index).limit(batch_limit)
+        ).all()
+        if not attachment_rows:
+            break
+        for row in attachment_rows:
+            _bounded_append(
+                payloads,
+                PrivateProjectionInput(
+                    source_type="matter_document",
+                    source_id=row.attachment_id,
+                    source_version=row.sha256_hex,
+                    chunk_ordinal=row.chunk_index,
+                    label=row.original_filename,
+                    content=row.content[:MAX_PRIVATE_EMBED_TEXT_CHARS],
+                    scopes=(
+                        ProjectionScopeInput(
+                            scope_type="matter",
+                            scope_id=row.matter_id,
+                            access_policy_version=row.access_policy_version,
+                        ),
+                    ),
+                ),
+                limit=bounded,
+            )
+            last_attachment_key = (row.attachment_id, row.chunk_index)
+        if len(attachment_rows) < batch_limit:
+            break
+
+    last_docket_id: str | None = None
+    while True:
+        remaining = (bounded - len(payloads)) + 1
+        batch_limit = min(MAX_PRIVATE_SOURCE_SCAN_BATCH, remaining)
+        stmt = (
+            select(IpDocketRecord)
+            .options(
+                load_only(
+                    IpDocketRecord.id,
+                    IpDocketRecord.title,
+                    IpDocketRecord.record_type,
+                    IpDocketRecord.status,
+                    IpDocketRecord.primary_identifier,
+                    IpDocketRecord.is_active,
+                    IpDocketRecord.access_policy_version,
+                )
+            )
+            .where(
+                IpDocketRecord.company_id == company_id,
+                general_ip_disclosure_filter(),
+                IpDocketRecord.is_active.is_(True),
+            )
+        )
+        if last_docket_id is not None:
+            stmt = stmt.where(IpDocketRecord.id > last_docket_id)
+        dockets = session.scalars(stmt.order_by(IpDocketRecord.id).limit(batch_limit)).all()
+        if not dockets:
+            break
+        for row in dockets:
+            row_id = row.id
+            _bounded_append(
+                payloads,
+                PrivateProjectionInput(
+                    source_type="ip_docket",
+                    source_id=row_id,
+                    source_version=private_source_version(row),
+                    chunk_ordinal=0,
+                    label=row.title,
+                    content=private_source_projection_text(row),
+                    scopes=(
+                        ProjectionScopeInput(
+                            scope_type="ip_docket",
+                            scope_id=row_id,
+                            access_policy_version=row.access_policy_version,
+                        ),
+                    ),
+                ),
+                limit=bounded,
+            )
+            last_docket_id = row_id
+            session.expunge(row)
+        if len(dockets) < batch_limit:
+            break
+
+    target_models = IP_DOCUMENT_CHILD_TARGET_MODELS
+    last_document_id: str | None = None
+    while True:
+        remaining = (bounded - len(payloads)) + 1
+        batch_limit = min(MAX_PRIVATE_SOURCE_SCAN_BATCH, remaining)
+        stmt = (
+            select(
+                IpDocument.id.label("document_id"),
+                IpDocument.current_version.label("current_version"),
+                IpDocument.title.label("title"),
+                IpDocumentVersion.extracted_text.label("extracted_text"),
+            )
+            .select_from(IpDocument)
+            .join(
+                IpDocumentVersion,
+                and_(
+                    IpDocumentVersion.document_id == IpDocument.id,
+                    IpDocumentVersion.version == IpDocument.current_version,
+                ),
+            )
+            .where(
+                IpDocument.company_id == company_id,
+                general_ip_document_disclosure_filter(),
+                IpDocument.confidentiality == "internal",
+                IpDocument.is_privileged.is_(False),
+                IpDocumentVersion.processing_status == "indexed",
+                IpDocumentVersion.extracted_text.is_not(None),
+                or_(
+                    IpDocumentVersion.ocr_quality_score.is_(None),
+                    IpDocumentVersion.ocr_quality_score >= LOW_OCR_QUALITY_THRESHOLD,
+                ),
+            )
+        )
+        if last_document_id is not None:
+            stmt = stmt.where(IpDocument.id > last_document_id)
+        document_rows = session.execute(stmt.order_by(IpDocument.id).limit(batch_limit)).all()
+        if not document_rows:
+            break
+        document_ids = {row.document_id for row in document_rows}
+        links = session.execute(
+            select(
+                IpDocumentLink.document_id,
+                IpDocumentLink.target_type,
+                IpDocumentLink.target_id,
+            ).where(
+                IpDocumentLink.company_id == company_id,
+                IpDocumentLink.document_id.in_(document_ids),
+            )
+        ).all()
+        targets: dict[tuple[str, str], str] = {}
+        grouped_targets: dict[str, set[str]] = defaultdict(set)
+        links_by_document: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        for doc_id, target_type, target_id in links:
+            links_by_document[doc_id].append((target_type, target_id))
+            if target_type == "docket":
+                targets[(target_type, target_id)] = target_id
+            elif target_type in target_models:
+                grouped_targets[target_type].add(target_id)
+        for target_type, target_ids in grouped_targets.items():
+            model = target_models[target_type]
+            rows = session.execute(
+                select(model.id, model.docket_id).where(
+                    model.company_id == company_id,
+                    model.id.in_(target_ids),
+                )
+            ).all()
+            targets.update(
+                {(target_type, str(target_id)): str(docket_id) for target_id, docket_id in rows}
+            )
+        docket_ids = set(targets.values())
+        docket_versions = (
+            {
+                str(docket_id): int(access_policy_version)
+                for docket_id, access_policy_version in session.execute(
+                    select(IpDocketRecord.id, IpDocketRecord.access_policy_version).where(
+                        IpDocketRecord.company_id == company_id,
+                        IpDocketRecord.id.in_(docket_ids),
+                        general_ip_disclosure_filter(),
+                        IpDocketRecord.is_active.is_(True),
+                    )
+                ).all()
+            }
+            if docket_ids
+            else {}
+        )
+        for doc_row in document_rows:
+            last_document_id = doc_row.document_id
+            linked = links_by_document.get(doc_row.document_id, [])
+            linked_dockets = {targets.get(target_ref) for target_ref in linked}
+            if not linked or None in linked_dockets or not linked_dockets:
+                continue
+            if not set(linked_dockets).issubset(docket_versions):
+                continue
+            scopes = tuple(
+                ProjectionScopeInput(
+                    scope_type="ip_docket",
+                    scope_id=docket_id,
+                    access_policy_version=docket_versions[docket_id],
+                )
+                for docket_id in sorted(linked_dockets)
+                if docket_id is not None
+            )
+            extracted = " ".join((doc_row.extracted_text or "").split())
+            for ordinal, offset in enumerate(
+                range(0, len(extracted), MAX_PRIVATE_EMBED_TEXT_CHARS)
+            ):
+                chunk_text = extracted[offset : offset + MAX_PRIVATE_EMBED_TEXT_CHARS]
+                if not chunk_text:
+                    continue
+                _bounded_append(
+                    payloads,
+                    PrivateProjectionInput(
+                        source_type="ip_document",
+                        source_id=doc_row.document_id,
+                        source_version=str(doc_row.current_version),
+                        chunk_ordinal=ordinal,
+                        label=doc_row.title,
+                        content=chunk_text,
+                        scopes=scopes,
+                        source_state="indexed",
+                    ),
+                    limit=bounded,
+                )
+        if len(document_rows) < batch_limit:
+            break
     latest_events = (
         select(
             PrivateProjectionEvent.target_type.label("target_type"),
@@ -773,35 +916,79 @@ def _reuse_current_embeddings(
     payloads: Sequence[PrivateProjectionInput],
     limit: int,
 ) -> list[PrivateProjectionInput]:
-    rows = session.scalars(
-        select(PrivateIndexProjection)
-        .where(
+    payload_hashes = [
+        hashlib.sha256(
+            normalize_private_projection_text(payload.content).encode("utf-8")
+        ).hexdigest()
+        for payload in payloads
+    ]
+    needed_keys = {
+        (payload.source_type, payload.source_id, payload.chunk_ordinal, content_hash)
+        for payload, content_hash in zip(payloads, payload_hashes, strict=True)
+    }
+    reusable: dict[
+        tuple[str, str, int, str],
+        tuple[tuple[float, ...], str | None, str | None],
+    ] = {}
+    use_pgvector = has_private_projection_pgvector(session)
+    embedding_column = (
+        func.coalesce(
+            cast(private_projection_pgvector_column(), Text),
+            PrivateIndexProjection.embedding_json,
+        ).label("embedding_json")
+        if use_pgvector
+        else PrivateIndexProjection.embedding_json
+    )
+    total_seen = 0
+    last_id: str | None = None
+    while True:
+        remaining = (limit + 1) - total_seen
+        batch_limit = min(MAX_PRIVATE_REUSE_SCAN_BATCH, remaining)
+        stmt = select(
+            PrivateIndexProjection.id,
+            PrivateIndexProjection.source_type,
+            PrivateIndexProjection.source_id,
+            PrivateIndexProjection.chunk_ordinal,
+            PrivateIndexProjection.content_sha256,
+            embedding_column,
+            PrivateIndexProjection.embedding_dimensions,
+            PrivateIndexProjection.embedding_model,
+            PrivateIndexProjection.embedding_version,
+        ).where(
             PrivateIndexProjection.company_id == company_id,
             PrivateIndexProjection.generation_id == generation_id,
             PrivateIndexProjection.is_tombstoned.is_(False),
         )
-        .order_by(PrivateIndexProjection.id)
-        .limit(limit + 1)
-    ).all()
-    if len(rows) > limit:
-        raise PrivateRetrievalInvariantError(
-            "Private embedding reuse exceeds the bounded rebuild limit."
-        )
-    reusable = {
-        (
-            row.source_type,
-            row.source_id,
-            row.chunk_ordinal,
-            row.content_sha256,
-        ): row
-        for row in rows
-    }
+        if last_id is not None:
+            stmt = stmt.where(PrivateIndexProjection.id > last_id)
+        chunk = session.execute(
+            stmt.order_by(PrivateIndexProjection.id).limit(batch_limit)
+        ).all()
+        if not chunk:
+            break
+        total_seen += len(chunk)
+        if total_seen > limit:
+            raise PrivateRetrievalInvariantError(
+                "Private embedding reuse exceeds the bounded rebuild limit."
+            )
+        for row in chunk:
+            key = (row.source_type, row.source_id, row.chunk_ordinal, row.content_sha256)
+            if key not in needed_keys or row.embedding_json is None:
+                continue
+            try:
+                vector = tuple(float(value) for value in json.loads(row.embedding_json))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if not vector or row.embedding_dimensions != len(vector):
+                continue
+            reusable[key] = (vector, row.embedding_model, row.embedding_version)
+        if len(chunk) < batch_limit:
+            break
+        last_id = chunk[-1].id
+
     reused: list[PrivateProjectionInput] = []
-    for payload in payloads:
-        content_hash = hashlib.sha256(
-            normalize_private_projection_text(payload.content).encode("utf-8")
-        ).hexdigest()
-        row = reusable.get(
+    for payload, content_hash in zip(payloads, payload_hashes, strict=True):
+        cached = reusable.get(
             (
                 payload.source_type,
                 payload.source_id,
@@ -809,26 +996,16 @@ def _reuse_current_embeddings(
                 content_hash,
             )
         )
-        if row is None:
+        if cached is None:
             reused.append(payload)
             continue
-        if row.embedding_json is None:
-            reused.append(payload)
-            continue
-        try:
-            vector = tuple(float(value) for value in json.loads(row.embedding_json))
-        except (TypeError, ValueError, json.JSONDecodeError):
-            reused.append(payload)
-            continue
-        if not vector or row.embedding_dimensions != len(vector):
-            reused.append(payload)
-            continue
+        vector, embedding_model, embedding_version = cached
         reused.append(
             replace(
                 payload,
                 embedding=vector,
-                embedding_model=row.embedding_model,
-                embedding_version=row.embedding_version,
+                embedding_model=embedding_model,
+                embedding_version=embedding_version,
             )
         )
     return reused
@@ -846,39 +1023,51 @@ def _embed_private_payloads(
         raise PrivateRetrievalInvariantError(
             "External private embedding is disabled until tenant/provider policy permits it."
         )
-    embedded: list[PrivateProjectionInput] = []
+    embedded: list[PrivateProjectionInput] = list(payloads)
+    pending_indices = [
+        index for index, payload in enumerate(embedded) if payload.embedding is None
+    ]
+    if not pending_indices:
+        return embedded, 0
     batch_count = 0
     deadline = max(0.01, min(float(provider_deadline_seconds), 120.0))
-    for offset in range(0, len(payloads), MAX_PRIVATE_PROVIDER_BATCH):
-        batch = list(payloads[offset : offset + MAX_PRIVATE_PROVIDER_BATCH])
-        # The provider receives only the already-approved, bounded source text.
-        # Labels, tenant IDs, record IDs, ACLs and projection metadata stay local.
-        texts = [payload.content[:MAX_PRIVATE_EMBED_TEXT_CHARS] for payload in batch]
-        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="private-embed")
-        future = executor.submit(provider.embed, texts, input_type="document")
-        try:
-            result = future.result(timeout=deadline)
-        except FuturesTimeoutError as exc:
-            future.cancel()
-            raise PrivateRetrievalInvariantError(
-                "The private embedding provider exceeded its bounded deadline."
-            ) from exc
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
-        if len(result.vectors) != len(batch):
-            raise PrivateRetrievalInvariantError(
-                "The embedding provider returned an incomplete private batch."
-            )
-        batch_count += 1
-        embedded.extend(
-            replace(
-                payload,
-                embedding=tuple(float(value) for value in vector),
-                embedding_model=result.model,
-                embedding_version=f"{result.provider}:{result.dimensions}",
-            )
-            for payload, vector in zip(batch, result.vectors, strict=True)
-        )
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="private-embed")
+    timed_out = False
+    try:
+        for offset in range(0, len(pending_indices), MAX_PRIVATE_PROVIDER_BATCH):
+            batch_indices = pending_indices[offset : offset + MAX_PRIVATE_PROVIDER_BATCH]
+            batch = [embedded[index] for index in batch_indices]
+            # The provider receives only the already-approved, bounded source text.
+            # Labels, tenant IDs, record IDs, ACLs and projection metadata stay local.
+            texts = [payload.content[:MAX_PRIVATE_EMBED_TEXT_CHARS] for payload in batch]
+            future = executor.submit(provider.embed, texts, input_type="document")
+            try:
+                result = future.result(timeout=deadline)
+            except FuturesTimeoutError as exc:
+                timed_out = True
+                future.cancel()
+                raise PrivateRetrievalInvariantError(
+                    "The private embedding provider exceeded its bounded deadline."
+                ) from exc
+            if len(result.vectors) != len(batch):
+                raise PrivateRetrievalInvariantError(
+                    "The embedding provider returned an incomplete private batch."
+                )
+            batch_count += 1
+            for index, payload, vector in zip(
+                batch_indices, batch, result.vectors, strict=True
+            ):
+                embedded[index] = replace(
+                    payload,
+                    embedding=tuple(float(value) for value in vector),
+                    embedding_model=result.model,
+                    embedding_version=f"{result.provider}:{result.dimensions}",
+                )
+    finally:
+        # Join cleanly on normal completion/non-timeout errors so worker threads
+        # never accumulate across batches; detach on timeout so the caller never
+        # blocks past provider_deadline_seconds.
+        executor.shutdown(wait=not timed_out, cancel_futures=True)
     return embedded, batch_count
 
 
@@ -937,6 +1126,7 @@ def _rebuild_private_index_owned(
     session.commit()
     payloads: list[PrivateProjectionInput] = []
     provider_batches = 0
+    provider_texts = 0
     try:
         payloads = _private_projection_inputs(
             session,
@@ -956,6 +1146,7 @@ def _rebuild_private_index_owned(
         # bounded writes.
         session.commit()
         if provider is not None and payloads:
+            provider_texts = sum(1 for payload in payloads if payload.embedding is None)
             payloads, provider_batches = _embed_private_payloads(
                 payloads,
                 provider=provider,
@@ -1038,7 +1229,7 @@ def _rebuild_private_index_owned(
         generation_id=shadow_generation_id,
         projection_count=len(payloads),
         provider_batch_count=provider_batches,
-        provider_text_count=len(payloads) if provider is not None else 0,
+        provider_text_count=provider_texts,
         activated=activate,
         recovered_stale_shadow_count=recovered_stale_shadow_count,
     )
@@ -1379,8 +1570,8 @@ def inspect_private_index_integrity(
                 private_source_projection_text(row).encode("utf-8")
             ).hexdigest()
     if grouped_sources.get("matter_document"):
-        for row in session.scalars(
-            select(MatterAttachment)
+        for attachment_id, sha256_hex in session.execute(
+            select(MatterAttachment.id, MatterAttachment.sha256_hex)
             .join(Matter, Matter.id == MatterAttachment.matter_id)
             .where(
                 Matter.company_id == company_id,
@@ -1388,7 +1579,7 @@ def inspect_private_index_integrity(
                 MatterAttachment.processing_status == "indexed",
             )
         ).all():
-            current_versions[("matter_document", row.id)] = row.sha256_hex
+            current_versions[("matter_document", attachment_id)] = sha256_hex
     if grouped_sources.get("ip_docket"):
         for row in session.scalars(
             select(IpDocketRecord).where(
@@ -1434,6 +1625,12 @@ def inspect_private_index_integrity(
         for row in live_sources
     )
     mark("sources")
+    unsafe_checks = [
+        PrivateIndexProjection.content_text != "",
+        PrivateIndexProjection.embedding_json.is_not(None),
+    ]
+    if has_private_projection_pgvector(session):
+        unsafe_checks.append(private_projection_pgvector_column().is_not(None))
     unsafe_tombstones = int(
         session.scalar(
             select(func.count(PrivateIndexProjection.id)).where(
@@ -1442,10 +1639,7 @@ def inspect_private_index_integrity(
                 # predicate; PostgreSQL never uses that index for "IS true",
                 # and this count then reads every retained generation (B4-ADJ-36).
                 PrivateIndexProjection.is_tombstoned,
-                or_(
-                    PrivateIndexProjection.content_text != "",
-                    PrivateIndexProjection.embedding_json.is_not(None),
-                ),
+                or_(*unsafe_checks),
             )
         )
         or 0

@@ -175,7 +175,7 @@ async function expectRefused(
 
 async function fillReceived(page: Page, subject: string) {
   await page.getByTestId("matter-notice-received-on").fill(localDate(-5));
-  await page.getByTestId("matter-notice-type").fill("Legal demand");
+  await page.getByTestId("matter-notice-type").selectOption("Legal demand");
   await page.getByTestId("matter-notice-subject").fill(subject);
   await page.getByTestId("matter-notice-source").fill("Opposing counsel");
   await page.getByTestId("matter-notice-amount").fill("12500");
@@ -184,7 +184,7 @@ async function fillReceived(page: Page, subject: string) {
 
 async function fillSent(page: Page, subject: string) {
   await page.getByTestId("matter-notice-sent-on").fill(localDate(-3));
-  await page.getByTestId("matter-notice-type").fill("Recovery notice");
+  await page.getByTestId("matter-notice-type").selectOption("Recovery notice");
   await page.getByTestId("matter-notice-subject").fill(subject);
   await page.getByTestId("matter-notice-authority").fill("Debtor Pvt Ltd");
   await page.getByTestId("matter-notice-dispute-amount").fill("15000");
@@ -339,10 +339,10 @@ test("row 3 Notice Sent refuses invalid details and files, and handles duplicate
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-subject", message: "Enter the notice subject." }, 0);
     await page.getByTestId("matter-notice-subject").fill(subject);
-    await page.getByTestId("matter-notice-type").fill("");
+    await page.getByTestId("matter-notice-type").selectOption("");
     await expectRefused(page, request, rt, matterId,
       { testId: "matter-notice-type", message: "Enter the type of notice." }, 0);
-    await page.getByTestId("matter-notice-type").fill("Recovery notice");
+    await page.getByTestId("matter-notice-type").selectOption("Recovery notice");
 
     // Negative Dispute Amount, negative Recovered Amount, Recovered above Dispute.
     await page.getByTestId("matter-notice-dispute-amount").fill("-15000");

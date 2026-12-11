@@ -170,7 +170,7 @@ assert queue._utc is pages._utc is queue_policy._utc
         ("account_privacy_models", ("AccountDeletionRequest",)),
         (
             "counsel_page_models",
-            ("CounselReadPage", "CounselReadPageDirty", "CounselReadPageMember"),
+            ("CounselReadPage", "CounselReadPageDirty"),
         ),
         (
             "matter_readthrough_page_models",

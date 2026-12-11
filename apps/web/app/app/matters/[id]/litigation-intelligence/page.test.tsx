@@ -193,7 +193,7 @@ describe("LitigationIntelligenceReviewPage", () => {
     expect(
       screen.getByTestId("litigation-review-source-link-predictive-signal:p-1"),
     ).toHaveAttribute("href", "/app/matters/m-1/predictive-intelligence");
-    expect(screen.getByText(/(25 May 2026|May 25, 2026)/i)).toBeInTheDocument();
+    expect(screen.getByText(/25-05-2026/)).toBeInTheDocument();
 
     const rendered = document.body.textContent?.toLowerCase() ?? "";
     for (const forbidden of [
@@ -253,6 +253,57 @@ describe("LitigationIntelligenceReviewPage", () => {
     ]);
     expect(fetchLitigationIntelligenceReviewMock).toHaveBeenCalledTimes(2);
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("BUG-108: Save note shows 'Note saved successfully.' and preserves decision buttons and status", async () => {
+    fetchLitigationIntelligenceReviewMock.mockResolvedValue(REVIEW_RESPONSE);
+    mutateLitigationIntelligenceReviewItemMock.mockResolvedValue({
+      matter_id: "m-1",
+      item_id: "proceeding:sig-1",
+      item_type: "proceeding_signal",
+      source_type: "matter_proceeding_signal",
+      source_id: "sig-1",
+      action: "edit_note",
+      status_before: "auto_promoted",
+      status_after: "auto_promoted",
+      note: "Check annexure pagination before filing.",
+      audit_event_id: "audit-note-1",
+      applied: true,
+      updated_at: "2026-05-12T09:05:00Z",
+    });
+    const user = userEvent.setup();
+    const page = renderReviewPage();
+
+    await page.findByTestId("litigation-review-page");
+    await enterText(
+      user,
+      page.getByTestId("litigation-review-note-input-proceeding:sig-1"),
+      "Check annexure pagination before filing.",
+    );
+    await user.click(page.getByTestId("litigation-review-action-note-proceeding:sig-1"));
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("Note saved successfully."),
+    );
+    expect(page.getByTestId("litigation-review-action-reviewed-proceeding:sig-1")).toBeVisible();
+    expect(page.getByTestId("litigation-review-action-accept-proceeding:sig-1")).toBeVisible();
+    expect(page.getByTestId("litigation-review-action-reject-proceeding:sig-1")).toBeVisible();
+  });
+
+  it("BUG-109: hides decision buttons for items already in a terminal reviewed state", async () => {
+    fetchLitigationIntelligenceReviewMock.mockResolvedValue({
+      ...REVIEW_RESPONSE,
+      items: [
+        {
+          ...REVIEW_RESPONSE.items[0],
+          status: "reviewed",
+          last_review_action: "accept",
+        },
+      ],
+    });
+    const page = renderReviewPage();
+    await page.findByTestId("litigation-review-page");
+    expect(page.queryByTestId("litigation-review-actions-proceeding:sig-1")).not.toBeInTheDocument();
   });
 
   it("blocks unsafe review-note language before mutation", async () => {

@@ -76,6 +76,7 @@ export function PersonPicker({
   const companyUsers = useQuery({
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
+    staleTime: 5 * 60_000,
   });
 
   const excluded = useMemo(
@@ -235,6 +236,7 @@ export function PersonChecklist({
   const companyUsers = useQuery({
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
+    staleTime: 5 * 60_000,
   });
   const people = (companyUsers.data?.users ?? [])
     .filter((user) => user.membership_active && user.user_active)
@@ -291,6 +293,7 @@ export function PersonName({
   const companyUsers = useQuery({
     queryKey: ["company-users"],
     queryFn: () => listCompanyUsers(),
+    staleTime: 5 * 60_000,
   });
 
   if (!membershipId) return <>{fallback ?? "Unassigned"}</>;

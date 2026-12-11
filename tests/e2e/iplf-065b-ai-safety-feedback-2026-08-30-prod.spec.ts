@@ -441,7 +441,7 @@ test("IPLF-065B production proves exact feedback and review behavior", async ({
     reportRow.getByRole("button", { name: "Save" }).click(),
   ]);
   expect(reviewed.status()).toBe(200);
-  await expect(reportRow).toContainText("In Review");
+  await expect(reportRow).toContainText("In review");
 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.reload({ waitUntil: "load", timeout: 30_000 });

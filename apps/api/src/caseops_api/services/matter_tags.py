@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.db.models import (
@@ -26,15 +27,143 @@ from caseops_api.schemas.matter_tags import (
     MatterTagUpdateRequest,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.field_validation import validate_meaningful_text
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
+# BUG-007: Canonical 47 default Indian legal matter tags seeded idempotently per company.
+DEFAULT_MATTER_TAGS: tuple[str, ...] = (
+    "Accident",
+    "Admiralty",
+    "Administrative",
+    "Agricultural",
+    "Arbitration",
+    "Banking",
+    "Cheque Bounce",
+    "Civil",
+    "Commercial",
+    "Competition",
+    "Consumer",
+    "Constitutional",
+    "Contempt",
+    "Corporate",
+    "Criminal",
+    "Customs",
+    "Cyber Crime",
+    "Education",
+    "Election",
+    "Environment",
+    "Execution",
+    "Extradition",
+    "Family",
+    "FEMA",
+    "Human Rights",
+    "Immigration",
+    "Insolvency",
+    "Insurance",
+    "IP",
+    "Labour",
+    "Land",
+    "Motor Accident",
+    "PMLA",
+    "PIL",
+    "Property",
+    "Probate",
+    "Regulatory",
+    "Rent",
+    "Review",
+    "Revision",
+    "RTI",
+    "Service",
+    "Special Offences",
+    "Succession",
+    "Tax",
+    "Trust",
+    "Writ",
+)
+
+_TAG_SPLIT_RE = re.compile(r"[,;]+")
+
 
 def slugify_tag(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
     return slug or "tag"
+
+
+def parse_tag_names_cell(raw: str | None) -> tuple[list[str], list[str]]:
+    """Split comma/semicolon-separated tag names and validate each entry."""
+
+    if not raw or not raw.strip():
+        return [], []
+    valid: list[str] = []
+    errors: list[str] = []
+    seen: set[str] = set()
+    for part in _TAG_SPLIT_RE.split(raw):
+        cleaned = part.strip()
+        if not cleaned:
+            continue
+        try:
+            validated = validate_meaningful_text(
+                cleaned,
+                field_label="Tag",
+                required=True,
+                min_length=2,
+                max_length=120,
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        assert validated is not None
+        key = slugify_tag(validated)
+        if key in seen:
+            continue
+        seen.add(key)
+        valid.append(validated)
+    return valid, errors
+
+
+def ensure_default_matter_tags(
+    session: Session,
+    *,
+    company_id: str,
+    created_by_membership_id: str | None = None,
+) -> int:
+    """Ensure all 47 default legal matter tags exist for the company (idempotent)."""
+
+    existing_rows = list(
+        session.execute(
+            select(MatterTag.slug, MatterTag.name).where(MatterTag.company_id == company_id)
+        )
+    )
+    existing_slugs = {str(slug).lower() for slug, _ in existing_rows}
+    existing_names = {str(name).strip().casefold() for _, name in existing_rows}
+
+    inserted = 0
+    for tag_name in DEFAULT_MATTER_TAGS:
+        slug = slugify_tag(tag_name)
+        if slug in existing_slugs or tag_name.casefold() in existing_names:
+            continue
+        try:
+            with session.begin_nested():
+                session.add(
+                    MatterTag(
+                        company_id=company_id,
+                        name=tag_name,
+                        slug=slug,
+                        color_key=None,
+                        created_by_membership_id=created_by_membership_id,
+                    )
+                )
+                session.flush()
+            existing_slugs.add(slug)
+            existing_names.add(tag_name.casefold())
+            inserted += 1
+        except IntegrityError:
+            existing_slugs.add(slug)
+            existing_names.add(tag_name.casefold())
+    return inserted
 
 
 def _tag_record(tag: MatterTag) -> MatterTagRecord:
@@ -52,7 +181,11 @@ def _assignment_record(assignment: MatterTagAssignment) -> MatterTagAssignmentRe
 
 
 def _can_see_all_tags(context: SessionContext) -> bool:
-    return context.membership.role in (MembershipRole.OWNER, MembershipRole.ADMIN)
+    # Only the workspace owner bypasses ethical walls and restricted-matter
+    # boundaries (matching record_access_policy._is_owner). Admins can be
+    # ethically walled from matters, so they must not enumerate tags used
+    # exclusively on hidden matters.
+    return context.membership.role == MembershipRole.OWNER
 
 
 def _visible_tags_query(session: Session, *, context: SessionContext):
@@ -153,10 +286,33 @@ def _load_operational_matter(
 
 
 def list_tags(session: Session, *, context: SessionContext) -> MatterTagListResponse:
+    ensure_default_matter_tags(
+        session,
+        company_id=context.company.id,
+        created_by_membership_id=context.membership.id,
+    )
     rows = list(
         session.scalars(_visible_tags_query(session, context=context)).unique()
     )
     return MatterTagListResponse(tags=[_tag_record(row) for row in rows])
+
+
+def _validate_tag_name(raw_name: str) -> str:
+    try:
+        validated = validate_meaningful_text(
+            raw_name,
+            field_label="Tag name",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    assert validated is not None
+    return validated
 
 
 def create_tag(
@@ -165,12 +321,17 @@ def create_tag(
     context: SessionContext,
     payload: MatterTagCreateRequest,
 ) -> MatterTagRecord:
-    name = payload.name.strip()
+    name = _validate_tag_name(payload.name)
     slug = payload.slug or slugify_tag(name)
     existing = session.scalar(
         select(MatterTag.id)
         .where(MatterTag.company_id == context.company.id)
-        .where(MatterTag.slug == slug)
+        .where(
+            or_(
+                MatterTag.slug == slug,
+                func.lower(MatterTag.name) == name.lower(),
+            )
+        )
     )
     if existing:
         raise HTTPException(
@@ -197,6 +358,111 @@ def create_tag(
     return _tag_record(tag)
 
 
+def attach_tags_to_matter_in_tx(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    tag_ids: list[str] | None = None,
+    tag_names: list[str] | None = None,
+    source: str = "manual",
+) -> list[MatterTag]:
+    """Resolve/create and attach tags to a matter inside the caller's transaction."""
+
+    cleaned_ids = list(dict.fromkeys(tid.strip() for tid in (tag_ids or []) if tid and tid.strip()))
+    cleaned_names = list(
+        dict.fromkeys(name.strip() for name in (tag_names or []) if name and name.strip())
+    )
+    if not cleaned_ids and not cleaned_names:
+        return []
+
+    if cleaned_names:
+        ensure_default_matter_tags(
+            session,
+            company_id=context.company.id,
+            created_by_membership_id=context.membership.id,
+        )
+
+    resolved: dict[str, MatterTag] = {}
+    for tid in cleaned_ids:
+        tag = _load_tag(session, context=context, tag_id=tid, require_visible=True)
+        resolved[tag.id] = tag
+
+    for raw_name in cleaned_names:
+        clean_name = _validate_tag_name(raw_name)
+        slug = slugify_tag(clean_name)
+        tag = session.scalar(
+            select(MatterTag)
+            .where(MatterTag.company_id == context.company.id)
+            .where(
+                or_(
+                    MatterTag.slug == slug,
+                    func.lower(MatterTag.name) == clean_name.lower(),
+                )
+            )
+            .limit(1)
+        )
+        if tag is None:
+            tag = MatterTag(
+                company_id=context.company.id,
+                name=clean_name,
+                slug=slug,
+                color_key=None,
+                created_by_membership_id=context.membership.id,
+            )
+            session.add(tag)
+            session.flush()
+            record_from_context(
+                session,
+                context,
+                action="matter_tag.created",
+                target_type="matter_tag",
+                target_id=tag.id,
+                metadata={"name": tag.name, "slug": tag.slug, "color_key": tag.color_key},
+            )
+        resolved[tag.id] = tag
+
+    existing_assigned_ids = set(
+        session.scalars(
+            select(MatterTagAssignment.tag_id)
+            .where(MatterTagAssignment.company_id == context.company.id)
+            .where(MatterTagAssignment.matter_id == matter.id)
+            .where(MatterTagAssignment.tag_id.in_(list(resolved)))
+        )
+    )
+    attached: list[MatterTag] = []
+    for tag_id, tag in resolved.items():
+        if tag_id in existing_assigned_ids:
+            attached.append(tag)
+            continue
+        assignment = MatterTagAssignment(
+            company_id=context.company.id,
+            matter_id=matter.id,
+            tag_id=tag.id,
+            source=source,
+            created_by_membership_id=context.membership.id,
+        )
+        assignment.tag = tag
+        session.add(assignment)
+        session.flush()
+        record_from_context(
+            session,
+            context,
+            action="matter_tag.assigned",
+            target_type="matter_tag_assignment",
+            target_id=assignment.id,
+            matter_id=matter.id,
+            metadata={
+                "matter_id": matter.id,
+                "tag_id": tag.id,
+                "tag_slug": tag.slug,
+                "source": assignment.source,
+            },
+        )
+        attached.append(tag)
+    return attached
+
+
 def update_tag(
     session: Session,
     *,
@@ -204,10 +470,10 @@ def update_tag(
     tag_id: str,
     payload: MatterTagUpdateRequest,
 ) -> MatterTagRecord:
-    tag = _load_tag(session, context=context, tag_id=tag_id)
+    tag = _load_tag(session, context=context, tag_id=tag_id, require_visible=True)
     before = {"name": tag.name, "slug": tag.slug, "color_key": tag.color_key}
     if payload.name is not None:
-        next_name = payload.name.strip()
+        next_name = _validate_tag_name(payload.name)
         next_slug = slugify_tag(next_name)
         if next_slug != tag.slug:
             conflict = session.scalar(
@@ -241,7 +507,7 @@ def update_tag(
 
 
 def delete_tag(session: Session, *, context: SessionContext, tag_id: str) -> None:
-    tag = _load_tag(session, context=context, tag_id=tag_id)
+    tag = _load_tag(session, context=context, tag_id=tag_id, require_visible=True)
     metadata = {"name": tag.name, "slug": tag.slug, "color_key": tag.color_key}
     record_from_context(
         session,

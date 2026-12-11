@@ -188,7 +188,11 @@ export default function MatterAuditPage() {
               Events
             </CardTitle>
             <CardDescription>
-              {query.data ? `${query.data.total} matching event(s)` : "Filtered audit rows"}
+              {query.data
+                ? query.data.total != null
+                  ? `${query.data.total} matching event(s)`
+                  : `${query.data.events.length} matching event(s)`
+                : "Filtered audit rows"}
             </CardDescription>
           </div>
         </CardHeader>

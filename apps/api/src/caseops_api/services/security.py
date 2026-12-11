@@ -771,13 +771,27 @@ def tenant_security_policy_record(row: TenantSecurityPolicy) -> TenantSecurityPo
     )
 
 
+def get_tenant_security_policy_record(
+    session: Session,
+    *,
+    company_id: str,
+) -> TenantSecurityPolicyRecord:
+    row = tenant_security_policy(session, company_id=company_id, create=True)
+    assert row is not None
+    record = tenant_security_policy_record(row)
+    session.commit()
+    return record
+
+
 def update_tenant_security_policy(
     session: Session,
     *,
     context: SessionContext,
     payload: TenantSecurityPolicyUpdateRequest,
 ) -> TenantSecurityPolicyRecord:
-    if context.membership.role not in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+    from caseops_api.services.capabilities import membership_has_capability
+
+    if not membership_has_capability(session, context.membership, "workspace:admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only tenant admins can update MFA policy.",

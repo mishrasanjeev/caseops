@@ -5,8 +5,18 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from caseops_api.services.field_validation import validate_meaningful_text
+
 NoticeDirection = Literal["received", "sent"]
 NoticeSourceKind = Literal["standalone", "legacy_attachment"]
+NoticeReplyStatus = Literal[
+    "reply_pending",
+    "reply_sent",
+    "reply_overdue",
+    "reply_due_today",
+    "reply_due_in_days",
+    "not_required",
+]
 _MAX_BIGINT = 9_223_372_036_854_775_807
 
 _OPTIONAL_TEXT_FIELDS = (
@@ -24,11 +34,41 @@ _OPTIONAL_TEXT_FIELDS = (
 )
 
 
+_MULTILINE_TEXT_FIELDS = frozenset({"summary", "remarks", "response", "internal_remarks"})
+_FIELD_LABELS: dict[str, str] = {
+    "subject": "Subject",
+    "status": "Status",
+    "type": "Notice type",
+    "authority": "Authority",
+    "received_from": "Received from",
+    "department": "Department",
+    "mode": "Delivery mode",
+    "summary": "Summary",
+    "remarks": "Remarks",
+    "response": "Response",
+    "internal_spoc": "Internal SPOC",
+    "internal_remarks": "Internal remarks",
+    "counsel_engaged": "Counsel engaged",
+}
+
+
 def _clean_optional_text(value: object) -> object:
     if not isinstance(value, str):
         return value
     cleaned = value.strip()
     return cleaned or None
+
+
+def _validate_notice_text(value: str | None, *, field_name: str, required: bool) -> str | None:
+    if value is None:
+        return None
+    return validate_meaningful_text(
+        value,
+        field_label=_FIELD_LABELS.get(field_name, field_name.replace("_", " ").capitalize()),
+        required=required,
+        min_length=1,
+        allow_multiline=field_name in _MULTILINE_TEXT_FIELDS,
+    )
 
 
 def _clean_matter_ids(value: list[str]) -> list[str]:
@@ -98,24 +138,41 @@ class NoticeRecord(BaseModel):
 
 class NoticeListResponse(BaseModel):
     notices: list[NoticeRecord]
-    total: int
+    total: int | None = None
     next_cursor: str | None = None
+
+
+class NoticeSummaryResponse(BaseModel):
+    received_count: int = 0
+    sent_count: int = 0
+    pending_reply_count: int = 0
+    overdue_reply_count: int = 0
+    due_today_reply_count: int = 0
+    due_this_week_reply_count: int = 0
+    statuses: list[str] = Field(default_factory=list)
 
 
 class NoticeListFilters(BaseModel):
     query: str | None = Field(default=None, max_length=500)
     direction: NoticeDirection | None = None
+    source_kind: NoticeSourceKind | None = None
     status: str | None = Field(default=None, max_length=80)
+    reply_status: NoticeReplyStatus | None = None
+    authority: str | None = Field(default=None, max_length=200)
+    department: str | None = Field(default=None, max_length=200)
     matter_id: str | None = Field(default=None, max_length=36)
     owner_membership_id: str | None = Field(default=None, max_length=36)
     due_from: date | None = None
     due_to: date | None = None
     cursor: str | None = Field(default=None, max_length=1024)
     limit: int = Field(default=100, ge=1, le=100)
+    include_total: bool = True
 
     @field_validator(
         "query",
         "status",
+        "authority",
+        "department",
         "matter_id",
         "owner_membership_id",
         "cursor",
@@ -166,10 +223,22 @@ class NoticeCreateRequest(BaseModel):
             return value.strip()
         return value
 
+    @field_validator("subject", "status", mode="after")
+    @classmethod
+    def validate_required_meaningful_text(cls, value: str, info) -> str:
+        validated = _validate_notice_text(value, field_name=info.field_name, required=True)
+        assert validated is not None
+        return validated
+
     @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="before")
     @classmethod
     def clean_optional_text(cls, value: object) -> object:
         return _clean_optional_text(value)
+
+    @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="after")
+    @classmethod
+    def validate_optional_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
 
     @field_validator("owner_membership_id", mode="before")
     @classmethod
@@ -258,10 +327,20 @@ class NoticeUpdateRequest(BaseModel):
             return value.strip()
         return value
 
+    @field_validator("subject", "status", mode="after")
+    @classmethod
+    def validate_required_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
+
     @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="before")
     @classmethod
     def clean_optional_text(cls, value: object) -> object:
         return _clean_optional_text(value)
+
+    @field_validator(*_OPTIONAL_TEXT_FIELDS, mode="after")
+    @classmethod
+    def validate_optional_meaningful_text(cls, value: str | None, info) -> str | None:
+        return _validate_notice_text(value, field_name=info.field_name, required=False)
 
     @field_validator("owner_membership_id", mode="before")
     @classmethod

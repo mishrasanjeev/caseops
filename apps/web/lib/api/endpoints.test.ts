@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { downloadApiFile, downloadCauseListPdf } from "@/lib/api/endpoints";
+import {
+  downloadApiFile,
+  downloadCauseListPdf,
+  listClients,
+  listMatters,
+} from "@/lib/api/endpoints";
 
 describe("downloadApiFile", () => {
   afterEach(() => {
@@ -86,5 +91,78 @@ describe("downloadApiFile", () => {
     expect(revoke).not.toHaveBeenCalled();
     vi.advanceTimersByTime(30_000);
     expect(revoke).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Wave 1 listClients and listMatters query params and AbortSignal", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps zero-arg listClients() hitting /api/clients/ and encodes q, limit, and forwards AbortSignal when provided", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Response(JSON.stringify({ clients: [], next_cursor: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listClients();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://localhost:8000/api/clients/",
+      expect.objectContaining({ credentials: "include" }),
+    );
+
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          observedSignal = init?.signal ?? undefined;
+          observedSignal?.addEventListener("abort", () => {
+            reject(observedSignal?.reason ?? new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+    const pending = listClients({ q: "Rao & Co", limit: 10, signal: controller.signal });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "http://localhost:8000/api/clients/?q=Rao+%26+Co&limit=10",
+      expect.objectContaining({ credentials: "include" }),
+    );
+    expect(observedSignal?.aborted).toBe(false);
+    controller.abort(new DOMException("Cancelled", "AbortError"));
+    expect(observedSignal?.aborted).toBe(true);
+    await expect(pending).rejects.toThrow();
+  });
+
+  it("forwards AbortSignal on listMatters alongside query parameters", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          observedSignal = init?.signal ?? undefined;
+          observedSignal?.addEventListener("abort", () => {
+            reject(observedSignal?.reason ?? new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const controller = new AbortController();
+    const pending = listMatters({ q: "MAT-001", limit: 5 }, { signal: controller.signal });
+    const [calledUrl] = fetchMock.mock.calls[0];
+    const parsed = new URL(String(calledUrl));
+    expect(parsed.pathname).toBe("/api/matters/");
+    expect(parsed.searchParams.get("q")).toBe("MAT-001");
+    expect(parsed.searchParams.get("limit")).toBe("5");
+    expect(observedSignal?.aborted).toBe(false);
+    controller.abort(new DOMException("Cancelled", "AbortError"));
+    expect(observedSignal?.aborted).toBe(true);
+    await expect(pending).rejects.toThrow();
   });
 });

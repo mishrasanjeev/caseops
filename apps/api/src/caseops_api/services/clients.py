@@ -6,10 +6,11 @@ pattern used across ``matters`` / ``contracts`` / ``outside_counsel``.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -49,8 +50,13 @@ from caseops_api.services.client_kyc_documents import (
     record_kyc_review,
     review_audit_metadata,
 )
+from caseops_api.services.field_validation import validate_postal_code
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.pagination import (
+    decode_keyset_payload,
+    encode_keyset_payload,
+)
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
@@ -173,7 +179,7 @@ def _propagate_private_client_change(
 
 
 def _normalize_kyc_status(value: str | ClientKycStatus | None) -> str:
-    raw = str(value or ClientKycStatus.NOT_REQUIRED.value)
+    raw = str(value or ClientKycStatus.REQUIRED.value)
     return _ADP10_STATUS_ALIASES.get(raw, raw)
 
 
@@ -232,16 +238,23 @@ def _client_record(
 
 
 def _visible_matter_links(
-    session: Session, *, context: SessionContext, client_id: str | None = None,
+    session: Session,
+    *,
+    context: SessionContext,
+    client_id: str | None = None,
+    client_ids: Sequence[str] | None = None,
 ) -> dict[str, list[ClientMatterLink]]:
     """Matter summaries per client, limited to Matters the reader can open.
 
     A client profile lists the code, title and status of every linked
     Matter, so it must use the same tenant and visibility predicate as the
     Matter list: a Matter behind an ethical wall, a restricted Matter or
-    another team's Matter is neither listed nor counted. ``client_id`` limits
-    the read to one client; otherwise every client in the tenant is covered.
+    another team's Matter is neither listed nor counted. ``client_id`` or
+    ``client_ids`` limits the read to specific clients; otherwise every
+    client in the tenant is covered.
     """
+    if client_ids is not None and not client_ids:
+        return {}
     stmt = (
         select(MatterClientAssignment, Matter)
         .join(Matter, Matter.id == MatterClientAssignment.matter_id)
@@ -255,6 +268,8 @@ def _visible_matter_links(
     )
     if client_id is not None:
         stmt = stmt.where(MatterClientAssignment.client_id == client_id)
+    elif client_ids is not None:
+        stmt = stmt.where(MatterClientAssignment.client_id.in_(client_ids))
     out: dict[str, list[ClientMatterLink]] = {}
     for assignment, matter in session.execute(stmt).all():
         out.setdefault(assignment.client_id, []).append(
@@ -370,21 +385,113 @@ def create_client(
     return _client_record(client, matters=[])
 
 
+_CLIENT_SEARCH_MAX_TOKENS = 8
+_CLIENT_LIST_MAX_LIMIT = 500
+
+
+def _encode_client_cursor(is_active: bool, lower_name: str, client_id: str) -> str:
+    return encode_keyset_payload(
+        {"a": bool(is_active), "n": lower_name, "i": client_id}
+    )
+
+
+def _decode_client_cursor(value: str) -> tuple[bool, str, str]:
+    detail = "Invalid client pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"a", "n", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_active, raw_name, raw_id = payload.get("a"), payload.get("n"), payload.get("i")
+    if (
+        type(raw_active) is not bool
+        or type(raw_name) is not str
+        or type(raw_id) is not str
+        or not raw_id
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    return raw_active, raw_name, raw_id
+
+
 def list_clients(
-    session: Session, *, context: SessionContext,
+    session: Session,
+    *,
+    context: SessionContext,
+    q: str | None = None,
+    limit: int | None = None,
+    cursor: str | None = None,
 ) -> ClientListResponse:
+    decoded_cursor = _decode_client_cursor(cursor) if cursor is not None else None
+    lower_name_expr = func.lower(Client.name)
     stmt = (
-        select(Client)
+        select(Client, lower_name_expr.label("_sort_name"))
         .where(
             Client.company_id == context.company.id,
             visible_clients_filter(session, context=context),
         )
-        .order_by(Client.is_active.desc(), func.lower(Client.name))
+        .order_by(Client.is_active.desc(), lower_name_expr.asc(), Client.id.asc())
     )
-    clients = list(session.scalars(stmt))
-    links = _visible_matter_links(session, context=context)
+    cleaned_q = (q or "").strip()
+    if cleaned_q:
+        for token in cleaned_q.split()[:_CLIENT_SEARCH_MAX_TOKENS]:
+            escaped = token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            stmt = stmt.where(
+                or_(
+                    lower_name_expr.like(pattern.lower(), escape="\\"),
+                    Client.primary_contact_name.ilike(pattern, escape="\\"),
+                    Client.primary_contact_email.ilike(pattern, escape="\\"),
+                    Client.primary_contact_phone.ilike(pattern, escape="\\"),
+                    Client.city.ilike(pattern, escape="\\"),
+                )
+            )
+    if decoded_cursor is not None:
+        cursor_active, cursor_lower_name, cursor_id = decoded_cursor
+        after_name_and_id = or_(
+            lower_name_expr > cursor_lower_name,
+            and_(
+                lower_name_expr == cursor_lower_name,
+                Client.id > cursor_id,
+            ),
+        )
+        if cursor_active:
+            stmt = stmt.where(
+                or_(
+                    Client.is_active.is_(False),
+                    and_(Client.is_active.is_(True), after_name_and_id),
+                )
+            )
+        else:
+            stmt = stmt.where(and_(Client.is_active.is_(False), after_name_and_id))
+    clamped_limit: int | None = None
+    if limit is not None:
+        clamped_limit = max(1, min(limit, _CLIENT_LIST_MAX_LIMIT))
+        stmt = stmt.limit(clamped_limit + 1)
+    rows = list(session.execute(stmt).all())
+    has_more = clamped_limit is not None and len(rows) > clamped_limit
+    if has_more and clamped_limit is not None:
+        rows = rows[:clamped_limit]
+    clients = [client for client, _sort_name in rows]
+    if not clients:
+        links: dict[str, list[ClientMatterLink]] = {}
+    elif (
+        cleaned_q
+        or limit is not None
+        or cursor is not None
+        or len(clients) <= _CLIENT_LIST_MAX_LIMIT
+    ):
+        links = _visible_matter_links(
+            session,
+            context=context,
+            client_ids=[c.id for c in clients],
+        )
+    else:
+        links = _visible_matter_links(session, context=context)
     records = [_client_record(c, matters=links.get(c.id, [])) for c in clients]
-    return ClientListResponse(clients=records, next_cursor=None)
+    next_cursor = (
+        _encode_client_cursor(rows[-1][0].is_active, str(rows[-1][1]), rows[-1][0].id)
+        if has_more and rows
+        else None
+    )
+    return ClientListResponse(clients=records, next_cursor=next_cursor)
 
 
 def get_client(
@@ -441,6 +548,23 @@ def update_client(
             if field in ("pan", "gstin"):
                 value = value.upper()
             update_data[field] = value
+    if "postal_code" in update_data and update_data["postal_code"]:
+        effective_country = (
+            update_data["country"]
+            if "country" in update_data
+            else client.country
+        )
+        try:
+            update_data["postal_code"] = validate_postal_code(
+                update_data["postal_code"],
+                country=effective_country or "India",
+                field_label="Postal code",
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
     # Tax identifiers are identity evidence: record which changed, masked, and
     # the verification state at the time, so a verified client's PAN or GSTIN
     # cannot change without a reviewable trail.
@@ -612,13 +736,23 @@ def _load_visible_matter(
     return matter
 
 
+CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE = (
+    "Client KYC verification is required before linking this client to a matter."
+)
+
+
 def resolve_linkable_client(
-    session: Session, *, context: SessionContext, client_id: str,
+    session: Session,
+    *,
+    context: SessionContext,
+    client_id: str,
+    require_verified_kyc: bool = True,
 ) -> Client:
-    """The client a Matter link may name: in the caller's tenant and active.
+    """The client a Matter link may name: in the caller's tenant, active, and KYC verified.
 
     Shared by the link route and Matter create so both accept and refuse
-    the same clients (404 outside the tenant, 409 when archived).
+    the same clients (404 outside the tenant, 409 when archived, 422 when
+    KYC verification has not been completed per BUG-013 / Policy A3).
     """
     client = session.scalar(
         select(Client).where(
@@ -639,6 +773,14 @@ def resolve_linkable_client(
                     "linking it to a matter."
                 ),
             },
+        )
+    if (
+        require_verified_kyc
+        and _normalize_kyc_status(client.kyc_status) != ClientKycStatus.VERIFIED.value
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=CLIENT_KYC_REQUIRED_FOR_LINK_MESSAGE,
         )
     return client
 
@@ -856,7 +998,20 @@ def assign_client_to_matter(
         matter=matter,
         operation="assign a client to a matter",
     )
-    client = resolve_linkable_client(session, context=context, client_id=payload.client_id)
+    # BUG-013 grandfathering: updating an already-existing link (role / primary
+    # flag) remains allowed; every NEW client-matter link requires verified KYC.
+    existing_link = session.scalar(
+        select(MatterClientAssignment.id).where(
+            MatterClientAssignment.matter_id == matter.id,
+            MatterClientAssignment.client_id == payload.client_id,
+        )
+    )
+    client = resolve_linkable_client(
+        session,
+        context=context,
+        client_id=payload.client_id,
+        require_verified_kyc=existing_link is None,
+    )
     assignment = link_client_to_matter(
         session,
         context=context,
